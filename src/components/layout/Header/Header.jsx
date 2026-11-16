@@ -46,7 +46,7 @@ export default function Header() {
         </nav>
 
         <div className={styles.actions}>
-          <Link href="/register" className={styles.register}>
+          <Link href="/login" className={styles.register}>
             Get started
             <ArrowIcon />
           </Link>

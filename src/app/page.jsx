@@ -215,7 +215,7 @@ export default function HomePage() {
             </p>
 
             <div className={styles.heroActions}>
-              <Link href="/register" className={styles.primaryButton}>
+              <Link href="/login" className={styles.primaryButton}>
                 Start your journey
                 <ArrowIcon />
               </Link>
@@ -315,7 +315,7 @@ export default function HomePage() {
                 <h3>{feature.title}</h3>
                 <p>{feature.description}</p>
 
-                <Link href="/services" className={styles.featureLink}>
+                <Link href="/login" className={styles.featureLink}>
                   Discover more <ArrowIcon />
                 </Link>
               </article>
@@ -379,7 +379,7 @@ export default function HomePage() {
             journey begins here.
           </p>
 
-          <Link href="/register" className={styles.ctaButton}>
+          <Link href="/login" className={styles.ctaButton}>
             Get started with WISE
             <ArrowIcon />
           </Link>
