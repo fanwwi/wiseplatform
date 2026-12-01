@@ -1,6 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import Link from "next/link";
 import {
   CalendarClock,
   AlertCircle,
@@ -13,6 +14,7 @@ import {
   Trash2,
   ChevronLeft,
   ChevronRight,
+  CalendarPlus,
 } from "lucide-react";
 
 import styles from "../Admin.module.css";
@@ -57,6 +59,7 @@ export default function AdminDeadlinesPage() {
     students,
     addDeadline,
     updateDeadline,
+    rescheduleDeadline,
     toggleDeadlineComplete,
     deleteDeadline,
   } = useAdmin();
@@ -67,6 +70,9 @@ export default function AdminDeadlinesPage() {
   const [calMonth, setCalMonth] = useState({ year: 2026, month: 11 }); // Dec 2026 (0-indexed)
   const [showCreateModal, setShowCreateModal] = useState(false);
   const [editTarget, setEditTarget] = useState(null);
+  const [rescheduleTarget, setRescheduleTarget] = useState(null);
+  const [rescheduleDate, setRescheduleDate] = useState("");
+  const [rescheduleReason, setRescheduleReason] = useState("");
   const [deleteConfirm, setDeleteConfirm] = useState(null);
   const [form, setForm] = useState(emptyDeadlineForm);
 
@@ -432,8 +438,20 @@ export default function AdminDeadlinesPage() {
                           )}
                         </div>
                         <span>
-                          {student?.name || "Student"} · {item.category} ·{" "}
-                          {item.date}
+                          {student ? (
+                            <Link
+                              href={`/admin/students/${student.id}`}
+                              style={{ color: "#1769ea", textDecoration: "none", fontWeight: 600 }}
+                            >
+                              {student.name}
+                            </Link>
+                          ) : (
+                            "Student"
+                          )}{" "}
+                          · {item.category} · Due {item.date}
+                          {item.initialDate && item.initialDate !== item.date
+                            ? ` (initial: ${item.initialDate}, ${item.rescheduleCount || 0}x rescheduled)`
+                            : ""}
                         </span>
                       </div>
                     </div>
@@ -467,6 +485,18 @@ export default function AdminDeadlinesPage() {
                         onClick={() => toggleDeadlineComplete(item.id)}
                       >
                         {item.completed ? "Reopen" : "Complete"}
+                      </button>
+                      <button
+                        type="button"
+                        className={styles.iconActionBtn}
+                        title="Reschedule with reason"
+                        onClick={() => {
+                          setRescheduleTarget(item);
+                          setRescheduleDate(item.date);
+                          setRescheduleReason("");
+                        }}
+                      >
+                        <CalendarPlus size={14} />
                       </button>
                       <button
                         type="button"
@@ -613,6 +643,59 @@ export default function AdminDeadlinesPage() {
               </button>
               <button type="submit" className={styles.primaryButton}>
                 {editTarget ? "Save deadline" : "Schedule deadline"}
+              </button>
+            </div>
+          </form>
+        </Modal>
+      )}
+
+      {rescheduleTarget && (
+        <Modal
+          title="Reschedule Deadline"
+          subtitle={rescheduleTarget.title}
+          onClose={() => setRescheduleTarget(null)}
+          maxWidth={440}
+        >
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (!rescheduleDate) return;
+              rescheduleDeadline(
+                rescheduleTarget.id,
+                rescheduleDate,
+                rescheduleReason,
+              );
+              setRescheduleTarget(null);
+            }}
+          >
+            <div className={styles.formField}>
+              <label>New Date *</label>
+              <input
+                type="date"
+                required
+                value={rescheduleDate}
+                onChange={(e) => setRescheduleDate(e.target.value)}
+              />
+            </div>
+            <div className={styles.formField}>
+              <label>Reason for Reschedule *</label>
+              <textarea
+                required
+                value={rescheduleReason}
+                onChange={(e) => setRescheduleReason(e.target.value)}
+                placeholder="Explain why this deadline was moved..."
+              />
+            </div>
+            <div className={styles.modalActions}>
+              <button
+                type="button"
+                className={styles.secondaryButton}
+                onClick={() => setRescheduleTarget(null)}
+              >
+                Cancel
+              </button>
+              <button type="submit" className={styles.primaryButton}>
+                Save New Deadline
               </button>
             </div>
           </form>

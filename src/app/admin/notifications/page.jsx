@@ -1,6 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import Link from "next/link";
 import {
   Bell,
   Send,
@@ -9,19 +10,13 @@ import {
   Trash2,
   Check,
   Info,
+  ArrowUpRight,
 } from "lucide-react";
 
 import styles from "../Admin.module.css";
 import { useAdmin } from "../context/AdminContext";
+import { notificationEventTypes } from "../data/mockAdminData";
 import { ConfirmDialog, Modal, StatusBadge } from "../components/AdminUI";
-
-const notificationTypes = [
-  "Announcement",
-  "Curator Feedback",
-  "Assignment Update",
-  "Deadline Reminder",
-  "General Update",
-];
 
 export default function AdminNotificationsPage() {
   const {
@@ -36,13 +31,14 @@ export default function AdminNotificationsPage() {
   } = useAdmin();
 
   const [typeFilter, setTypeFilter] = useState("All");
+  const [roleFilter, setRoleFilter] = useState("All");
   const [search, setSearch] = useState("");
   const [showComposeModal, setShowComposeModal] = useState(false);
   const [deleteConfirm, setDeleteConfirm] = useState(null);
   const [form, setForm] = useState({
     title: "",
     message: "",
-    type: "Announcement",
+    type: notificationEventTypes[0],
     recipientType: "All Students",
     recipientLabel: "All Active Students",
   });
@@ -56,14 +52,16 @@ export default function AdminNotificationsPage() {
           : typeFilter === "Unread"
             ? !n.read
             : n.type === typeFilter;
+      const matchesRole =
+        roleFilter === "All" || (n.targetRole || "All") === roleFilter;
       const matchesSearch =
         !q ||
         n.title.toLowerCase().includes(q) ||
         n.message.toLowerCase().includes(q) ||
         n.recipientLabel.toLowerCase().includes(q);
-      return matchesType && matchesSearch;
+      return matchesType && matchesRole && matchesSearch;
     });
-  }, [notifications, typeFilter, search]);
+  }, [notifications, typeFilter, roleFilter, search]);
 
   function handleRecipientTypeChange(nextType) {
     const nextLabel =
@@ -88,7 +86,7 @@ export default function AdminNotificationsPage() {
     setForm({
       title: "",
       message: "",
-      type: "Announcement",
+      type: notificationEventTypes[0],
       recipientType: "All Students",
       recipientLabel: "All Active Students",
     });
@@ -101,12 +99,12 @@ export default function AdminNotificationsPage() {
         <div>
           <div className={styles.eyebrow}>
             <span className={styles.eyebrowDot} />
-            DISPATCH &amp; READ RECEIPTS
+            MULTI-ROLE DISPATCH &amp; EVENT FEED
           </div>
           <h1>Notifications</h1>
           <p>
-            Send one-way announcements, reminders, and updates. Track recipient
-            read status and read counts.
+            Broadcast alerts across Students, Curators, and Admins, track read
+            status, and jump directly to linked objects.
           </p>
         </div>
 
@@ -114,7 +112,7 @@ export default function AdminNotificationsPage() {
           <button
             type="button"
             className={styles.secondaryButton}
-            onClick={markAllNotificationsRead}
+            onClick={() => markAllNotificationsRead()}
             disabled={metrics.unreadNotificationsCount === 0}
           >
             <CheckCheck size={16} />
@@ -147,15 +145,15 @@ export default function AdminNotificationsPage() {
       >
         <Info size={16} color="#1769ea" />
         <span>
-          Notifications are one-way broadcasts: students can mark messages as
-          read in their workspace, without replying.
+          Notifications are one-way broadcasts: students can read and mark them
+          as read without replying.
         </span>
       </div>
 
       <section className={styles.panelFlush}>
         <div className={styles.toolbar}>
           <div className={styles.filterGroup}>
-            {["All", "Unread", ...notificationTypes].map((tab) => (
+            {["All", "Unread", ...notificationEventTypes].map((tab) => (
               <button
                 key={tab}
                 type="button"
@@ -169,14 +167,28 @@ export default function AdminNotificationsPage() {
             ))}
           </div>
 
-          <div className={styles.searchInputWrap}>
-            <Search size={15} />
-            <input
-              type="text"
-              placeholder="Search title, recipient..."
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-            />
+          <div className={styles.controlsRight}>
+            <select
+              aria-label="Filter by role"
+              className={styles.selectInput}
+              value={roleFilter}
+              onChange={(e) => setRoleFilter(e.target.value)}
+            >
+              <option value="All">All Roles</option>
+              <option value="Student">Student</option>
+              <option value="Curator">Curator</option>
+              <option value="Admin">Admin</option>
+            </select>
+
+            <div className={styles.searchInputWrap}>
+              <Search size={15} />
+              <input
+                type="text"
+                placeholder="Search title, recipient..."
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+              />
+            </div>
           </div>
         </div>
 
@@ -192,9 +204,8 @@ export default function AdminNotificationsPage() {
               <thead>
                 <tr>
                   <th>Notification</th>
-                  <th>Type</th>
-                  <th>Recipients</th>
-                  <th>Read Count</th>
+                  <th>Event Type</th>
+                  <th>Role &amp; Recipients</th>
                   <th>Read Status</th>
                   <th>Sent At</th>
                   <th style={{ textAlign: "right" }}>Actions</th>
@@ -202,38 +213,39 @@ export default function AdminNotificationsPage() {
               </thead>
               <tbody>
                 {filtered.map((item) => {
-                  const pct = Math.round(
-                    (item.readCount / (item.totalRecipients || 1)) * 100,
-                  );
+                  const linkHref = item.adminHref || item.targetHref;
                   return (
-                    <tr key={item.id}>
+                    <tr
+                      key={item.id}
+                      style={!item.read ? { background: "#f8fbff" } : undefined}
+                    >
                       <td>
                         <div className={styles.personMeta}>
-                          <strong>{item.title}</strong>
+                          <strong style={{ display: "flex", alignItems: "center", gap: 7 }}>
+                            {!item.read && (
+                              <span
+                                style={{
+                                  width: 7,
+                                  height: 7,
+                                  borderRadius: "50%",
+                                  background: "#1769ea",
+                                  flexShrink: 0,
+                                }}
+                              />
+                            )}
+                            {item.title}
+                          </strong>
                           <span>{item.message}</span>
                         </div>
                       </td>
                       <td>
-                        <span className={`${styles.badge} ${styles.badgeBlue}`}>
-                          {item.type}
-                        </span>
+                        <StatusBadge value={item.type} />
                       </td>
                       <td>
                         <div className={styles.personMeta}>
                           <strong>{item.recipientLabel}</strong>
-                          <span>{item.recipientType}</span>
-                        </div>
-                      </td>
-                      <td>
-                        <div className={styles.progressMiniWrap}>
-                          <div className={styles.progressMiniTrack}>
-                            <div
-                              className={styles.progressMiniFill}
-                              style={{ width: `${pct}%` }}
-                            />
-                          </div>
-                          <span className={styles.progressMiniLabel}>
-                            {item.readCount}/{item.totalRecipients}
+                          <span>
+                            {item.targetRole || "All"} · {item.recipientType}
                           </span>
                         </div>
                       </td>
@@ -243,6 +255,16 @@ export default function AdminNotificationsPage() {
                       <td style={{ whiteSpace: "nowrap" }}>{item.sentAt}</td>
                       <td>
                         <div className={styles.rowActions}>
+                          {linkHref && (
+                            <Link
+                              href={linkHref}
+                              className={styles.smallButton}
+                              onClick={() => markNotificationRead(item.id, true)}
+                            >
+                              Open
+                              <ArrowUpRight size={13} />
+                            </Link>
+                          )}
                           <button
                             type="button"
                             className={styles.smallButton}
@@ -275,7 +297,7 @@ export default function AdminNotificationsPage() {
       {showComposeModal && (
         <Modal
           title="Create Notification"
-          subtitle="Choose notification type, target audience, and message content."
+          subtitle="Choose event type, target audience, and message content."
           onClose={() => setShowComposeModal(false)}
         >
           <form onSubmit={handleSend}>
@@ -293,14 +315,14 @@ export default function AdminNotificationsPage() {
 
             <div className={styles.formGrid}>
               <div className={styles.formField}>
-                <label>Notification Type</label>
+                <label>Event Type</label>
                 <select
                   value={form.type}
                   onChange={(e) =>
                     setForm((p) => ({ ...p, type: e.target.value }))
                   }
                 >
-                  {notificationTypes.map((t) => (
+                  {notificationEventTypes.map((t) => (
                     <option key={t} value={t}>
                       {t}
                     </option>

@@ -55,7 +55,7 @@ export default function AdminReportsPage() {
   }, [scopedStudents]);
 
   const completedAssignments = scopedAssignments.filter(
-    (a) => a.status === "Completed",
+    (a) => a.status === "Approved" || a.status === "Completed",
   ).length;
   const overdueAssignmentsList = scopedAssignments.filter(
     (a) => a.status === "Overdue",

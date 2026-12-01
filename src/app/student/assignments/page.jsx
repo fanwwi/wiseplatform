@@ -4,118 +4,42 @@ import { useMemo, useState } from "react";
 import Link from "next/link";
 import {
   Search,
-  Plus,
   ClipboardList,
   Clock3,
   CheckCircle2,
   AlertCircle,
   FileText,
   ExternalLink,
-  ArrowUpRight,
   CalendarDays,
-  Filter,
   ChevronRight,
   Paperclip,
+  UploadCloud,
+  RefreshCw,
+  Trash2,
+  History,
+  Target,
 } from "lucide-react";
 
 import Sidebar from "../dashboard/components/Sidebar";
 import Header from "../dashboard/components/Header";
 import styles from "./Assignments.module.css";
-
-const assignments = [
-  {
-    id: 1,
-    title: "Research universities in the USA",
-    description:
-      "Prepare a list of 10 universities that match your academic interests and goals.",
-    category: "University Research",
-    course: "College Applications",
-    deadline: "2026-11-22",
-    status: "In progress",
-    priority: "High",
-    mentor: "Sarah Johnson",
-    type: "Research",
-  },
-  {
-    id: 2,
-    title: "Personal Statement — First Draft",
-    description:
-      "Write the first draft of your Common Application personal statement.",
-    category: "Essay Writing",
-    course: "Application Essays",
-    deadline: "2026-11-25",
-    status: "To do",
-    priority: "High",
-    mentor: "Sarah Johnson",
-    type: "Document",
-  },
-  {
-    id: 3,
-    title: "Create your activities list",
-    description:
-      "Organize your extracurricular activities, achievements and leadership experience.",
-    category: "Application Preparation",
-    course: "College Applications",
-    deadline: "2026-11-18",
-    status: "Submitted",
-    priority: "Medium",
-    mentor: "Michael Brown",
-    type: "Document",
-  },
-  {
-    id: 4,
-    title: "IELTS Study Plan",
-    description:
-      "Create a weekly IELTS preparation schedule with specific goals.",
-    category: "Test Preparation",
-    course: "IELTS",
-    deadline: "2026-11-15",
-    status: "Reviewed",
-    priority: "Medium",
-    mentor: "Sarah Johnson",
-    type: "Document",
-  },
-  {
-    id: 5,
-    title: "University Requirements Analysis",
-    description:
-      "Compare admission requirements, deadlines and financial aid opportunities.",
-    category: "University Research",
-    course: "College Applications",
-    deadline: "2026-11-12",
-    status: "Overdue",
-    priority: "High",
-    mentor: "Michael Brown",
-    type: "Research",
-  },
-];
+import adminStyles from "../../admin/Admin.module.css";
+import { useAdmin } from "../../admin/context/AdminContext";
+import { Modal, StatusBadge } from "../../admin/components/AdminUI";
 
 const filters = [
   "All",
-  "To do",
-  "In progress",
+  "Assigned",
+  "In Progress",
   "Submitted",
-  "Reviewed",
+  "Under Review",
+  "Revision Required",
+  "Approved",
   "Overdue",
 ];
 
-function StatusBadge({ status }) {
-  const statusClass = {
-    "To do": "todo",
-    "In progress": "progress",
-    Submitted: "submitted",
-    Reviewed: "reviewed",
-    Overdue: "overdue",
-  }[status];
-
-  return (
-    <span className={`${styles.statusBadge} ${styles[statusClass]}`}>
-      {status}
-    </span>
-  );
-}
-
 function formatDate(date) {
+  if (!date) return "No deadline";
   return new Date(`${date}T12:00:00`).toLocaleDateString("en-US", {
     month: "short",
     day: "numeric",
@@ -123,33 +47,113 @@ function formatDate(date) {
   });
 }
 
-export default function AssignmentsPage() {
+export default function StudentAssignmentsPage() {
+  const {
+    students,
+    curators,
+    assignments,
+    goals,
+    toast,
+    startAssignment,
+    submitAssignmentAttempt,
+  } = useAdmin();
+
+  const student = students.find((s) => s.id === "stu-1") || students[0];
   const [activeFilter, setActiveFilter] = useState("All");
   const [search, setSearch] = useState("");
   const [sidebarOpen, setSidebarOpen] = useState(false);
 
+  const [submitTarget, setSubmitTarget] = useState(null);
+  const [submissionText, setSubmissionText] = useState("");
+  const [externalLink, setExternalLink] = useState("");
+  const [attachments, setAttachments] = useState([]);
+
+  const studentAssignments = useMemo(() => {
+    if (!student) return [];
+    return assignments.filter(
+      (a) =>
+        !a.archived &&
+        (a.studentId === student.id ||
+          a.assignedStudentIds?.includes(student.id)),
+    );
+  }, [assignments, student]);
+
   const filteredAssignments = useMemo(() => {
-    return assignments.filter((assignment) => {
+    const q = search.trim().toLowerCase();
+    return studentAssignments.filter((assignment) => {
       const matchesFilter =
         activeFilter === "All" || assignment.status === activeFilter;
 
       const matchesSearch =
-        assignment.title.toLowerCase().includes(search.toLowerCase()) ||
-        assignment.category.toLowerCase().includes(search.toLowerCase());
+        !q ||
+        assignment.title.toLowerCase().includes(q) ||
+        assignment.category.toLowerCase().includes(q);
 
       return matchesFilter && matchesSearch;
     });
-  }, [activeFilter, search]);
+  }, [studentAssignments, activeFilter, search]);
 
   const counts = {
-    all: assignments.length,
-    active: assignments.filter(
-      (item) => item.status === "To do" || item.status === "In progress",
+    all: studentAssignments.length,
+    active: studentAssignments.filter((item) =>
+      ["Assigned", "In Progress"].includes(item.status),
     ).length,
-    submitted: assignments.filter((item) => item.status === "Submitted").length,
-    reviewed: assignments.filter((item) => item.status === "Reviewed").length,
-    overdue: assignments.filter((item) => item.status === "Overdue").length,
+    approved: studentAssignments.filter((item) => item.status === "Approved")
+      .length,
+    revisionOrOverdue: studentAssignments.filter((item) =>
+      ["Revision Required", "Overdue"].includes(item.status),
+    ).length,
   };
+
+  function openSubmissionModal(assignment) {
+    setSubmitTarget(assignment);
+    setSubmissionText("");
+    setExternalLink("");
+    setAttachments([]);
+  }
+
+  function handleFilePick(e) {
+    const files = Array.from(e.target.files || []);
+    if (!files.length) return;
+    const mapped = files.map((f, idx) => ({
+      id: `att-${Date.now()}-${idx}`,
+      name: f.name,
+      size: `${Math.max(1, Math.round(f.size / 1024))} KB`,
+      type: f.name.split(".").pop()?.toUpperCase() || "FILE",
+    }));
+    setAttachments((prev) => [...prev, ...mapped]);
+    e.target.value = "";
+  }
+
+  function addDemoAttachment() {
+    setAttachments((prev) => [
+      ...prev,
+      {
+        id: `att-${Date.now()}`,
+        name: `Revision_Draft_v${(submitTarget?.submissions?.length || 0) + 1}.pdf`,
+        size: "215 KB",
+        type: "PDF",
+      },
+    ]);
+  }
+
+  function handleSubmitWork(e) {
+    e.preventDefault();
+    if (!submitTarget) return;
+    if (!submissionText.trim() && !externalLink.trim() && attachments.length === 0) {
+      return;
+    }
+    submitAssignmentAttempt(
+      submitTarget.id,
+      {
+        text: submissionText,
+        externalLink,
+        attachments,
+      },
+      student?.name || "Alex Morgan",
+    );
+    setSubmitTarget(null);
+  }
 
   return (
     <div className={styles.dashboardLayout}>
@@ -164,11 +168,16 @@ export default function AssignmentsPage() {
               <div className={styles.breadcrumb}>
                 <Link href="/student/dashboard">Dashboard</Link>
                 <ChevronRight size={14} />
+                <Link href="/student">My Profile</Link>
+                <ChevronRight size={14} />
                 <span>Assignments</span>
               </div>
 
               <h1>Assignments</h1>
-              <p>Manage your tasks, track deadlines and submit your work.</p>
+              <p>
+                Track deadlines, submit multiple attachments or links, and review
+                curator feedback.
+              </p>
             </div>
           </div>
 
@@ -181,20 +190,20 @@ export default function AssignmentsPage() {
             />
             <StatCard
               icon={<Clock3 size={20} />}
-              label="In progress"
+              label="Assigned / In Progress"
               value={counts.active}
               color="orange"
             />
             <StatCard
               icon={<CheckCircle2 size={20} />}
-              label="Reviewed"
-              value={counts.reviewed}
+              label="Approved"
+              value={counts.approved}
               color="green"
             />
             <StatCard
               icon={<AlertCircle size={20} />}
-              label="Overdue"
-              value={counts.overdue}
+              label="Revision / Overdue"
+              value={counts.revisionOrOverdue}
               color="red"
             />
           </section>
@@ -203,7 +212,10 @@ export default function AssignmentsPage() {
             <div className={styles.sectionHeader}>
               <div>
                 <h2>Your assignments</h2>
-                <p>All tasks assigned by your admissions mentor</p>
+                <p>
+                  All submission attempts are saved in history and never
+                  overwritten
+                </p>
               </div>
               <span className={styles.totalCount}>
                 {filteredAssignments.length} assignments
@@ -215,6 +227,7 @@ export default function AssignmentsPage() {
                 {filters.map((filter) => (
                   <button
                     key={filter}
+                    type="button"
                     className={`${styles.filterButton} ${
                       activeFilter === filter ? styles.filterActive : ""
                     }`}
@@ -239,15 +252,192 @@ export default function AssignmentsPage() {
 
             <div className={styles.assignmentList}>
               {filteredAssignments.length > 0 ? (
-                filteredAssignments.map((assignment) => (
-                  <AssignmentCard key={assignment.id} assignment={assignment} />
-                ))
+                filteredAssignments.map((assignment) => {
+                  const curator = curators.find(
+                    (c) => c.id === assignment.curatorId,
+                  );
+                  const linkedGoal = goals.find(
+                    (g) => g.id === assignment.goalId,
+                  );
+                  const isRevision = assignment.status === "Revision Required";
+                  const attemptsCount = (assignment.submissions || []).length;
+
+                  return (
+                    <div
+                      key={assignment.id}
+                      className={styles.assignmentCard}
+                      style={
+                        isRevision
+                          ? {
+                              borderColor: "#f7b5b5",
+                              background: "#fffafa",
+                            }
+                          : undefined
+                      }
+                    >
+                      <div
+                        className={styles.assignmentIcon}
+                        style={
+                          isRevision
+                            ? { background: "#ffeaea", color: "#d94a4a" }
+                            : undefined
+                        }
+                      >
+                        <FileText size={21} />
+                      </div>
+
+                      <div className={styles.assignmentInfo}>
+                        <div className={styles.assignmentTitleRow}>
+                          <h3>{assignment.title}</h3>
+                          <StatusBadge value={assignment.status} />
+                          {isRevision && (
+                            <span
+                              style={{
+                                display: "inline-flex",
+                                alignItems: "center",
+                                gap: 4,
+                                padding: "3px 8px",
+                                borderRadius: 6,
+                                background: "#ffe5e5",
+                                color: "#c93535",
+                                fontSize: 11,
+                                fontWeight: 750,
+                              }}
+                            >
+                              <AlertCircle size={12} />
+                              Action Needed
+                            </span>
+                          )}
+                        </div>
+
+                        <p className={styles.description}>
+                          {assignment.personalInstruction ||
+                            assignment.description}
+                        </p>
+
+                        {isRevision && assignment.feedback && (
+                          <div
+                            style={{
+                              marginTop: 8,
+                              padding: "10px 12px",
+                              borderRadius: 9,
+                              border: "1px solid #ffd2d2",
+                              background: "#fff1f1",
+                              fontSize: 12.5,
+                              color: "#9f2323",
+                            }}
+                          >
+                            <strong>Curator Revision Comment:</strong>{" "}
+                            {assignment.feedback}
+                          </div>
+                        )}
+
+                        {!isRevision &&
+                          assignment.status === "Approved" &&
+                          assignment.feedback && (
+                            <div
+                              style={{
+                                marginTop: 8,
+                                padding: "8px 12px",
+                                borderRadius: 9,
+                                border: "1px solid #ccebd9",
+                                background: "#f2fbf6",
+                                fontSize: 12.5,
+                                color: "#177049",
+                              }}
+                            >
+                              <strong>Curator Feedback:</strong>{" "}
+                              {assignment.feedback}
+                            </div>
+                          )}
+
+                        <div className={styles.assignmentMeta}>
+                          <span>{assignment.category}</span>
+                          <span className={styles.metaDot}>•</span>
+                          <span>
+                            Curator: {curator ? curator.name : "WISE Team"}
+                          </span>
+                          <span className={styles.metaDot}>•</span>
+                          <span>{attemptsCount} submission attempts</span>
+                          {linkedGoal && (
+                            <>
+                              <span className={styles.metaDot}>•</span>
+                              <Link
+                                href="/student/profile?tab=goals"
+                                style={{
+                                  display: "inline-flex",
+                                  alignItems: "center",
+                                  gap: 4,
+                                  color: "#1769ea",
+                                  textDecoration: "none",
+                                  fontWeight: 600,
+                                }}
+                              >
+                                <Target size={12} />
+                                {linkedGoal.title}
+                              </Link>
+                            </>
+                          )}
+                        </div>
+                      </div>
+
+                      <div className={styles.assignmentRight}>
+                        <div className={styles.deadline}>
+                          <CalendarDays size={15} />
+                          <span>{formatDate(assignment.deadline)}</span>
+                        </div>
+
+                        <div style={{ display: "flex", gap: 8, marginTop: 8 }}>
+                          {assignment.status === "Assigned" && (
+                            <button
+                              type="button"
+                              className={adminStyles.smallButton}
+                              onClick={() => startAssignment(assignment.id)}
+                            >
+                              Start Task
+                            </button>
+                          )}
+
+                          <button
+                            type="button"
+                            className={adminStyles.primaryButton}
+                            style={{
+                              height: 36,
+                              padding: "0 14px",
+                              fontSize: 12.5,
+                              background: isRevision ? "#dc5252" : undefined,
+                            }}
+                            onClick={() => openSubmissionModal(assignment)}
+                          >
+                            {isRevision ? (
+                              <>
+                                <RefreshCw size={14} />
+                                Resubmit
+                              </>
+                            ) : attemptsCount > 0 ? (
+                              <>
+                                <History size={14} />
+                                View / Resubmit
+                              </>
+                            ) : (
+                              <>
+                                <UploadCloud size={14} />
+                                Submit Work
+                              </>
+                            )}
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })
               ) : (
                 <div className={styles.emptyState}>
                   <ClipboardList size={32} />
                   <h3>No assignments found</h3>
                   <p>Try changing your search or selected filter.</p>
                   <button
+                    type="button"
                     onClick={() => {
                       setSearch("");
                       setActiveFilter("All");
@@ -267,13 +457,290 @@ export default function AssignmentsPage() {
             <div>
               <strong>Need help with an assignment?</strong>
               <p>
-                Contact your assigned mentor if you have questions about
-                instructions, deadlines or submissions.
+                Check your{" "}
+                <Link href="/student/messages" style={{ color: "#1769ea" }}>
+                  Notifications
+                </Link>{" "}
+                for curator updates or review your{" "}
+                <Link href="/student" style={{ color: "#1769ea" }}>
+                  My Profile
+                </Link>{" "}
+                roadmap.
               </p>
             </div>
           </div>
         </div>
       </main>
+
+      {/* Submission & Resubmission Modal */}
+      {submitTarget && (
+        <Modal
+          title={
+            submitTarget.status === "Revision Required"
+              ? `Resubmit: ${submitTarget.title}`
+              : `Submit Work: ${submitTarget.title}`
+          }
+          subtitle={`Deadline: ${submitTarget.deadline} · Previous attempts: ${
+            (submitTarget.submissions || []).length
+          }`}
+          onClose={() => setSubmitTarget(null)}
+          maxWidth={640}
+        >
+          <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+            {submitTarget.status === "Revision Required" &&
+              submitTarget.feedback && (
+                <div
+                  style={{
+                    padding: 12,
+                    borderRadius: 10,
+                    border: "1px solid #ffd2d2",
+                    background: "#fff1f1",
+                    fontSize: 13,
+                    color: "#9f2323",
+                  }}
+                >
+                  <strong>Curator requested revision:</strong>{" "}
+                  {submitTarget.feedback}
+                </div>
+              )}
+
+            <form onSubmit={handleSubmitWork}>
+              <div className={adminStyles.formField}>
+                <label>Text Response</label>
+                <textarea
+                  value={submissionText}
+                  onChange={(e) => setSubmissionText(e.target.value)}
+                  placeholder="Write your response, reflection, or summary of changes..."
+                />
+              </div>
+
+              <div className={adminStyles.formField}>
+                <label>External Link (Google Docs, GitHub, Drive, etc.)</label>
+                <input
+                  type="url"
+                  value={externalLink}
+                  onChange={(e) => setExternalLink(e.target.value)}
+                  placeholder="https://docs.google.com/..."
+                />
+              </div>
+
+              <div className={adminStyles.formField}>
+                <label>Attachments (Multiple Files Supported)</label>
+                <div
+                  style={{
+                    padding: 14,
+                    borderRadius: 10,
+                    border: "1.5px dashed #bfd4f8",
+                    background: "#f8fbff",
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "space-between",
+                    gap: 10,
+                    flexWrap: "wrap",
+                  }}
+                >
+                  <label
+                    className={adminStyles.secondaryButton}
+                    style={{ cursor: "pointer" }}
+                  >
+                    <UploadCloud size={15} />
+                    Choose Files
+                    <input
+                      type="file"
+                      multiple
+                      onChange={handleFilePick}
+                      style={{ display: "none" }}
+                    />
+                  </label>
+                  <button
+                    type="button"
+                    className={adminStyles.smallButton}
+                    onClick={addDemoAttachment}
+                  >
+                    <Paperclip size={13} />
+                    + Attach Sample File
+                  </button>
+                </div>
+
+                {attachments.length > 0 && (
+                  <div
+                    style={{
+                      display: "flex",
+                      flexDirection: "column",
+                      gap: 6,
+                      marginTop: 10,
+                    }}
+                  >
+                    {attachments.map((att) => (
+                      <div
+                        key={att.id}
+                        style={{
+                          display: "flex",
+                          alignItems: "center",
+                          justifyContent: "space-between",
+                          padding: "7px 10px",
+                          borderRadius: 8,
+                          background: "#f5f8fd",
+                          border: "1px solid #e4ecf8",
+                          fontSize: 12.5,
+                        }}
+                      >
+                        <span>
+                          <Paperclip
+                            size={12}
+                            style={{ verticalAlign: "-2px", marginRight: 6 }}
+                          />
+                          <strong>{att.name}</strong> ({att.size})
+                        </span>
+                        <button
+                          type="button"
+                          className={adminStyles.iconActionBtn}
+                          onClick={() =>
+                            setAttachments((prev) =>
+                              prev.filter((x) => x.id !== att.id),
+                            )
+                          }
+                          aria-label={`Remove ${att.name}`}
+                        >
+                          <Trash2 size={13} />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              <div className={adminStyles.modalActions}>
+                <button
+                  type="button"
+                  className={adminStyles.secondaryButton}
+                  onClick={() => setSubmitTarget(null)}
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  className={adminStyles.primaryButton}
+                  style={
+                    submitTarget.status === "Revision Required"
+                      ? { background: "#dc5252" }
+                      : undefined
+                  }
+                >
+                  {submitTarget.status === "Revision Required" ||
+                  (submitTarget.submissions || []).length > 0
+                    ? "Resubmit Work"
+                    : "Submit Assignment"}
+                </button>
+              </div>
+            </form>
+
+            {/* Submission History (Never overwritten!) */}
+            {(submitTarget.submissions || []).length > 0 && (
+              <div
+                style={{
+                  paddingTop: 14,
+                  borderTop: "1px solid #e8edf5",
+                }}
+              >
+                <strong
+                  style={{
+                    display: "block",
+                    fontSize: 13,
+                    color: "#172b4d",
+                    marginBottom: 8,
+                  }}
+                >
+                  Submission History ({submitTarget.submissions.length} saved
+                  versions)
+                </strong>
+                <div
+                  style={{
+                    display: "flex",
+                    flexDirection: "column",
+                    gap: 8,
+                    maxHeight: 200,
+                    overflowY: "auto",
+                  }}
+                >
+                  {submitTarget.submissions.map((sub) => (
+                    <div
+                      key={sub.id}
+                      style={{
+                        padding: 11,
+                        borderRadius: 9,
+                        border: "1px solid #e8edf5",
+                        background: "#f9fbff",
+                        fontSize: 12.5,
+                      }}
+                    >
+                      <div
+                        style={{
+                          display: "flex",
+                          justifyContent: "space-between",
+                          color: "#64748b",
+                          marginBottom: 4,
+                        }}
+                      >
+                        <strong>Attempt #{sub.attemptNumber}</strong>
+                        <span>{sub.submittedAt}</span>
+                      </div>
+                      {sub.text && (
+                        <p style={{ margin: "0 0 6px", color: "#27364b" }}>
+                          {sub.text}
+                        </p>
+                      )}
+                      {sub.externalLink && (
+                        <a
+                          href={sub.externalLink}
+                          target="_blank"
+                          rel="noreferrer"
+                          style={{
+                            display: "inline-flex",
+                            alignItems: "center",
+                            gap: 4,
+                            color: "#1769ea",
+                            marginBottom: 4,
+                          }}
+                        >
+                          <ExternalLink size={12} />
+                          {sub.externalLink}
+                        </a>
+                      )}
+                      {(sub.attachments || []).length > 0 && (
+                        <div
+                          style={{
+                            display: "flex",
+                            flexWrap: "wrap",
+                            gap: 6,
+                            marginTop: 4,
+                          }}
+                        >
+                          {sub.attachments.map((att) => (
+                            <span
+                              key={att.id}
+                              className={`${adminStyles.badge} ${adminStyles.badgeBlue}`}
+                            >
+                              {att.name}
+                            </span>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+        </Modal>
+      )}
+
+      {toast && (
+        <div className={adminStyles.toast} role="status" aria-live="polite">
+          <CheckCircle2 size={17} color="#4ade80" />
+          <span>{toast.message}</span>
+        </div>
+      )}
     </div>
   );
 }
@@ -285,40 +752,6 @@ function StatCard({ icon, label, value, color }) {
       <div>
         <span>{label}</span>
         <strong>{value}</strong>
-      </div>
-    </div>
-  );
-}
-
-function AssignmentCard({ assignment }) {
-  return (
-    <div className={styles.assignmentCard}>
-      <div className={styles.assignmentIcon}>
-        <FileText size={21} />
-      </div>
-
-      <div className={styles.assignmentInfo}>
-        <div className={styles.assignmentTitleRow}>
-          <h3>{assignment.title}</h3>
-          <StatusBadge status={assignment.status} />
-        </div>
-
-        <p className={styles.description}>{assignment.description}</p>
-
-        <div className={styles.assignmentMeta}>
-          <span>{assignment.category}</span>
-          <span className={styles.metaDot}>•</span>
-          <span>{assignment.course}</span>
-          <span className={styles.metaDot}>•</span>
-          <span>Mentor: {assignment.mentor}</span>
-        </div>
-      </div>
-
-      <div className={styles.assignmentRight}>
-        <div className={styles.deadline}>
-          <CalendarDays size={15} />
-          <span>{formatDate(assignment.deadline)}</span>
-        </div>
       </div>
     </div>
   );

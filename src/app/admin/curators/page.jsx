@@ -16,6 +16,7 @@ import {
   Phone,
   Globe2,
   Star,
+  Trash2,
 } from "lucide-react";
 
 import styles from "../Admin.module.css";
@@ -40,6 +41,7 @@ export default function AdminCuratorsPage() {
     assignments,
     addCurator,
     updateCurator,
+    deleteCurator,
     assignStudentsToCurator,
   } = useAdmin();
 
@@ -50,6 +52,7 @@ export default function AdminCuratorsPage() {
   const [viewTarget, setViewTarget] = useState(null);
   const [assignTarget, setAssignTarget] = useState(null);
   const [confirmDeactivate, setConfirmDeactivate] = useState(null);
+  const [confirmDelete, setConfirmDelete] = useState(null);
   const [selectedStudentIds, setSelectedStudentIds] = useState([]);
   const [form, setForm] = useState(emptyCuratorForm);
 
@@ -339,6 +342,15 @@ export default function AdminCuratorsPage() {
                             onClick={() => setConfirmDeactivate(curator)}
                           >
                             <Power size={14} />
+                          </button>
+                          <button
+                            type="button"
+                            className={`${styles.iconActionBtn} ${styles.iconActionDanger}`}
+                            title="Delete curator account"
+                            aria-label={`Delete ${curator.name}`}
+                            onClick={() => setConfirmDelete(curator)}
+                          >
+                            <Trash2 size={14} />
                           </button>
                         </div>
                       </td>
@@ -640,6 +652,19 @@ export default function AdminCuratorsPage() {
                 confirmDeactivate.status === "Active" ? "Inactive" : "Active",
             });
             setConfirmDeactivate(null);
+          }}
+        />
+      )}
+      {confirmDelete && (
+        <ConfirmDialog
+          title="Delete Curator Account?"
+          message={`Permanently delete ${confirmDelete.name}? Their assigned students will become unassigned until reassigned by Admin.`}
+          confirmLabel="Delete Curator"
+          danger
+          onCancel={() => setConfirmDelete(null)}
+          onConfirm={() => {
+            deleteCurator(confirmDelete.id);
+            setConfirmDelete(null);
           }}
         />
       )}

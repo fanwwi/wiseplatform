@@ -3,7 +3,7 @@
 import Link from "next/link";
 import Image from "next/image";
 import { usePathname, useRouter } from "next/navigation";
-import { Suspense, useState } from "react";
+import { Suspense, useEffect, useState } from "react";
 import {
   LayoutDashboard,
   Users,
@@ -25,6 +25,7 @@ import {
 
 import styles from "../Admin.module.css";
 import { getInitials, useAdmin } from "../context/AdminContext";
+import { getHomeDashboardForRole, ROLES } from "../context/permissions";
 
 const routeTitles = {
   "/admin/dashboard": "Dashboard",
@@ -50,9 +51,30 @@ export default function AdminShell({ children }) {
 function AdminShellContent({ children }) {
   const pathname = usePathname();
   const router = useRouter();
-  const { metrics, settings, toast, showToast } = useAdmin();
+  const {
+    metrics,
+    settings,
+    toast,
+    showToast,
+    authSession,
+    authReady,
+    ensureWorkspaceSession,
+    logout,
+  } = useAdmin();
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [showLogoutModal, setShowLogoutModal] = useState(false);
+
+  useEffect(() => {
+    if (!authReady) return;
+    const session = authSession || ensureWorkspaceSession(ROLES.ADMIN);
+    if (session && session.role !== ROLES.ADMIN) {
+      router.replace(getHomeDashboardForRole(session.role));
+    }
+  }, [authReady, authSession, ensureWorkspaceSession, router]);
+
+  if (!authReady || (authSession && authSession.role !== ROLES.ADMIN)) {
+    return null;
+  }
 
   const navGroups = [
     {
@@ -141,6 +163,7 @@ function AdminShellContent({ children }) {
 
   function handleConfirmLogout() {
     setShowLogoutModal(false);
+    logout();
     showToast("Signed out of Admin workspace");
     router.push("/login");
   }

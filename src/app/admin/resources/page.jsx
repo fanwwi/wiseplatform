@@ -8,20 +8,15 @@ import {
   Pencil,
   Trash2,
   ExternalLink,
+  Archive,
+  FolderPlus,
 } from "lucide-react";
 
 import styles from "../Admin.module.css";
 import { useAdmin } from "../context/AdminContext";
 import { ConfirmDialog, Modal, StatusBadge } from "../components/AdminUI";
 
-const resourceTypes = [
-  "Article",
-  "Video",
-  "PDF",
-  "Guide",
-  "Scholarship",
-  "External Link",
-];
+const resourceTypes = ["PDF", "Video", "Article", "Link", "Guide"];
 
 const emptyResource = {
   title: "",
@@ -41,31 +36,48 @@ export default function AdminResourcesPage() {
     settings,
     addResource,
     updateResource,
+    archiveResource,
     deleteResource,
+    addResourceCategory,
   } = useAdmin();
 
   const [typeFilter, setTypeFilter] = useState("All");
+  const [categoryFilter, setCategoryFilter] = useState("All");
   const [visibilityFilter, setVisibilityFilter] = useState("All");
+  const [showArchived, setShowArchived] = useState(false);
   const [search, setSearch] = useState("");
   const [showCreateModal, setShowCreateModal] = useState(false);
+  const [showCategoryModal, setShowCategoryModal] = useState(false);
+  const [newCategoryName, setNewCategoryName] = useState("");
   const [editTarget, setEditTarget] = useState(null);
   const [deleteConfirm, setDeleteConfirm] = useState(null);
   const [form, setForm] = useState(emptyResource);
 
   const filteredResources = useMemo(() => {
     const q = search.trim().toLowerCase();
-    return resources.filter((res) => {
-      const matchesType = typeFilter === "All" || res.type === typeFilter;
-      const matchesVis =
-        visibilityFilter === "All" || res.visibility === visibilityFilter;
-      const matchesSearch =
-        !q ||
-        res.title.toLowerCase().includes(q) ||
-        res.category.toLowerCase().includes(q) ||
-        res.audienceTarget.toLowerCase().includes(q);
-      return matchesType && matchesVis && matchesSearch;
-    });
-  }, [resources, typeFilter, visibilityFilter, search]);
+    return resources
+      .filter((r) => Boolean(r.archived) === showArchived)
+      .filter((res) => {
+        const matchesType = typeFilter === "All" || res.type === typeFilter;
+        const matchesCat =
+          categoryFilter === "All" || res.category === categoryFilter;
+        const matchesVis =
+          visibilityFilter === "All" || res.visibility === visibilityFilter;
+        const matchesSearch =
+          !q ||
+          res.title.toLowerCase().includes(q) ||
+          res.category.toLowerCase().includes(q) ||
+          res.audienceTarget.toLowerCase().includes(q);
+        return matchesType && matchesCat && matchesVis && matchesSearch;
+      });
+  }, [
+    resources,
+    showArchived,
+    typeFilter,
+    categoryFilter,
+    visibilityFilter,
+    search,
+  ]);
 
   function openCreate() {
     setForm({
@@ -109,15 +121,33 @@ export default function AdminResourcesPage() {
           </div>
           <h1>Resources</h1>
           <p>
-            Manage articles, videos, PDFs, scholarships, and audience targeting
-            for WISE learners.
+            Create, edit, categorize, archive, and target PDFs, videos,
+            articles, links, and guides to individuals, groups, or all students.
           </p>
         </div>
 
-        <button type="button" className={styles.primaryButton} onClick={openCreate}>
-          <Plus size={16} />
-          Add resource
-        </button>
+        <div className={styles.headerActions}>
+          <button
+            type="button"
+            className={styles.secondaryButton}
+            onClick={() => setShowCategoryModal(true)}
+          >
+            <FolderPlus size={15} />
+            New Category
+          </button>
+          <button
+            type="button"
+            className={styles.secondaryButton}
+            onClick={() => setShowArchived((p) => !p)}
+          >
+            <Archive size={15} />
+            {showArchived ? "Active Resources" : "Archived"}
+          </button>
+          <button type="button" className={styles.primaryButton} onClick={openCreate}>
+            <Plus size={16} />
+            Add resource
+          </button>
+        </div>
       </section>
 
       <section className={styles.panelFlush}>
@@ -138,6 +168,20 @@ export default function AdminResourcesPage() {
           </div>
 
           <div className={styles.controlsRight}>
+            <select
+              aria-label="Filter category"
+              className={styles.selectInput}
+              value={categoryFilter}
+              onChange={(e) => setCategoryFilter(e.target.value)}
+            >
+              <option value="All">All categories</option>
+              {settings.resourceCategories.map((cat) => (
+                <option key={cat} value={cat}>
+                  {cat}
+                </option>
+              ))}
+            </select>
+
             <select
               aria-label="Filter visibility"
               className={styles.selectInput}
@@ -197,7 +241,7 @@ export default function AdminResourcesPage() {
                     </td>
                     <td>
                       <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-                        <StatusBadge value={res.visibility} />
+                        <StatusBadge value={res.archived ? "Archived" : res.visibility} />
                         <span className={`${styles.badge} ${styles.badgeMuted}`}>
                           {res.audienceType}: {res.audienceTarget}
                         </span>
@@ -222,6 +266,14 @@ export default function AdminResourcesPage() {
                           onClick={() => openEdit(res)}
                         >
                           <Pencil size={14} />
+                        </button>
+                        <button
+                          type="button"
+                          className={styles.iconActionBtn}
+                          title={res.archived ? "Restore resource" : "Archive resource"}
+                          onClick={() => archiveResource(res.id, !res.archived)}
+                        >
+                          <Archive size={14} />
                         </button>
                         <button
                           type="button"
@@ -327,7 +379,7 @@ export default function AdminResourcesPage() {
                   value={form.audienceType}
                   onChange={(e) => handleAudienceTypeChange(e.target.value)}
                 >
-                  <option value="All Students">All Students</option>
+                  <option value="All Students">All Students (Public)</option>
                   <option value="Group">Group</option>
                   <option value="Individual Student">Individual Student</option>
                 </select>
@@ -398,6 +450,46 @@ export default function AdminResourcesPage() {
               </button>
               <button type="submit" className={styles.primaryButton}>
                 {editTarget ? "Save changes" : "Publish resource"}
+              </button>
+            </div>
+          </form>
+        </Modal>
+      )}
+
+      {showCategoryModal && (
+        <Modal
+          title="Add Resource Category"
+          onClose={() => setShowCategoryModal(false)}
+          maxWidth={400}
+        >
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (!newCategoryName.trim()) return;
+              addResourceCategory(newCategoryName);
+              setNewCategoryName("");
+              setShowCategoryModal(false);
+            }}
+          >
+            <div className={styles.formField}>
+              <label>Category Name *</label>
+              <input
+                required
+                value={newCategoryName}
+                onChange={(e) => setNewCategoryName(e.target.value)}
+                placeholder="e.g. Visa & Immigration"
+              />
+            </div>
+            <div className={styles.modalActions}>
+              <button
+                type="button"
+                className={styles.secondaryButton}
+                onClick={() => setShowCategoryModal(false)}
+              >
+                Cancel
+              </button>
+              <button type="submit" className={styles.primaryButton}>
+                Add Category
               </button>
             </div>
           </form>

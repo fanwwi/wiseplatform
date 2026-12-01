@@ -2,7 +2,10 @@
 
 import { useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import styles from "./Login.module.css";
+import { useAdmin } from "../admin/context/AdminContext";
+import { getHomeDashboardForRole, ROLES } from "../admin/context/permissions";
 
 function ArrowIcon() {
   return (
@@ -119,6 +122,8 @@ function CheckIcon() {
 }
 
 export default function LoginPage() {
+  const router = useRouter();
+  const { loginWithEmail, loginWithRole } = useAdmin();
   const [showPassword, setShowPassword] = useState(false);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -132,8 +137,19 @@ export default function LoginPage() {
       return;
     }
 
-    // Backend authentication will be connected here.
-    setError("Authentication is not connected yet.");
+    const result = loginWithEmail(email);
+    if (!result.ok) {
+      setError(result.error);
+      return;
+    }
+    router.push(getHomeDashboardForRole(result.session.role));
+  }
+
+  function handleDemoSignIn(role, id = "") {
+    const session = loginWithRole(role, id);
+    if (session) {
+      router.push(getHomeDashboardForRole(session.role));
+    }
   }
 
   return (
@@ -226,10 +242,85 @@ export default function LoginPage() {
               <LockIcon />
             </div>
 
-            <p>
-              Your account is provided by your WISE administrator. Contact your
-              curator if you need assistance accessing your account.
-            </p>
+            <div>
+              <p>
+                Your account is provided by your WISE administrator. Contact your
+                curator if you need assistance accessing your account.
+              </p>
+              <div
+                style={{
+                  display: "flex",
+                  flexWrap: "wrap",
+                  gap: 6,
+                  marginTop: 10,
+                }}
+              >
+                <button
+                  type="button"
+                  onClick={() => handleDemoSignIn(ROLES.ADMIN)}
+                  style={{
+                    padding: "5px 9px",
+                    borderRadius: 6,
+                    border: "1px solid #d7e3f7",
+                    background: "#ffffff",
+                    color: "#172b4d",
+                    fontSize: 11.5,
+                    fontWeight: 600,
+                    cursor: "pointer",
+                  }}
+                >
+                  Admin (admin@wise.edu)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleDemoSignIn(ROLES.CURATOR, "cur-1")}
+                  style={{
+                    padding: "5px 9px",
+                    borderRadius: 6,
+                    border: "1px solid #d7e3f7",
+                    background: "#ffffff",
+                    color: "#1769ea",
+                    fontSize: 11.5,
+                    fontWeight: 600,
+                    cursor: "pointer",
+                  }}
+                >
+                  Curator: Sarah Johnson
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleDemoSignIn(ROLES.CURATOR, "cur-2")}
+                  style={{
+                    padding: "5px 9px",
+                    borderRadius: 6,
+                    border: "1px solid #d7e3f7",
+                    background: "#ffffff",
+                    color: "#1769ea",
+                    fontSize: 11.5,
+                    fontWeight: 600,
+                    cursor: "pointer",
+                  }}
+                >
+                  Curator: Michael Brown
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleDemoSignIn(ROLES.STUDENT, "stu-1")}
+                  style={{
+                    padding: "5px 9px",
+                    borderRadius: 6,
+                    border: "1px solid #d7e3f7",
+                    background: "#ffffff",
+                    color: "#199565",
+                    fontSize: 11.5,
+                    fontWeight: 600,
+                    cursor: "pointer",
+                  }}
+                >
+                  Student: Alex Morgan
+                </button>
+              </div>
+            </div>
           </div>
         </div>
 

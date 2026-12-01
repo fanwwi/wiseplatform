@@ -1,6 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import Link from "next/link";
 import {
   MessageSquare,
   Bell,
@@ -14,171 +15,101 @@ import {
   ClipboardList,
   CalendarDays,
   CheckCheck,
+  ArrowUpRight,
 } from "lucide-react";
 
 import Sidebar from "../dashboard/components/Sidebar";
 import Header from "../dashboard/components/Header";
 import styles from "./Messages.module.css";
-
-const initialMessages = [
-  {
-    id: 1,
-    title: "Please revise your personal statement",
-    message:
-      "Your personal statement needs a little more work. Please focus on making your motivation clearer and add specific examples that demonstrate your interest in your chosen major. Avoid repeating information already included in your activities section.",
-    type: "feedback",
-    curator: "Your Curator",
-    date: "Nov 16, 2026",
-    time: "14:30",
-    read: false,
-  },
-  {
-    id: 2,
-    title: "Application deadline reminder",
-    message:
-      "Please remember that your upcoming application deadline is approaching. Make sure all required documents are prepared, your essays are reviewed, and your application information is accurate before submission.",
-    type: "reminder",
-    curator: "Your Curator",
-    date: "Nov 15, 2026",
-    time: "10:15",
-    read: false,
-  },
-  {
-    id: 3,
-    title: "Update your university list",
-    message:
-      "Please review your university list and make sure that every institution matches your academic interests, financial aid requirements, and application strategy. Let me know if any university should be added or removed during our next meeting.",
-    type: "notice",
-    curator: "Your Curator",
-    date: "Nov 13, 2026",
-    time: "16:45",
-    read: true,
-  },
-  {
-    id: 4,
-    title: "Great progress on your application!",
-    message:
-      "Your application profile is coming together nicely. Your extracurricular activities are well structured. Keep working on your essays and make sure your achievements are presented with clear results and impact.",
-    type: "feedback",
-    curator: "Your Curator",
-    date: "Nov 11, 2026",
-    time: "12:00",
-    read: true,
-  },
-  {
-    id: 5,
-    title: "Documents required",
-    message:
-      "Please make sure your latest academic transcript and English language test results are uploaded to your profile. Check that all documents are readable and that your personal information is consistent across them.",
-    type: "important",
-    curator: "Your Curator",
-    date: "Nov 9, 2026",
-    time: "09:20",
-    read: true,
-  },
-  {
-    id: 6,
-    title: "Upcoming mentoring session",
-    message:
-      "Your next mentoring session is coming up. Please prepare your questions about university selection, application deadlines, and your current essay drafts so we can use the session effectively.",
-    type: "reminder",
-    curator: "Your Curator",
-    date: "Nov 7, 2026",
-    time: "11:40",
-    read: true,
-  },
-];
-
-const filters = [
-  { id: "all", label: "All messages" },
-  { id: "unread", label: "Unread" },
-  { id: "read", label: "Read" },
-];
+import { useAdmin } from "../../admin/context/AdminContext";
+import { notificationEventTypes } from "../../admin/data/mockAdminData";
 
 const typeConfig = {
-  feedback: {
-    label: "Feedback",
-    icon: ClipboardList,
-    className: "feedback",
-  },
-  reminder: {
-    label: "Reminder",
-    icon: CalendarDays,
-    className: "reminder",
-  },
-  notice: {
-    label: "Notice",
-    icon: Info,
-    className: "notice",
-  },
-  important: {
-    label: "Important",
-    icon: AlertCircle,
-    className: "important",
-  },
+  "New Feedback": { label: "New Feedback", icon: ClipboardList, className: "feedback" },
+  "Submission Approved": { label: "Submission Approved", icon: CheckCircle2, className: "notice" },
+  "Revision Required": { label: "Revision Required", icon: AlertCircle, className: "important" },
+  "New Assignment": { label: "New Assignment", icon: ClipboardList, className: "feedback" },
+  "New Goal": { label: "New Goal", icon: Info, className: "notice" },
+  "Deadline Changed": { label: "Deadline Changed", icon: CalendarDays, className: "reminder" },
+  "Deadline Reminder": { label: "Deadline Reminder", icon: CalendarDays, className: "reminder" },
+  Overdue: { label: "Overdue", icon: AlertCircle, className: "important" },
+  "New Plan Version": { label: "New Plan Version", icon: Info, className: "notice" },
 };
 
 export default function MessagesPage() {
-  const [messages, setMessages] = useState(initialMessages);
+  const {
+    notifications,
+    students,
+    markNotificationRead,
+    markAllNotificationsRead,
+  } = useAdmin();
+
+  const student = students.find((s) => s.id === "stu-1") || students[0];
+  const [sidebarOpen, setSidebarOpen] = useState(false);
   const [activeFilter, setActiveFilter] = useState("all");
+  const [eventFilter, setEventFilter] = useState("All");
   const [searchQuery, setSearchQuery] = useState("");
 
-  const unreadCount = messages.filter((message) => !message.read).length;
-  const readCount = messages.filter((message) => message.read).length;
+  const studentNotifications = useMemo(() => {
+    return notifications.filter((n) => {
+      if (n.targetRole === "Curator" || n.targetRole === "Admin") return false;
+      if (n.targetRole === "All" || n.recipientType === "All Students") return true;
+      if (n.recipientType === "Group") return n.recipientLabel === student?.group;
+      return n.studentId === student?.id || n.recipientLabel === student?.name;
+    });
+  }, [notifications, student]);
+
+  const unreadCount = studentNotifications.filter((n) => !n.read).length;
+  const readCount = studentNotifications.filter((n) => n.read).length;
 
   const filteredMessages = useMemo(() => {
     const query = searchQuery.trim().toLowerCase();
-
-    return messages.filter((message) => {
+    return studentNotifications.filter((message) => {
       const matchesFilter =
         activeFilter === "all" ||
         (activeFilter === "unread" && !message.read) ||
         (activeFilter === "read" && message.read);
 
+      const matchesEvent =
+        eventFilter === "All" || message.type === eventFilter;
+
       const matchesSearch =
         !query ||
         message.title.toLowerCase().includes(query) ||
         message.message.toLowerCase().includes(query) ||
-        message.curator.toLowerCase().includes(query);
+        message.type.toLowerCase().includes(query);
 
-      return matchesFilter && matchesSearch;
+      return matchesFilter && matchesEvent && matchesSearch;
     });
-  }, [messages, activeFilter, searchQuery]);
-
-  function markAsRead(id) {
-    setMessages((prev) =>
-      prev.map((message) =>
-        message.id === id ? { ...message, read: true } : message,
-      ),
-    );
-  }
-
-  function markAllAsRead() {
-    setMessages((prev) => prev.map((message) => ({ ...message, read: true })));
-  }
+  }, [studentNotifications, activeFilter, eventFilter, searchQuery]);
 
   return (
     <div className={styles.dashboardLayout}>
-      <Sidebar />
+      <Sidebar isOpen={sidebarOpen} onClose={() => setSidebarOpen(false)} />
 
       <main className={styles.mainArea}>
+        <Header onMenuClick={() => setSidebarOpen(true)} />
+
         <div className={styles.page}>
           <div className={styles.breadcrumb}>
-            <span>Dashboard</span>
+            <Link href="/student/dashboard" style={{ color: "inherit", textDecoration: "none" }}>
+              Dashboard
+            </Link>
             <span className={styles.breadcrumbDivider}>/</span>
-            <span className={styles.currentBreadcrumb}>Messages and Notifications</span>
+            <span className={styles.currentBreadcrumb}>Notifications</span>
           </div>
 
           <section className={styles.pageHeading}>
             <div>
               <div className={styles.titleRow}>
-                <h1>Messages and Notifications</h1>
+                <h1>Notifications &amp; Updates</h1>
                 {unreadCount > 0 && (
                   <span className={styles.unreadBadge}>{unreadCount}</span>
                 )}
               </div>
               <p>
-                Important updates, feedback and reminders from your curator.
+                One-way updates about new assignments, goals, deadlines, and
+                curator feedback.
               </p>
             </div>
 
@@ -186,7 +117,11 @@ export default function MessagesPage() {
               <button
                 type="button"
                 className={styles.markAllButton}
-                onClick={markAllAsRead}
+                onClick={() =>
+                  markAllNotificationsRead((n) =>
+                    studentNotifications.some((sn) => sn.id === n.id),
+                  )
+                }
               >
                 <CheckCheck size={17} />
                 Mark all as read
@@ -200,8 +135,8 @@ export default function MessagesPage() {
                 <MessageSquare size={21} />
               </div>
               <div>
-                <span>Total messages</span>
-                <strong>{messages.length}</strong>
+                <span>Total notifications</span>
+                <strong>{studentNotifications.length}</strong>
               </div>
             </div>
 
@@ -229,11 +164,11 @@ export default function MessagesPage() {
           <section className={styles.messagesSection}>
             <div className={styles.sectionHeader}>
               <div>
-                <h2>Your messages and notifications</h2>
-                <p>Messages and updates shared by your curator.</p>
+                <h2>Your notifications</h2>
+                <p>Click any notification action to open the related task, goal, or deadline.</p>
               </div>
               <span className={styles.resultCount}>
-                {filteredMessages.length} messages
+                {filteredMessages.length} notifications
               </span>
             </div>
 
@@ -242,15 +177,41 @@ export default function MessagesPage() {
                 <Search size={18} />
                 <input
                   type="search"
-                  placeholder="Search messages..."
+                  placeholder="Search notifications..."
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
                 />
               </div>
+
+              <select
+                aria-label="Filter by event type"
+                value={eventFilter}
+                onChange={(e) => setEventFilter(e.target.value)}
+                style={{
+                  height: 40,
+                  padding: "0 12px",
+                  borderRadius: 10,
+                  border: "1px solid #e2e8f0",
+                  fontSize: 13,
+                  background: "#fff",
+                  color: "#27364b",
+                }}
+              >
+                <option value="All">All Event Types</option>
+                {notificationEventTypes.map((ev) => (
+                  <option key={ev} value={ev}>
+                    {ev}
+                  </option>
+                ))}
+              </select>
             </div>
 
             <div className={styles.filterList}>
-              {filters.map((filter) => (
+              {[
+                { id: "all", label: "All notifications" },
+                { id: "unread", label: "Unread" },
+                { id: "read", label: "Read" },
+              ].map((filter) => (
                 <button
                   key={filter.id}
                   type="button"
@@ -270,8 +231,22 @@ export default function MessagesPage() {
             <div className={styles.messageList}>
               {filteredMessages.length > 0 ? (
                 filteredMessages.map((message) => {
-                  const config = typeConfig[message.type];
+                  const config = typeConfig[message.type] || {
+                    label: message.type,
+                    icon: Info,
+                    className: "notice",
+                  };
                   const TypeIcon = config.icon;
+                  const targetUrl =
+                    message.targetHref ||
+                    (message.relatedType === "assignment"
+                      ? "/student/assignments"
+                      : message.relatedType === "goal" ||
+                          message.relatedType === "plan"
+                        ? "/student/profile?tab=goals"
+                        : message.relatedType === "deadline"
+                          ? "/student/profile?tab=deadlines"
+                          : "/student");
 
                   return (
                     <article
@@ -300,7 +275,7 @@ export default function MessagesPage() {
                             </span>
 
                             {!message.read && (
-                              <span className={styles.newBadge}>New</span>
+                              <span className={styles.newBadge}>Unread</span>
                             )}
                           </div>
 
@@ -309,32 +284,45 @@ export default function MessagesPage() {
 
                           <div className={styles.messageFooter}>
                             <span className={styles.curator}>
-                              <span className={styles.curatorAvatar}>C</span>
-                              {message.curator}
+                              <span className={styles.curatorAvatar}>W</span>
+                              WISE Platform
                             </span>
 
                             <span className={styles.messageDate}>
                               <Clock3 size={14} />
-                              {message.date} · {message.time}
+                              {message.sentAt}
                             </span>
                           </div>
                         </div>
                       </div>
 
-                      <div className={styles.messageActions}>
+                      <div
+                        className={styles.messageActions}
+                        style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}
+                      >
+                        <Link
+                          href={targetUrl}
+                          className={styles.seenButton}
+                          style={{ textDecoration: "none" }}
+                          onClick={() => markNotificationRead(message.id, true)}
+                        >
+                          Open
+                          <ArrowUpRight size={14} />
+                        </Link>
+
                         {message.read ? (
                           <span className={styles.readStatus}>
                             <CheckCircle2 size={16} />
-                            Seen
+                            Read
                           </span>
                         ) : (
                           <button
                             type="button"
                             className={styles.seenButton}
-                            onClick={() => markAsRead(message.id)}
+                            onClick={() => markNotificationRead(message.id, true)}
                           >
                             <Check size={16} />
-                            Mark as seen
+                            Mark as read
                           </button>
                         )}
                       </div>
@@ -346,9 +334,9 @@ export default function MessagesPage() {
                   <div className={styles.emptyIcon}>
                     <Inbox size={28} />
                   </div>
-                  <h3>No messages found</h3>
+                  <h3>No notifications found</h3>
                   <p>
-                    There are no messages matching your search or selected
+                    There are no notifications matching your search or selected
                     filter.
                   </p>
                   <button
@@ -356,6 +344,7 @@ export default function MessagesPage() {
                     onClick={() => {
                       setSearchQuery("");
                       setActiveFilter("all");
+                      setEventFilter("All");
                     }}
                   >
                     Clear filters
@@ -370,12 +359,11 @@ export default function MessagesPage() {
               <Info size={21} />
             </div>
             <div>
-              <h3>Messages from your curator</h3>
+              <h3>Read-only notifications</h3>
               <p>
-                This section is for important updates and feedback from your
-                curator. You can mark messages as seen once you have reviewed
-                them. For questions, contact your curator through your
-                designated communication channel.
+                Notifications provide real-time updates from your curator and
+                administrators. Students can read and mark notifications as read,
+                without replying directly here.
               </p>
             </div>
           </section>

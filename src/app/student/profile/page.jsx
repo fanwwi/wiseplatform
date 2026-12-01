@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   UserRound,
@@ -17,10 +18,7 @@ import {
   Calendar,
   Pencil,
   ArrowUpRight,
-  CheckCircle2,
-  Clock3,
   AlertCircle,
-  ChevronRight,
   Globe,
   ExternalLink,
   ShieldCheck,
@@ -29,6 +27,7 @@ import {
 import Sidebar from "../dashboard/components/Sidebar";
 import Header from "../dashboard/components/Header";
 import styles from "./Profile.module.css";
+import { useAdmin } from "../../admin/context/AdminContext";
 
 const tabs = [
   { id: "overview", label: "Overview", icon: UserRound },
@@ -40,519 +39,42 @@ const tabs = [
   { id: "feedback", label: "Issues & Feedback", icon: MessageSquareWarning },
 ];
 
-const student = {
-  name: "Alex Morgan",
-  email: "alex.morgan@email.com",
-  country: "Kyrgyzstan",
-  admissionCountry: "United States",
-  major: "Computer Science",
-  grade: "Grade 11",
-  graduationYear: "2027",
-  admissionCycle: "Fall 2027",
-  status: "Active student",
-  startDate: "September 2026",
-  initials: "AM",
-};
-
-const goals = [
-  {
-    title: "Define academic direction",
-    description: "Choose intended major and academic interests",
-    status: "Completed",
-    progress: 100,
-  },
-  {
-    title: "Build achievements profile",
-    description: "Organize extracurricular activities and awards",
-    status: "Completed",
-    progress: 100,
-  },
-  {
-    title: "Develop personal project",
-    description: "Build and document a meaningful project",
-    status: "In progress",
-    progress: 65,
-  },
-  {
-    title: "Reach target test scores",
-    description: "Prepare for standardized tests",
-    status: "In progress",
-    progress: 40,
-  },
-  {
-    title: "Prepare university applications",
-    description: "Research and shortlist universities",
-    status: "Not started",
-    progress: 0,
-  },
-];
-
-const activities = [
-  {
-    title: "Personal Statement submitted",
-    description: "Your document was sent to your curator for review.",
-    date: "November 14, 2026",
-    type: "document",
-  },
-  {
-    title: "Academic direction confirmed",
-    description: "Your intended major was confirmed by your curator.",
-    date: "November 10, 2026",
-    type: "goal",
-  },
-  {
-    title: "Profile created",
-    description: "Your WISE student account was created.",
-    date: "September 12, 2026",
-    type: "account",
-  },
-];
-
 function StatusBadge({ status }) {
   const className =
-    status === "Completed" || status === "Approved"
+    status === "Completed" || status === "Approved" || status === "Verified"
       ? styles.statusSuccess
-      : status === "In progress" || status === "In review"
+      : status === "In progress" ||
+          status === "In Progress" ||
+          status === "In review" ||
+          status === "Under Review" ||
+          status === "Ready for Review" ||
+          status === "Submitted"
         ? styles.statusProgress
-        : status === "Not started" || status === "Not submitted"
+        : status === "Not started" ||
+            status === "Not Started" ||
+            status === "Not submitted"
           ? styles.statusMuted
           : styles.statusDefault;
 
   return <span className={`${styles.statusBadge} ${className}`}>{status}</span>;
 }
 
-function ProfileHero() {
-  return (
-    <section className={styles.profileHero}>
-      <div className={styles.profileIdentity}>
-        <div className={styles.profileAvatar}>{student.initials}</div>
-
-        <div className={styles.profileMainInfo}>
-          <div className={styles.nameLine}>
-            <h1>{student.name}</h1>
-            <span className={styles.verifiedBadge}>
-              <ShieldCheck size={14} />
-              WISE Student
-            </span>
-          </div>
-
-          <p className={styles.profileEmail}>
-            <Mail size={15} />
-            {student.email}
-          </p>
-
-          <div className={styles.profileMeta}>
-            <span>
-              <MapPin size={14} /> {student.country}
-            </span>
-            <span>
-              <GraduationCap size={14} /> {student.grade}
-            </span>
-            <span>
-              <Calendar size={14} /> {student.admissionCycle}
-            </span>
-          </div>
-        </div>
-      </div>
-
-      <div className={styles.profileHeroRight}>
-        <StatusBadge status={student.status} />
-        <button className={styles.editButton} type="button">
-          <Pencil size={15} />
-          Edit profile
-        </button>
-      </div>
-    </section>
-  );
-}
-
-function OverviewTab() {
-  return (
-    <div className={styles.tabContent}>
-      <div className={styles.sectionHeading}>
-        <div>
-          <h2>Personal information</h2>
-          <p>Your basic account and academic information</p>
-        </div>
-        <button className={styles.textButton} type="button">
-          <Pencil size={14} />
-          Edit
-        </button>
-      </div>
-
-      <div className={styles.infoGrid}>
-        <InfoItem label="Full name" value={student.name} />
-        <InfoItem label="Email address" value={student.email} />
-        <InfoItem label="Country of residence" value={student.country} />
-        <InfoItem
-          label="Target admission country"
-          value={student.admissionCountry}
-        />
-        <InfoItem label="Current education" value={student.grade} />
-        <InfoItem label="Graduation year" value={student.graduationYear} />
-        <InfoItem label="Intended major" value={student.major} />
-        <InfoItem label="Admission cycle" value={student.admissionCycle} />
-        <InfoItem label="WISE start date" value={student.startDate} />
-        <InfoItem label="Account status" value={student.status} />
-      </div>
-
-      <div className={styles.sectionDivider} />
-
-      <div className={styles.sectionHeading}>
-        <div>
-          <h2>Academic profile</h2>
-          <p>Your current academic and testing information</p>
-        </div>
-      </div>
-
-      <div className={styles.academicGrid}>
-        <div className={styles.academicCard}>
-          <span className={styles.academicLabel}>Intended major</span>
-          <div className={styles.academicValue}>
-            <GraduationCap size={19} />
-            <strong>{student.major}</strong>
-          </div>
-        </div>
-
-        <div className={styles.academicCard}>
-          <span className={styles.academicLabel}>Education level</span>
-          <div className={styles.academicValue}>
-            <BookOpen size={19} />
-            <strong>{student.grade}</strong>
-          </div>
-        </div>
-
-        <div className={styles.academicCard}>
-          <span className={styles.academicLabel}>Admission destination</span>
-          <div className={styles.academicValue}>
-            <Globe size={19} />
-            <strong>{student.admissionCountry}</strong>
-          </div>
-        </div>
-      </div>
-
-      <div className={styles.sectionDivider} />
-
-      <div className={styles.sectionHeading}>
-        <div>
-          <h2>Test scores</h2>
-          <p>Exam results added to your student profile</p>
-        </div>
-        <button className={styles.textButton} type="button">
-          <Pencil size={14} />
-          Update
-        </button>
-      </div>
-
-      <div className={styles.testGrid}>
-        <TestCard name="IELTS" score="—" detail="No score added" />
-        <TestCard name="SAT" score="—" detail="No score added" />
-        <TestCard name="TOEFL" score="—" detail="No score added" />
-      </div>
-
-      <div className={styles.sectionDivider} />
-    </div>
-  );
-}
-
-function InfoItem({ label, value }) {
-  return (
-    <div className={styles.infoItem}>
-      <span>{label}</span>
-      <strong>{value || "Not provided"}</strong>
-    </div>
-  );
-}
-
-function TestCard({ name, score, detail }) {
-  return (
-    <div className={styles.testCard}>
-      <span className={styles.testName}>{name}</span>
-      <strong className={styles.testScore}>{score}</strong>
-      <span className={styles.testDetail}>{detail}</span>
-    </div>
-  );
-}
-
-function GoalsTab() {
-  return (
-    <div className={styles.tabContent}>
-      <div className={styles.sectionHeading}>
-        <div>
-          <h2>Academic goals & admission plan</h2>
-          <p>Your individual roadmap, managed together with your curator</p>
-        </div>
-      </div>
-
-      <div className={styles.notice}>
-        <Target size={19} />
-        <p>
-          Your admission plan is personalized. Your curator manages major
-          milestones and deadlines based on your individual progress.
-        </p>
-      </div>
-
-      <div className={styles.goalsList}>
-        {goals.map((goal, index) => (
-          <div className={styles.goalItem} key={goal.title}>
-            <div className={styles.goalNumber}>
-              {String(index + 1).padStart(2, "0")}
-            </div>
-
-            <div className={styles.goalBody}>
-              <div className={styles.goalTop}>
-                <div>
-                  <h3>{goal.title}</h3>
-                  <p>{goal.description}</p>
-                </div>
-                <StatusBadge status={goal.status} />
-              </div>
-
-              <div className={styles.goalProgressTrack}>
-                <div
-                  className={styles.goalProgressFill}
-                  style={{ width: `${goal.progress}%` }}
-                />
-              </div>
-              <span className={styles.goalProgressLabel}>
-                {goal.progress}% complete
-              </span>
-            </div>
-          </div>
-        ))}
-      </div>
-
-      <div className={styles.readOnlyNote}>
-        <ShieldCheck size={17} />
-        Major goals and their completion status are confirmed by your curator.
-      </div>
-    </div>
-  );
-}
-
-function DocumentsList({ compact = false }) {
-  return (
-    <div className={styles.documentsList}>
-      {documents.slice(0, compact ? 3 : documents.length).map((document) => (
-        <div className={styles.documentRow} key={document.name}>
-          <div className={styles.documentIcon}>
-            <FileText size={18} />
-          </div>
-          <div className={styles.documentInfo}>
-            <strong>{document.name}</strong>
-            <span>{document.type}</span>
-          </div>
-          <StatusBadge status={document.status} />
-          <button
-            className={styles.rowAction}
-            type="button"
-            aria-label={`Open ${document.name}`}
-          >
-            <ChevronRight size={18} />
-          </button>
-        </div>
-      ))}
-    </div>
-  );
-}
-
-function DeadlinesTab() {
-  const deadlines = [
-    {
-      date: "18 NOV",
-      title: "Personal Statement Draft",
-      category: "Essay writing",
-      days: "2 days left",
-      urgent: true,
-    },
-    {
-      date: "24 NOV",
-      title: "University Research",
-      category: "Research",
-      days: "8 days left",
-    },
-    {
-      date: "28 NOV",
-      title: "Activity List",
-      category: "Documents",
-      days: "12 days left",
-    },
-  ];
-
-  return (
-    <div className={styles.tabContent}>
-      <div className={styles.sectionHeading}>
-        <div>
-          <h2>Upcoming deadlines</h2>
-          <p>Important dates from your individual admission plan</p>
-        </div>
-      </div>
-
-      <div className={styles.deadlineList}>
-        {deadlines.map((item) => (
-          <div className={styles.deadlineRow} key={item.title}>
-            <div className={styles.deadlineDate}>{item.date}</div>
-            <div className={styles.deadlineInfo}>
-              <strong>{item.title}</strong>
-              <span>{item.category}</span>
-            </div>
-            <span
-              className={item.urgent ? styles.urgentText : styles.deadlineDays}
-            >
-              {item.urgent && <AlertCircle size={14} />}
-              {item.days}
-            </span>
-          </div>
-        ))}
-      </div>
-
-      <div className={styles.readOnlyNote}>
-        <ShieldCheck size={17} />
-        Deadlines are set by your curator. Contact them if you need a change.
-      </div>
-    </div>
-  );
-}
-
-function AssignmentsTab() {
-  return (
-    <div className={styles.tabContent}>
-      <div className={styles.sectionHeading}>
-        <div>
-          <h2>My assignments</h2>
-          <p>Tasks assigned to you by your curator</p>
-        </div>
-      </div>
-
-      <div className={styles.emptyState}>
-        <div className={styles.emptyIcon}>
-          <ClipboardList size={25} />
-        </div>
-        <h3>No assignments to display</h3>
-        <p>Your assigned tasks will appear here when your curator adds them.</p>
-      </div>
-    </div>
-  );
-}
-
-function ResourcesTab() {
-  return (
-    <div className={styles.tabContent}>
-      <div className={styles.sectionHeading}>
-        <div>
-          <h2>Learning resources</h2>
-          <p>Materials shared with WISE students</p>
-        </div>
-      </div>
-
-      <div className={styles.emptyState}>
-        <div className={styles.emptyIcon}>
-          <BookOpen size={25} />
-        </div>
-        <h3>No resources available yet</h3>
-        <p>Guides, templates and learning materials will appear here.</p>
-      </div>
-    </div>
-  );
-}
-
-function HistoryTab() {
-  return (
-    <div className={styles.tabContent}>
-      <div className={styles.sectionHeading}>
-        <div>
-          <h2>Activity history</h2>
-          <p>A record of important actions and updates in your account</p>
-        </div>
-      </div>
-
-      <div className={styles.activityList}>
-        {activities.map((activity) => (
-          <div className={styles.activityRow} key={activity.title}>
-            <div className={styles.activityIcon}>
-              {activity.type === "document" ? (
-                <FileText size={17} />
-              ) : activity.type === "goal" ? (
-                <Target size={17} />
-              ) : (
-                <UserRound size={17} />
-              )}
-            </div>
-            <div className={styles.activityInfo}>
-              <strong>{activity.title}</strong>
-              <p>{activity.description}</p>
-              <span>{activity.date}</span>
-            </div>
-          </div>
-        ))}
-      </div>
-      <div className={styles.readOnlyNote}>
-        <ShieldCheck size={17} />
-        Activity history is read-only and cannot be edited or deleted.
-      </div>
-    </div>
-  );
-}
-
-function FeedbackTab() {
-  return (
-    <div className={styles.tabContent}>
-      <div className={styles.sectionHeading}>
-        <div>
-          <h2>Issues & feedback</h2>
-          <p>Questions or concerns related to your admission process</p>
-        </div>
-        <button className={styles.primaryButton} type="button">
-          <MessageSquareWarning size={16} />
-          New request
-        </button>
-      </div>
-
-      <div className={styles.emptyState}>
-        <div className={styles.emptyIcon}>
-          <MessageSquareWarning size={25} />
-        </div>
-        <h3>No requests yet</h3>
-        <p>Requests and curator responses will be available in this section.</p>
-      </div>
-    </div>
-  );
-}
-
-function CuratorCard() {
-  return (
-    <aside className={styles.curatorCard}>
-      <div className={styles.curatorHeading}>
-        <div>
-          <h3>Your curator</h3>
-          <p>Your admissions guide</p>
-        </div>
-        <span className={styles.onlineIndicator} />
-      </div>
-
-      <div className={styles.curatorProfile}>
-        <div className={styles.curatorAvatar}>JD</div>
-        <div>
-          <strong>Jordan Davis</strong>
-          <span>Admissions Mentor</span>
-        </div>
-      </div>
-
-      <div className={styles.curatorContact}>
-        <Mail size={15} />
-        <span>jordan@wise.example</span>
-      </div>
-
-      <button className={styles.curatorButton} type="button">
-        Contact curator
-        <ArrowUpRight size={15} />
-      </button>
-    </aside>
-  );
-}
-
 export default function StudentProfilePage() {
   const router = useRouter();
+  const {
+    students,
+    curators,
+    goals,
+    assignments,
+    deadlines,
+    resources,
+    activities,
+    requestGoalReview,
+  } = useAdmin();
+
+  const student = students.find((s) => s.id === "stu-1") || students[0];
+  const curator = curators.find((c) => c.id === student?.curatorId);
+
   const [activeTab, setActiveTab] = useState("overview");
   const [sidebarOpen, setSidebarOpen] = useState(false);
 
@@ -564,49 +86,64 @@ export default function StudentProfilePage() {
 
     syncTab();
     window.addEventListener("popstate", syncTab);
-
     return () => window.removeEventListener("popstate", syncTab);
   }, []);
 
   const changeTab = (tab) => {
     setActiveTab(tab);
-
     const url =
       tab === "overview" ? "/student/profile" : `/student/profile?tab=${tab}`;
-
     router.replace(url, { scroll: false });
   };
 
-  const renderTab = () => {
-    switch (activeTab) {
-      case "goals":
-        return <GoalsTab />;
-      case "assignments":
-        return <AssignmentsTab />;
-      case "deadlines":
-        return <DeadlinesTab />;
-      case "documents":
-        return (
-          <div className={styles.tabContent}>
-            <div className={styles.sectionHeading}>
-              <div>
-                <h2>Documents & essays</h2>
-                <p>Track the documents required for your applications</p>
-              </div>
-            </div>
-            <DocumentsList />
-          </div>
-        );
-      case "resources":
-        return <ResourcesTab />;
-      case "history":
-        return <HistoryTab />;
-      case "feedback":
-        return <FeedbackTab />;
-      default:
-        return <OverviewTab />;
-    }
-  };
+  const studentGoals = useMemo(
+    () => goals.filter((g) => g.studentId === student?.id),
+    [goals, student],
+  );
+
+  const studentAssignments = useMemo(
+    () =>
+      assignments.filter(
+        (a) =>
+          !a.archived &&
+          (a.studentId === student?.id ||
+            a.assignedStudentIds?.includes(student?.id)),
+      ),
+    [assignments, student],
+  );
+
+  const studentDeadlines = useMemo(
+    () =>
+      deadlines
+        .filter((d) => d.studentId === student?.id)
+        .sort((a, b) => a.date.localeCompare(b.date)),
+    [deadlines, student],
+  );
+
+  const studentResources = useMemo(() => {
+    if (!student) return [];
+    return resources.filter(
+      (r) =>
+        !r.archived &&
+        r.visibility === "Published" &&
+        (r.audienceType === "All Students" ||
+          (r.audienceType === "Group" && r.audienceTarget === student.group) ||
+          (r.audienceType === "Individual Student" &&
+            r.audienceTarget === student.name)),
+    );
+  }, [resources, student]);
+
+  const studentActivities = useMemo(
+    () =>
+      activities.filter(
+        (act) =>
+          act.studentId === student?.id ||
+          (student && act.actor === student.name),
+      ),
+    [activities, student],
+  );
+
+  if (!student) return null;
 
   const activeLabel =
     tabs.find((tab) => tab.id === activeTab)?.label || "Overview";
@@ -624,13 +161,56 @@ export default function StudentProfilePage() {
               <span className={styles.eyebrow}>STUDENT WORKSPACE</span>
               <h1>My Profile</h1>
               <p>
-                Manage your personal information and track your admission
-                journey.
+                Track your admission roadmap, deadlines, assignments, and
+                resources.
               </p>
             </div>
           </div>
 
-          <ProfileHero />
+          <section className={styles.profileHero}>
+            <div className={styles.profileIdentity}>
+              <div className={styles.profileAvatar}>{student.initials}</div>
+
+              <div className={styles.profileMainInfo}>
+                <div className={styles.nameLine}>
+                  <h1>{student.name}</h1>
+                  <span className={styles.verifiedBadge}>
+                    <ShieldCheck size={14} />
+                    WISE Student · {student.progress}% Progress
+                  </span>
+                </div>
+
+                <p className={styles.profileEmail}>
+                  <Mail size={15} />
+                  {student.email}
+                </p>
+
+                <div className={styles.profileMeta}>
+                  <span>
+                    <MapPin size={14} /> {student.country}
+                  </span>
+                  <span>
+                    <GraduationCap size={14} /> {student.grade}
+                  </span>
+                  <span>
+                    <Calendar size={14} /> {student.cycle}
+                  </span>
+                </div>
+              </div>
+            </div>
+
+            <div className={styles.profileHeroRight}>
+              <StatusBadge status={student.status} />
+              <Link
+                href="/student"
+                className={styles.editButton}
+                style={{ textDecoration: "none" }}
+              >
+                <Pencil size={15} />
+                Full My Profile
+              </Link>
+            </div>
+          </section>
 
           <div className={styles.profileLayout}>
             <div className={styles.profileMain}>
@@ -654,24 +234,484 @@ export default function StudentProfilePage() {
                 })}
               </nav>
 
-              <div className={styles.contentCard}>{renderTab()}</div>
+              <div className={styles.contentCard}>
+                {activeTab === "overview" && (
+                  <div className={styles.tabContent}>
+                    <div className={styles.sectionHeading}>
+                      <div>
+                        <h2>Personal information</h2>
+                        <p>Your basic account and academic information</p>
+                      </div>
+                      <Link
+                        href="/student"
+                        className={styles.textButton}
+                        style={{ textDecoration: "none" }}
+                      >
+                        <Pencil size={14} />
+                        Edit in My Profile
+                      </Link>
+                    </div>
+
+                    <div className={styles.infoGrid}>
+                      <InfoItem label="Full name" value={student.name} />
+                      <InfoItem label="Email address" value={student.email} />
+                      <InfoItem
+                        label="Country of residence"
+                        value={student.country}
+                      />
+                      <InfoItem
+                        label="Target admission country"
+                        value={student.targetCountry}
+                      />
+                      <InfoItem label="Current education" value={student.grade} />
+                      <InfoItem
+                        label="Graduation year"
+                        value={student.graduationYear || "2027"}
+                      />
+                      <InfoItem label="Intended major" value={student.major} />
+                      <InfoItem label="Admission cycle" value={student.cycle} />
+                      <InfoItem
+                        label="WISE start date"
+                        value={student.programStartDate || student.joinedDate}
+                      />
+                      <InfoItem label="Account status" value={student.status} />
+                    </div>
+
+                    <div className={styles.sectionDivider} />
+
+                    <div className={styles.sectionHeading}>
+                      <div>
+                        <h2>Academic profile</h2>
+                        <p>Your current academic and testing information</p>
+                      </div>
+                    </div>
+
+                    <div className={styles.academicGrid}>
+                      <div className={styles.academicCard}>
+                        <span className={styles.academicLabel}>
+                          Intended major
+                        </span>
+                        <div className={styles.academicValue}>
+                          <GraduationCap size={19} />
+                          <strong>{student.major}</strong>
+                        </div>
+                      </div>
+
+                      <div className={styles.academicCard}>
+                        <span className={styles.academicLabel}>GPA</span>
+                        <div className={styles.academicValue}>
+                          <BookOpen size={19} />
+                          <strong>{student.gpa || "—"}</strong>
+                        </div>
+                      </div>
+
+                      <div className={styles.academicCard}>
+                        <span className={styles.academicLabel}>
+                          Admission destination
+                        </span>
+                        <div className={styles.academicValue}>
+                          <Globe size={19} />
+                          <strong>{student.targetCountry}</strong>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className={styles.sectionDivider} />
+
+                    <div className={styles.sectionHeading}>
+                      <div>
+                        <h2>Test scores</h2>
+                        <p>Exam results added to your student profile</p>
+                      </div>
+                      <Link
+                        href="/student"
+                        className={styles.textButton}
+                        style={{ textDecoration: "none" }}
+                      >
+                        <Pencil size={14} />
+                        Update
+                      </Link>
+                    </div>
+
+                    <div className={styles.testGrid}>
+                      <TestCard
+                        name="IELTS"
+                        score={student.ieltsScore || "—"}
+                        detail="Academic English"
+                      />
+                      <TestCard
+                        name="SAT"
+                        score={student.satScore || "—"}
+                        detail="Scholastic Assessment"
+                      />
+                      <TestCard
+                        name="TOEFL"
+                        score={student.toeflScore || "—"}
+                        detail="iBT Score"
+                      />
+                    </div>
+                  </div>
+                )}
+
+                {activeTab === "goals" && (
+                  <div className={styles.tabContent}>
+                    <div className={styles.sectionHeading}>
+                      <div>
+                        <h2>Academic goals &amp; admission plan</h2>
+                        <p>
+                          Overall progress ({student.progress}%) is weighted by
+                          curator-confirmed goals
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className={styles.notice}>
+                      <Target size={19} />
+                      <p>
+                        You cannot self-confirm completion of major goals. Once
+                        milestones are ready, request review from your curator.
+                      </p>
+                    </div>
+
+                    <div className={styles.goalsList}>
+                      {studentGoals.map((goal, index) => (
+                        <div className={styles.goalItem} key={goal.id}>
+                          <div className={styles.goalNumber}>
+                            {String(index + 1).padStart(2, "0")}
+                          </div>
+
+                          <div className={styles.goalBody}>
+                            <div className={styles.goalTop}>
+                              <div>
+                                <h3>
+                                  {goal.title}{" "}
+                                  <small style={{ color: "#1769ea", fontWeight: 700 }}>
+                                    ({goal.weight ?? 20}% weight)
+                                  </small>
+                                </h3>
+                                <p>{goal.description || goal.notes}</p>
+                                {goal.completionCriteria && (
+                                  <p style={{ fontSize: 12, color: "#64748b", marginTop: 4 }}>
+                                    Criteria: {goal.completionCriteria}
+                                  </p>
+                                )}
+                              </div>
+                              <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                                <StatusBadge status={goal.status} />
+                                {goal.status === "In Progress" && (
+                                  <button
+                                    type="button"
+                                    className={styles.textButton}
+                                    onClick={() =>
+                                      requestGoalReview(goal.id, student.name)
+                                    }
+                                  >
+                                    Request Review
+                                  </button>
+                                )}
+                              </div>
+                            </div>
+
+                            <div className={styles.goalProgressTrack}>
+                              <div
+                                className={styles.goalProgressFill}
+                                style={{ width: `${goal.progress}%` }}
+                              />
+                            </div>
+                            <span className={styles.goalProgressLabel}>
+                              {goal.progress}% · Target: {goal.targetDate}
+                              {goal.confirmedBy
+                                ? ` · Confirmed by ${goal.confirmedBy}`
+                                : ""}
+                            </span>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+
+                    <div className={styles.readOnlyNote}>
+                      <ShieldCheck size={17} />
+                      Major goals and their completion status are confirmed by
+                      your curator or administrator.
+                    </div>
+                  </div>
+                )}
+
+                {activeTab === "assignments" && (
+                  <div className={styles.tabContent}>
+                    <div className={styles.sectionHeading}>
+                      <div>
+                        <h2>My assignments</h2>
+                        <p>Tasks assigned to you by your curator</p>
+                      </div>
+                      <Link
+                        href="/student/assignments"
+                        className={styles.primaryButton}
+                        style={{ textDecoration: "none" }}
+                      >
+                        Open Assignments Workspace
+                        <ArrowUpRight size={15} />
+                      </Link>
+                    </div>
+
+                    <div className={styles.documentsList}>
+                      {studentAssignments.map((asg) => (
+                        <div className={styles.documentRow} key={asg.id}>
+                          <div className={styles.documentIcon}>
+                            <ClipboardList size={18} />
+                          </div>
+                          <div className={styles.documentInfo}>
+                            <strong>{asg.title}</strong>
+                            <span>
+                              {asg.category} · Due {asg.deadline} ·{" "}
+                              {(asg.submissions || []).length} attempts
+                            </span>
+                          </div>
+                          <StatusBadge status={asg.status} />
+                          <Link
+                            href="/student/assignments"
+                            className={styles.textButton}
+                            style={{ textDecoration: "none" }}
+                          >
+                            Open
+                          </Link>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {activeTab === "deadlines" && (
+                  <div className={styles.tabContent}>
+                    <div className={styles.sectionHeading}>
+                      <div>
+                        <h2>Upcoming &amp; past deadlines</h2>
+                        <p>Important dates from your individual admission plan</p>
+                      </div>
+                    </div>
+
+                    <div className={styles.deadlineList}>
+                      {studentDeadlines.map((item) => {
+                        const d = new Date(`${item.date}T12:00:00`);
+                        const label = `${String(d.getDate()).padStart(2, "0")} ${d
+                          .toLocaleDateString("en-US", { month: "short" })
+                          .toUpperCase()}`;
+                        return (
+                          <div className={styles.deadlineRow} key={item.id}>
+                            <div className={styles.deadlineDate}>{label}</div>
+                            <div className={styles.deadlineInfo}>
+                              <strong>{item.title}</strong>
+                              <span>
+                                {item.category}
+                                {item.initialDate && item.initialDate !== item.date
+                                  ? ` · Initial: ${item.initialDate}`
+                                  : ""}
+                              </span>
+                            </div>
+                            <StatusBadge
+                              status={
+                                item.completed
+                                  ? "Completed"
+                                  : item.urgent
+                                    ? "In review"
+                                    : "In progress"
+                              }
+                            />
+                          </div>
+                        );
+                      })}
+                    </div>
+
+                    <div className={styles.readOnlyNote}>
+                      <ShieldCheck size={17} />
+                      Deadlines are set by your curator. Contact them if you
+                      need a change.
+                    </div>
+                  </div>
+                )}
+
+                {activeTab === "resources" && (
+                  <div className={styles.tabContent}>
+                    <div className={styles.sectionHeading}>
+                      <div>
+                        <h2>Learning resources</h2>
+                        <p>Materials shared with your cohort and profile</p>
+                      </div>
+                      <Link
+                        href="/student/resources"
+                        className={styles.textButton}
+                        style={{ textDecoration: "none" }}
+                      >
+                        Browse All Resources
+                        <ArrowUpRight size={14} />
+                      </Link>
+                    </div>
+
+                    <div className={styles.documentsList}>
+                      {studentResources.map((res) => (
+                        <div className={styles.documentRow} key={res.id}>
+                          <div className={styles.documentIcon}>
+                            <BookOpen size={18} />
+                          </div>
+                          <div className={styles.documentInfo}>
+                            <strong>{res.title}</strong>
+                            <span>
+                              {res.type} · {res.category}
+                            </span>
+                          </div>
+                          <a
+                            href={res.url}
+                            target="_blank"
+                            rel="noreferrer"
+                            className={styles.textButton}
+                            style={{ textDecoration: "none" }}
+                          >
+                            Open
+                            <ExternalLink size={13} />
+                          </a>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {activeTab === "history" && (
+                  <div className={styles.tabContent}>
+                    <div className={styles.sectionHeading}>
+                      <div>
+                        <h2>Activity history</h2>
+                        <p>
+                          A record of important actions and updates in your
+                          account
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className={styles.activityList}>
+                      {studentActivities.map((activity) => (
+                        <div className={styles.activityRow} key={activity.id}>
+                          <div className={styles.activityIcon}>
+                            {activity.type === "goal" ? (
+                              <Target size={17} />
+                            ) : activity.type === "assignment" ? (
+                              <FileText size={17} />
+                            ) : (
+                              <UserRound size={17} />
+                            )}
+                          </div>
+                          <div className={styles.activityInfo}>
+                            <strong>
+                              {activity.actor} {activity.action}
+                            </strong>
+                            <span>{activity.time}</span>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                    <div className={styles.readOnlyNote}>
+                      <ShieldCheck size={17} />
+                      Activity history is read-only and cannot be edited or
+                      deleted.
+                    </div>
+                  </div>
+                )}
+
+                {activeTab === "feedback" && (
+                  <div className={styles.tabContent}>
+                    <div className={styles.sectionHeading}>
+                      <div>
+                        <h2>Feedback &amp; updates</h2>
+                        <p>Recent curator review notes and revision feedback</p>
+                      </div>
+                      <Link
+                        href="/student/messages"
+                        className={styles.primaryButton}
+                        style={{ textDecoration: "none" }}
+                      >
+                        Open Notifications
+                        <ArrowUpRight size={15} />
+                      </Link>
+                    </div>
+
+                    <div className={styles.documentsList}>
+                      {studentAssignments
+                        .filter((a) => a.feedback)
+                        .map((a) => (
+                          <div className={styles.documentRow} key={a.id}>
+                            <div className={styles.documentIcon}>
+                              <MessageSquareWarning size={18} />
+                            </div>
+                            <div className={styles.documentInfo}>
+                              <strong>{a.title}</strong>
+                              <span>{a.feedback}</span>
+                            </div>
+                            <StatusBadge status={a.status} />
+                          </div>
+                        ))}
+                    </div>
+                  </div>
+                )}
+              </div>
             </div>
 
             <div className={styles.profileAside}>
-              <CuratorCard />
+              <aside className={styles.curatorCard}>
+                <div className={styles.curatorHeading}>
+                  <div>
+                    <h3>Your curator</h3>
+                    <p>Your admissions guide</p>
+                  </div>
+                  <span className={styles.onlineIndicator} />
+                </div>
+
+                <div className={styles.curatorProfile}>
+                  <div className={styles.curatorAvatar}>
+                    {curator?.initials || "SJ"}
+                  </div>
+                  <div>
+                    <strong>{curator?.name || "Sarah Johnson"}</strong>
+                    <span>{curator?.specialization || "Admissions Mentor"}</span>
+                  </div>
+                </div>
+
+                <div className={styles.curatorContact}>
+                  <Mail size={15} />
+                  <span>{curator?.email || "sarah.johnson@wise.edu"}</span>
+                </div>
+
+                <Link
+                  href="/student/messages"
+                  className={styles.curatorButton}
+                  style={{ textDecoration: "none", justifyContent: "center" }}
+                >
+                  View Notifications
+                  <ArrowUpRight size={15} />
+                </Link>
+              </aside>
 
               <div className={styles.helpCard}>
                 <div className={styles.helpIcon}>
                   <AlertCircle size={18} />
                 </div>
-                <h3>Need help?</h3>
+                <h3>Personal Details</h3>
                 <p>
-                  Contact your curator if you have questions about your profile
-                  or admission plan.
+                  Manage your schools, test scores, activities, and university
+                  shortlist on your full profile page.
                 </p>
-                <button type="button" onClick={() => changeTab("feedback")}>
-                  Get support <ArrowUpRight size={14} />
-                </button>
+                <Link
+                  href="/student"
+                  style={{
+                    display: "inline-flex",
+                    alignItems: "center",
+                    gap: 6,
+                    color: "#1769ea",
+                    fontSize: 13,
+                    fontWeight: 700,
+                    textDecoration: "none",
+                  }}
+                >
+                  Open My Profile <ArrowUpRight size={14} />
+                </Link>
               </div>
             </div>
           </div>
@@ -682,6 +722,25 @@ export default function StudentProfilePage() {
           </footer>
         </main>
       </div>
+    </div>
+  );
+}
+
+function InfoItem({ label, value }) {
+  return (
+    <div className={styles.infoItem}>
+      <span>{label}</span>
+      <strong>{value || "Not provided"}</strong>
+    </div>
+  );
+}
+
+function TestCard({ name, score, detail }) {
+  return (
+    <div className={styles.testCard}>
+      <span className={styles.testName}>{name}</span>
+      <strong className={styles.testScore}>{score}</strong>
+      <span className={styles.testDetail}>{detail}</span>
     </div>
   );
 }

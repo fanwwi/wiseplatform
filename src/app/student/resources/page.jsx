@@ -1,14 +1,13 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import Link from "next/link";
 import {
   Search,
   ExternalLink,
   BookOpen,
   GraduationCap,
   FileText,
-  Languages,
-  Wallet,
   Lightbulb,
   Clock3,
   ArrowUpRight,
@@ -16,192 +15,59 @@ import {
   BookmarkCheck,
   Globe2,
   Video,
-  Headphones,
-  ClipboardList,
+  Link2,
 } from "lucide-react";
 
 import Sidebar from "../dashboard/components/Sidebar";
 import Header from "../dashboard/components/Header";
 import styles from "./Resources.module.css";
+import { useAdmin } from "../../admin/context/AdminContext";
 
-const categories = [
-  { id: "all", label: "All resources" },
-  { id: "applications", label: "Applications" },
-  { id: "tests", label: "Tests & exams" },
-  { id: "essays", label: "Essays" },
-  { id: "financial", label: "Financial aid" },
-  { id: "guides", label: "Guides" },
-];
-
-const resources = [
-  {
-    id: 1,
-    title: "Common Application",
-    description:
-      "Explore universities, complete your application and submit it to participating colleges.",
-    category: "applications",
-    type: "Platform",
-    icon: GraduationCap,
-    color: "blue",
-    duration: "Application platform",
-    url: "https://www.commonapp.org/",
-    featured: true,
-  },
-  {
-    id: 2,
-    title: "College Board SAT",
-    description:
-      "Official SAT information, registration, practice tests and preparation materials.",
-    category: "tests",
-    type: "Official website",
-    icon: ClipboardList,
-    color: "purple",
-    duration: "Self-paced",
-    url: "https://satsuite.collegeboard.org/sat",
-  },
-  {
-    id: 3,
-    title: "IELTS Official",
-    description:
-      "Learn about IELTS Academic, test formats, preparation resources and registration.",
-    category: "tests",
-    type: "Official website",
-    icon: Languages,
-    color: "orange",
-    duration: "Self-paced",
-    url: "https://ielts.org/",
-  },
-  {
-    id: 4,
-    title: "CSS Profile",
-    description:
-      "Complete the financial aid application used by many colleges and universities.",
-    category: "financial",
-    type: "Application",
-    icon: Wallet,
-    color: "green",
-    duration: "Application platform",
-    url: "https://cssprofile.collegeboard.org/",
-  },
-  {
-    id: 5,
-    title: "EducationUSA",
-    description:
-      "Find reliable guidance on studying in the United States, applications and student visas.",
-    category: "guides",
-    type: "Guidance",
-    icon: Globe2,
-    color: "blue",
-    duration: "Self-paced",
-    url: "https://educationusa.state.gov/",
-  },
-  {
-    id: 6,
-    title: "MIT Admissions",
-    description:
-      "Explore application requirements, essays, deadlines and advice directly from MIT.",
-    category: "applications",
-    type: "University guide",
-    icon: GraduationCap,
-    color: "red",
-    duration: "Self-paced",
-    url: "https://mitadmissions.org/",
-  },
-  {
-    id: 7,
-    title: "Purdue Online Writing Lab",
-    description:
-      "Improve academic writing, grammar, citations and essay structure with practical guides.",
-    category: "essays",
-    type: "Learning materials",
-    icon: FileText,
-    color: "orange",
-    duration: "Self-paced",
-    url: "https://owl.purdue.edu/",
-  },
-  {
-    id: 8,
-    title: "Khan Academy",
-    description:
-      "Practice mathematics, reading and other academic subjects with free learning materials.",
-    category: "tests",
-    type: "Learning platform",
-    icon: BookOpen,
-    color: "green",
-    duration: "Self-paced",
-    url: "https://www.khanacademy.org/",
-  },
-  {
-    id: 9,
-    title: "BigFuture Scholarships",
-    description:
-      "Explore scholarship opportunities and learn how to plan for college costs.",
-    category: "financial",
-    type: "Scholarship guide",
-    icon: Lightbulb,
-    color: "purple",
-    duration: "Self-paced",
-    url: "https://bigfuture.collegeboard.org/",
-  },
-  {
-    id: 10,
-    title: "TED-Ed",
-    description:
-      "Watch educational lessons and develop critical thinking across different subjects.",
-    category: "guides",
-    type: "Video lessons",
-    icon: Video,
-    color: "red",
-    duration: "5–15 min",
-    url: "https://ed.ted.com/",
-  },
-  {
-    id: 11,
-    title: "BBC Learning English",
-    description:
-      "Develop English vocabulary, listening and speaking skills through free lessons.",
-    category: "tests",
-    type: "Learning materials",
-    icon: Headphones,
-    color: "blue",
-    duration: "Self-paced",
-    url: "https://www.bbc.co.uk/learningenglish",
-  },
-  {
-    id: 12,
-    title: "College Essay Guy",
-    description:
-      "Find practical advice and exercises for brainstorming and writing college essays.",
-    category: "essays",
-    type: "Essay guide",
-    icon: FileText,
-    color: "orange",
-    duration: "Self-paced",
-    url: "https://www.collegeessayguy.com/",
-  },
-];
+const typeIcons = {
+  PDF: { icon: FileText, color: "orange" },
+  Video: { icon: Video, color: "red" },
+  Article: { icon: BookOpen, color: "blue" },
+  Link: { icon: Link2, color: "purple" },
+  Guide: { icon: GraduationCap, color: "green" },
+};
 
 export default function ResourcesPage() {
-  const [activeCategory, setActiveCategory] = useState("all");
+  const { resources, students, settings } = useAdmin();
+  const student = students.find((s) => s.id === "stu-1") || students[0];
+
+  const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [activeCategory, setActiveCategory] = useState("All");
+  const [activeType, setActiveType] = useState("All");
   const [searchQuery, setSearchQuery] = useState("");
   const [savedResources, setSavedResources] = useState([]);
 
+  const visibleResources = useMemo(() => {
+    return resources.filter((r) => {
+      if (r.archived || r.visibility !== "Published") return false;
+      if (r.audienceType === "All Students") return true;
+      if (r.audienceType === "Group") return r.audienceTarget === student?.group;
+      if (r.audienceType === "Individual Student")
+        return r.audienceTarget === student?.name;
+      return true;
+    });
+  }, [resources, student]);
+
   const filteredResources = useMemo(() => {
     const query = searchQuery.trim().toLowerCase();
-
-    return resources.filter((resource) => {
+    return visibleResources.filter((resource) => {
       const matchesCategory =
-        activeCategory === "all" || resource.category === activeCategory;
-
+        activeCategory === "All" || resource.category === activeCategory;
+      const matchesType =
+        activeType === "All" || resource.type === activeType;
       const matchesSearch =
         !query ||
         resource.title.toLowerCase().includes(query) ||
         resource.description.toLowerCase().includes(query) ||
         resource.type.toLowerCase().includes(query);
 
-      return matchesCategory && matchesSearch;
+      return matchesCategory && matchesType && matchesSearch;
     });
-  }, [activeCategory, searchQuery]);
+  }, [visibleResources, activeCategory, activeType, searchQuery]);
 
   const toggleSaved = (id) => {
     setSavedResources((prev) =>
@@ -211,18 +77,20 @@ export default function ResourcesPage() {
     );
   };
 
-  const featuredResource = resources.find((resource) => resource.featured);
+  const featuredResource = visibleResources[0];
 
   return (
     <div className={styles.dashboardLayout}>
-      <Sidebar />
+      <Sidebar isOpen={sidebarOpen} onClose={() => setSidebarOpen(false)} />
 
       <main className={styles.mainArea}>
-        <Header />
+        <Header onMenuClick={() => setSidebarOpen(true)} />
 
         <div className={styles.page}>
           <div className={styles.breadcrumb}>
-            <span>Dashboard</span>
+            <Link href="/student/dashboard" style={{ color: "inherit", textDecoration: "none" }}>
+              Dashboard
+            </Link>
             <span className={styles.breadcrumbDivider}>/</span>
             <span className={styles.currentBreadcrumb}>Resources</span>
           </div>
@@ -230,58 +98,59 @@ export default function ResourcesPage() {
           <section className={styles.pageHeading}>
             <div>
               <h1>Resources</h1>
-              <p>Everything you need to prepare for your university journey.</p>
+              <p>Guides, PDFs, videos, articles, and links shared with you.</p>
             </div>
 
             <div className={styles.resourceCount}>
               <BookOpen size={17} />
-              <span>{resources.length} resources available</span>
+              <span>{visibleResources.length} resources available</span>
             </div>
           </section>
 
-          <section className={styles.featuredSection}>
-            <div className={styles.featuredContent}>
-              <div className={styles.featuredLabel}>
-                <span className={styles.featuredDot} />
-                FEATURED RESOURCE
+          {featuredResource && (
+            <section className={styles.featuredSection}>
+              <div className={styles.featuredContent}>
+                <div className={styles.featuredLabel}>
+                  <span className={styles.featuredDot} />
+                  FEATURED RESOURCE
+                </div>
+
+                <h2>{featuredResource.title}</h2>
+                <p>{featuredResource.description}</p>
+
+                <a
+                  href={featuredResource.url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className={styles.featuredButton}
+                >
+                  Explore resource
+                  <ArrowUpRight size={17} />
+                </a>
               </div>
 
-              <h2>{featuredResource.title}</h2>
-
-              <p>{featuredResource.description}</p>
-
-              <a
-                href={featuredResource.url}
-                target="_blank"
-                rel="noopener noreferrer"
-                className={styles.featuredButton}
-              >
-                Explore resource
-                <ArrowUpRight size={17} />
-              </a>
-            </div>
-
-            <div className={styles.featuredIllustration}>
-              <div className={styles.featuredCircle}>
-                <GraduationCap size={76} strokeWidth={1.35} />
+              <div className={styles.featuredIllustration}>
+                <div className={styles.featuredCircle}>
+                  <GraduationCap size={76} strokeWidth={1.35} />
+                </div>
+                <div className={styles.floatingIconOne}>
+                  <FileText size={22} />
+                </div>
+                <div className={styles.floatingIconTwo}>
+                  <Globe2 size={22} />
+                </div>
+                <div className={styles.floatingIconThree}>
+                  <BookOpen size={21} />
+                </div>
               </div>
-              <div className={styles.floatingIconOne}>
-                <FileText size={22} />
-              </div>
-              <div className={styles.floatingIconTwo}>
-                <Globe2 size={22} />
-              </div>
-              <div className={styles.floatingIconThree}>
-                <BookOpen size={21} />
-              </div>
-            </div>
-          </section>
+            </section>
+          )}
 
           <section className={styles.librarySection}>
             <div className={styles.sectionHeader}>
               <div>
                 <h2>Resource library</h2>
-                <p>Explore materials selected to support your applications.</p>
+                <p>Filter by category, resource format, or search keywords.</p>
               </div>
 
               <span className={styles.resultCount}>
@@ -299,19 +168,41 @@ export default function ResourcesPage() {
                   onChange={(e) => setSearchQuery(e.target.value)}
                 />
               </div>
+
+              <select
+                aria-label="Filter by resource type"
+                value={activeType}
+                onChange={(e) => setActiveType(e.target.value)}
+                style={{
+                  height: 40,
+                  padding: "0 12px",
+                  borderRadius: 10,
+                  border: "1px solid #e2e8f0",
+                  fontSize: 13,
+                  background: "#fff",
+                  color: "#27364b",
+                }}
+              >
+                <option value="All">All Types</option>
+                {["PDF", "Video", "Article", "Link", "Guide"].map((t) => (
+                  <option key={t} value={t}>
+                    {t}
+                  </option>
+                ))}
+              </select>
             </div>
 
             <div className={styles.categoryList}>
-              {categories.map((category) => (
+              {["All", ...settings.resourceCategories].map((category) => (
                 <button
-                  key={category.id}
+                  key={category}
                   type="button"
                   className={`${styles.categoryButton} ${
-                    activeCategory === category.id ? styles.categoryActive : ""
+                    activeCategory === category ? styles.categoryActive : ""
                   }`}
-                  onClick={() => setActiveCategory(category.id)}
+                  onClick={() => setActiveCategory(category)}
                 >
-                  {category.label}
+                  {category}
                 </button>
               ))}
             </div>
@@ -319,7 +210,11 @@ export default function ResourcesPage() {
             <div className={styles.resourceGrid}>
               {filteredResources.length > 0 ? (
                 filteredResources.map((resource) => {
-                  const Icon = resource.icon;
+                  const meta = typeIcons[resource.type] || {
+                    icon: BookOpen,
+                    color: "blue",
+                  };
+                  const Icon = meta.icon;
                   const isSaved = savedResources.includes(resource.id);
 
                   return (
@@ -327,7 +222,7 @@ export default function ResourcesPage() {
                       <div className={styles.cardTop}>
                         <div
                           className={`${styles.resourceIcon} ${
-                            styles[resource.color]
+                            styles[meta.color]
                           }`}
                         >
                           <Icon size={23} strokeWidth={1.9} />
@@ -354,18 +249,17 @@ export default function ResourcesPage() {
 
                       <div className={styles.cardContent}>
                         <span className={styles.resourceType}>
-                          {resource.type}
+                          {resource.type} · {resource.category}
                         </span>
 
                         <h3>{resource.title}</h3>
-
                         <p>{resource.description}</p>
                       </div>
 
                       <div className={styles.cardBottom}>
                         <div className={styles.duration}>
                           <Clock3 size={14} />
-                          <span>{resource.duration}</span>
+                          <span>{resource.audienceTarget}</span>
                         </div>
 
                         <a
@@ -388,12 +282,13 @@ export default function ResourcesPage() {
                     <Search size={27} />
                   </div>
                   <h3>No resources found</h3>
-                  <p>Try changing your search or selecting another category.</p>
+                  <p>Try changing your search, type, or category filter.</p>
                   <button
                     type="button"
                     onClick={() => {
                       setSearchQuery("");
-                      setActiveCategory("all");
+                      setActiveCategory("All");
+                      setActiveType("All");
                     }}
                   >
                     Clear filters
@@ -410,8 +305,8 @@ export default function ResourcesPage() {
             <div>
               <h3>Need help with your application?</h3>
               <p>
-                Your mentor can help you choose the right resources and plan
-                your next steps.
+                Your curator shares personalized guides and links tailored to your
+                target universities.
               </p>
             </div>
           </section>

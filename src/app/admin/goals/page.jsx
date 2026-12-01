@@ -1,6 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import Link from "next/link";
 import {
   Target,
   CheckCircle2,
@@ -24,19 +25,41 @@ const stages = [
   "Submission",
 ];
 
+const goalStatuses = [
+  "Not Started",
+  "In Progress",
+  "Ready for Review",
+  "Completed",
+  "On Hold",
+];
+
 const emptyGoalForm = {
   title: "",
+  description: "",
   studentId: "",
+  curatorId: "",
   stage: "Discovery",
   priority: "High",
+  weight: 20,
   targetDate: "2026-12-20",
   progress: 20,
   status: "In Progress",
+  completionCriteria: "",
+  milestonesText: "",
   notes: "",
 };
 
 export default function AdminGoalsPage() {
-  const { goals, students, addGoal, updateGoal } = useAdmin();
+  const {
+    goals,
+    students,
+    curators,
+    assignments,
+    addGoal,
+    updateGoal,
+    toggleGoalMilestone,
+    confirmGoalCompletion,
+  } = useAdmin();
 
   const [statusFilter, setStatusFilter] = useState("All");
   const [stageFilter, setStageFilter] = useState("All");
@@ -65,14 +88,16 @@ export default function AdminGoalsPage() {
   }, [goals, students, statusFilter, stageFilter, search]);
 
   const completedCount = goals.filter((g) => g.status === "Completed").length;
-  const inProgressCount = goals.filter(
-    (g) => g.status === "In Progress" || g.status === "Under Review",
+  const readyCount = goals.filter(
+    (g) => g.status === "Ready for Review" || g.status === "In Progress",
   ).length;
 
   function openCreate() {
+    const firstStu = students.find((s) => s.status === "Active") || students[0];
     setForm({
       ...emptyGoalForm,
-      studentId: students[0]?.id || "",
+      studentId: firstStu?.id || "",
+      curatorId: firstStu?.curatorId || curators[0]?.id || "",
     });
     setShowCreateModal(true);
   }
@@ -80,12 +105,17 @@ export default function AdminGoalsPage() {
   function openEdit(goal) {
     setForm({
       title: goal.title,
+      description: goal.description || "",
       studentId: goal.studentId,
+      curatorId: goal.curatorId || "",
       stage: goal.stage,
       priority: goal.priority,
+      weight: goal.weight ?? 20,
       targetDate: goal.targetDate,
       progress: goal.progress,
       status: goal.status,
+      completionCriteria: goal.completionCriteria || "",
+      milestonesText: (goal.milestones || []).map((m) => m.title).join("\n"),
       notes: goal.notes || "",
     });
     setEditTarget(goal);
@@ -97,12 +127,12 @@ export default function AdminGoalsPage() {
         <div>
           <div className={styles.eyebrow}>
             <span className={styles.eyebrowDot} />
-            ROADMAPS &amp; MILESTONES
+            WEIGHTED ROADMAPS &amp; MILESTONES
           </div>
           <h1>Goals &amp; Plans</h1>
           <p>
-            Manage student admission milestones, priority levels, stages, and
-            completion progress.
+            Manage individual admission roadmaps, goal weights, milestones, and
+            curator/admin completion confirmation.
           </p>
         </div>
 
@@ -127,8 +157,8 @@ export default function AdminGoalsPage() {
             <Clock3 size={20} />
           </div>
           <div className={styles.statInfo}>
-            <span>Active / Under Review</span>
-            <strong>{inProgressCount}</strong>
+            <span>In Progress / Ready for Review</span>
+            <strong>{readyCount}</strong>
           </div>
         </div>
         <div className={styles.statCard}>
@@ -136,7 +166,7 @@ export default function AdminGoalsPage() {
             <CheckCircle2 size={20} />
           </div>
           <div className={styles.statInfo}>
-            <span>Completed Goals</span>
+            <span>Confirmed Completed</span>
             <strong>{completedCount}</strong>
           </div>
         </div>
@@ -145,13 +175,7 @@ export default function AdminGoalsPage() {
       <section className={styles.panelFlush}>
         <div className={styles.toolbar}>
           <div className={styles.filterGroup}>
-            {[
-              "All",
-              "Not Started",
-              "In Progress",
-              "Under Review",
-              "Completed",
-            ].map((tab) => (
+            {["All", ...goalStatuses].map((tab) => (
               <button
                 key={tab}
                 type="button"
@@ -203,12 +227,12 @@ export default function AdminGoalsPage() {
             <table className={styles.table}>
               <thead>
                 <tr>
-                  <th>Goal Title</th>
+                  <th>Goal Title &amp; Curator</th>
                   <th>Student</th>
-                  <th>Admission Stage</th>
+                  <th>Stage</th>
+                  <th>Weight</th>
                   <th>Priority</th>
                   <th>Target Date</th>
-                  <th>Progress</th>
                   <th>Status</th>
                   <th style={{ textAlign: "right" }}>Actions</th>
                 </tr>
@@ -216,47 +240,63 @@ export default function AdminGoalsPage() {
               <tbody>
                 {filteredGoals.map((goal) => {
                   const student = students.find((s) => s.id === goal.studentId);
+                  const cur = curators.find((c) => c.id === goal.curatorId);
                   return (
                     <tr key={goal.id}>
                       <td>
-                        <strong>{goal.title}</strong>
+                        <div className={styles.personMeta}>
+                          <strong>{goal.title}</strong>
+                          <span>
+                            {cur ? `Curator: ${cur.name}` : "Unassigned"} ·{" "}
+                            {(goal.milestones || []).filter((m) => m.completed).length}/
+                            {(goal.milestones || []).length} milestones
+                          </span>
+                        </div>
                       </td>
-                      <td>{student?.name || "Unknown"}</td>
+                      <td>
+                        {student ? (
+                          <Link
+                            href={`/admin/students/${student.id}`}
+                            className={styles.viewAll}
+                          >
+                            {student.name}
+                          </Link>
+                        ) : (
+                          "Unknown"
+                        )}
+                      </td>
                       <td>
                         <span className={`${styles.badge} ${styles.badgeBlue}`}>
                           {goal.stage}
                         </span>
                       </td>
                       <td>
+                        <strong>{goal.weight ?? 20}%</strong>
+                      </td>
+                      <td>
                         <StatusBadge value={goal.priority} />
                       </td>
                       <td>{goal.targetDate}</td>
-                      <td>
-                        <div className={styles.progressMiniWrap}>
-                          <div className={styles.progressMiniTrack}>
-                            <div
-                              className={styles.progressMiniFill}
-                              style={{
-                                width: `${goal.progress}%`,
-                                background:
-                                  goal.progress === 100 ? "#199565" : "#1769ea",
-                              }}
-                            />
-                          </div>
-                          <span className={styles.progressMiniLabel}>
-                            {goal.progress}%
-                          </span>
-                        </div>
-                      </td>
                       <td>
                         <StatusBadge value={goal.status} />
                       </td>
                       <td>
                         <div className={styles.rowActions}>
+                          {goal.status !== "Completed" && (
+                            <button
+                              type="button"
+                              className={styles.smallButton}
+                              style={{ color: "#199565", borderColor: "#bfe8d4" }}
+                              onClick={() => confirmGoalCompletion(goal.id)}
+                            >
+                              <CheckCircle2 size={13} />
+                              Confirm
+                            </button>
+                          )}
                           <button
                             type="button"
                             className={styles.iconActionBtn}
-                            title="View goal"
+                            title="View goal details"
                             onClick={() => setViewTarget(goal)}
                           >
                             <Eye size={14} />
@@ -283,21 +323,46 @@ export default function AdminGoalsPage() {
       {(showCreateModal || editTarget) && (
         <Modal
           title={editTarget ? "Edit Goal" : "Create Student Goal"}
-          subtitle="Define milestone target, admission stage, and progress."
+          subtitle="Weighted goals determine the student's overall progress when confirmed."
           onClose={() => {
             setShowCreateModal(false);
             setEditTarget(null);
           }}
+          maxWidth={580}
         >
           <form
             onSubmit={(e) => {
               e.preventDefault();
               if (!form.title.trim()) return;
+              const lines = form.milestonesText
+                .split("\n")
+                .map((l) => l.trim())
+                .filter(Boolean);
+              const payload = {
+                title: form.title,
+                description: form.description,
+                studentId: form.studentId,
+                curatorId: form.curatorId,
+                stage: form.stage,
+                priority: form.priority,
+                weight: Number(form.weight || 20),
+                targetDate: form.targetDate,
+                progress: Number(form.progress || 0),
+                status: form.status,
+                completionCriteria: form.completionCriteria,
+                notes: form.notes,
+                milestones: lines.map((line, i) => ({
+                  id: editTarget?.milestones?.[i]?.id || `m-${Date.now()}-${i}`,
+                  title: line,
+                  completed: editTarget?.milestones?.[i]?.completed || false,
+                  dueDate: form.targetDate,
+                })),
+              };
               if (editTarget) {
-                updateGoal(editTarget.id, form);
+                updateGoal(editTarget.id, payload);
                 setEditTarget(null);
               } else {
-                addGoal(form);
+                addGoal(payload);
                 setShowCreateModal(false);
               }
             }}
@@ -310,7 +375,6 @@ export default function AdminGoalsPage() {
                 onChange={(e) =>
                   setForm((p) => ({ ...p, title: e.target.value }))
                 }
-                placeholder="e.g. Complete SAT Diagnostic Exam"
               />
             </div>
 
@@ -333,6 +397,25 @@ export default function AdminGoalsPage() {
                 </select>
               </div>
               <div className={styles.formField}>
+                <label>Responsible Curator</label>
+                <select
+                  value={form.curatorId}
+                  onChange={(e) =>
+                    setForm((p) => ({ ...p, curatorId: e.target.value }))
+                  }
+                >
+                  <option value="">Unassigned</option>
+                  {curators.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+
+            <div className={styles.formGrid}>
+              <div className={styles.formField}>
                 <label>Admission Stage</label>
                 <select
                   value={form.stage}
@@ -343,6 +426,21 @@ export default function AdminGoalsPage() {
                   {stages.map((st) => (
                     <option key={st} value={st}>
                       {st}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className={styles.formField}>
+                <label>Status</label>
+                <select
+                  value={form.status}
+                  onChange={(e) =>
+                    setForm((p) => ({ ...p, status: e.target.value }))
+                  }
+                >
+                  {goalStatuses.map((s) => (
+                    <option key={s} value={s}>
+                      {s}
                     </option>
                   ))}
                 </select>
@@ -364,56 +462,48 @@ export default function AdminGoalsPage() {
                 </select>
               </div>
               <div className={styles.formField}>
-                <label>Status</label>
-                <select
-                  value={form.status}
-                  onChange={(e) =>
-                    setForm((p) => ({ ...p, status: e.target.value }))
-                  }
-                >
-                  <option value="Not Started">Not Started</option>
-                  <option value="In Progress">In Progress</option>
-                  <option value="Under Review">Under Review</option>
-                  <option value="Completed">Completed</option>
-                </select>
-              </div>
-            </div>
-
-            <div className={styles.formGrid}>
-              <div className={styles.formField}>
-                <label>Target Date</label>
+                <label>Weight (%)</label>
                 <input
-                  type="date"
-                  value={form.targetDate}
-                  onChange={(e) =>
-                    setForm((p) => ({ ...p, targetDate: e.target.value }))
-                  }
-                />
-              </div>
-              <div className={styles.formField}>
-                <label>Progress ({form.progress}%)</label>
-                <input
-                  type="range"
-                  min="0"
+                  type="number"
+                  min="5"
                   max="100"
-                  step="5"
-                  value={form.progress}
+                  value={form.weight}
                   onChange={(e) =>
-                    setForm((p) => ({ ...p, progress: e.target.value }))
+                    setForm((p) => ({ ...p, weight: e.target.value }))
                   }
-                  style={{ minHeight: "auto", padding: 0, marginTop: 10 }}
                 />
               </div>
             </div>
 
             <div className={styles.formField}>
-              <label>Notes</label>
-              <textarea
-                value={form.notes}
+              <label>Target Date</label>
+              <input
+                type="date"
+                value={form.targetDate}
                 onChange={(e) =>
-                  setForm((p) => ({ ...p, notes: e.target.value }))
+                  setForm((p) => ({ ...p, targetDate: e.target.value }))
                 }
-                placeholder="Milestone details and deliverables..."
+              />
+            </div>
+
+            <div className={styles.formField}>
+              <label>Completion Criteria</label>
+              <input
+                value={form.completionCriteria}
+                onChange={(e) =>
+                  setForm((p) => ({ ...p, completionCriteria: e.target.value }))
+                }
+                placeholder="Required verification criteria..."
+              />
+            </div>
+
+            <div className={styles.formField}>
+              <label>Milestones (one per line)</label>
+              <textarea
+                value={form.milestonesText}
+                onChange={(e) =>
+                  setForm((p) => ({ ...p, milestonesText: e.target.value }))
+                }
               />
             </div>
 
@@ -441,15 +531,11 @@ export default function AdminGoalsPage() {
           title={viewTarget.title}
           subtitle={`${
             students.find((s) => s.id === viewTarget.studentId)?.name || "Student"
-          } · ${viewTarget.stage}`}
+          } · ${viewTarget.stage} · Weight ${viewTarget.weight ?? 20}%`}
           onClose={() => setViewTarget(null)}
-          maxWidth={480}
+          maxWidth={540}
         >
           <div className={styles.listStack}>
-            <div className={styles.listRow}>
-              <span style={{ color: "#7d8ba0", fontSize: 13 }}>Priority</span>
-              <StatusBadge value={viewTarget.priority} />
-            </div>
             <div className={styles.listRow}>
               <span style={{ color: "#7d8ba0", fontSize: 13 }}>Status</span>
               <StatusBadge value={viewTarget.status} />
@@ -459,23 +545,99 @@ export default function AdminGoalsPage() {
               <strong style={{ fontSize: 13 }}>{viewTarget.targetDate}</strong>
             </div>
             <div className={styles.listRow}>
-              <span style={{ color: "#7d8ba0", fontSize: 13 }}>Completion</span>
-              <strong style={{ fontSize: 13 }}>{viewTarget.progress}%</strong>
+              <span style={{ color: "#7d8ba0", fontSize: 13 }}>Completion Criteria</span>
+              <strong style={{ fontSize: 12.5, textAlign: "right" }}>
+                {viewTarget.completionCriteria || "—"}
+              </strong>
             </div>
           </div>
-          <p
-            style={{
-              margin: "14px 0 0",
-              padding: 12,
-              borderRadius: 10,
-              background: "#f8fafd",
-              border: "1px solid #e8edf5",
-              fontSize: 13,
-              color: "#334155",
-            }}
-          >
-            {viewTarget.notes || "No additional milestone notes."}
-          </p>
+
+          {(viewTarget.milestones || []).length > 0 && (
+            <div style={{ marginTop: 14 }}>
+              <strong style={{ display: "block", fontSize: 12.5, marginBottom: 6 }}>
+                Milestones
+              </strong>
+              <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+                {viewTarget.milestones.map((m) => (
+                  <label
+                    key={m.id}
+                    style={{
+                      display: "flex",
+                      alignItems: "center",
+                      gap: 8,
+                      padding: "6px 10px",
+                      borderRadius: 8,
+                      border: "1px solid #e8edf5",
+                      fontSize: 12.5,
+                      cursor: "pointer",
+                    }}
+                  >
+                    <input
+                      type="checkbox"
+                      checked={m.completed}
+                      onChange={() => {
+                        toggleGoalMilestone(viewTarget.id, m.id);
+                        setViewTarget((prev) =>
+                          prev
+                            ? {
+                                ...prev,
+                                milestones: prev.milestones.map((item) =>
+                                  item.id === m.id
+                                    ? { ...item, completed: !item.completed }
+                                    : item,
+                                ),
+                              }
+                            : null,
+                        );
+                      }}
+                    />
+                    <span>{m.title}</span>
+                  </label>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {assignments.filter((a) => a.goalId === viewTarget.id).length > 0 && (
+            <div style={{ marginTop: 14 }}>
+              <strong style={{ display: "block", fontSize: 12.5, marginBottom: 6 }}>
+                Related Assignments
+              </strong>
+              {assignments
+                .filter((a) => a.goalId === viewTarget.id)
+                .map((a) => (
+                  <div
+                    key={a.id}
+                    style={{
+                      display: "flex",
+                      justifyContent: "space-between",
+                      fontSize: 12.5,
+                      padding: "6px 0",
+                    }}
+                  >
+                    <span>{a.title}</span>
+                    <StatusBadge value={a.status} />
+                  </div>
+                ))}
+            </div>
+          )}
+
+          {viewTarget.status !== "Completed" && (
+            <div className={styles.modalActions}>
+              <button
+                type="button"
+                className={styles.primaryButton}
+                style={{ background: "#199565" }}
+                onClick={() => {
+                  confirmGoalCompletion(viewTarget.id);
+                  setViewTarget(null);
+                }}
+              >
+                <CheckCircle2 size={15} />
+                Confirm Goal Completion
+              </button>
+            </div>
+          )}
         </Modal>
       )}
     </div>

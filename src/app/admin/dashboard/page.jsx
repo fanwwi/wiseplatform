@@ -133,7 +133,7 @@ export default function AdminDashboardPage() {
     const activeList = assignments.filter((a) => !a.archived);
     const total = activeList.length || 1;
     const statuses = [
-      { label: "Completed", color: "#199565" },
+      { label: "Approved", color: "#199565" },
       { label: "Submitted", color: "#1769ea" },
       { label: "Under Review", color: "#3b82f6" },
       { label: "In Progress", color: "#6f49d8" },
