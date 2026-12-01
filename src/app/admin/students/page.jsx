@@ -1,6 +1,7 @@
 "use client";
 
 import { Suspense, useMemo, useState } from "react";
+import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import {
   Users,
@@ -12,19 +13,21 @@ import {
   Eye,
   UserCheck,
   RotateCcw,
-  X,
 } from "lucide-react";
 
 import styles from "../Admin.module.css";
 import { useAdmin } from "../context/AdminContext";
+import { ConfirmDialog, Modal, StatusBadge } from "../components/AdminUI";
 
 const emptyStudentForm = {
   name: "",
   email: "",
+  phone: "",
   country: "Kyrgyzstan",
   targetCountry: "United States",
   major: "",
   cycle: "Fall 2027",
+  group: "US STEM Honors",
   curatorId: "",
   progress: 15,
 };
@@ -44,11 +47,9 @@ function AdminStudentsContent() {
   const {
     students,
     curators,
-    assignments,
-    goals,
+    settings,
     metrics,
     addStudent,
-    updateStudent,
     assignCuratorToStudent,
     toggleStudentStatus,
   } = useAdmin();
@@ -64,9 +65,9 @@ function AdminStudentsContent() {
   const [search, setSearch] = useState("");
   const [showAddModal, setShowAddModal] = useState(false);
   const [form, setForm] = useState(emptyStudentForm);
-  const [selectedStudent, setSelectedStudent] = useState(null);
-  const [editCuratorId, setEditCuratorId] = useState("");
-  const [editProgress, setEditProgress] = useState(0);
+  const [assignModalStudent, setAssignModalStudent] = useState(null);
+  const [selectedCuratorId, setSelectedCuratorId] = useState("");
+  const [archiveConfirm, setArchiveConfirm] = useState(null);
 
   const filteredStudents = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -98,20 +99,11 @@ function AdminStudentsContent() {
     setShowAddModal(false);
   }
 
-  function openStudentDetail(student) {
-    setSelectedStudent(student);
-    setEditCuratorId(student.curatorId || "");
-    setEditProgress(student.progress);
-  }
-
-  function handleSaveStudentDetail(e) {
+  function handleAssignSubmit(e) {
     e.preventDefault();
-    if (!selectedStudent) return;
-    if (editCuratorId !== (selectedStudent.curatorId || "")) {
-      assignCuratorToStudent(selectedStudent.id, editCuratorId);
-    }
-    updateStudent(selectedStudent.id, { progress: Number(editProgress) });
-    setSelectedStudent(null);
+    if (!assignModalStudent) return;
+    assignCuratorToStudent(assignModalStudent.id, selectedCuratorId);
+    setAssignModalStudent(null);
   }
 
   const getCuratorName = (curatorId) =>
@@ -127,8 +119,8 @@ function AdminStudentsContent() {
           </div>
           <h1>Students</h1>
           <p>
-            Manage enrolled applicants, curator assignments, progress, and
-            archiving.
+            Manage enrolled applicants, open 360° student profiles, assign
+            curators, and track progress.
           </p>
         </div>
 
@@ -144,7 +136,6 @@ function AdminStudentsContent() {
         </div>
       </section>
 
-      {/* Summary Stats */}
       <section className={styles.statsGrid4}>
         <div className={styles.statCard}>
           <div className={`${styles.statIcon} ${styles.primary}`}>
@@ -187,7 +178,6 @@ function AdminStudentsContent() {
         </div>
       </section>
 
-      {/* Table Panel */}
       <section className={styles.panelFlush}>
         <div className={styles.toolbar}>
           <div className={styles.filterGroup}>
@@ -263,7 +253,7 @@ function AdminStudentsContent() {
               <thead>
                 <tr>
                   <th>Student</th>
-                  <th>Target &amp; Major</th>
+                  <th>Academic &amp; Target</th>
                   <th>Curator</th>
                   <th>Progress</th>
                   <th>Status</th>
@@ -276,7 +266,11 @@ function AdminStudentsContent() {
                   return (
                     <tr key={student.id}>
                       <td>
-                        <div className={styles.personCell}>
+                        <Link
+                          href={`/admin/students/${student.id}`}
+                          className={styles.personCell}
+                          style={{ textDecoration: "none" }}
+                        >
                           <div className={styles.avatarSm}>
                             {student.initials}
                           </div>
@@ -284,7 +278,7 @@ function AdminStudentsContent() {
                             <strong>{student.name}</strong>
                             <span>{student.email}</span>
                           </div>
-                        </div>
+                        </Link>
                       </td>
                       <td>
                         <div className={styles.personMeta}>
@@ -296,24 +290,37 @@ function AdminStudentsContent() {
                       </td>
                       <td>
                         {curatorName ? (
-                          <span
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setAssignModalStudent(student);
+                              setSelectedCuratorId(student.curatorId || "");
+                            }}
                             style={{
                               display: "inline-flex",
                               alignItems: "center",
                               gap: 6,
                               fontWeight: 600,
                               color: "#172b4d",
+                              background: "transparent",
+                              border: 0,
+                              cursor: "pointer",
                             }}
                           >
                             <UserCheck size={14} color="#1769ea" />
                             {curatorName}
-                          </span>
+                          </button>
                         ) : (
-                          <span
-                            className={`${styles.badge} ${styles.badgeWarning}`}
+                          <button
+                            type="button"
+                            className={styles.smallButton}
+                            onClick={() => {
+                              setAssignModalStudent(student);
+                              setSelectedCuratorId(curators[0]?.id || "");
+                            }}
                           >
-                            Unassigned
-                          </span>
+                            Assign curator
+                          </button>
                         )}
                       </td>
                       <td>
@@ -330,27 +337,17 @@ function AdminStudentsContent() {
                         </div>
                       </td>
                       <td>
-                        <span
-                          className={`${styles.badge} ${
-                            student.status === "Active"
-                              ? styles.badgeSuccess
-                              : styles.badgeMuted
-                          }`}
-                        >
-                          {student.status}
-                        </span>
+                        <StatusBadge value={student.status} />
                       </td>
                       <td>
                         <div className={styles.rowActions}>
-                          <button
-                            type="button"
-                            className={styles.iconActionBtn}
-                            title="View & edit student"
-                            aria-label={`View ${student.name}`}
-                            onClick={() => openStudentDetail(student)}
+                          <Link
+                            href={`/admin/students/${student.id}`}
+                            className={styles.smallButton}
                           >
-                            <Eye size={15} />
-                          </button>
+                            <Eye size={13} />
+                            Profile
+                          </Link>
                           <button
                             type="button"
                             className={styles.iconActionBtn}
@@ -364,7 +361,7 @@ function AdminStudentsContent() {
                                 ? `Archive ${student.name}`
                                 : `Restore ${student.name}`
                             }
-                            onClick={() => toggleStudentStatus(student.id)}
+                            onClick={() => setArchiveConfirm(student)}
                           >
                             {student.status === "Active" ? (
                               <Archive size={15} />
@@ -383,30 +380,13 @@ function AdminStudentsContent() {
         )}
       </section>
 
-      {/* Add Student Modal */}
       {showAddModal && (
-        <div
-          className={styles.modalOverlay}
-          onMouseDown={(e) => {
-            if (e.target === e.currentTarget) setShowAddModal(false);
-          }}
+        <Modal
+          title="Add New Student"
+          subtitle="Create a student profile and enroll in an admissions cycle."
+          onClose={() => setShowAddModal(false)}
         >
-          <form className={styles.modal} onSubmit={handleAddSubmit}>
-            <div className={styles.modalHeader}>
-              <div>
-                <h2>Add New Student</h2>
-                <p>Create a student profile and optionally assign a curator.</p>
-              </div>
-              <button
-                type="button"
-                className={styles.modalClose}
-                onClick={() => setShowAddModal(false)}
-                aria-label="Close"
-              >
-                <X size={18} />
-              </button>
-            </div>
-
+          <form onSubmit={handleAddSubmit}>
             <div className={styles.formGrid}>
               <div className={styles.formField}>
                 <label>Full Name *</label>
@@ -473,26 +453,47 @@ function AdminStudentsContent() {
                     setForm((prev) => ({ ...prev, cycle: e.target.value }))
                   }
                 >
-                  <option value="Fall 2027">Fall 2027</option>
-                  <option value="Spring 2027">Spring 2027</option>
-                </select>
-              </div>
-              <div className={styles.formField}>
-                <label>Assign Curator</label>
-                <select
-                  value={form.curatorId}
-                  onChange={(e) =>
-                    setForm((prev) => ({ ...prev, curatorId: e.target.value }))
-                  }
-                >
-                  <option value="">Leave unassigned</option>
-                  {curators.map((c) => (
-                    <option key={c.id} value={c.id}>
+                  {settings.cycles.map((c) => (
+                    <option key={c.id} value={c.name}>
                       {c.name}
                     </option>
                   ))}
                 </select>
               </div>
+              <div className={styles.formField}>
+                <label>Group</label>
+                <select
+                  value={form.group}
+                  onChange={(e) =>
+                    setForm((prev) => ({ ...prev, group: e.target.value }))
+                  }
+                >
+                  {settings.groups.map((g) => (
+                    <option key={g.id} value={g.name}>
+                      {g.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+
+            <div className={styles.formField}>
+              <label>Assign Curator</label>
+              <select
+                value={form.curatorId}
+                onChange={(e) =>
+                  setForm((prev) => ({ ...prev, curatorId: e.target.value }))
+                }
+              >
+                <option value="">Leave unassigned</option>
+                {curators
+                  .filter((c) => c.status === "Active")
+                  .map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.name}
+                    </option>
+                  ))}
+              </select>
             </div>
 
             <div className={styles.modalActions}>
@@ -509,108 +510,69 @@ function AdminStudentsContent() {
               </button>
             </div>
           </form>
-        </div>
+        </Modal>
       )}
 
-      {/* Student Detail / Manage Modal */}
-      {selectedStudent && (
-        <div
-          className={styles.modalOverlay}
-          onMouseDown={(e) => {
-            if (e.target === e.currentTarget) setSelectedStudent(null);
-          }}
+      {assignModalStudent && (
+        <Modal
+          title="Assign Curator"
+          subtitle={`Choose a curator for ${assignModalStudent.name}`}
+          onClose={() => setAssignModalStudent(null)}
+          maxWidth={440}
         >
-          <form className={styles.modal} onSubmit={handleSaveStudentDetail}>
-            <div className={styles.modalHeader}>
-              <div>
-                <h2>{selectedStudent.name}</h2>
-                <p>
-                  {selectedStudent.email} · {selectedStudent.targetCountry} (
-                  {selectedStudent.cycle})
-                </p>
-              </div>
-              <button
-                type="button"
-                className={styles.modalClose}
-                onClick={() => setSelectedStudent(null)}
-                aria-label="Close"
-              >
-                <X size={18} />
-              </button>
-            </div>
-
-            <div
-              style={{
-                display: "grid",
-                gridTemplateColumns: "1fr 1fr",
-                gap: 10,
-                padding: 14,
-                borderRadius: 11,
-                background: "#f7faff",
-                border: "1px solid #e8edf5",
-                marginBottom: 16,
-                fontSize: 12.5,
-              }}
-            >
-              <div>
-                <span style={{ color: "#7d8ba0" }}>Assignments tracked</span>
-                <div style={{ fontWeight: 700, color: "#172b4d", marginTop: 2 }}>
-                  {
-                    assignments.filter(
-                      (a) => a.studentId === selectedStudent.id,
-                    ).length
-                  }
-                </div>
-              </div>
-              <div>
-                <span style={{ color: "#7d8ba0" }}>Active Goals</span>
-                <div style={{ fontWeight: 700, color: "#172b4d", marginTop: 2 }}>
-                  {goals.filter((g) => g.studentId === selectedStudent.id).length}
-                </div>
-              </div>
-            </div>
-
+          <form onSubmit={handleAssignSubmit}>
             <div className={styles.formField}>
-              <label>Assigned Curator</label>
+              <label>Curator</label>
               <select
-                value={editCuratorId}
-                onChange={(e) => setEditCuratorId(e.target.value)}
+                value={selectedCuratorId}
+                onChange={(e) => setSelectedCuratorId(e.target.value)}
               >
                 <option value="">Unassigned</option>
                 {curators.map((c) => (
                   <option key={c.id} value={c.id}>
-                    {c.name} ({c.specialization})
+                    {c.name} ({c.status})
                   </option>
                 ))}
               </select>
             </div>
-
-            <div className={styles.formField}>
-              <label>Overall Progress ({editProgress}%)</label>
-              <input
-                type="range"
-                min="0"
-                max="100"
-                value={editProgress}
-                onChange={(e) => setEditProgress(e.target.value)}
-                style={{ minHeight: "auto", padding: 0 }}
-              />
-            </div>
-
             <div className={styles.modalActions}>
               <button
                 type="button"
                 className={styles.secondaryButton}
-                onClick={() => setSelectedStudent(null)}
+                onClick={() => setAssignModalStudent(null)}
               >
                 Cancel
               </button>
               <button type="submit" className={styles.primaryButton}>
-                Save changes
+                Save assignment
               </button>
             </div>
           </form>
-        </div>
+        </Modal>
+      )}
+
+      {archiveConfirm && (
+        <ConfirmDialog
+          title={
+            archiveConfirm.status === "Active"
+              ? "Archive Student?"
+              : "Restore Student?"
+          }
+          message={
+            archiveConfirm.status === "Active"
+              ? `Archiving ${archiveConfirm.name} will move their profile out of active cohorts while preserving all records.`
+              : `Restoring ${archiveConfirm.name} will return them to active cohorts.`
+          }
+          confirmLabel={
+            archiveConfirm.status === "Active" ? "Archive" : "Restore"
+          }
+          danger={archiveConfirm.status === "Active"}
+          onCancel={() => setArchiveConfirm(null)}
+          onConfirm={() => {
+            toggleStudentStatus(archiveConfirm.id);
+            setArchiveConfirm(null);
+          }}
+        />
       )}
     </div>
   );

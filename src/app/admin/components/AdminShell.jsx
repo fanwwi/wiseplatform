@@ -3,7 +3,7 @@
 import Link from "next/link";
 import Image from "next/image";
 import { usePathname, useRouter } from "next/navigation";
-import { useState } from "react";
+import { Suspense, useState } from "react";
 import {
   LayoutDashboard,
   Users,
@@ -40,6 +40,14 @@ const routeTitles = {
 };
 
 export default function AdminShell({ children }) {
+  return (
+    <Suspense fallback={null}>
+      <AdminShellContent>{children}</AdminShellContent>
+    </Suspense>
+  );
+}
+
+function AdminShellContent({ children }) {
   const pathname = usePathname();
   const router = useRouter();
   const { metrics, settings, toast, showToast } = useAdmin();
@@ -126,7 +134,9 @@ export default function AdminShell({ children }) {
     },
   ];
 
-  const currentTitle = routeTitles[pathname] || "Dashboard";
+  const currentTitle =
+    routeTitles[pathname] ||
+    (pathname.startsWith("/admin/students/") ? "Student Profile" : "Dashboard");
   const adminInitials = getInitials(settings.adminName) || "AD";
 
   function handleConfirmLogout() {

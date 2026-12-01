@@ -1,0 +1,121 @@
+"use client";
+
+import { AlertTriangle, X } from "lucide-react";
+import styles from "../Admin.module.css";
+
+export function Modal({ title, subtitle, onClose, maxWidth = 540, children }) {
+  return (
+    <div
+      className={styles.modalOverlay}
+      onMouseDown={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+    >
+      <div className={styles.modal} style={{ maxWidth }}>
+        <div className={styles.modalHeader}>
+          <div>
+            <h2>{title}</h2>
+            {subtitle && <p>{subtitle}</p>}
+          </div>
+          <button
+            type="button"
+            className={styles.modalClose}
+            onClick={onClose}
+            aria-label="Close modal"
+          >
+            <X size={18} />
+          </button>
+        </div>
+        {children}
+      </div>
+    </div>
+  );
+}
+
+export function ConfirmDialog({
+  title,
+  message,
+  confirmLabel = "Confirm",
+  danger = false,
+  onConfirm,
+  onCancel,
+}) {
+  return (
+    <Modal title={title} onClose={onCancel} maxWidth={420}>
+      <div
+        style={{
+          display: "flex",
+          alignItems: "flex-start",
+          gap: 12,
+          padding: "12px 14px",
+          borderRadius: 10,
+          background: danger ? "#fff5f5" : "#f5f8fd",
+          border: `1px solid ${danger ? "#ffd9d9" : "#e8edf5"}`,
+          color: "#27364b",
+          fontSize: 13,
+          lineHeight: 1.5,
+        }}
+      >
+        <AlertTriangle
+          size={18}
+          color={danger ? "#d94a4a" : "#1769ea"}
+          style={{ flexShrink: 0, marginTop: 2 }}
+        />
+        <span>{message}</span>
+      </div>
+
+      <div className={styles.modalActions}>
+        <button
+          type="button"
+          className={styles.secondaryButton}
+          onClick={onCancel}
+        >
+          Cancel
+        </button>
+        <button
+          type="button"
+          className={styles.primaryButton}
+          style={danger ? { background: "#dc5252" } : undefined}
+          onClick={onConfirm}
+        >
+          {confirmLabel}
+        </button>
+      </div>
+    </Modal>
+  );
+}
+
+const badgeToneMap = {
+  Active: "badgeSuccess",
+  Completed: "badgeSuccess",
+  Approved: "badgeSuccess",
+  Verified: "badgeSuccess",
+  Published: "badgeSuccess",
+  Read: "badgeSuccess",
+  Applying: "badgeBlue",
+  Submitted: "badgeBlue",
+  "Under Review": "badgeBlue",
+  Assigned: "badgeBlue",
+  "In Progress": "badgePurple",
+  Shortlisted: "badgePurple",
+  "Partially Read": "badgeWarning",
+  "Revision Required": "badgeWarning",
+  Pending: "badgeWarning",
+  "On Leave": "badgeWarning",
+  Urgent: "badgeDanger",
+  Overdue: "badgeDanger",
+  Unread: "badgeDanger",
+  Inactive: "badgeMuted",
+  Archived: "badgeMuted",
+  Draft: "badgeMuted",
+  "Not Started": "badgeMuted",
+  Researching: "badgeMuted",
+  High: "badgeDanger",
+  Medium: "badgeWarning",
+  Low: "badgeMuted",
+};
+
+export function StatusBadge({ value }) {
+  const tone = badgeToneMap[value] || "badgeMuted";
+  return <span className={`${styles.badge} ${styles[tone]}`}>{value}</span>;
+}

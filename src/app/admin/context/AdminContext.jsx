@@ -6,7 +6,6 @@ import {
   initialAssignments,
   initialCurators,
   initialDeadlines,
-  initialGoalTemplates,
   initialGoals,
   initialNotifications,
   initialResources,
@@ -31,7 +30,6 @@ export function AdminProvider({ children }) {
   const [curators, setCurators] = useState(initialCurators);
   const [assignments, setAssignments] = useState(initialAssignments);
   const [goals, setGoals] = useState(initialGoals);
-  const [goalTemplates, setGoalTemplates] = useState(initialGoalTemplates);
   const [resources, setResources] = useState(initialResources);
   const [deadlines, setDeadlines] = useState(initialDeadlines);
   const [notifications, setNotifications] = useState(initialNotifications);
@@ -47,33 +45,49 @@ export function AdminProvider({ children }) {
     }, 3200);
   }
 
-  function logActivity(actor, action, type = "system") {
+  function logActivity(actor, action, type = "system", studentId = null) {
     setActivities((prev) => [
       {
         id: `act-${Date.now()}`,
+        studentId,
         actor,
         action,
         time: "Just now",
         type,
       },
-      ...prev.slice(0, 14),
+      ...prev.slice(0, 24),
     ]);
   }
 
-  // Students CRUD
+  // Students CRUD & Profile Helpers
   function addStudent(payload) {
     const newStudent = {
       id: `stu-${Date.now()}`,
       initials: getInitials(payload.name),
+      phone: "+996 700 000 000",
+      city: "Bishkek",
+      grade: "Grade 11",
+      gpa: "3.80 / 4.0",
+      satScore: "—",
+      ieltsScore: "—",
+      group: settings.groups[0]?.name || "Onboarding Cohort",
       progress: Number(payload.progress ?? 10),
       status: payload.status || "Active",
       joinedDate: new Date().toISOString().slice(0, 10),
       attentionReason: payload.curatorId ? "" : "No curator assigned",
+      universities: [],
+      documents: [],
+      internalNotes: [],
       ...payload,
       curatorId: payload.curatorId || null,
     };
     setStudents((prev) => [newStudent, ...prev]);
-    logActivity(settings.adminName, `added student ${newStudent.name}`, "student");
+    logActivity(
+      settings.adminName,
+      `added student ${newStudent.name}`,
+      "student",
+      newStudent.id,
+    );
     showToast(`Student ${newStudent.name} added`);
   }
 
@@ -98,7 +112,7 @@ export function AdminProvider({ children }) {
         };
       }),
     );
-    showToast("Student record updated");
+    showToast("Student profile updated");
   }
 
   function assignCuratorToStudent(studentId, curatorId) {
@@ -126,6 +140,7 @@ export function AdminProvider({ children }) {
         settings.adminName,
         `assigned ${curator.name} to ${student.name}`,
         "student",
+        student.id,
       );
       showToast(`Assigned ${curator.name} to ${student.name}`);
     } else if (student) {
@@ -142,7 +157,72 @@ export function AdminProvider({ children }) {
       settings.adminName,
       `${nextStatus === "Archived" ? "archived" : "restored"} ${target.name}`,
       "student",
+      studentId,
     );
+  }
+
+  function addStudentNote(studentId, text) {
+    if (!text.trim()) return;
+    setStudents((prev) =>
+      prev.map((s) =>
+        s.id === studentId
+          ? {
+              ...s,
+              internalNotes: [
+                {
+                  id: `note-${Date.now()}`,
+                  author: settings.adminName,
+                  role: "Admin",
+                  createdAt: new Date().toISOString().slice(0, 10),
+                  text: text.trim(),
+                },
+                ...(s.internalNotes || []),
+              ],
+            }
+          : s,
+      ),
+    );
+    logActivity(settings.adminName, "added an internal note", "student", studentId);
+    showToast("Internal note saved");
+  }
+
+  function addStudentUniversity(studentId, university) {
+    setStudents((prev) =>
+      prev.map((s) =>
+        s.id === studentId
+          ? {
+              ...s,
+              universities: [
+                { id: `uni-${Date.now()}`, ...university },
+                ...(s.universities || []),
+              ],
+            }
+          : s,
+      ),
+    );
+    showToast("University added to shortlist");
+  }
+
+  function addStudentDocument(studentId, doc) {
+    setStudents((prev) =>
+      prev.map((s) =>
+        s.id === studentId
+          ? {
+              ...s,
+              documents: [
+                {
+                  id: `doc-${Date.now()}`,
+                  uploadedAt: new Date().toISOString().slice(0, 10),
+                  status: "Pending",
+                  ...doc,
+                },
+                ...(s.documents || []),
+              ],
+            }
+          : s,
+      ),
+    );
+    showToast("Document record added");
   }
 
   // Curators CRUD
@@ -150,6 +230,8 @@ export function AdminProvider({ children }) {
     const newCurator = {
       id: `cur-${Date.now()}`,
       initials: getInitials(payload.name),
+      phone: "+1 (555) 010-0000",
+      bio: "WISE admissions mentor supporting international applicants.",
       capacity: Number(payload.capacity || 8),
       status: payload.status || "Active",
       joined: new Date().toISOString().slice(0, 10),
@@ -168,22 +250,63 @@ export function AdminProvider({ children }) {
           ? {
               ...c,
               ...updates,
+              capacity:
+                updates.capacity !== undefined
+                  ? Number(updates.capacity)
+                  : c.capacity,
               initials: updates.name ? getInitials(updates.name) : c.initials,
             }
           : c,
       ),
     );
-    showToast("Curator profile updated");
+    showToast("Curator updated");
+  }
+
+  function assignStudentsToCurator(curatorId, studentIds) {
+    const curator = curators.find((c) => c.id === curatorId);
+    setStudents((prev) =>
+      prev.map((s) => {
+        if (studentIds.includes(s.id)) {
+          return {
+            ...s,
+            curatorId,
+            attentionReason:
+              s.attentionReason === "No curator assigned" ? "" : s.attentionReason,
+          };
+        }
+        if (s.curatorId === curatorId && !studentIds.includes(s.id)) {
+          return {
+            ...s,
+            curatorId: null,
+            attentionReason: "No curator assigned",
+          };
+        }
+        return s;
+      }),
+    );
+    if (curator) {
+      logActivity(
+        settings.adminName,
+        `updated student roster for ${curator.name}`,
+        "system",
+      );
+      showToast(`Updated assigned students for ${curator.name}`);
+    }
   }
 
   // Assignments CRUD
   function addAssignment(payload) {
     const newAssignment = {
       id: `asg-${Date.now()}`,
-      status: payload.status || "In Progress",
+      description: "",
+      status: payload.status || "Assigned",
       priority: payload.priority || "Medium",
+      assignedStudentIds: payload.assignedStudentIds || [],
       submittedAt: "",
+      submissionText: "",
+      submissionFile: "",
       feedback: "",
+      archived: false,
       ...payload,
     };
     setAssignments((prev) => [newAssignment, ...prev]);
@@ -199,31 +322,43 @@ export function AdminProvider({ children }) {
     setAssignments((prev) =>
       prev.map((item) => (item.id === id ? { ...item, ...updates } : item)),
     );
-    logActivity(settings.adminName, "updated assignment review status", "review");
+    logActivity(settings.adminName, "updated assignment", "review");
     showToast("Assignment updated");
   }
 
-  function deleteAssignment(id) {
-    setAssignments((prev) => prev.filter((item) => item.id !== id));
-    showToast("Assignment removed");
+  function archiveAssignment(id, archived = true) {
+    setAssignments((prev) =>
+      prev.map((item) => (item.id === id ? { ...item, archived } : item)),
+    );
+    showToast(archived ? "Assignment archived" : "Assignment restored");
   }
 
-  // Goals & Templates
+  // Goals CRUD
   function addGoal(payload) {
+    const progress = Number(payload.progress ?? 0);
     const newGoal = {
       id: `goal-${Date.now()}`,
-      progress: Number(payload.progress ?? 0),
-      status:
-        Number(payload.progress) === 100
-          ? "Completed"
-          : Number(payload.progress) > 0
-            ? "In Progress"
-            : "Not Started",
+      stage: "Discovery",
+      priority: "Medium",
+      notes: "",
       ...payload,
+      progress,
+      status:
+        payload.status ||
+        (progress === 100
+          ? "Completed"
+          : progress > 0
+            ? "In Progress"
+            : "Not Started"),
     };
     setGoals((prev) => [newGoal, ...prev]);
-    logActivity(settings.adminName, `added goal "${newGoal.title}"`, "student");
-    showToast("Goal added to student plan");
+    logActivity(
+      settings.adminName,
+      `added goal "${newGoal.title}"`,
+      "student",
+      newGoal.studentId,
+    );
+    showToast("Goal added");
   }
 
   function updateGoal(id, updates) {
@@ -242,37 +377,28 @@ export function AdminProvider({ children }) {
         return { ...g, ...updates, progress, status };
       }),
     );
-    showToast("Goal progress updated");
+    showToast("Goal updated");
   }
 
-  function addGoalTemplate(payload) {
-    setGoalTemplates((prev) => [
-      {
-        id: `tpl-${Date.now()}`,
-        activeStudentsUsing: 0,
-        defaultWeeks: Number(payload.defaultWeeks || 4),
-        ...payload,
-      },
-      ...prev,
-    ]);
-    showToast("Goal template created");
-  }
-
-  // Resources
+  // Resources CRUD
   function addResource(payload) {
     setResources((prev) => [
       {
         id: `res-${Date.now()}`,
-        views: 0,
-        updatedAt: new Date().toISOString().slice(0, 10),
-        featured: Boolean(payload.featured),
-        status: payload.status || "Published",
+        date: new Date().toISOString().slice(0, 10),
+        visibility: payload.visibility || "Published",
+        audienceType: payload.audienceType || "All Students",
+        audienceTarget: payload.audienceTarget || "All Students",
         ...payload,
       },
       ...prev,
     ]);
-    logActivity(settings.adminName, `published resource "${payload.title}"`, "resource");
-    showToast("Resource added");
+    logActivity(
+      settings.adminName,
+      `published resource "${payload.title}"`,
+      "resource",
+    );
+    showToast("Resource created");
   }
 
   function updateResource(id, updates) {
@@ -282,7 +408,7 @@ export function AdminProvider({ children }) {
           ? {
               ...item,
               ...updates,
-              updatedAt: new Date().toISOString().slice(0, 10),
+              date: new Date().toISOString().slice(0, 10),
             }
           : item,
       ),
@@ -295,19 +421,32 @@ export function AdminProvider({ children }) {
     showToast("Resource deleted");
   }
 
-  // Deadlines
+  // Deadlines CRUD
   function addDeadline(payload) {
     setDeadlines((prev) => [
       {
         id: `dl-${Date.now()}`,
         completed: false,
         urgent: Boolean(payload.urgent),
+        notes: "",
         ...payload,
       },
       ...prev,
     ]);
-    logActivity(settings.adminName, `scheduled deadline "${payload.title}"`, "alert");
-    showToast("Deadline added");
+    logActivity(
+      settings.adminName,
+      `scheduled deadline "${payload.title}"`,
+      "alert",
+      payload.studentId,
+    );
+    showToast("Deadline scheduled");
+  }
+
+  function updateDeadline(id, updates) {
+    setDeadlines((prev) =>
+      prev.map((d) => (d.id === id ? { ...d, ...updates } : d)),
+    );
+    showToast("Deadline updated");
   }
 
   function toggleDeadlineComplete(id) {
@@ -319,40 +458,81 @@ export function AdminProvider({ children }) {
 
   function deleteDeadline(id) {
     setDeadlines((prev) => prev.filter((d) => d.id !== id));
-    showToast("Deadline removed");
+    showToast("Deadline deleted");
   }
 
   // Notifications
   function markNotificationRead(id, read = true) {
     setNotifications((prev) =>
-      prev.map((n) => (n.id === id ? { ...n, read } : n)),
+      prev.map((n) => {
+        if (n.id !== id) return n;
+        const nextReadCount = read
+          ? n.totalRecipients
+          : Math.max(0, n.readCount - 1);
+        return {
+          ...n,
+          read,
+          readCount: nextReadCount,
+          status:
+            nextReadCount >= n.totalRecipients
+              ? "Read"
+              : nextReadCount > 0
+                ? "Partially Read"
+                : "Unread",
+        };
+      }),
     );
   }
 
   function markAllNotificationsRead() {
-    setNotifications((prev) => prev.map((n) => ({ ...n, read: true })));
+    setNotifications((prev) =>
+      prev.map((n) => ({
+        ...n,
+        read: true,
+        readCount: n.totalRecipients,
+        status: "Read",
+      })),
+    );
     showToast("All notifications marked as read");
   }
 
   function deleteNotification(id) {
     setNotifications((prev) => prev.filter((n) => n.id !== id));
-    showToast("Notification dismissed");
+    showToast("Notification deleted");
   }
 
   function sendNotification(payload) {
+    const activeCount = students.filter((s) => s.status === "Active").length;
+    const totalRecipients =
+      payload.recipientType === "All Students"
+        ? activeCount
+        : payload.recipientType === "All Curators"
+          ? curators.filter((c) => c.status === "Active").length
+          : payload.recipientType === "Group"
+            ? Math.max(
+                1,
+                students.filter(
+                  (s) => s.status === "Active" && s.group === payload.recipientLabel,
+                ).length,
+              )
+            : 1;
+
     const newNotif = {
       id: `notif-${Date.now()}`,
-      timestamp: "Just now",
+      sentAt: "2026-12-01 21:48",
+      totalRecipients,
+      readCount: 0,
+      status: "Unread",
       read: false,
       ...payload,
     };
     setNotifications((prev) => [newNotif, ...prev]);
     logActivity(
       settings.adminName,
-      `sent announcement "${payload.title}" to ${payload.target}`,
+      `sent ${payload.type} "${payload.title}" to ${payload.recipientLabel}`,
       "system",
     );
-    showToast(`Notification sent to ${payload.target}`);
+    showToast(`Notification sent to ${payload.recipientLabel}`);
   }
 
   // Settings
@@ -361,15 +541,18 @@ export function AdminProvider({ children }) {
     showToast("Settings saved");
   }
 
-  // Derived Metrics for Dashboard & Sidebar Badges
+  // Derived Metrics
   const metrics = useMemo(() => {
     const activeStudents = students.filter((s) => s.status === "Active");
     const archivedStudents = students.filter((s) => s.status === "Archived");
     const studentsWithoutCurator = activeStudents.filter((s) => !s.curatorId);
-    const pendingAssignments = assignments.filter(
-      (a) => a.status === "Pending Review" || a.status === "Needs Revision",
+    const activeAssignments = assignments.filter((a) => !a.archived);
+    const pendingAssignments = activeAssignments.filter((a) =>
+      ["Submitted", "Under Review", "Revision Required"].includes(a.status),
     );
-    const overdueAssignments = assignments.filter((a) => a.status === "Overdue");
+    const overdueAssignments = activeAssignments.filter(
+      (a) => a.status === "Overdue",
+    );
     const upcomingDeadlinesList = deadlines.filter((d) => !d.completed);
     const unreadNotificationsCount = notifications.filter((n) => !n.read).length;
 
@@ -400,7 +583,6 @@ export function AdminProvider({ children }) {
     curators,
     assignments,
     goals,
-    goalTemplates,
     resources,
     deadlines,
     notifications,
@@ -413,18 +595,22 @@ export function AdminProvider({ children }) {
     updateStudent,
     assignCuratorToStudent,
     toggleStudentStatus,
+    addStudentNote,
+    addStudentUniversity,
+    addStudentDocument,
     addCurator,
     updateCurator,
+    assignStudentsToCurator,
     addAssignment,
     updateAssignment,
-    deleteAssignment,
+    archiveAssignment,
     addGoal,
     updateGoal,
-    addGoalTemplate,
     addResource,
     updateResource,
     deleteResource,
     addDeadline,
+    updateDeadline,
     toggleDeadlineComplete,
     deleteDeadline,
     markNotificationRead,

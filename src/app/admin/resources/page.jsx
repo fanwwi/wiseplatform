@@ -3,69 +3,100 @@
 import { useMemo, useState } from "react";
 import {
   BookOpen,
-  ExternalLink,
   Plus,
   Search,
-  Star,
+  Pencil,
   Trash2,
-  Eye,
-  EyeOff,
-  X,
+  ExternalLink,
 } from "lucide-react";
 
 import styles from "../Admin.module.css";
 import { useAdmin } from "../context/AdminContext";
+import { ConfirmDialog, Modal, StatusBadge } from "../components/AdminUI";
 
-const categories = [
-  { id: "all", label: "All resources" },
-  { id: "applications", label: "Applications" },
-  { id: "tests", label: "Tests & exams" },
-  { id: "essays", label: "Essays" },
-  { id: "financial", label: "Financial aid" },
-  { id: "guides", label: "Guides" },
+const resourceTypes = [
+  "Article",
+  "Video",
+  "PDF",
+  "Guide",
+  "Scholarship",
+  "External Link",
 ];
 
 const emptyResource = {
   title: "",
   description: "",
-  category: "applications",
-  type: "Platform Guide",
+  category: "Applications",
+  type: "Guide",
+  visibility: "Published",
+  audienceType: "All Students",
+  audienceTarget: "All Students",
   url: "https://",
-  status: "Published",
-  featured: false,
 };
 
 export default function AdminResourcesPage() {
-  const { resources, addResource, updateResource, deleteResource } = useAdmin();
+  const {
+    resources,
+    students,
+    settings,
+    addResource,
+    updateResource,
+    deleteResource,
+  } = useAdmin();
 
-  const [categoryFilter, setCategoryFilter] = useState("all");
-  const [statusFilter, setStatusFilter] = useState("All");
+  const [typeFilter, setTypeFilter] = useState("All");
+  const [visibilityFilter, setVisibilityFilter] = useState("All");
   const [search, setSearch] = useState("");
-  const [showAddModal, setShowAddModal] = useState(false);
+  const [showCreateModal, setShowCreateModal] = useState(false);
+  const [editTarget, setEditTarget] = useState(null);
+  const [deleteConfirm, setDeleteConfirm] = useState(null);
   const [form, setForm] = useState(emptyResource);
 
   const filteredResources = useMemo(() => {
     const q = search.trim().toLowerCase();
     return resources.filter((res) => {
-      const matchesCat =
-        categoryFilter === "all" || res.category === categoryFilter;
-      const matchesStatus =
-        statusFilter === "All" || res.status === statusFilter;
+      const matchesType = typeFilter === "All" || res.type === typeFilter;
+      const matchesVis =
+        visibilityFilter === "All" || res.visibility === visibilityFilter;
       const matchesSearch =
         !q ||
         res.title.toLowerCase().includes(q) ||
-        res.description.toLowerCase().includes(q) ||
-        res.type.toLowerCase().includes(q);
-      return matchesCat && matchesStatus && matchesSearch;
+        res.category.toLowerCase().includes(q) ||
+        res.audienceTarget.toLowerCase().includes(q);
+      return matchesType && matchesVis && matchesSearch;
     });
-  }, [resources, categoryFilter, statusFilter, search]);
+  }, [resources, typeFilter, visibilityFilter, search]);
 
-  function handleAdd(e) {
-    e.preventDefault();
-    if (!form.title.trim()) return;
-    addResource(form);
-    setForm(emptyResource);
-    setShowAddModal(false);
+  function openCreate() {
+    setForm({
+      ...emptyResource,
+      category: settings.resourceCategories[0] || "Applications",
+    });
+    setShowCreateModal(true);
+  }
+
+  function openEdit(res) {
+    setForm({
+      title: res.title,
+      description: res.description || "",
+      category: res.category,
+      type: res.type,
+      visibility: res.visibility,
+      audienceType: res.audienceType || "All Students",
+      audienceTarget: res.audienceTarget || "All Students",
+      url: res.url || "https://",
+    });
+    setEditTarget(res);
+  }
+
+  function handleAudienceTypeChange(val) {
+    const defaultTarget =
+      val === "All Students"
+        ? "All Students"
+        : val === "Group"
+          ? settings.groups[0]?.name || "US STEM Honors"
+          : students.find((s) => s.status === "Active")?.name || "";
+    setForm((p) => ({ ...p, audienceType: val, audienceTarget: defaultTarget }));
   }
 
   return (
@@ -78,34 +109,30 @@ export default function AdminResourcesPage() {
           </div>
           <h1>Resources</h1>
           <p>
-            Publish, organize, and curate study guides, official test portals,
-            and financial aid resources.
+            Manage articles, videos, PDFs, scholarships, and audience targeting
+            for WISE learners.
           </p>
         </div>
 
-        <button
-          type="button"
-          className={styles.primaryButton}
-          onClick={() => setShowAddModal(true)}
-        >
+        <button type="button" className={styles.primaryButton} onClick={openCreate}>
           <Plus size={16} />
           Add resource
         </button>
       </section>
 
-      <section className={styles.panelFlush} style={{ marginBottom: 20 }}>
-        <div className={styles.toolbar} style={{ borderBottom: 0 }}>
+      <section className={styles.panelFlush}>
+        <div className={styles.toolbar}>
           <div className={styles.filterGroup}>
-            {categories.map((cat) => (
+            {["All", ...resourceTypes].map((t) => (
               <button
-                key={cat.id}
+                key={t}
                 type="button"
                 className={`${styles.filterPill} ${
-                  categoryFilter === cat.id ? styles.filterPillActive : ""
+                  typeFilter === t ? styles.filterPillActive : ""
                 }`}
-                onClick={() => setCategoryFilter(cat.id)}
+                onClick={() => setTypeFilter(t)}
               >
-                {cat.label}
+                {t}
               </button>
             ))}
           </div>
@@ -114,10 +141,10 @@ export default function AdminResourcesPage() {
             <select
               aria-label="Filter visibility"
               className={styles.selectInput}
-              value={statusFilter}
-              onChange={(e) => setStatusFilter(e.target.value)}
+              value={visibilityFilter}
+              onChange={(e) => setVisibilityFilter(e.target.value)}
             >
-              <option value="All">All statuses</option>
+              <option value="All">All visibility</option>
               <option value="Published">Published</option>
               <option value="Draft">Draft</option>
             </select>
@@ -126,192 +153,125 @@ export default function AdminResourcesPage() {
               <Search size={15} />
               <input
                 type="text"
-                placeholder="Search resources..."
+                placeholder="Search title, category, audience..."
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
               />
             </div>
           </div>
         </div>
-      </section>
 
-      {filteredResources.length === 0 ? (
-        <section className={styles.panel}>
+        {filteredResources.length === 0 ? (
           <div className={styles.emptyState}>
             <BookOpen size={30} />
-            <h3>No resources match your filters</h3>
-            <p>Try a different category or add a new study material.</p>
+            <h3>No resources found</h3>
+            <p>Adjust filters or publish a new study resource.</p>
           </div>
-        </section>
-      ) : (
-        <section className={styles.cardsGrid3}>
-          {filteredResources.map((res) => (
-            <article className={styles.cardBox} key={res.id}>
-              <div
-                style={{
-                  display: "flex",
-                  justifyContent: "space-between",
-                  alignItems: "center",
-                  gap: 8,
-                }}
-              >
-                <span className={`${styles.badge} ${styles.badgeBlue}`}>
-                  {res.type}
-                </span>
-                <div style={{ display: "flex", gap: 6 }}>
-                  {res.featured && (
-                    <span className={`${styles.badge} ${styles.badgePurple}`}>
-                      Featured
-                    </span>
-                  )}
-                  <span
-                    className={`${styles.badge} ${
-                      res.status === "Published"
-                        ? styles.badgeSuccess
-                        : styles.badgeMuted
-                    }`}
-                  >
-                    {res.status}
-                  </span>
-                </div>
-              </div>
+        ) : (
+          <div className={styles.tableWrap}>
+            <table className={styles.table}>
+              <thead>
+                <tr>
+                  <th>Title</th>
+                  <th>Category</th>
+                  <th>Type</th>
+                  <th>Visibility &amp; Audience</th>
+                  <th>Date</th>
+                  <th style={{ textAlign: "right" }}>Actions</th>
+                </tr>
+              </thead>
+              <tbody>
+                {filteredResources.map((res) => (
+                  <tr key={res.id}>
+                    <td>
+                      <div className={styles.personMeta}>
+                        <strong>{res.title}</strong>
+                        <span>{res.description}</span>
+                      </div>
+                    </td>
+                    <td>{res.category}</td>
+                    <td>
+                      <span className={`${styles.badge} ${styles.badgeBlue}`}>
+                        {res.type}
+                      </span>
+                    </td>
+                    <td>
+                      <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                        <StatusBadge value={res.visibility} />
+                        <span className={`${styles.badge} ${styles.badgeMuted}`}>
+                          {res.audienceType}: {res.audienceTarget}
+                        </span>
+                      </div>
+                    </td>
+                    <td>{res.date}</td>
+                    <td>
+                      <div className={styles.rowActions}>
+                        <a
+                          href={res.url}
+                          target="_blank"
+                          rel="noreferrer"
+                          className={styles.iconActionBtn}
+                          title="Open resource URL"
+                        >
+                          <ExternalLink size={14} />
+                        </a>
+                        <button
+                          type="button"
+                          className={styles.iconActionBtn}
+                          title="Edit resource"
+                          onClick={() => openEdit(res)}
+                        >
+                          <Pencil size={14} />
+                        </button>
+                        <button
+                          type="button"
+                          className={`${styles.iconActionBtn} ${styles.iconActionDanger}`}
+                          title="Delete resource"
+                          onClick={() => setDeleteConfirm(res)}
+                        >
+                          <Trash2 size={14} />
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
 
-              <div>
-                <h3
-                  style={{
-                    margin: "0 0 6px",
-                    color: "#172b4d",
-                    fontSize: 16,
-                  }}
-                >
-                  {res.title}
-                </h3>
-                <p
-                  style={{
-                    margin: 0,
-                    color: "#64748b",
-                    fontSize: 13,
-                    lineHeight: 1.55,
-                  }}
-                >
-                  {res.description}
-                </p>
-              </div>
-
-              <div
-                style={{
-                  fontSize: 12,
-                  color: "#94a3b8",
-                  display: "flex",
-                  justifyContent: "space-between",
-                }}
-              >
-                <span>{res.views} student views</span>
-                <span>Updated {res.updatedAt}</span>
-              </div>
-
-              <div
-                style={{
-                  display: "flex",
-                  alignItems: "center",
-                  justifyContent: "space-between",
-                  gap: 8,
-                  paddingTop: 10,
-                  borderTop: "1px solid #f0f3f8",
-                }}
-              >
-                <a
-                  href={res.url}
-                  target="_blank"
-                  rel="noreferrer"
-                  className={styles.smallButton}
-                >
-                  Open link <ExternalLink size={12} />
-                </a>
-
-                <div style={{ display: "flex", gap: 6 }}>
-                  <button
-                    type="button"
-                    className={styles.iconActionBtn}
-                    title={
-                      res.featured ? "Remove featured" : "Mark as featured"
-                    }
-                    onClick={() =>
-                      updateResource(res.id, { featured: !res.featured })
-                    }
-                  >
-                    <Star
-                      size={14}
-                      fill={res.featured ? "#1769ea" : "none"}
-                      color={res.featured ? "#1769ea" : "currentColor"}
-                    />
-                  </button>
-                  <button
-                    type="button"
-                    className={styles.iconActionBtn}
-                    title={
-                      res.status === "Published" ? "Move to draft" : "Publish"
-                    }
-                    onClick={() =>
-                      updateResource(res.id, {
-                        status:
-                          res.status === "Published" ? "Draft" : "Published",
-                      })
-                    }
-                  >
-                    {res.status === "Published" ? (
-                      <EyeOff size={14} />
-                    ) : (
-                      <Eye size={14} />
-                    )}
-                  </button>
-                  <button
-                    type="button"
-                    className={`${styles.iconActionBtn} ${styles.iconActionDanger}`}
-                    title="Delete resource"
-                    onClick={() => deleteResource(res.id)}
-                  >
-                    <Trash2 size={14} />
-                  </button>
-                </div>
-              </div>
-            </article>
-          ))}
-        </section>
-      )}
-
-      {showAddModal && (
-        <div
-          className={styles.modalOverlay}
-          onMouseDown={(e) => {
-            if (e.target === e.currentTarget) setShowAddModal(false);
+      {(showCreateModal || editTarget) && (
+        <Modal
+          title={editTarget ? "Edit Resource" : "Create Study Resource"}
+          subtitle="Select resource type, category, and target audience."
+          onClose={() => {
+            setShowCreateModal(false);
+            setEditTarget(null);
           }}
         >
-          <form className={styles.modal} onSubmit={handleAdd}>
-            <div className={styles.modalHeader}>
-              <div>
-                <h2>Add Study Resource</h2>
-                <p>Share a curated guide or portal with WISE students.</p>
-              </div>
-              <button
-                type="button"
-                className={styles.modalClose}
-                onClick={() => setShowAddModal(false)}
-                aria-label="Close"
-              >
-                <X size={18} />
-              </button>
-            </div>
-
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (!form.title.trim()) return;
+              if (editTarget) {
+                updateResource(editTarget.id, form);
+                setEditTarget(null);
+              } else {
+                addResource(form);
+                setShowCreateModal(false);
+              }
+            }}
+          >
             <div className={styles.formField}>
-              <label>Resource Title *</label>
+              <label>Title *</label>
               <input
                 required
                 value={form.title}
                 onChange={(e) =>
-                  setForm((prev) => ({ ...prev, title: e.target.value }))
+                  setForm((p) => ({ ...p, title: e.target.value }))
                 }
-                placeholder="e.g. UCAS Personal Statement Checklist"
+                placeholder="e.g. Chevening Scholarship Guide"
               />
             </div>
 
@@ -321,37 +281,95 @@ export default function AdminResourcesPage() {
                 <select
                   value={form.category}
                   onChange={(e) =>
-                    setForm((prev) => ({ ...prev, category: e.target.value }))
+                    setForm((p) => ({ ...p, category: e.target.value }))
                   }
                 >
-                  {categories
-                    .filter((c) => c.id !== "all")
-                    .map((c) => (
-                      <option key={c.id} value={c.id}>
-                        {c.label}
-                      </option>
-                    ))}
+                  {settings.resourceCategories.map((cat) => (
+                    <option key={cat} value={cat}>
+                      {cat}
+                    </option>
+                  ))}
                 </select>
               </div>
               <div className={styles.formField}>
                 <label>Resource Type</label>
-                <input
+                <select
                   value={form.type}
                   onChange={(e) =>
-                    setForm((prev) => ({ ...prev, type: e.target.value }))
+                    setForm((p) => ({ ...p, type: e.target.value }))
                   }
-                  placeholder="e.g. PDF Guide, Portal"
-                />
+                >
+                  {resourceTypes.map((t) => (
+                    <option key={t} value={t}>
+                      {t}
+                    </option>
+                  ))}
+                </select>
               </div>
             </div>
 
+            <div className={styles.formGrid}>
+              <div className={styles.formField}>
+                <label>Visibility</label>
+                <select
+                  value={form.visibility}
+                  onChange={(e) =>
+                    setForm((p) => ({ ...p, visibility: e.target.value }))
+                  }
+                >
+                  <option value="Published">Published</option>
+                  <option value="Draft">Draft</option>
+                </select>
+              </div>
+              <div className={styles.formField}>
+                <label>Audience Scope</label>
+                <select
+                  value={form.audienceType}
+                  onChange={(e) => handleAudienceTypeChange(e.target.value)}
+                >
+                  <option value="All Students">All Students</option>
+                  <option value="Group">Group</option>
+                  <option value="Individual Student">Individual Student</option>
+                </select>
+              </div>
+            </div>
+
+            {form.audienceType !== "All Students" && (
+              <div className={styles.formField}>
+                <label>
+                  Select{" "}
+                  {form.audienceType === "Group" ? "Group" : "Individual Student"}
+                </label>
+                <select
+                  value={form.audienceTarget}
+                  onChange={(e) =>
+                    setForm((p) => ({ ...p, audienceTarget: e.target.value }))
+                  }
+                >
+                  {form.audienceType === "Group"
+                    ? settings.groups.map((g) => (
+                        <option key={g.id} value={g.name}>
+                          {g.name}
+                        </option>
+                      ))
+                    : students
+                        .filter((s) => s.status === "Active")
+                        .map((s) => (
+                          <option key={s.id} value={s.name}>
+                            {s.name}
+                          </option>
+                        ))}
+                </select>
+              </div>
+            )}
+
             <div className={styles.formField}>
-              <label>Resource URL</label>
+              <label>URL</label>
               <input
                 type="url"
                 value={form.url}
                 onChange={(e) =>
-                  setForm((prev) => ({ ...prev, url: e.target.value }))
+                  setForm((p) => ({ ...p, url: e.target.value }))
                 }
                 placeholder="https://..."
               />
@@ -362,9 +380,8 @@ export default function AdminResourcesPage() {
               <textarea
                 value={form.description}
                 onChange={(e) =>
-                  setForm((prev) => ({ ...prev, description: e.target.value }))
+                  setForm((p) => ({ ...p, description: e.target.value }))
                 }
-                placeholder="Summary of what this resource helps students accomplish..."
               />
             </div>
 
@@ -372,17 +389,33 @@ export default function AdminResourcesPage() {
               <button
                 type="button"
                 className={styles.secondaryButton}
-                onClick={() => setShowAddModal(false)}
+                onClick={() => {
+                  setShowCreateModal(false);
+                  setEditTarget(null);
+                }}
               >
                 Cancel
               </button>
               <button type="submit" className={styles.primaryButton}>
-                <Plus size={16} />
-                Publish resource
+                {editTarget ? "Save changes" : "Publish resource"}
               </button>
             </div>
           </form>
-        </div>
+        </Modal>
+      )}
+
+      {deleteConfirm && (
+        <ConfirmDialog
+          title="Delete Resource?"
+          message={`Are you sure you want to remove "${deleteConfirm.title}" from the resource library?`}
+          confirmLabel="Delete"
+          danger
+          onCancel={() => setDeleteConfirm(null)}
+          onConfirm={() => {
+            deleteResource(deleteConfirm.id);
+            setDeleteConfirm(null);
+          }}
+        />
       )}
     </div>
   );

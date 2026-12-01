@@ -5,53 +5,70 @@ import {
   CalendarClock,
   AlertCircle,
   CheckCircle2,
-  Clock3,
   Plus,
   Search,
+  List,
+  CalendarDays,
+  Pencil,
   Trash2,
-  X,
+  ChevronLeft,
+  ChevronRight,
 } from "lucide-react";
 
 import styles from "../Admin.module.css";
 import { useAdmin } from "../context/AdminContext";
+import { ConfirmDialog, Modal, StatusBadge } from "../components/AdminUI";
+
+const TODAY_ISO = "2026-12-01";
 
 function analyzeDate(dateStr) {
   const date = new Date(`${dateStr}T12:00:00`);
-  const today = new Date("2026-12-01T12:00:00");
+  const today = new Date(`${TODAY_ISO}T12:00:00`);
   const diffDays = Math.ceil((date - today) / (1000 * 60 * 60 * 24));
+  const isOverdue = diffDays < 0;
+  const isNext3Days = diffDays >= 0 && diffDays <= 3;
+
   return {
     day: String(date.getDate()).padStart(2, "0"),
     month: date.toLocaleDateString("en-US", { month: "short" }).toUpperCase(),
     diffDays,
-    isOverdue: diffDays < 0,
-    label:
-      diffDays < 0
-        ? `${Math.abs(diffDays)} days overdue`
-        : diffDays === 0
-          ? "Due today"
-          : `${diffDays} days left`,
+    isOverdue,
+    isNext3Days,
+    label: isOverdue
+      ? `${Math.abs(diffDays)}d overdue`
+      : diffDays === 0
+        ? "Due today"
+        : `In ${diffDays}d`,
   };
 }
+
+const emptyDeadlineForm = {
+  title: "",
+  studentId: "",
+  category: "Essay Writing",
+  date: "2026-12-04",
+  urgent: true,
+  notes: "",
+};
 
 export default function AdminDeadlinesPage() {
   const {
     deadlines,
     students,
     addDeadline,
+    updateDeadline,
     toggleDeadlineComplete,
     deleteDeadline,
   } = useAdmin();
 
+  const [viewMode, setViewMode] = useState("list");
   const [filter, setFilter] = useState("All");
   const [search, setSearch] = useState("");
-  const [showAddModal, setShowAddModal] = useState(false);
-  const [form, setForm] = useState({
-    title: "",
-    studentId: students[0]?.id || "",
-    category: "Essay Writing",
-    date: "2026-12-10",
-    urgent: true,
-  });
+  const [calMonth, setCalMonth] = useState({ year: 2026, month: 11 }); // Dec 2026 (0-indexed)
+  const [showCreateModal, setShowCreateModal] = useState(false);
+  const [editTarget, setEditTarget] = useState(null);
+  const [deleteConfirm, setDeleteConfirm] = useState(null);
+  const [form, setForm] = useState(emptyDeadlineForm);
 
   const filteredDeadlines = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -64,13 +81,11 @@ export default function AdminDeadlinesPage() {
         const matchesFilter =
           filter === "All"
             ? true
-            : filter === "Urgent"
-              ? !item.completed && (item.urgent || meta.isOverdue)
+            : filter === "Upcoming"
+              ? !item.completed && !meta.isOverdue
               : filter === "Overdue"
                 ? !item.completed && meta.isOverdue
-                : filter === "Completed"
-                  ? item.completed
-                  : !item.completed;
+                : item.completed;
         const matchesSearch =
           !q ||
           item.title.toLowerCase().includes(q) ||
@@ -80,19 +95,71 @@ export default function AdminDeadlinesPage() {
       });
   }, [deadlines, students, filter, search]);
 
-  const activeCount = deadlines.filter((d) => !d.completed).length;
+  const upcomingCount = deadlines.filter(
+    (d) => !d.completed && !analyzeDate(d.date).isOverdue,
+  ).length;
   const overdueCount = deadlines.filter(
     (d) => !d.completed && analyzeDate(d.date).isOverdue,
   ).length;
   const completedCount = deadlines.filter((d) => d.completed).length;
 
-  function handleAdd(e) {
-    e.preventDefault();
-    if (!form.title.trim()) return;
-    addDeadline(form);
-    setForm((prev) => ({ ...prev, title: "" }));
-    setShowAddModal(false);
+  const calendarDays = useMemo(() => {
+    const firstDay = new Date(calMonth.year, calMonth.month, 1);
+    const startOffset = (firstDay.getDay() + 6) % 7; // Monday start
+    const daysInMonth = new Date(
+      calMonth.year,
+      calMonth.month + 1,
+      0,
+    ).getDate();
+
+    const cells = [];
+    for (let i = 0; i < startOffset; i++) {
+      cells.push({ empty: true, key: `pre-${i}` });
+    }
+    for (let day = 1; day <= daysInMonth; day++) {
+      const iso = `${calMonth.year}-${String(calMonth.month + 1).padStart(
+        2,
+        "0",
+      )}-${String(day).padStart(2, "0")}`;
+      const items = filteredDeadlines.filter((d) => d.date === iso);
+      cells.push({ day, iso, items, key: iso });
+    }
+    return cells;
+  }, [calMonth, filteredDeadlines]);
+
+  function openCreate(prefillDate = "2026-12-04") {
+    setForm({
+      ...emptyDeadlineForm,
+      date: prefillDate,
+      studentId: students[0]?.id || "",
+    });
+    setShowCreateModal(true);
   }
+
+  function openEdit(item) {
+    setForm({
+      title: item.title,
+      studentId: item.studentId,
+      category: item.category,
+      date: item.date,
+      urgent: item.urgent,
+      notes: item.notes || "",
+    });
+    setEditTarget(item);
+  }
+
+  function shiftMonth(delta) {
+    setCalMonth((prev) => {
+      const d = new Date(prev.year, prev.month + delta, 1);
+      return { year: d.getFullYear(), month: d.getMonth() };
+    });
+  }
+
+  const monthLabel = new Date(
+    calMonth.year,
+    calMonth.month,
+    1,
+  ).toLocaleDateString("en-US", { month: "long", year: "numeric" });
 
   return (
     <div>
@@ -104,19 +171,52 @@ export default function AdminDeadlinesPage() {
           </div>
           <h1>Deadlines</h1>
           <p>
-            Monitor urgent submission dates, university cutoffs, and overdue
-            student tasks.
+            Track upcoming, overdue, and completed student deadlines. Deadlines
+            within the next 3 days are highlighted automatically.
           </p>
         </div>
 
-        <button
-          type="button"
-          className={styles.primaryButton}
-          onClick={() => setShowAddModal(true)}
-        >
-          <Plus size={16} />
-          Add deadline
-        </button>
+        <div className={styles.headerActions}>
+          <div
+            style={{
+              display: "inline-flex",
+              padding: 3,
+              borderRadius: 10,
+              border: "1px solid #e8edf5",
+              background: "#ffffff",
+            }}
+          >
+            <button
+              type="button"
+              className={`${styles.filterPill} ${
+                viewMode === "list" ? styles.filterPillActive : ""
+              }`}
+              onClick={() => setViewMode("list")}
+            >
+              <List size={14} />
+              List View
+            </button>
+            <button
+              type="button"
+              className={`${styles.filterPill} ${
+                viewMode === "calendar" ? styles.filterPillActive : ""
+              }`}
+              onClick={() => setViewMode("calendar")}
+            >
+              <CalendarDays size={14} />
+              Calendar View
+            </button>
+          </div>
+
+          <button
+            type="button"
+            className={styles.primaryButton}
+            onClick={() => openCreate()}
+          >
+            <Plus size={16} />
+            Add deadline
+          </button>
+        </div>
       </section>
 
       <section className={styles.statsGrid3}>
@@ -125,8 +225,8 @@ export default function AdminDeadlinesPage() {
             <CalendarClock size={20} />
           </div>
           <div className={styles.statInfo}>
-            <span>Active Deadlines</span>
-            <strong>{activeCount}</strong>
+            <span>Upcoming Deadlines</span>
+            <strong>{upcomingCount}</strong>
           </div>
         </div>
         <div className={styles.statCard}>
@@ -134,7 +234,7 @@ export default function AdminDeadlinesPage() {
             <AlertCircle size={20} />
           </div>
           <div className={styles.statInfo}>
-            <span>Overdue</span>
+            <span>Overdue Deadlines</span>
             <strong>{overdueCount}</strong>
           </div>
         </div>
@@ -143,7 +243,7 @@ export default function AdminDeadlinesPage() {
             <CheckCircle2 size={20} />
           </div>
           <div className={styles.statInfo}>
-            <span>Completed</span>
+            <span>Completed Deadlines</span>
             <strong>{completedCount}</strong>
           </div>
         </div>
@@ -152,20 +252,23 @@ export default function AdminDeadlinesPage() {
       <section className={styles.panelFlush}>
         <div className={styles.toolbar}>
           <div className={styles.filterGroup}>
-            {["All", "Upcoming", "Urgent", "Overdue", "Completed"].map(
-              (tab) => (
-                <button
-                  key={tab}
-                  type="button"
-                  className={`${styles.filterPill} ${
-                    filter === tab ? styles.filterPillActive : ""
-                  }`}
-                  onClick={() => setFilter(tab)}
-                >
-                  {tab}
-                </button>
-              ),
-            )}
+            {[
+              { id: "All", label: "All" },
+              { id: "Upcoming", label: "Upcoming Deadlines" },
+              { id: "Overdue", label: "Overdue Deadlines" },
+              { id: "Completed", label: "Completed Deadlines" },
+            ].map((tab) => (
+              <button
+                key={tab.id}
+                type="button"
+                className={`${styles.filterPill} ${
+                  filter === tab.id ? styles.filterPillActive : ""
+                }`}
+                onClick={() => setFilter(tab.id)}
+              >
+                {tab.label}
+              </button>
+            ))}
           </div>
 
           <div className={styles.searchInputWrap}>
@@ -179,26 +282,120 @@ export default function AdminDeadlinesPage() {
           </div>
         </div>
 
-        {filteredDeadlines.length === 0 ? (
+        {viewMode === "calendar" ? (
+          <div>
+            <div
+              style={{
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "space-between",
+                padding: "14px 20px",
+              }}
+            >
+              <strong style={{ color: "#172b4d", fontSize: 15 }}>
+                {monthLabel}
+              </strong>
+              <div style={{ display: "flex", gap: 6 }}>
+                <button
+                  type="button"
+                  className={styles.iconActionBtn}
+                  onClick={() => shiftMonth(-1)}
+                  aria-label="Previous month"
+                >
+                  <ChevronLeft size={15} />
+                </button>
+                <button
+                  type="button"
+                  className={styles.iconActionBtn}
+                  onClick={() => shiftMonth(1)}
+                  aria-label="Next month"
+                >
+                  <ChevronRight size={15} />
+                </button>
+              </div>
+            </div>
+
+            <div className={styles.calendarGrid}>
+              {["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].map((d) => (
+                <div className={styles.calendarWeekday} key={d}>
+                  {d}
+                </div>
+              ))}
+              {calendarDays.map((cell) =>
+                cell.empty ? (
+                  <div
+                    key={cell.key}
+                    className={`${styles.calendarCell} ${styles.calendarCellMuted}`}
+                  />
+                ) : (
+                  <div key={cell.key} className={styles.calendarCell}>
+                    <div className={styles.calendarDayNum}>
+                      <span
+                        className={
+                          cell.iso === TODAY_ISO
+                            ? styles.calendarToday
+                            : undefined
+                        }
+                      >
+                        {cell.day}
+                      </span>
+                    </div>
+                    {cell.items.map((item) => {
+                      const meta = analyzeDate(item.date);
+                      const chipClass = item.completed
+                        ? styles.calendarChipDone
+                        : meta.isOverdue
+                          ? styles.calendarChipOverdue
+                          : meta.isNext3Days
+                            ? styles.calendarChipUrgent
+                            : "";
+                      return (
+                        <button
+                          key={item.id}
+                          type="button"
+                          className={`${styles.calendarChip} ${chipClass}`}
+                          onClick={() => openEdit(item)}
+                          title={`${item.title} — ${
+                            students.find((s) => s.id === item.studentId)?.name
+                          }`}
+                        >
+                          {item.title}
+                        </button>
+                      );
+                    })}
+                  </div>
+                ),
+              )}
+            </div>
+          </div>
+        ) : filteredDeadlines.length === 0 ? (
           <div className={styles.emptyState}>
-            <Clock3 size={30} />
-            <h3>No deadlines in this view</h3>
-            <p>All milestones are clear or try changing filters.</p>
+            <CalendarClock size={30} />
+            <h3>No deadlines in this filter</h3>
+            <p>All clear here, or try switching tabs.</p>
           </div>
         ) : (
-          <div style={{ padding: "8px 22px" }}>
+          <div style={{ padding: "12px 22px" }}>
             <div className={styles.listStack}>
               {filteredDeadlines.map((item) => {
                 const meta = analyzeDate(item.date);
                 const student = students.find((s) => s.id === item.studentId);
+                const highlight3Days = !item.completed && meta.isNext3Days;
+
                 return (
-                  <div className={styles.listRow} key={item.id}>
+                  <div
+                    className={`${styles.listRow} ${
+                      highlight3Days ? styles.deadlineUrgentRow : ""
+                    }`}
+                    key={item.id}
+                  >
                     <div
                       style={{ display: "flex", alignItems: "center", gap: 14 }}
                     >
                       <div
                         className={`${styles.deadlineDate} ${
-                          !item.completed && (item.urgent || meta.isOverdue)
+                          !item.completed &&
+                          (meta.isOverdue || meta.isNext3Days)
                             ? styles.deadlineDateUrgent
                             : ""
                         }`}
@@ -208,16 +405,32 @@ export default function AdminDeadlinesPage() {
                       </div>
 
                       <div className={styles.personMeta}>
-                        <strong
+                        <div
                           style={{
-                            textDecoration: item.completed
-                              ? "line-through"
-                              : "none",
-                            color: item.completed ? "#94a3b8" : "#172b4d",
+                            display: "flex",
+                            alignItems: "center",
+                            gap: 8,
+                            flexWrap: "wrap",
                           }}
                         >
-                          {item.title}
-                        </strong>
+                          <strong
+                            style={{
+                              textDecoration: item.completed
+                                ? "line-through"
+                                : "none",
+                              color: item.completed ? "#94a3b8" : "#172b4d",
+                            }}
+                          >
+                            {item.title}
+                          </strong>
+                          {highlight3Days && (
+                            <span
+                              className={`${styles.badge} ${styles.badgeWarning}`}
+                            >
+                              Due within 3 days
+                            </span>
+                          )}
+                        </div>
                         <span>
                           {student?.name || "Student"} · {item.category} ·{" "}
                           {item.date}
@@ -229,22 +442,23 @@ export default function AdminDeadlinesPage() {
                       style={{
                         display: "flex",
                         alignItems: "center",
-                        gap: 10,
+                        gap: 8,
                         flexWrap: "wrap",
                       }}
                     >
-                      <span
-                        className={`${styles.badge} ${
+                      <StatusBadge
+                        value={
                           item.completed
-                            ? styles.badgeSuccess
+                            ? "Completed"
                             : meta.isOverdue
-                              ? styles.badgeDanger
-                              : item.urgent
-                                ? styles.badgeWarning
-                                : styles.badgeBlue
-                        }`}
-                      >
-                        {item.completed ? "Completed" : meta.label}
+                              ? "Overdue"
+                              : meta.isNext3Days
+                                ? "Urgent"
+                                : "In Progress"
+                        }
+                      />
+                      <span style={{ fontSize: 12, color: "#64748b" }}>
+                        {!item.completed && meta.label}
                       </span>
 
                       <button
@@ -252,14 +466,21 @@ export default function AdminDeadlinesPage() {
                         className={styles.smallButton}
                         onClick={() => toggleDeadlineComplete(item.id)}
                       >
-                        {item.completed ? "Reopen" : "Mark done"}
+                        {item.completed ? "Reopen" : "Complete"}
                       </button>
-
+                      <button
+                        type="button"
+                        className={styles.iconActionBtn}
+                        title="Edit deadline"
+                        onClick={() => openEdit(item)}
+                      >
+                        <Pencil size={14} />
+                      </button>
                       <button
                         type="button"
                         className={`${styles.iconActionBtn} ${styles.iconActionDanger}`}
-                        aria-label={`Delete ${item.title}`}
-                        onClick={() => deleteDeadline(item.id)}
+                        title="Delete deadline"
+                        onClick={() => setDeleteConfirm(item)}
                       >
                         <Trash2 size={14} />
                       </button>
@@ -272,48 +493,47 @@ export default function AdminDeadlinesPage() {
         )}
       </section>
 
-      {showAddModal && (
-        <div
-          className={styles.modalOverlay}
-          onMouseDown={(e) => {
-            if (e.target === e.currentTarget) setShowAddModal(false);
+      {(showCreateModal || editTarget) && (
+        <Modal
+          title={editTarget ? "Edit Deadline" : "Create & Assign Deadline"}
+          subtitle="Assign a due date to a student and set priority."
+          onClose={() => {
+            setShowCreateModal(false);
+            setEditTarget(null);
           }}
         >
-          <form className={styles.modal} onSubmit={handleAdd}>
-            <div className={styles.modalHeader}>
-              <div>
-                <h2>Schedule Deadline</h2>
-                <p>Add a key milestone date for a student.</p>
-              </div>
-              <button
-                type="button"
-                className={styles.modalClose}
-                onClick={() => setShowAddModal(false)}
-                aria-label="Close"
-              >
-                <X size={18} />
-              </button>
-            </div>
-
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (!form.title.trim()) return;
+              if (editTarget) {
+                updateDeadline(editTarget.id, form);
+                setEditTarget(null);
+              } else {
+                addDeadline(form);
+                setShowCreateModal(false);
+              }
+            }}
+          >
             <div className={styles.formField}>
               <label>Deadline Title *</label>
               <input
                 required
                 value={form.title}
                 onChange={(e) =>
-                  setForm((prev) => ({ ...prev, title: e.target.value }))
+                  setForm((p) => ({ ...p, title: e.target.value }))
                 }
-                placeholder="e.g. Early Decision Application Cutoff"
+                placeholder="e.g. Early Action Application Cutoff"
               />
             </div>
 
             <div className={styles.formGrid}>
               <div className={styles.formField}>
-                <label>Student</label>
+                <label>Assign to Student</label>
                 <select
                   value={form.studentId}
                   onChange={(e) =>
-                    setForm((prev) => ({ ...prev, studentId: e.target.value }))
+                    setForm((p) => ({ ...p, studentId: e.target.value }))
                   }
                 >
                   {students
@@ -330,13 +550,13 @@ export default function AdminDeadlinesPage() {
                 <select
                   value={form.category}
                   onChange={(e) =>
-                    setForm((prev) => ({ ...prev, category: e.target.value }))
+                    setForm((p) => ({ ...p, category: e.target.value }))
                   }
                 >
                   <option value="Essay Writing">Essay Writing</option>
                   <option value="Documents">Documents</option>
                   <option value="Financial Aid">Financial Aid</option>
-                  <option value="Research">Research</option>
+                  <option value="University Research">University Research</option>
                   <option value="Onboarding">Onboarding</option>
                 </select>
               </div>
@@ -349,42 +569,68 @@ export default function AdminDeadlinesPage() {
                   type="date"
                   value={form.date}
                   onChange={(e) =>
-                    setForm((prev) => ({ ...prev, date: e.target.value }))
+                    setForm((p) => ({ ...p, date: e.target.value }))
                   }
                 />
               </div>
               <div className={styles.formField}>
-                <label>Priority Flag</label>
+                <label>Priority</label>
                 <select
-                  value={form.urgent ? "urgent" : "normal"}
+                  value={form.urgent ? "urgent" : "standard"}
                   onChange={(e) =>
-                    setForm((prev) => ({
-                      ...prev,
+                    setForm((p) => ({
+                      ...p,
                       urgent: e.target.value === "urgent",
                     }))
                   }
                 >
                   <option value="urgent">Urgent</option>
-                  <option value="normal">Standard</option>
+                  <option value="standard">Standard</option>
                 </select>
               </div>
+            </div>
+
+            <div className={styles.formField}>
+              <label>Notes</label>
+              <textarea
+                value={form.notes}
+                onChange={(e) =>
+                  setForm((p) => ({ ...p, notes: e.target.value }))
+                }
+              />
             </div>
 
             <div className={styles.modalActions}>
               <button
                 type="button"
                 className={styles.secondaryButton}
-                onClick={() => setShowAddModal(false)}
+                onClick={() => {
+                  setShowCreateModal(false);
+                  setEditTarget(null);
+                }}
               >
                 Cancel
               </button>
               <button type="submit" className={styles.primaryButton}>
-                <Plus size={16} />
-                Add deadline
+                {editTarget ? "Save deadline" : "Schedule deadline"}
               </button>
             </div>
           </form>
-        </div>
+        </Modal>
+      )}
+
+      {deleteConfirm && (
+        <ConfirmDialog
+          title="Delete Deadline?"
+          message={`Remove "${deleteConfirm.title}" from the deadline calendar?`}
+          confirmLabel="Delete"
+          danger
+          onCancel={() => setDeleteConfirm(null)}
+          onConfirm={() => {
+            deleteDeadline(deleteConfirm.id);
+            setDeleteConfirm(null);
+          }}
+        />
       )}
     </div>
   );

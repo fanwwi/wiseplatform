@@ -130,16 +130,18 @@ export default function AdminDashboardPage() {
   }, [deadlines]);
 
   const assignmentBreakdown = useMemo(() => {
-    const total = assignments.length || 1;
+    const activeList = assignments.filter((a) => !a.archived);
+    const total = activeList.length || 1;
     const statuses = [
-      { label: "Approved", color: "#199565" },
-      { label: "Pending Review", color: "#1769ea" },
+      { label: "Completed", color: "#199565" },
+      { label: "Submitted", color: "#1769ea" },
+      { label: "Under Review", color: "#3b82f6" },
       { label: "In Progress", color: "#6f49d8" },
-      { label: "Needs Revision", color: "#dc9227" },
+      { label: "Revision Required", color: "#dc9227" },
       { label: "Overdue", color: "#df5555" },
     ];
     return statuses.map((item) => {
-      const count = assignments.filter((a) => a.status === item.label).length;
+      const count = activeList.filter((a) => a.status === item.label).length;
       return {
         ...item,
         count,
@@ -293,7 +295,11 @@ export default function AdminDashboardPage() {
                       return (
                         <tr key={student.id}>
                           <td>
-                            <div className={styles.personCell}>
+                            <Link
+                              href={`/admin/students/${student.id}`}
+                              className={styles.personCell}
+                              style={{ textDecoration: "none" }}
+                            >
                               <div className={styles.avatarSm}>
                                 {student.initials}
                               </div>
@@ -304,7 +310,7 @@ export default function AdminDashboardPage() {
                                   {student.cycle}
                                 </span>
                               </div>
-                            </div>
+                            </Link>
                           </td>
                           <td>
                             <span
@@ -358,7 +364,8 @@ export default function AdminDashboardPage() {
               <div>
                 <h2>Assignment Review Overview</h2>
                 <p>
-                  Status distribution across {assignments.length} tracked
+                  Status distribution across{" "}
+                  {assignments.filter((a) => !a.archived).length} active
                   assignments
                 </p>
               </div>
