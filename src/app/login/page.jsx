@@ -6,6 +6,8 @@ import { useRouter } from "next/navigation";
 import styles from "./Login.module.css";
 import { useAdmin } from "../admin/context/AdminContext";
 import { getHomeDashboardForRole, ROLES } from "../admin/context/permissions";
+import LanguageSwitcher from "../../components/common/LanguageSwitcher";
+import { useLanguage } from "../../i18n/LanguageContext";
 
 function ArrowIcon() {
   return (
@@ -124,6 +126,7 @@ function CheckIcon() {
 export default function LoginPage() {
   const router = useRouter();
   const { loginWithEmail, loginWithRole } = useAdmin();
+  const { t, translateStatus } = useLanguage();
   const [showPassword, setShowPassword] = useState(false);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -133,7 +136,7 @@ export default function LoginPage() {
     e.preventDefault();
 
     if (!email.trim() || !password) {
-      setError("Please enter your email and password.");
+      setError(t("login.errMissing"));
       return;
     }
 
@@ -155,26 +158,37 @@ export default function LoginPage() {
   return (
     <main className={styles.page}>
       <section className={styles.left}>
-        <Link href="/" className={styles.logo}>
-          <img src="/assets/logo2.png" alt="WISE" />
-        </Link>
+        <div
+          style={{
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+            gap: 12,
+            width: "100%",
+          }}
+        >
+          <Link href="/" className={styles.logo}>
+            <img src="/assets/logo2.png" alt="WISE" />
+          </Link>
+          <LanguageSwitcher />
+        </div>
 
         <div className={styles.formWrapper}>
           <div className={styles.heading}>
-            <span className={styles.eyebrow}>STUDENT PORTAL</span>
+            <span className={styles.eyebrow}>{t("login.eyebrow")}</span>
 
             <h1>
-              Welcome
+              {t("login.welcome1")}
               <br />
-              <span>back.</span>
+              <span>{t("login.welcome2")}</span>
             </h1>
 
-            <p>Sign in to continue your journey towards global education.</p>
+            <p>{t("login.subtitle")}</p>
           </div>
 
           <form className={styles.form} onSubmit={handleSubmit}>
             <div className={styles.field}>
-              <label htmlFor="email">Email address</label>
+              <label htmlFor="email">{t("login.emailLabel")}</label>
 
               <div className={styles.inputWrapper}>
                 <MailIcon />
@@ -182,7 +196,7 @@ export default function LoginPage() {
                 <input
                   id="email"
                   type="email"
-                  placeholder="Enter your email address"
+                  placeholder={t("login.emailPlaceholder")}
                   value={email}
                   onChange={(e) => {
                     setEmail(e.target.value);
@@ -195,7 +209,7 @@ export default function LoginPage() {
             </div>
 
             <div className={styles.field}>
-              <label htmlFor="password">Password</label>
+              <label htmlFor="password">{t("login.passwordLabel")}</label>
 
               <div className={styles.inputWrapper}>
                 <LockIcon />
@@ -203,7 +217,7 @@ export default function LoginPage() {
                 <input
                   id="password"
                   type={showPassword ? "text" : "password"}
-                  placeholder="Enter your password"
+                  placeholder={t("login.passwordPlaceholder")}
                   value={password}
                   onChange={(e) => {
                     setPassword(e.target.value);
@@ -232,7 +246,7 @@ export default function LoginPage() {
             )}
 
             <button type="submit" className={styles.submit}>
-              <span>Log in to your account</span>
+              <span>{t("login.submit")}</span>
               <ArrowIcon />
             </button>
           </form>
@@ -243,10 +257,7 @@ export default function LoginPage() {
             </div>
 
             <div>
-              <p>
-                Your account is provided by your WISE administrator. Contact your
-                curator if you need assistance accessing your account.
-              </p>
+              <p>{t("login.accessNote")}</p>
               <div
                 style={{
                   display: "flex",
@@ -269,7 +280,7 @@ export default function LoginPage() {
                     cursor: "pointer",
                   }}
                 >
-                  Admin (admin@wise.edu)
+                  {t("login.demoAdmin")}
                 </button>
                 <button
                   type="button"
@@ -285,7 +296,7 @@ export default function LoginPage() {
                     cursor: "pointer",
                   }}
                 >
-                  Curator: Sarah Johnson
+                  {t("login.demoCurator1")}
                 </button>
                 <button
                   type="button"
@@ -301,7 +312,7 @@ export default function LoginPage() {
                     cursor: "pointer",
                   }}
                 >
-                  Curator: Michael Brown
+                  {t("login.demoCurator2")}
                 </button>
                 <button
                   type="button"
@@ -317,16 +328,14 @@ export default function LoginPage() {
                     cursor: "pointer",
                   }}
                 >
-                  Student: Alex Morgan
+                  {t("login.demoStudent")}
                 </button>
               </div>
             </div>
           </div>
         </div>
 
-        <div className={styles.copyright}>
-          © 2026 WISE. All rights reserved.
-        </div>
+        <div className={styles.copyright}>{t("common.allRightsReserved")}</div>
       </section>
 
       <section className={styles.right}>
@@ -336,27 +345,24 @@ export default function LoginPage() {
         <div className={styles.visualContent}>
           <div className={styles.visualLabel}>
             <span className={styles.labelDot} />
-            YOUR FUTURE STARTS HERE
+            {t("login.visualEyebrow")}
           </div>
 
           <h2>
-            Think bigger.
+            {t("login.visualTitle1")}
             <br />
-            <span>Go further.</span>
+            <span>{t("login.visualTitle2")}</span>
           </h2>
 
-          <p className={styles.visualDescription}>
-            Everything you need to navigate your university admission journey —
-            all in one place.
-          </p>
+          <p className={styles.visualDescription}>{t("login.visualDesc")}</p>
 
           <div className={styles.preview}>
             <div className={styles.previewTop}>
               <div>
                 <span className={styles.previewCaption}>
-                  YOUR ADMISSION JOURNEY
+                  {t("login.previewCaption")}
                 </span>
-                <h3>Stay on track.</h3>
+                <h3>{t("login.previewTitle")}</h3>
               </div>
 
               <div className={styles.previewIcon}>
@@ -365,7 +371,7 @@ export default function LoginPage() {
             </div>
 
             <div className={styles.progressInfo}>
-              <span>Application progress</span>
+              <span>{t("login.appProgress")}</span>
               <strong>68%</strong>
             </div>
 
@@ -379,10 +385,10 @@ export default function LoginPage() {
                   <CheckIcon />
                 </div>
                 <div>
-                  <strong>Build your profile</strong>
-                  <span>Completed</span>
+                  <strong>{t("login.task1")}</strong>
+                  <span>{translateStatus("Completed")}</span>
                 </div>
-                <span className={styles.completed}>Done</span>
+                <span className={styles.completed}>{t("login.done")}</span>
               </div>
 
               <div className={styles.task}>
@@ -390,10 +396,12 @@ export default function LoginPage() {
                   <CheckIcon />
                 </div>
                 <div>
-                  <strong>University shortlist</strong>
-                  <span>In progress</span>
+                  <strong>{t("login.task2")}</strong>
+                  <span>{translateStatus("In progress")}</span>
                 </div>
-                <span className={styles.inProgress}>Active</span>
+                <span className={styles.inProgress}>
+                  {translateStatus("Active")}
+                </span>
               </div>
 
               <div className={styles.task}>
@@ -401,8 +409,8 @@ export default function LoginPage() {
                   <ArrowIcon />
                 </div>
                 <div>
-                  <strong>Personal statement</strong>
-                  <span>Next step</span>
+                  <strong>{t("login.task3")}</strong>
+                  <span>{t("login.nextStep")}</span>
                 </div>
               </div>
             </div>
@@ -413,15 +421,13 @@ export default function LoginPage() {
               <CheckIcon />
             </div>
 
-            <span>
-              One platform. A personalized path. A world of opportunities.
-            </span>
+            <span>{t("login.bottomNote")}</span>
           </div>
         </div>
 
         <div className={styles.rightFooter}>
-          <span>WISE — World-class opportunities.</span>
-          <span>Built for your future.</span>
+          <span>{t("login.rightFooter1")}</span>
+          <span>{t("login.rightFooter2")}</span>
         </div>
       </section>
     </main>

@@ -428,21 +428,45 @@
   }
 }
 
-@media (max-width: 960px) {
+@media (max-width: 900px) {
   .mainArea {
     margin-left: 0;
     width: 100%;
   }
   .page {
-    padding: 20px 18px 36px;
+    padding: 20px 16px 36px;
   }
 }
 
 @media (max-width: 680px) {
+  .pageHeader h1 {
+    font-size: 23px;
+  }
+  .heroCard {
+    padding: 18px 16px;
+  }
+  .heroRight,
+  .progressBox {
+    width: 100%;
+  }
+  .subHeader {
+    flex-wrap: wrap;
+  }
   .infoGrid,
   .scoreRow,
   .activityCards,
   .uniGrid {
     grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 420px) {
+  .page {
+    padding: 16px 12px 28px;
+  }
+  .avatarBox {
+    width: 58px;
+    height: 58px;
+    font-size: 20px;
   }
 }

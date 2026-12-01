@@ -279,7 +279,30 @@
 .toolbar {
   display: flex;
   align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
   margin-bottom: 17px;
+}
+
+.typeSelect {
+  height: 44px;
+  min-width: 170px;
+  padding: 0 13px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  outline: none;
+  background: #fff;
+  color: var(--text);
+  font-family: inherit;
+  font-size: 13.5px;
+  font-weight: 550;
+  cursor: pointer;
+}
+
+.typeSelect:focus {
+  border-color: var(--blue);
+  box-shadow: 0 0 0 3px #1769ea12;
 }
 
 .searchBox {
@@ -744,7 +767,14 @@
     font-size: 11px;
   }
 
-  .searchBox {
+  .toolbar {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .searchBox,
+  .typeSelect {
+    width: 100%;
     max-width: 100%;
   }
 

@@ -16,6 +16,7 @@ import {
 import styles from "../../admin/Admin.module.css";
 import { useAdmin } from "../../admin/context/AdminContext";
 import { StatusBadge } from "../../admin/components/AdminUI";
+import { useLanguage } from "../../../i18n/LanguageContext";
 
 export default function CuratorDashboardPage() {
   const {
@@ -25,6 +26,7 @@ export default function CuratorDashboardPage() {
     deadlines,
     activities,
   } = useAdmin();
+  const { tr } = useLanguage();
 
   const myStudents = useMemo(
     () => students.filter((s) => s.curatorId === currentCurator?.id),
@@ -100,23 +102,25 @@ export default function CuratorDashboardPage() {
         <div>
           <div className={styles.eyebrow}>
             <span className={styles.eyebrowDot} />
-            CURATOR WORKSPACE
+            {tr("CURATOR WORKSPACE", "РАБОЧЕЕ ПРОСТРАНСТВО КУРАТОРА")}
           </div>
-          <h1>Welcome back, {currentCurator.name}</h1>
+          <h1>{tr(`Welcome back, ${currentCurator.name}`, `С возвращением, ${currentCurator.name}`)}</h1>
           <p>
-            You are mentoring {activeMyStudents.length} active student
-            {activeMyStudents.length === 1 ? "" : "s"} ({currentCurator.specialization}).
+            {tr(
+              `You are mentoring ${activeMyStudents.length} active student${activeMyStudents.length === 1 ? "" : "s"} (${currentCurator.specialization}).`,
+              `Вы курируете активных студентов: ${activeMyStudents.length} (${currentCurator.specialization}).`,
+            )}
           </p>
         </div>
 
         <div className={styles.headerActions}>
           <Link href="/curator/students" className={styles.secondaryButton}>
             <Users size={15} />
-            My Students
+            {tr("My Students", "Мои студенты")}
           </Link>
           <Link href="/curator/assignments" className={styles.primaryButton}>
             <ClipboardCheck size={15} />
-            Review Queue ({pendingReviews.length})
+            {tr(`Review Queue (${pendingReviews.length})`, `Очередь проверки (${pendingReviews.length})`)}
           </Link>
         </div>
       </section>
@@ -127,7 +131,7 @@ export default function CuratorDashboardPage() {
             <Users size={20} />
           </div>
           <div className={styles.statInfo}>
-            <span>Assigned Students</span>
+            <span>{tr("Assigned Students", "Назначенные студенты")}</span>
             <strong>{activeMyStudents.length}</strong>
           </div>
         </div>
@@ -137,7 +141,7 @@ export default function CuratorDashboardPage() {
             <Clock3 size={20} />
           </div>
           <div className={styles.statInfo}>
-            <span>Pending Reviews</span>
+            <span>{tr("Pending Reviews", "На проверке")}</span>
             <strong>{pendingReviews.length}</strong>
           </div>
         </div>
@@ -147,7 +151,7 @@ export default function CuratorDashboardPage() {
             <AlertCircle size={20} />
           </div>
           <div className={styles.statInfo}>
-            <span>Overdue Tasks</span>
+            <span>{tr("Overdue Tasks", "Просроченные задания")}</span>
             <strong>{overdueTasks.length}</strong>
           </div>
         </div>
@@ -157,7 +161,7 @@ export default function CuratorDashboardPage() {
             <TrendingUp size={20} />
           </div>
           <div className={styles.statInfo}>
-            <span>Avg. Student Progress</span>
+            <span>{tr("Avg. Student Progress", "Средний прогресс")}</span>
             <strong>{avgProgress}%</strong>
           </div>
         </div>
@@ -168,11 +172,11 @@ export default function CuratorDashboardPage() {
         <section className={styles.panel}>
           <div className={styles.panelHeader}>
             <div>
-              <h2>Pending Submission Reviews</h2>
-              <p>Submissions waiting for your feedback or approval</p>
+              <h2>{tr("Pending Submission Reviews", "Работы на проверке")}</h2>
+              <p>{tr("Submissions waiting for your feedback or approval", "Работы, ожидающие отзыва или подтверждения")}</p>
             </div>
             <Link href="/curator/assignments" className={styles.viewAll}>
-              Open queue
+              {tr("Open queue", "Вся очередь")}
               <ArrowUpRight size={13} />
             </Link>
           </div>
@@ -180,8 +184,8 @@ export default function CuratorDashboardPage() {
           {pendingReviews.length === 0 ? (
             <div className={styles.emptyState}>
               <ClipboardCheck size={28} />
-              <h3>All caught up!</h3>
-              <p>No pending submissions from your assigned students.</p>
+              <h3>{tr("All caught up!", "Всё проверено!")}</h3>
+              <p>{tr("No pending submissions from your assigned students.", "Нет непроверенных работ от ваших студентов.")}</p>
             </div>
           ) : (
             <div className={styles.listStack}>
@@ -193,8 +197,8 @@ export default function CuratorDashboardPage() {
                     <div className={styles.personMeta}>
                       <strong>{asg.title}</strong>
                       <span>
-                        {stu?.name || "Student"} · Due {asg.deadline} ·{" "}
-                        {(asg.submissions || []).length} attempts
+                        {stu?.name || tr("Student", "Студент")} · {tr("Due", "Срок")} {asg.deadline} ·{" "}
+                        {(asg.submissions || []).length} {tr("attempts", "поп.")}
                       </span>
                     </div>
                     <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
@@ -203,7 +207,7 @@ export default function CuratorDashboardPage() {
                         href="/curator/assignments"
                         className={styles.smallButton}
                       >
-                        Review
+                        {tr("Review", "Проверить")}
                       </Link>
                     </div>
                   </div>
@@ -217,11 +221,11 @@ export default function CuratorDashboardPage() {
         <section className={styles.panel}>
           <div className={styles.panelHeader}>
             <div>
-              <h2>My Assigned Students</h2>
-              <p>Quick access to your mentorship roster</p>
+              <h2>{tr("My Assigned Students", "Мои студенты")}</h2>
+              <p>{tr("Quick access to your mentorship roster", "Быстрый доступ к профилям ваших студентов")}</p>
             </div>
             <Link href="/curator/students" className={styles.viewAll}>
-              View all
+              {tr("View all", "Все")}
               <ArrowUpRight size={13} />
             </Link>
           </div>
@@ -229,8 +233,8 @@ export default function CuratorDashboardPage() {
           {myStudents.length === 0 ? (
             <div className={styles.emptyState}>
               <Users size={28} />
-              <h3>No students assigned</h3>
-              <p>The platform administrator assigns students to your roster.</p>
+              <h3>{tr("No students assigned", "Студенты не назначены")}</h3>
+              <p>{tr("The platform administrator assigns students to your roster.", "Администратор платформы назначает студентов в вашу группу.")}</p>
             </div>
           ) : (
             <div className={styles.listStack}>
@@ -253,7 +257,7 @@ export default function CuratorDashboardPage() {
                       href={`/curator/students/${stu.id}`}
                       className={styles.smallButton}
                     >
-                      Profile
+                      {tr("Profile", "Профиль")}
                     </Link>
                   </div>
                 </div>
@@ -266,11 +270,11 @@ export default function CuratorDashboardPage() {
         <section className={styles.panel}>
           <div className={styles.panelHeader}>
             <div>
-              <h2>Upcoming Deadlines</h2>
-              <p>Milestones for your assigned students</p>
+              <h2>{tr("Upcoming Deadlines", "Ближайшие дедлайны")}</h2>
+              <p>{tr("Milestones for your assigned students", "Ключевые сроки по вашим студентам")}</p>
             </div>
             <Link href="/curator/deadlines" className={styles.viewAll}>
-              All deadlines
+              {tr("All deadlines", "Все дедлайны")}
               <ArrowUpRight size={13} />
             </Link>
           </div>
@@ -278,7 +282,7 @@ export default function CuratorDashboardPage() {
           {upcomingDeadlines.length === 0 ? (
             <div className={styles.emptyState}>
               <CalendarClock size={28} />
-              <h3>No upcoming deadlines</h3>
+              <h3>{tr("No upcoming deadlines", "Предстоящих дедлайнов нет")}</h3>
             </div>
           ) : (
             <div className={styles.listStack}>
@@ -289,7 +293,7 @@ export default function CuratorDashboardPage() {
                     <div className={styles.personMeta}>
                       <strong>{dl.title}</strong>
                       <span>
-                        {stu?.name || "Student"} · {dl.category}
+                        {stu?.name || tr("Student", "Студент")} · {dl.category}
                       </span>
                     </div>
                     <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
@@ -309,11 +313,11 @@ export default function CuratorDashboardPage() {
         <section className={styles.panel}>
           <div className={styles.panelHeader}>
             <div>
-              <h2>My Recent Activity</h2>
-              <p>Reviews, goals, deadlines, and feedback in your roster</p>
+              <h2>{tr("My Recent Activity", "Моя активность")}</h2>
+              <p>{tr("Reviews, goals, deadlines, and feedback in your roster", "Проверки, цели, дедлайны и отзывы по вашей группе")}</p>
             </div>
             <Link href="/profile/curator" className={styles.viewAll}>
-              Full log
+              {tr("Full log", "Весь журнал")}
               <ArrowUpRight size={13} />
             </Link>
           </div>
@@ -321,7 +325,7 @@ export default function CuratorDashboardPage() {
           {myActivities.length === 0 ? (
             <div className={styles.emptyState}>
               <History size={28} />
-              <h3>No recent activity</h3>
+              <h3>{tr("No recent activity", "Недавней активности нет")}</h3>
             </div>
           ) : (
             <div className={styles.listStack}>

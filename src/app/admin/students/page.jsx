@@ -18,6 +18,7 @@ import {
 import styles from "../Admin.module.css";
 import { useAdmin } from "../context/AdminContext";
 import { ConfirmDialog, Modal, StatusBadge } from "../components/AdminUI";
+import { useLanguage } from "../../../i18n/LanguageContext";
 
 const emptyStudentForm = {
   name: "",
@@ -53,6 +54,7 @@ function AdminStudentsContent() {
     assignCuratorToStudent,
     toggleStudentStatus,
   } = useAdmin();
+  const { tr, translateStatus } = useLanguage();
 
   const [statusFilter, setStatusFilter] = useState(
     statusParam === "Active" || statusParam === "Archived"
@@ -115,12 +117,14 @@ function AdminStudentsContent() {
         <div>
           <div className={styles.eyebrow}>
             <span className={styles.eyebrowDot} />
-            STUDENT DIRECTORY
+            {tr("STUDENT DIRECTORY", "КАТАЛОГ СТУДЕНТОВ")}
           </div>
-          <h1>Students</h1>
+          <h1>{tr("Students", "Студенты")}</h1>
           <p>
-            Manage enrolled applicants, open 360° student profiles, assign
-            curators, and track progress.
+            {tr(
+              "Manage enrolled applicants, open 360° student profiles, assign curators, and track progress.",
+              "Управляйте поступающими, открывайте полные 360° профили, назначайте кураторов и отслеживайте прогресс.",
+            )}
           </p>
         </div>
 
@@ -131,7 +135,7 @@ function AdminStudentsContent() {
             onClick={() => setShowAddModal(true)}
           >
             <Plus size={16} />
-            Add student
+            {tr("Add student", "Добавить студента")}
           </button>
         </div>
       </section>
@@ -142,7 +146,7 @@ function AdminStudentsContent() {
             <Users size={20} />
           </div>
           <div className={styles.statInfo}>
-            <span>Total Students</span>
+            <span>{tr("Total Students", "Всего студентов")}</span>
             <strong>{metrics.totalStudents}</strong>
           </div>
         </div>
@@ -152,7 +156,7 @@ function AdminStudentsContent() {
             <CheckCircle2 size={20} />
           </div>
           <div className={styles.statInfo}>
-            <span>Active Students</span>
+            <span>{tr("Active Students", "Активные студенты")}</span>
             <strong>{metrics.activeStudentsCount}</strong>
           </div>
         </div>
@@ -162,7 +166,7 @@ function AdminStudentsContent() {
             <Archive size={20} />
           </div>
           <div className={styles.statInfo}>
-            <span>Archived Students</span>
+            <span>{tr("Archived Students", "В архиве")}</span>
             <strong>{metrics.archivedStudentsCount}</strong>
           </div>
         </div>
@@ -172,7 +176,7 @@ function AdminStudentsContent() {
             <ShieldAlert size={20} />
           </div>
           <div className={styles.statInfo}>
-            <span>Without Curator</span>
+            <span>{tr("Without Curator", "Без куратора")}</span>
             <strong>{metrics.studentsWithoutCuratorCount}</strong>
           </div>
         </div>
@@ -195,7 +199,7 @@ function AdminStudentsContent() {
                   }`}
                   onClick={() => setStatusFilter(tab)}
                 >
-                  {tab}
+                  {translateStatus(tab)}
                   <span className={styles.filterCount}>{count}</span>
                 </button>
               );
@@ -204,13 +208,13 @@ function AdminStudentsContent() {
 
           <div className={styles.controlsRight}>
             <select
-              aria-label="Filter by curator"
+              aria-label={tr("Filter by curator", "Фильтр по куратору")}
               className={styles.selectInput}
               value={curatorFilter}
               onChange={(e) => setCuratorFilter(e.target.value)}
             >
-              <option value="all">All curators</option>
-              <option value="unassigned">Without curator</option>
+              <option value="all">{tr("All curators", "Все кураторы")}</option>
+              <option value="unassigned">{tr("Without curator", "Без куратора")}</option>
               {curators.map((c) => (
                 <option key={c.id} value={c.id}>
                   {c.name}
@@ -222,7 +226,7 @@ function AdminStudentsContent() {
               <Search size={15} />
               <input
                 type="text"
-                placeholder="Search student, major..."
+                placeholder={tr("Search student, major...", "Поиск студента, специальности...")}
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
               />
@@ -233,8 +237,8 @@ function AdminStudentsContent() {
         {filteredStudents.length === 0 ? (
           <div className={styles.emptyState}>
             <Users size={30} />
-            <h3>No students match your filters</h3>
-            <p>Try clearing the search query or switching status filters.</p>
+            <h3>{tr("No students match your filters", "Нет студентов по выбранным фильтрам")}</h3>
+            <p>{tr("Try clearing the search query or switching status filters.", "Попробуйте очистить поиск или переключить фильтр статуса.")}</p>
             <button
               type="button"
               className={styles.secondaryButton}
@@ -244,7 +248,7 @@ function AdminStudentsContent() {
                 setSearch("");
               }}
             >
-              Reset filters
+              {tr("Reset filters", "Сбросить фильтры")}
             </button>
           </div>
         ) : (
@@ -252,12 +256,12 @@ function AdminStudentsContent() {
             <table className={styles.table}>
               <thead>
                 <tr>
-                  <th>Student</th>
-                  <th>Academic &amp; Target</th>
-                  <th>Curator</th>
-                  <th>Progress</th>
-                  <th>Status</th>
-                  <th style={{ textAlign: "right" }}>Actions</th>
+                  <th>{tr("Student", "Студент")}</th>
+                  <th>{tr("Academic & Target", "Обучение и цель")}</th>
+                  <th>{tr("Curator", "Куратор")}</th>
+                  <th>{tr("Progress", "Прогресс")}</th>
+                  <th>{tr("Status", "Статус")}</th>
+                  <th style={{ textAlign: "right" }}>{tr("Actions", "Действия")}</th>
                 </tr>
               </thead>
               <tbody>
@@ -319,7 +323,7 @@ function AdminStudentsContent() {
                               setSelectedCuratorId(curators[0]?.id || "");
                             }}
                           >
-                            Assign curator
+                            {tr("Assign curator", "Назначить куратора")}
                           </button>
                         )}
                       </td>
@@ -346,20 +350,20 @@ function AdminStudentsContent() {
                             className={styles.smallButton}
                           >
                             <Eye size={13} />
-                            Profile
+                            {tr("Profile", "Профиль")}
                           </Link>
                           <button
                             type="button"
                             className={styles.iconActionBtn}
                             title={
                               student.status === "Active"
-                                ? "Archive student"
-                                : "Restore student"
+                                ? tr("Archive student", "Архивировать студента")
+                                : tr("Restore student", "Восстановить студента")
                             }
                             aria-label={
                               student.status === "Active"
-                                ? `Archive ${student.name}`
-                                : `Restore ${student.name}`
+                                ? tr(`Archive ${student.name}`, `Архивировать ${student.name}`)
+                                : tr(`Restore ${student.name}`, `Восстановить ${student.name}`)
                             }
                             onClick={() => setArchiveConfirm(student)}
                           >
@@ -382,25 +386,28 @@ function AdminStudentsContent() {
 
       {showAddModal && (
         <Modal
-          title="Add New Student"
-          subtitle="Create a student profile and enroll in an admissions cycle."
+          title={tr("Add New Student", "Добавить студента")}
+          subtitle={tr(
+            "Create a student profile and enroll in an admissions cycle.",
+            "Создайте профиль студента и зачислите в цикл поступления.",
+          )}
           onClose={() => setShowAddModal(false)}
         >
           <form onSubmit={handleAddSubmit}>
             <div className={styles.formGrid}>
               <div className={styles.formField}>
-                <label>Full Name *</label>
+                <label>{tr("Full Name *", "Полное имя *")}</label>
                 <input
                   required
                   value={form.name}
                   onChange={(e) =>
                     setForm((prev) => ({ ...prev, name: e.target.value }))
                   }
-                  placeholder="e.g. Timur Bekov"
+                  placeholder={tr("e.g. Timur Bekov", "напр. Тимур Беков")}
                 />
               </div>
               <div className={styles.formField}>
-                <label>Email *</label>
+                <label>{tr("Email *", "Email *")}</label>
                 <input
                   type="email"
                   required
@@ -415,17 +422,17 @@ function AdminStudentsContent() {
 
             <div className={styles.formGrid}>
               <div className={styles.formField}>
-                <label>Intended Major</label>
+                <label>{tr("Intended Major", "Целевая специальность")}</label>
                 <input
                   value={form.major}
                   onChange={(e) =>
                     setForm((prev) => ({ ...prev, major: e.target.value }))
                   }
-                  placeholder="e.g. Computer Science"
+                  placeholder={tr("e.g. Computer Science", "напр. Computer Science")}
                 />
               </div>
               <div className={styles.formField}>
-                <label>Target Country</label>
+                <label>{tr("Target Country", "Целевая страна")}</label>
                 <select
                   value={form.targetCountry}
                   onChange={(e) =>
@@ -435,18 +442,18 @@ function AdminStudentsContent() {
                     }))
                   }
                 >
-                  <option value="United States">United States</option>
-                  <option value="United Kingdom">United Kingdom</option>
-                  <option value="Canada">Canada</option>
-                  <option value="Singapore">Singapore</option>
-                  <option value="Germany">Germany</option>
+                  <option value="United States">{tr("United States", "США")}</option>
+                  <option value="United Kingdom">{tr("United Kingdom", "Великобритания")}</option>
+                  <option value="Canada">{tr("Canada", "Канада")}</option>
+                  <option value="Singapore">{tr("Singapore", "Сингапур")}</option>
+                  <option value="Germany">{tr("Germany", "Германия")}</option>
                 </select>
               </div>
             </div>
 
             <div className={styles.formGrid}>
               <div className={styles.formField}>
-                <label>Admissions Cycle</label>
+                <label>{tr("Admissions Cycle", "Цикл поступления")}</label>
                 <select
                   value={form.cycle}
                   onChange={(e) =>
@@ -461,7 +468,7 @@ function AdminStudentsContent() {
                 </select>
               </div>
               <div className={styles.formField}>
-                <label>Group</label>
+                <label>{tr("Group", "Группа")}</label>
                 <select
                   value={form.group}
                   onChange={(e) =>
@@ -478,14 +485,14 @@ function AdminStudentsContent() {
             </div>
 
             <div className={styles.formField}>
-              <label>Assign Curator</label>
+              <label>{tr("Assign Curator", "Назначить куратора")}</label>
               <select
                 value={form.curatorId}
                 onChange={(e) =>
                   setForm((prev) => ({ ...prev, curatorId: e.target.value }))
                 }
               >
-                <option value="">Leave unassigned</option>
+                <option value="">{tr("Leave unassigned", "Оставить без куратора")}</option>
                 {curators
                   .filter((c) => c.status === "Active")
                   .map((c) => (
@@ -502,11 +509,11 @@ function AdminStudentsContent() {
                 className={styles.secondaryButton}
                 onClick={() => setShowAddModal(false)}
               >
-                Cancel
+                {tr("Cancel", "Отмена")}
               </button>
               <button type="submit" className={styles.primaryButton}>
                 <Plus size={16} />
-                Create student
+                {tr("Create student", "Создать студента")}
               </button>
             </div>
           </form>
@@ -515,22 +522,25 @@ function AdminStudentsContent() {
 
       {assignModalStudent && (
         <Modal
-          title="Assign Curator"
-          subtitle={`Choose a curator for ${assignModalStudent.name}`}
+          title={tr("Assign Curator", "Назначить куратора")}
+          subtitle={tr(
+            `Choose a curator for ${assignModalStudent.name}`,
+            `Выберите куратора для ${assignModalStudent.name}`,
+          )}
           onClose={() => setAssignModalStudent(null)}
           maxWidth={440}
         >
           <form onSubmit={handleAssignSubmit}>
             <div className={styles.formField}>
-              <label>Curator</label>
+              <label>{tr("Curator", "Куратор")}</label>
               <select
                 value={selectedCuratorId}
                 onChange={(e) => setSelectedCuratorId(e.target.value)}
               >
-                <option value="">Unassigned</option>
+                <option value="">{tr("Unassigned", "Без куратора")}</option>
                 {curators.map((c) => (
                   <option key={c.id} value={c.id}>
-                    {c.name} ({c.status})
+                    {c.name} ({translateStatus(c.status)})
                   </option>
                 ))}
               </select>
@@ -541,10 +551,10 @@ function AdminStudentsContent() {
                 className={styles.secondaryButton}
                 onClick={() => setAssignModalStudent(null)}
               >
-                Cancel
+                {tr("Cancel", "Отмена")}
               </button>
               <button type="submit" className={styles.primaryButton}>
-                Save assignment
+                {tr("Save assignment", "Сохранить назначение")}
               </button>
             </div>
           </form>
@@ -555,16 +565,24 @@ function AdminStudentsContent() {
         <ConfirmDialog
           title={
             archiveConfirm.status === "Active"
-              ? "Archive Student?"
-              : "Restore Student?"
+              ? tr("Archive Student?", "Архивировать студента?")
+              : tr("Restore Student?", "Восстановить студента?")
           }
           message={
             archiveConfirm.status === "Active"
-              ? `Archiving ${archiveConfirm.name} will move their profile out of active cohorts while preserving all records.`
-              : `Restoring ${archiveConfirm.name} will return them to active cohorts.`
+              ? tr(
+                  `Archiving ${archiveConfirm.name} will move their profile out of active cohorts while preserving all records.`,
+                  `Архивация ${archiveConfirm.name} уберёт профиль из активных когорт с сохранением всех записей.`,
+                )
+              : tr(
+                  `Restoring ${archiveConfirm.name} will return them to active cohorts.`,
+                  `Восстановление ${archiveConfirm.name} вернёт профиль в активные когорты.`,
+                )
           }
           confirmLabel={
-            archiveConfirm.status === "Active" ? "Archive" : "Restore"
+            archiveConfirm.status === "Active"
+              ? tr("Archive", "Архивировать")
+              : tr("Restore", "Восстановить")
           }
           danger={archiveConfirm.status === "Active"}
           onCancel={() => setArchiveConfirm(null)}

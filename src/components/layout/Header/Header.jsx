@@ -1,6 +1,9 @@
+"use client";
 
 import Link from "next/link";
 import styles from "./Header.module.css";
+import LanguageSwitcher from "../../common/LanguageSwitcher";
+import { useLanguage } from "../../../i18n/LanguageContext";
 
 const phone = "13154030957";
 
@@ -31,6 +34,8 @@ function ArrowIcon() {
 }
 
 export default function Header() {
+  const { t } = useLanguage();
+
   return (
     <header className={styles.header}>
       <div className={styles.container}>
@@ -39,15 +44,16 @@ export default function Header() {
         </Link>
 
         <nav className={styles.nav}>
-          <Link href="/#about">About</Link>
+          <Link href="/#about">{t("nav.about")}</Link>
           <a href={whatsappLink} target="_blank" rel="noopener noreferrer">
-            Contact
+            {t("nav.contact")}
           </a>
         </nav>
 
         <div className={styles.actions}>
+          <LanguageSwitcher />
           <Link href="/login" className={styles.register}>
-            Get started
+            {t("nav.getStarted")}
             <ArrowIcon />
           </Link>
         </div>

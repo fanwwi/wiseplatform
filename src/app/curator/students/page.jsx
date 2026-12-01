@@ -14,9 +14,11 @@ import {
 import styles from "../../admin/Admin.module.css";
 import { useAdmin } from "../../admin/context/AdminContext";
 import { StatusBadge } from "../../admin/components/AdminUI";
+import { useLanguage } from "../../../i18n/LanguageContext";
 
 export default function CuratorStudentsPage() {
   const { currentCurator, students, assignments } = useAdmin();
+  const { tr, translateStatus } = useLanguage();
 
   const [statusFilter, setStatusFilter] = useState("All");
   const [cycleFilter, setCycleFilter] = useState("All");
@@ -73,12 +75,14 @@ export default function CuratorStudentsPage() {
         <div>
           <div className={styles.eyebrow}>
             <span className={styles.eyebrowDot} />
-            ASSIGNED ROSTER
+            {tr("ASSIGNED ROSTER", "МОЯ ГРУППА СТУДЕНТОВ")}
           </div>
-          <h1>My Students</h1>
+          <h1>{tr("My Students", "Мои студенты")}</h1>
           <p>
-            Viewing only students assigned to {currentCurator.name}. Student
-            accounts and curator assignments are managed by Admin.
+            {tr(
+              `Viewing only students assigned to ${currentCurator.name}. Student accounts and curator assignments are managed by Admin.`,
+              `Отображаются только студенты, назначенные ${currentCurator.name}. Учётные записи и переназначение кураторов управляются Администратором.`,
+            )}
           </p>
         </div>
       </section>
@@ -89,7 +93,7 @@ export default function CuratorStudentsPage() {
             <Users size={20} />
           </div>
           <div className={styles.statInfo}>
-            <span>Total Assigned</span>
+            <span>{tr("Total Assigned", "Всего назначено")}</span>
             <strong>{myStudents.length}</strong>
           </div>
         </div>
@@ -98,7 +102,7 @@ export default function CuratorStudentsPage() {
             <CheckCircle2 size={20} />
           </div>
           <div className={styles.statInfo}>
-            <span>Active Students</span>
+            <span>{tr("Active Students", "Активные студенты")}</span>
             <strong>
               {myStudents.filter((s) => s.status === "Active").length}
             </strong>
@@ -109,7 +113,7 @@ export default function CuratorStudentsPage() {
             <AlertCircle size={20} />
           </div>
           <div className={styles.statInfo}>
-            <span>With Overdue Tasks</span>
+            <span>{tr("With Overdue Tasks", "С просрочками")}</span>
             <strong>
               {
                 myStudents.filter(
@@ -133,17 +137,17 @@ export default function CuratorStudentsPage() {
                 }`}
                 onClick={() => setStatusFilter(tab)}
               >
-                {tab}
+                {translateStatus(tab)}
               </button>
             ))}
 
             <select
-              aria-label="Filter by admission cycle"
+              aria-label={tr("Filter by admission cycle", "Фильтр по циклу")}
               className={styles.selectInput}
               value={cycleFilter}
               onChange={(e) => setCycleFilter(e.target.value)}
             >
-              <option value="All">All Cycles</option>
+              <option value="All">{tr("All Cycles", "Все циклы")}</option>
               {cycles.map((c) => (
                 <option key={c} value={c}>
                   {c}
@@ -156,7 +160,7 @@ export default function CuratorStudentsPage() {
             <Search size={15} />
             <input
               type="text"
-              placeholder="Search name, country, major..."
+              placeholder={tr("Search name, country, major...", "Поиск по имени, стране, специальности...")}
               value={search}
               onChange={(e) => setSearch(e.target.value)}
             />
@@ -166,22 +170,22 @@ export default function CuratorStudentsPage() {
         {filtered.length === 0 ? (
           <div className={styles.emptyState}>
             <Users size={30} />
-            <h3>No assigned students found</h3>
-            <p>Adjust search or filters.</p>
+            <h3>{tr("No assigned students found", "Назначенные студенты не найдены")}</h3>
+            <p>{tr("Adjust search or filters.", "Измените поисковый запрос или фильтры.")}</p>
           </div>
         ) : (
           <div className={styles.tableWrap}>
             <table className={styles.table}>
               <thead>
                 <tr>
-                  <th>Student</th>
-                  <th>Country</th>
-                  <th>Major &amp; Cycle</th>
-                  <th>Progress</th>
-                  <th>Overdue</th>
-                  <th>Pending Review</th>
-                  <th>Status</th>
-                  <th style={{ textAlign: "right" }}>Open</th>
+                  <th>{tr("Student", "Студент")}</th>
+                  <th>{tr("Country", "Страна")}</th>
+                  <th>{tr("Major & Cycle", "Специальность и цикл")}</th>
+                  <th>{tr("Progress", "Прогресс")}</th>
+                  <th>{tr("Overdue", "Просрочки")}</th>
+                  <th>{tr("Pending Review", "На проверке")}</th>
+                  <th>{tr("Status", "Статус")}</th>
+                  <th style={{ textAlign: "right" }}>{tr("Open", "Открыть")}</th>
                 </tr>
               </thead>
               <tbody>
@@ -262,7 +266,7 @@ export default function CuratorStudentsPage() {
                           className={styles.smallButton}
                         >
                           <Eye size={13} />
-                          Open Profile
+                          {tr("Open Profile", "Открыть профиль")}
                         </Link>
                       </td>
                     </tr>

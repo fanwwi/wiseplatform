@@ -15,9 +15,11 @@ import {
 import styles from "../Admin.module.css";
 import { useAdmin } from "../context/AdminContext";
 import { StatusBadge } from "../components/AdminUI";
+import { useLanguage } from "../../../i18n/LanguageContext";
 
 export default function AdminReportsPage() {
   const { students, curators, assignments, settings, showToast } = useAdmin();
+  const { tr } = useLanguage();
 
   const [cycleFilter, setCycleFilter] = useState("All Cycles");
   const [groupFilter, setGroupFilter] = useState("All Groups");
@@ -68,18 +70,18 @@ export default function AdminReportsPage() {
     const total = scopedStudents.length || 1;
     return [
       {
-        label: "75% – 100% (On Track)",
+        label: tr("75% – 100% (On Track)", "75% – 100% (По графику)"),
         color: "#199565",
         count: scopedStudents.filter((s) => s.progress >= 75).length,
       },
       {
-        label: "50% – 74% (Steady)",
+        label: tr("50% – 74% (Steady)", "50% – 74% (Стабильно)"),
         color: "#1769ea",
         count: scopedStudents.filter((s) => s.progress >= 50 && s.progress < 75)
           .length,
       },
       {
-        label: "0% – 49% (Needs Support)",
+        label: tr("0% – 49% (Needs Support)", "0% – 49% (Нужна поддержка)"),
         color: "#dc9227",
         count: scopedStudents.filter((s) => s.progress < 50).length,
       },
@@ -87,7 +89,7 @@ export default function AdminReportsPage() {
       ...b,
       percent: Math.round((b.count / total) * 100),
     }));
-  }, [scopedStudents]);
+  }, [scopedStudents, tr]);
 
   const countryBreakdown = useMemo(() => {
     const map = {};
@@ -124,23 +126,25 @@ export default function AdminReportsPage() {
         <div>
           <div className={styles.eyebrow}>
             <span className={styles.eyebrowDot} />
-            ANALYTICS &amp; INSIGHTS
+            {tr("ANALYTICS & INSIGHTS", "АНАЛИТИКА И ОТЧЁТЫ")}
           </div>
-          <h1>Reports</h1>
+          <h1>{tr("Reports", "Отчёты")}</h1>
           <p>
-            Analyze student progress, assignment completion, overdue risk,
-            curator workload, and cycle statistics.
+            {tr(
+              "Analyze student progress, assignment completion, overdue risk, curator workload, and cycle statistics.",
+              "Анализируйте прогресс студентов, выполнение заданий, просрочки, нагрузку кураторов и статистику циклов.",
+            )}
           </p>
         </div>
 
         <div className={styles.headerActions}>
           <select
-            aria-label="Filter by admission cycle"
+            aria-label={tr("Filter by admission cycle", "Фильтр по циклу поступления")}
             className={styles.selectInput}
             value={cycleFilter}
             onChange={(e) => setCycleFilter(e.target.value)}
           >
-            <option value="All Cycles">All Cycles</option>
+            <option value="All Cycles">{tr("All Cycles", "Все циклы")}</option>
             {settings.cycles.map((c) => (
               <option key={c.id} value={c.name}>
                 {c.name}
@@ -149,12 +153,12 @@ export default function AdminReportsPage() {
           </select>
 
           <select
-            aria-label="Filter by student group"
+            aria-label={tr("Filter by student group", "Фильтр по группе")}
             className={styles.selectInput}
             value={groupFilter}
             onChange={(e) => setGroupFilter(e.target.value)}
           >
-            <option value="All Groups">All Groups</option>
+            <option value="All Groups">{tr("All Groups", "Все группы")}</option>
             {settings.groups.map((g) => (
               <option key={g.id} value={g.name}>
                 {g.name}
@@ -166,22 +170,32 @@ export default function AdminReportsPage() {
             type="button"
             className={styles.secondaryButton}
             onClick={() =>
-              showToast(`Demo export: PDF summary prepared for ${cycleFilter}`)
+              showToast(
+                tr(
+                  `Demo export: PDF summary prepared for ${cycleFilter}`,
+                  `Демо-экспорт: PDF-отчёт подготовлен (${cycleFilter})`,
+                ),
+              )
             }
           >
             <Download size={15} />
-            Export PDF
+            {tr("Export PDF", "Экспорт PDF")}
           </button>
 
           <button
             type="button"
             className={styles.primaryButton}
             onClick={() =>
-              showToast(`Demo export: CSV dataset prepared for ${cycleFilter}`)
+              showToast(
+                tr(
+                  `Demo export: CSV dataset prepared for ${cycleFilter}`,
+                  `Демо-экспорт: CSV-выгрузка подготовлена (${cycleFilter})`,
+                ),
+              )
             }
           >
             <Download size={15} />
-            Export CSV
+            {tr("Export CSV", "Экспорт CSV")}
           </button>
         </div>
       </section>
@@ -192,7 +206,7 @@ export default function AdminReportsPage() {
             <Users size={20} />
           </div>
           <div className={styles.statInfo}>
-            <span>Students in Scope</span>
+            <span>{tr("Students in Scope", "Студентов в выборке")}</span>
             <strong>{scopedStudents.length}</strong>
           </div>
         </div>
@@ -201,7 +215,7 @@ export default function AdminReportsPage() {
             <TrendingUp size={20} />
           </div>
           <div className={styles.statInfo}>
-            <span>Student Progress (Avg)</span>
+            <span>{tr("Student Progress (Avg)", "Средний прогресс")}</span>
             <strong>{avgProgress}%</strong>
           </div>
         </div>
@@ -210,7 +224,7 @@ export default function AdminReportsPage() {
             <CheckCircle2 size={20} />
           </div>
           <div className={styles.statInfo}>
-            <span>Assignment Completion</span>
+            <span>{tr("Assignment Completion", "Выполнение заданий")}</span>
             <strong>{completionRate}%</strong>
           </div>
         </div>
@@ -219,7 +233,7 @@ export default function AdminReportsPage() {
             <AlertCircle size={20} />
           </div>
           <div className={styles.statInfo}>
-            <span>Overdue Assignments</span>
+            <span>{tr("Overdue Assignments", "Просроченные задания")}</span>
             <strong>{overdueAssignmentsList.length}</strong>
           </div>
         </div>
@@ -230,8 +244,8 @@ export default function AdminReportsPage() {
         <section className={styles.panel}>
           <div className={styles.panelHeader}>
             <div>
-              <h2>Student Progress</h2>
-              <p>Distribution across readiness tiers</p>
+              <h2>{tr("Student Progress", "Прогресс студентов")}</h2>
+              <p>{tr("Distribution across readiness tiers", "Распределение по уровням готовности")}</p>
             </div>
             <BarChart3 size={18} color="#1769ea" />
           </div>
@@ -263,15 +277,15 @@ export default function AdminReportsPage() {
         <section className={styles.panel}>
           <div className={styles.panelHeader}>
             <div>
-              <h2>Students by Country</h2>
-              <p>Target admissions countries in selected scope</p>
+              <h2>{tr("Students by Country", "Студенты по странам")}</h2>
+              <p>{tr("Target admissions countries in selected scope", "Целевые страны поступления в выбранной выборке")}</p>
             </div>
             <Globe2 size={18} color="#1769ea" />
           </div>
 
           {countryBreakdown.length === 0 ? (
             <p style={{ fontSize: 13, color: "#7d8ba0" }}>
-              No students match the selected filters.
+              {tr("No students match the selected filters.", "Нет студентов по выбранным фильтрам.")}
             </p>
           ) : (
             <div className={styles.barChartRow}>
@@ -280,7 +294,7 @@ export default function AdminReportsPage() {
                   <div className={styles.barChartHead}>
                     <span>{row.country}</span>
                     <strong>
-                      {row.count} students ({row.percent}%)
+                      {row.count} {tr("students", "студ.")} ({row.percent}%)
                     </strong>
                   </div>
                   <div className={styles.barChartTrack}>
@@ -301,8 +315,8 @@ export default function AdminReportsPage() {
         <section className={styles.panelFlush}>
           <div className={styles.panelHeader} style={{ padding: "20px 22px 0" }}>
             <div>
-              <h2>Curator Workload</h2>
-              <p>Assigned capacity utilization per mentor</p>
+              <h2>{tr("Curator Workload", "Нагрузка кураторов")}</h2>
+              <p>{tr("Assigned capacity utilization per mentor", "Загрузка по лимиту студентов на каждого куратора")}</p>
             </div>
           </div>
 
@@ -310,10 +324,10 @@ export default function AdminReportsPage() {
             <table className={styles.table}>
               <thead>
                 <tr>
-                  <th>Curator</th>
-                  <th>Assigned</th>
-                  <th>Capacity</th>
-                  <th>Utilization</th>
+                  <th>{tr("Curator", "Куратор")}</th>
+                  <th>{tr("Assigned", "Назначено")}</th>
+                  <th>{tr("Capacity", "Лимит")}</th>
+                  <th>{tr("Utilization", "Загрузка")}</th>
                 </tr>
               </thead>
               <tbody>
@@ -357,8 +371,8 @@ export default function AdminReportsPage() {
         <section className={styles.panelFlush}>
           <div className={styles.panelHeader} style={{ padding: "20px 22px 0" }}>
             <div>
-              <h2>Admission Cycle Statistics</h2>
-              <p>Cohort enrollment and average progress by cycle</p>
+              <h2>{tr("Admission Cycle Statistics", "Статистика по циклам поступления")}</h2>
+              <p>{tr("Cohort enrollment and average progress by cycle", "Количество студентов и средний прогресс по циклам")}</p>
             </div>
             <CalendarDays size={18} color="#1769ea" />
           </div>
@@ -367,10 +381,10 @@ export default function AdminReportsPage() {
             <table className={styles.table}>
               <thead>
                 <tr>
-                  <th>Cycle</th>
-                  <th>Students</th>
-                  <th>Avg Progress</th>
-                  <th>Status</th>
+                  <th>{tr("Cycle", "Цикл")}</th>
+                  <th>{tr("Students", "Студенты")}</th>
+                  <th>{tr("Avg Progress", "Сред. прогресс")}</th>
+                  <th>{tr("Status", "Статус")}</th>
                 </tr>
               </thead>
               <tbody>
@@ -396,27 +410,27 @@ export default function AdminReportsPage() {
       <section className={styles.panelFlush}>
         <div className={styles.panelHeader} style={{ padding: "20px 22px 0" }}>
           <div>
-            <h2>Overdue Assignments Breakdown</h2>
-            <p>Tasks requiring immediate escalation</p>
+            <h2>{tr("Overdue Assignments Breakdown", "Разбивка просроченных заданий")}</h2>
+            <p>{tr("Tasks requiring immediate escalation", "Задания, требующие срочного внимания")}</p>
           </div>
         </div>
 
         {overdueAssignmentsList.length === 0 ? (
           <div className={styles.emptyState}>
             <CheckCircle2 size={28} color="#199565" />
-            <h3>Zero overdue assignments</h3>
-            <p>All tracked assignments in this filter scope are on schedule.</p>
+            <h3>{tr("Zero overdue assignments", "Просроченных заданий нет")}</h3>
+            <p>{tr("All tracked assignments in this filter scope are on schedule.", "Все задания в выбранном фильтре выполняются по графику.")}</p>
           </div>
         ) : (
           <div className={styles.tableWrap}>
             <table className={styles.table}>
               <thead>
                 <tr>
-                  <th>Assignment</th>
-                  <th>Category</th>
-                  <th>Students</th>
-                  <th>Deadline</th>
-                  <th>Priority</th>
+                  <th>{tr("Assignment", "Задание")}</th>
+                  <th>{tr("Category", "Категория")}</th>
+                  <th>{tr("Students", "Студенты")}</th>
+                  <th>{tr("Deadline", "Дедлайн")}</th>
+                  <th>{tr("Priority", "Приоритет")}</th>
                 </tr>
               </thead>
               <tbody>

@@ -15,6 +15,7 @@ import {
 import styles from "../Admin.module.css";
 import { useAdmin } from "../context/AdminContext";
 import { ConfirmDialog, Modal, StatusBadge } from "../components/AdminUI";
+import { useLanguage } from "../../../i18n/LanguageContext";
 
 const resourceTypes = ["PDF", "Video", "Article", "Link", "Guide"];
 
@@ -40,6 +41,7 @@ export default function AdminResourcesPage() {
     deleteResource,
     addResourceCategory,
   } = useAdmin();
+  const { tr, translateStatus } = useLanguage();
 
   const [typeFilter, setTypeFilter] = useState("All");
   const [categoryFilter, setCategoryFilter] = useState("All");
@@ -117,12 +119,14 @@ export default function AdminResourcesPage() {
         <div>
           <div className={styles.eyebrow}>
             <span className={styles.eyebrowDot} />
-            STUDY LIBRARY MANAGEMENT
+            {tr("STUDY LIBRARY MANAGEMENT", "УПРАВЛЕНИЕ БИБЛИОТЕКОЙ МАТЕРИАЛОВ")}
           </div>
-          <h1>Resources</h1>
+          <h1>{tr("Resources", "Материалы")}</h1>
           <p>
-            Create, edit, categorize, archive, and target PDFs, videos,
-            articles, links, and guides to individuals, groups, or all students.
+            {tr(
+              "Create, edit, categorize, archive, and target PDFs, videos, articles, links, and guides to individuals, groups, or all students.",
+              "Создавайте, редактируйте, категоризируйте, архивируйте и назначайте PDF, видео, статьи и руководства отдельным студентам, группам или всем.",
+            )}
           </p>
         </div>
 
@@ -133,7 +137,7 @@ export default function AdminResourcesPage() {
             onClick={() => setShowCategoryModal(true)}
           >
             <FolderPlus size={15} />
-            New Category
+            {tr("New Category", "Новая категория")}
           </button>
           <button
             type="button"
@@ -141,11 +145,11 @@ export default function AdminResourcesPage() {
             onClick={() => setShowArchived((p) => !p)}
           >
             <Archive size={15} />
-            {showArchived ? "Active Resources" : "Archived"}
+            {showArchived ? tr("Active Resources", "Активные материалы") : tr("Archived", "Архив")}
           </button>
           <button type="button" className={styles.primaryButton} onClick={openCreate}>
             <Plus size={16} />
-            Add resource
+            {tr("Add resource", "Добавить материал")}
           </button>
         </div>
       </section>
@@ -162,19 +166,19 @@ export default function AdminResourcesPage() {
                 }`}
                 onClick={() => setTypeFilter(t)}
               >
-                {t}
+                {translateStatus(t)}
               </button>
             ))}
           </div>
 
           <div className={styles.controlsRight}>
             <select
-              aria-label="Filter category"
+              aria-label={tr("Filter category", "Фильтр по категории")}
               className={styles.selectInput}
               value={categoryFilter}
               onChange={(e) => setCategoryFilter(e.target.value)}
             >
-              <option value="All">All categories</option>
+              <option value="All">{tr("All categories", "Все категории")}</option>
               {settings.resourceCategories.map((cat) => (
                 <option key={cat} value={cat}>
                   {cat}
@@ -183,21 +187,21 @@ export default function AdminResourcesPage() {
             </select>
 
             <select
-              aria-label="Filter visibility"
+              aria-label={tr("Filter visibility", "Фильтр по видимости")}
               className={styles.selectInput}
               value={visibilityFilter}
               onChange={(e) => setVisibilityFilter(e.target.value)}
             >
-              <option value="All">All visibility</option>
-              <option value="Published">Published</option>
-              <option value="Draft">Draft</option>
+              <option value="All">{tr("All visibility", "Любая видимость")}</option>
+              <option value="Published">{translateStatus("Published")}</option>
+              <option value="Draft">{translateStatus("Draft")}</option>
             </select>
 
             <div className={styles.searchInputWrap}>
               <Search size={15} />
               <input
                 type="text"
-                placeholder="Search title, category, audience..."
+                placeholder={tr("Search title, category, audience...", "Поиск по названию, категории, аудитории...")}
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
               />
@@ -208,20 +212,20 @@ export default function AdminResourcesPage() {
         {filteredResources.length === 0 ? (
           <div className={styles.emptyState}>
             <BookOpen size={30} />
-            <h3>No resources found</h3>
-            <p>Adjust filters or publish a new study resource.</p>
+            <h3>{tr("No resources found", "Материалы не найдены")}</h3>
+            <p>{tr("Adjust filters or publish a new study resource.", "Измените фильтры или опубликуйте новый учебный материал.")}</p>
           </div>
         ) : (
           <div className={styles.tableWrap}>
             <table className={styles.table}>
               <thead>
                 <tr>
-                  <th>Title</th>
-                  <th>Category</th>
-                  <th>Type</th>
-                  <th>Visibility &amp; Audience</th>
-                  <th>Date</th>
-                  <th style={{ textAlign: "right" }}>Actions</th>
+                  <th>{tr("Title", "Название")}</th>
+                  <th>{tr("Category", "Категория")}</th>
+                  <th>{tr("Type", "Тип")}</th>
+                  <th>{tr("Visibility & Audience", "Видимость и аудитория")}</th>
+                  <th>{tr("Date", "Дата")}</th>
+                  <th style={{ textAlign: "right" }}>{tr("Actions", "Действия")}</th>
                 </tr>
               </thead>
               <tbody>
@@ -236,14 +240,14 @@ export default function AdminResourcesPage() {
                     <td>{res.category}</td>
                     <td>
                       <span className={`${styles.badge} ${styles.badgeBlue}`}>
-                        {res.type}
+                        {translateStatus(res.type)}
                       </span>
                     </td>
                     <td>
                       <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
                         <StatusBadge value={res.archived ? "Archived" : res.visibility} />
                         <span className={`${styles.badge} ${styles.badgeMuted}`}>
-                          {res.audienceType}: {res.audienceTarget}
+                          {translateStatus(res.audienceType)}: {res.audienceTarget}
                         </span>
                       </div>
                     </td>
@@ -255,14 +259,14 @@ export default function AdminResourcesPage() {
                           target="_blank"
                           rel="noreferrer"
                           className={styles.iconActionBtn}
-                          title="Open resource URL"
+                          title={tr("Open resource URL", "Открыть ссылку")}
                         >
                           <ExternalLink size={14} />
                         </a>
                         <button
                           type="button"
                           className={styles.iconActionBtn}
-                          title="Edit resource"
+                          title={tr("Edit resource", "Редактировать материал")}
                           onClick={() => openEdit(res)}
                         >
                           <Pencil size={14} />
@@ -270,7 +274,7 @@ export default function AdminResourcesPage() {
                         <button
                           type="button"
                           className={styles.iconActionBtn}
-                          title={res.archived ? "Restore resource" : "Archive resource"}
+                          title={res.archived ? tr("Restore resource", "Восстановить материал") : tr("Archive resource", "Архивировать материал")}
                           onClick={() => archiveResource(res.id, !res.archived)}
                         >
                           <Archive size={14} />
@@ -278,7 +282,7 @@ export default function AdminResourcesPage() {
                         <button
                           type="button"
                           className={`${styles.iconActionBtn} ${styles.iconActionDanger}`}
-                          title="Delete resource"
+                          title={tr("Delete resource", "Удалить материал")}
                           onClick={() => setDeleteConfirm(res)}
                         >
                           <Trash2 size={14} />
@@ -295,8 +299,8 @@ export default function AdminResourcesPage() {
 
       {(showCreateModal || editTarget) && (
         <Modal
-          title={editTarget ? "Edit Resource" : "Create Study Resource"}
-          subtitle="Select resource type, category, and target audience."
+          title={editTarget ? tr("Edit Resource", "Редактировать материал") : tr("Create Study Resource", "Добавить учебный материал")}
+          subtitle={tr("Select resource type, category, and target audience.", "Выберите тип, категорию и целевую аудиторию.")}
           onClose={() => {
             setShowCreateModal(false);
             setEditTarget(null);
@@ -316,20 +320,20 @@ export default function AdminResourcesPage() {
             }}
           >
             <div className={styles.formField}>
-              <label>Title *</label>
+              <label>{tr("Title *", "Название *")}</label>
               <input
                 required
                 value={form.title}
                 onChange={(e) =>
                   setForm((p) => ({ ...p, title: e.target.value }))
                 }
-                placeholder="e.g. Chevening Scholarship Guide"
+                placeholder={tr("e.g. Chevening Scholarship Guide", "напр. Гайд по стипендии Chevening")}
               />
             </div>
 
             <div className={styles.formGrid}>
               <div className={styles.formField}>
-                <label>Category</label>
+                <label>{tr("Category", "Категория")}</label>
                 <select
                   value={form.category}
                   onChange={(e) =>
@@ -344,7 +348,7 @@ export default function AdminResourcesPage() {
                 </select>
               </div>
               <div className={styles.formField}>
-                <label>Resource Type</label>
+                <label>{tr("Resource Type", "Тип материала")}</label>
                 <select
                   value={form.type}
                   onChange={(e) =>
@@ -353,7 +357,7 @@ export default function AdminResourcesPage() {
                 >
                   {resourceTypes.map((t) => (
                     <option key={t} value={t}>
-                      {t}
+                      {translateStatus(t)}
                     </option>
                   ))}
                 </select>
@@ -362,26 +366,26 @@ export default function AdminResourcesPage() {
 
             <div className={styles.formGrid}>
               <div className={styles.formField}>
-                <label>Visibility</label>
+                <label>{tr("Visibility", "Видимость")}</label>
                 <select
                   value={form.visibility}
                   onChange={(e) =>
                     setForm((p) => ({ ...p, visibility: e.target.value }))
                   }
                 >
-                  <option value="Published">Published</option>
-                  <option value="Draft">Draft</option>
+                  <option value="Published">{translateStatus("Published")}</option>
+                  <option value="Draft">{translateStatus("Draft")}</option>
                 </select>
               </div>
               <div className={styles.formField}>
-                <label>Audience Scope</label>
+                <label>{tr("Audience Scope", "Аудитория")}</label>
                 <select
                   value={form.audienceType}
                   onChange={(e) => handleAudienceTypeChange(e.target.value)}
                 >
-                  <option value="All Students">All Students (Public)</option>
-                  <option value="Group">Group</option>
-                  <option value="Individual Student">Individual Student</option>
+                  <option value="All Students">{tr("All Students (Public)", "Все студенты (публичный)")}</option>
+                  <option value="Group">{tr("Group", "Группа")}</option>
+                  <option value="Individual Student">{tr("Individual Student", "Конкретный студент")}</option>
                 </select>
               </div>
             </div>
@@ -389,8 +393,9 @@ export default function AdminResourcesPage() {
             {form.audienceType !== "All Students" && (
               <div className={styles.formField}>
                 <label>
-                  Select{" "}
-                  {form.audienceType === "Group" ? "Group" : "Individual Student"}
+                  {form.audienceType === "Group"
+                    ? tr("Select Group", "Выберите группу")
+                    : tr("Select Individual Student", "Выберите студента")}
                 </label>
                 <select
                   value={form.audienceTarget}
@@ -416,7 +421,7 @@ export default function AdminResourcesPage() {
             )}
 
             <div className={styles.formField}>
-              <label>URL</label>
+              <label>{tr("URL", "Ссылка (URL)")}</label>
               <input
                 type="url"
                 value={form.url}
@@ -428,7 +433,7 @@ export default function AdminResourcesPage() {
             </div>
 
             <div className={styles.formField}>
-              <label>Description</label>
+              <label>{tr("Description", "Описание")}</label>
               <textarea
                 value={form.description}
                 onChange={(e) =>
@@ -446,10 +451,10 @@ export default function AdminResourcesPage() {
                   setEditTarget(null);
                 }}
               >
-                Cancel
+                {tr("Cancel", "Отмена")}
               </button>
               <button type="submit" className={styles.primaryButton}>
-                {editTarget ? "Save changes" : "Publish resource"}
+                {editTarget ? tr("Save changes", "Сохранить изменения") : tr("Publish resource", "Опубликовать материал")}
               </button>
             </div>
           </form>
@@ -458,7 +463,7 @@ export default function AdminResourcesPage() {
 
       {showCategoryModal && (
         <Modal
-          title="Add Resource Category"
+          title={tr("Add Resource Category", "Добавить категорию материалов")}
           onClose={() => setShowCategoryModal(false)}
           maxWidth={400}
         >
@@ -472,12 +477,12 @@ export default function AdminResourcesPage() {
             }}
           >
             <div className={styles.formField}>
-              <label>Category Name *</label>
+              <label>{tr("Category Name *", "Название категории *")}</label>
               <input
                 required
                 value={newCategoryName}
                 onChange={(e) => setNewCategoryName(e.target.value)}
-                placeholder="e.g. Visa & Immigration"
+                placeholder={tr("e.g. Visa & Immigration", "напр. Виза и иммиграция")}
               />
             </div>
             <div className={styles.modalActions}>
@@ -486,10 +491,10 @@ export default function AdminResourcesPage() {
                 className={styles.secondaryButton}
                 onClick={() => setShowCategoryModal(false)}
               >
-                Cancel
+                {tr("Cancel", "Отмена")}
               </button>
               <button type="submit" className={styles.primaryButton}>
-                Add Category
+                {tr("Add Category", "Добавить категорию")}
               </button>
             </div>
           </form>
@@ -498,9 +503,12 @@ export default function AdminResourcesPage() {
 
       {deleteConfirm && (
         <ConfirmDialog
-          title="Delete Resource?"
-          message={`Are you sure you want to remove "${deleteConfirm.title}" from the resource library?`}
-          confirmLabel="Delete"
+          title={tr("Delete Resource?", "Удалить материал?")}
+          message={tr(
+            `Are you sure you want to remove "${deleteConfirm.title}" from the resource library?`,
+            `Вы уверены, что хотите удалить «${deleteConfirm.title}» из библиотеки материалов?`,
+          )}
+          confirmLabel={tr("Delete", "Удалить")}
           danger
           onCancel={() => setDeleteConfirm(null)}
           onConfirm={() => {

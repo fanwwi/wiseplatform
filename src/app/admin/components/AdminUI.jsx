@@ -2,6 +2,7 @@
 
 import { AlertTriangle, X } from "lucide-react";
 import styles from "../Admin.module.css";
+import { useLanguage } from "../../../i18n/LanguageContext";
 
 export function Modal({ title, subtitle, onClose, maxWidth = 540, children }) {
   return (
@@ -40,6 +41,7 @@ export function ConfirmDialog({
   onConfirm,
   onCancel,
 }) {
+  const { t } = useLanguage();
   return (
     <Modal title={title} onClose={onCancel} maxWidth={420}>
       <div
@@ -70,7 +72,7 @@ export function ConfirmDialog({
           className={styles.secondaryButton}
           onClick={onCancel}
         >
-          Cancel
+          {t("common.cancel")}
         </button>
         <button
           type="button"
@@ -131,6 +133,11 @@ const badgeToneMap = {
 };
 
 export function StatusBadge({ value }) {
+  const { translateStatus } = useLanguage();
   const tone = badgeToneMap[value] || "badgeMuted";
-  return <span className={`${styles.badge} ${styles[tone]}`}>{value}</span>;
+  return (
+    <span className={`${styles.badge} ${styles[tone]}`}>
+      {translateStatus(value)}
+    </span>
+  );
 }

@@ -26,6 +26,7 @@ import {
 import styles from "../Admin.module.css";
 import { useAdmin } from "../context/AdminContext";
 import { ConfirmDialog, Modal, StatusBadge } from "../components/AdminUI";
+import { useLanguage } from "../../../i18n/LanguageContext";
 
 const assignmentStatuses = [
   "All",
@@ -67,6 +68,7 @@ function AdminAssignmentsContent() {
     archiveAssignment,
     reviewAssignment,
   } = useAdmin();
+  const { tr, translateStatus } = useLanguage();
 
   const [viewTab, setViewTab] = useState("assigned"); // 'assigned' | 'templates' | 'history'
   const [statusFilter, setStatusFilter] = useState(
@@ -276,12 +278,14 @@ function AdminAssignmentsContent() {
         <div>
           <div className={styles.eyebrow}>
             <span className={styles.eyebrowDot} />
-            CURRICULUM, TEMPLATES &amp; SUBMISSIONS
+            {tr("CURRICULUM, TEMPLATES & SUBMISSIONS", "УЧЕБНЫЙ ПЛАН, ШАБЛОНЫ И РАБОТЫ")}
           </div>
-          <h1>Assignments Library</h1>
+          <h1>{tr("Assignments Library", "Библиотека заданий")}</h1>
           <p>
-            Manage reusable templates, custom categories, individual student
-            assignments, deadlines, and multi-attempt reviews.
+            {tr(
+              "Manage reusable templates, custom categories, individual student assignments, deadlines, and multi-attempt reviews.",
+              "Управляйте шаблонами, категориями, персональными заданиями студентов, дедлайнами и проверкой попыток.",
+            )}
           </p>
         </div>
 
@@ -292,7 +296,7 @@ function AdminAssignmentsContent() {
             onClick={() => setShowCategoryModal(true)}
           >
             <FolderPlus size={15} />
-            New Category
+            {tr("New Category", "Новая категория")}
           </button>
           <button
             type="button"
@@ -300,7 +304,7 @@ function AdminAssignmentsContent() {
             onClick={() => setShowArchived((p) => !p)}
           >
             <Archive size={15} />
-            {showArchived ? "Show Active" : "Archived"}
+            {showArchived ? tr("Show Active", "Показать активные") : tr("Archived", "Архив")}
           </button>
           <button
             type="button"
@@ -308,7 +312,7 @@ function AdminAssignmentsContent() {
             onClick={openCreateTemplate}
           >
             <Layers size={15} />
-            New Template
+            {tr("New Template", "Новый шаблон")}
           </button>
           <button
             type="button"
@@ -316,7 +320,7 @@ function AdminAssignmentsContent() {
             onClick={() => openAssignWizard(null)}
           >
             <Plus size={16} />
-            Assign Task
+            {tr("Assign Task", "Назначить задание")}
           </button>
         </div>
       </section>
@@ -327,7 +331,7 @@ function AdminAssignmentsContent() {
             <ClipboardList size={20} />
           </div>
           <div className={styles.statInfo}>
-            <span>Assigned Tasks</span>
+            <span>{tr("Assigned Tasks", "Назначенные задания")}</span>
             <strong>{counts.total}</strong>
           </div>
         </div>
@@ -336,7 +340,7 @@ function AdminAssignmentsContent() {
             <Clock3 size={20} />
           </div>
           <div className={styles.statInfo}>
-            <span>Pending Review</span>
+            <span>{tr("Pending Review", "Ожидают проверки")}</span>
             <strong>{counts.pending}</strong>
           </div>
         </div>
@@ -345,7 +349,7 @@ function AdminAssignmentsContent() {
             <CheckCircle2 size={20} />
           </div>
           <div className={styles.statInfo}>
-            <span>Approved</span>
+            <span>{tr("Approved", "Одобрено")}</span>
             <strong>{counts.approved}</strong>
           </div>
         </div>
@@ -354,14 +358,14 @@ function AdminAssignmentsContent() {
             <AlertCircle size={20} />
           </div>
           <div className={styles.statInfo}>
-            <span>Overdue</span>
+            <span>{tr("Overdue", "Просрочено")}</span>
             <strong>{counts.overdue}</strong>
           </div>
         </div>
       </section>
 
       {/* Main View Switcher */}
-      <div className={styles.tabsBar} role="tablist" aria-label="Assignments views">
+      <div className={styles.tabsBar} role="tablist" aria-label={tr("Assignments views", "Разделы заданий")}>
         <button
           type="button"
           role="tab"
@@ -372,7 +376,7 @@ function AdminAssignmentsContent() {
           onClick={() => setViewTab("assigned")}
         >
           <ClipboardList size={15} />
-          Assigned Tasks ({visibleAssignments.length})
+          {tr("Assigned Tasks", "Назначенные задания")} ({visibleAssignments.length})
         </button>
         <button
           type="button"
@@ -384,7 +388,7 @@ function AdminAssignmentsContent() {
           onClick={() => setViewTab("templates")}
         >
           <Layers size={15} />
-          Templates Library ({filteredTemplates.length})
+          {tr("Templates Library", "Библиотека шаблонов")} ({filteredTemplates.length})
         </button>
         <button
           type="button"
@@ -396,7 +400,7 @@ function AdminAssignmentsContent() {
           onClick={() => setViewTab("history")}
         >
           <History size={15} />
-          Assignment History ({assignmentHistory.length})
+          {tr("Assignment History", "История назначений")} ({assignmentHistory.length})
         </button>
       </div>
 
@@ -419,7 +423,7 @@ function AdminAssignmentsContent() {
                     }`}
                     onClick={() => setStatusFilter(tab)}
                   >
-                    {tab}
+                    {translateStatus(tab)}
                     <span className={styles.filterCount}>{count}</span>
                   </button>
                 );
@@ -430,7 +434,7 @@ function AdminAssignmentsContent() {
               <Search size={15} />
               <input
                 type="text"
-                placeholder="Search title, category, student..."
+                placeholder={tr("Search title, category, student...", "Поиск по названию, категории, студенту...")}
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
               />
@@ -440,21 +444,21 @@ function AdminAssignmentsContent() {
           {filteredAssignments.length === 0 ? (
             <div className={styles.emptyState}>
               <ClipboardList size={30} />
-              <h3>No assignments in this view</h3>
-              <p>Change status filter or assign a new task.</p>
+              <h3>{tr("No assignments in this view", "В этом разделе нет заданий")}</h3>
+              <p>{tr("Change status filter or assign a new task.", "Измените фильтр статуса или назначьте новое задание.")}</p>
             </div>
           ) : (
             <div className={styles.tableWrap}>
               <table className={styles.table}>
                 <thead>
                   <tr>
-                    <th>Task &amp; Personal Instruction</th>
-                    <th>Student</th>
-                    <th>Category &amp; Goal</th>
-                    <th>Attempts</th>
-                    <th>Deadline</th>
-                    <th>Status</th>
-                    <th style={{ textAlign: "right" }}>Actions</th>
+                    <th>{tr("Task & Personal Instruction", "Задание и личные инструкции")}</th>
+                    <th>{tr("Student", "Студент")}</th>
+                    <th>{tr("Category & Goal", "Категория и цель")}</th>
+                    <th>{tr("Attempts", "Попытки")}</th>
+                    <th>{tr("Deadline", "Дедлайн")}</th>
+                    <th>{tr("Status", "Статус")}</th>
+                    <th style={{ textAlign: "right" }}>{tr("Actions", "Действия")}</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -470,10 +474,10 @@ function AdminAssignmentsContent() {
                             <strong>{item.title}</strong>
                             <span>
                               {item.personalInstruction
-                                ? `Note: ${item.personalInstruction}`
+                                ? `${tr("Note", "Заметка")}: ${item.personalInstruction}`
                                 : cur
-                                  ? `Reviewer: ${cur.name}`
-                                  : "No reviewer"}
+                                  ? `${tr("Reviewer", "Проверяющий")}: ${cur.name}`
+                                  : tr("No reviewer", "Нет проверяющего")}
                             </span>
                           </div>
                         </td>
@@ -486,13 +490,13 @@ function AdminAssignmentsContent() {
                               {stu.name}
                             </Link>
                           ) : (
-                            <span style={{ color: "#94a3b8" }}>Unassigned</span>
+                            <span style={{ color: "#94a3b8" }}>{tr("Unassigned", "Без студента")}</span>
                           )}
                         </td>
                         <td>
                           <div className={styles.personMeta}>
                             <strong>{item.category}</strong>
-                            <span>{linkedGoal ? linkedGoal.title : "No linked goal"}</span>
+                            <span>{linkedGoal ? linkedGoal.title : tr("No linked goal", "Без привязки к цели")}</span>
                           </div>
                         </td>
                         <td>{(item.submissions || []).length}</td>
@@ -511,12 +515,12 @@ function AdminAssignmentsContent() {
                               }}
                             >
                               <Eye size={13} />
-                              Review
+                              {tr("Review", "Проверить")}
                             </button>
                             <button
                               type="button"
                               className={styles.iconActionBtn}
-                              title="Edit student task (isolated)"
+                              title={tr("Edit student task (isolated)", "Редактировать задание студента")}
                               onClick={() => openEditAssignment(item)}
                             >
                               <Pencil size={14} />
@@ -526,7 +530,7 @@ function AdminAssignmentsContent() {
                               className={`${styles.iconActionBtn} ${
                                 !item.archived ? styles.iconActionDanger : ""
                               }`}
-                              title={item.archived ? "Restore" : "Archive assignment"}
+                              title={item.archived ? tr("Restore", "Восстановить") : tr("Archive assignment", "Архивировать задание")}
                               onClick={() =>
                                 setArchiveConfirm({ kind: "assignment", item })
                               }
@@ -550,14 +554,16 @@ function AdminAssignmentsContent() {
         <section className={styles.panelFlush}>
           <div className={styles.toolbar}>
             <div style={{ fontSize: 13, color: "#64748b" }}>
-              Editing a template does <strong>not</strong> modify already assigned
-              student tasks.
+              {tr(
+                <>Editing a template does <strong>not</strong> modify already assigned student tasks.</>,
+                <>Редактирование шаблона <strong>не</strong> изменяет уже выданные задания студентов.</>,
+              )}
             </div>
             <div className={styles.searchInputWrap}>
               <Search size={15} />
               <input
                 type="text"
-                placeholder="Search templates..."
+                placeholder={tr("Search templates...", "Поиск шаблонов...")}
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
               />
@@ -567,20 +573,20 @@ function AdminAssignmentsContent() {
           {filteredTemplates.length === 0 ? (
             <div className={styles.emptyState}>
               <Layers size={30} />
-              <h3>No templates in this view</h3>
-              <p>Create an assignment template to reuse across cohorts.</p>
+              <h3>{tr("No templates in this view", "В этом разделе нет шаблонов")}</h3>
+              <p>{tr("Create an assignment template to reuse across cohorts.", "Создайте шаблон задания для повторного использования.")}</p>
             </div>
           ) : (
             <div className={styles.tableWrap}>
               <table className={styles.table}>
                 <thead>
                   <tr>
-                    <th>Template Title</th>
-                    <th>Category</th>
-                    <th>Priority</th>
-                    <th>Default Window</th>
-                    <th>Updated</th>
-                    <th style={{ textAlign: "right" }}>Actions</th>
+                    <th>{tr("Template Title", "Название шаблона")}</th>
+                    <th>{tr("Category", "Категория")}</th>
+                    <th>{tr("Priority", "Приоритет")}</th>
+                    <th>{tr("Default Window", "Срок по умолчанию")}</th>
+                    <th>{tr("Updated", "Обновлено")}</th>
+                    <th style={{ textAlign: "right" }}>{tr("Actions", "Действия")}</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -596,7 +602,7 @@ function AdminAssignmentsContent() {
                       <td>
                         <StatusBadge value={tpl.priority} />
                       </td>
-                      <td>{tpl.defaultDays} days</td>
+                      <td>{tpl.defaultDays} {tr("days", "дн.")}</td>
                       <td>{tpl.updatedAt}</td>
                       <td>
                         <div className={styles.rowActions}>
@@ -606,12 +612,12 @@ function AdminAssignmentsContent() {
                             onClick={() => openAssignWizard(tpl)}
                           >
                             <Send size={13} />
-                            Assign
+                            {tr("Assign", "Назначить")}
                           </button>
                           <button
                             type="button"
                             className={styles.iconActionBtn}
-                            title="Copy template"
+                            title={tr("Copy template", "Копировать шаблон")}
                             onClick={() => duplicateAssignmentTemplate(tpl.id)}
                           >
                             <Copy size={14} />
@@ -619,7 +625,7 @@ function AdminAssignmentsContent() {
                           <button
                             type="button"
                             className={styles.iconActionBtn}
-                            title="Edit template"
+                            title={tr("Edit template", "Редактировать шаблон")}
                             onClick={() => openEditTemplate(tpl)}
                           >
                             <Pencil size={14} />
@@ -629,7 +635,7 @@ function AdminAssignmentsContent() {
                             className={`${styles.iconActionBtn} ${
                               !tpl.archived ? styles.iconActionDanger : ""
                             }`}
-                            title={tpl.archived ? "Restore template" : "Archive template"}
+                            title={tpl.archived ? tr("Restore template", "Восстановить шаблон") : tr("Archive template", "Архивировать шаблон")}
                             onClick={() =>
                               setArchiveConfirm({ kind: "template", item: tpl })
                             }
@@ -652,8 +658,8 @@ function AdminAssignmentsContent() {
         <section className={styles.panelFlush}>
           <div className={styles.panelHeader} style={{ padding: "20px 22px 0" }}>
             <div>
-              <h2>Assignment Distribution History</h2>
-              <p>Audit log of tasks assigned to individual students and groups</p>
+              <h2>{tr("Assignment Distribution History", "История выдачи заданий")}</h2>
+              <p>{tr("Audit log of tasks assigned to individual students and groups", "Журнал заданий, выданных студентам и группам")}</p>
             </div>
           </div>
 
@@ -661,12 +667,12 @@ function AdminAssignmentsContent() {
             <table className={styles.table}>
               <thead>
                 <tr>
-                  <th>Assignment / Template</th>
-                  <th>Assigned To</th>
-                  <th>Assigned By</th>
-                  <th>Deadline</th>
-                  <th>Linked Goal</th>
-                  <th>Timestamp</th>
+                  <th>{tr("Assignment / Template", "Задание / Шаблон")}</th>
+                  <th>{tr("Assigned To", "Кому выдано")}</th>
+                  <th>{tr("Assigned By", "Кем выдано")}</th>
+                  <th>{tr("Deadline", "Дедлайн")}</th>
+                  <th>{tr("Linked Goal", "Связанная цель")}</th>
+                  <th>{tr("Timestamp", "Дата")}</th>
                 </tr>
               </thead>
               <tbody>
@@ -691,8 +697,11 @@ function AdminAssignmentsContent() {
       {/* MODAL: Create Custom Category */}
       {showCategoryModal && (
         <Modal
-          title="Create Assignment Category"
-          subtitle="Available immediately in templates and task assignments."
+          title={tr("Create Assignment Category", "Создать категорию заданий")}
+          subtitle={tr(
+            "Available immediately in templates and task assignments.",
+            "Сразу доступна в шаблонах и при назначении заданий.",
+          )}
           onClose={() => setShowCategoryModal(false)}
           maxWidth={420}
         >
@@ -706,12 +715,12 @@ function AdminAssignmentsContent() {
             }}
           >
             <div className={styles.formField}>
-              <label>Category Name *</label>
+              <label>{tr("Category Name *", "Название категории *")}</label>
               <input
                 required
                 value={newCategoryName}
                 onChange={(e) => setNewCategoryName(e.target.value)}
-                placeholder="e.g. Interview Prep"
+                placeholder={tr("e.g. Interview Prep", "напр. Подготовка к интервью")}
               />
             </div>
 
@@ -729,10 +738,10 @@ function AdminAssignmentsContent() {
                 className={styles.secondaryButton}
                 onClick={() => setShowCategoryModal(false)}
               >
-                Cancel
+                {tr("Cancel", "Отмена")}
               </button>
               <button type="submit" className={styles.primaryButton}>
-                Add Category
+                {tr("Add Category", "Добавить категорию")}
               </button>
             </div>
           </form>
@@ -742,8 +751,15 @@ function AdminAssignmentsContent() {
       {/* MODAL: Create / Edit Template */}
       {showTemplateModal && (
         <Modal
-          title={editingTemplate ? "Edit Assignment Template" : "Create Assignment Template"}
-          subtitle="Changes only apply to future assignments created from this template."
+          title={
+            editingTemplate
+              ? tr("Edit Assignment Template", "Редактировать шаблон")
+              : tr("Create Assignment Template", "Создать шаблон задания")
+          }
+          subtitle={tr(
+            "Changes only apply to future assignments created from this template.",
+            "Изменения применяются только к новым заданиям из этого шаблона.",
+          )}
           onClose={() => setShowTemplateModal(false)}
           maxWidth={540}
         >
@@ -760,7 +776,7 @@ function AdminAssignmentsContent() {
             }}
           >
             <div className={styles.formField}>
-              <label>Template Title *</label>
+              <label>{tr("Template Title *", "Название шаблона *")}</label>
               <input
                 required
                 value={templateForm.title}
@@ -771,7 +787,7 @@ function AdminAssignmentsContent() {
             </div>
             <div className={styles.formGrid}>
               <div className={styles.formField}>
-                <label>Category</label>
+                <label>{tr("Category", "Категория")}</label>
                 <select
                   value={templateForm.category}
                   onChange={(e) =>
@@ -786,21 +802,21 @@ function AdminAssignmentsContent() {
                 </select>
               </div>
               <div className={styles.formField}>
-                <label>Default Priority</label>
+                <label>{tr("Default Priority", "Приоритет по умолчанию")}</label>
                 <select
                   value={templateForm.priority}
                   onChange={(e) =>
                     setTemplateForm((p) => ({ ...p, priority: e.target.value }))
                   }
                 >
-                  <option value="High">High</option>
-                  <option value="Medium">Medium</option>
-                  <option value="Low">Low</option>
+                  <option value="High">{translateStatus("High")}</option>
+                  <option value="Medium">{translateStatus("Medium")}</option>
+                  <option value="Low">{translateStatus("Low")}</option>
                 </select>
               </div>
             </div>
             <div className={styles.formField}>
-              <label>Default Duration (Days)</label>
+              <label>{tr("Default Duration (Days)", "Срок по умолчанию (дн.)")}</label>
               <input
                 type="number"
                 min="1"
@@ -815,7 +831,7 @@ function AdminAssignmentsContent() {
               />
             </div>
             <div className={styles.formField}>
-              <label>Base Instructions</label>
+              <label>{tr("Base Instructions", "Базовые инструкции")}</label>
               <textarea
                 value={templateForm.description}
                 onChange={(e) =>
@@ -829,10 +845,10 @@ function AdminAssignmentsContent() {
                 className={styles.secondaryButton}
                 onClick={() => setShowTemplateModal(false)}
               >
-                Cancel
+                {tr("Cancel", "Отмена")}
               </button>
               <button type="submit" className={styles.primaryButton}>
-                {editingTemplate ? "Save Template" : "Create Template"}
+                {editingTemplate ? tr("Save Template", "Сохранить шаблон") : tr("Create Template", "Создать шаблон")}
               </button>
             </div>
           </form>
@@ -842,8 +858,11 @@ function AdminAssignmentsContent() {
       {/* MODAL: Assign to Students / Groups with Individual Deadlines & Personal Instructions */}
       {showAssignWizard && (
         <Modal
-          title="Assign Task to Students or Groups"
-          subtitle="Each selected student receives an independent assignment with custom deadline & instruction."
+          title={tr("Assign Task to Students or Groups", "Назначить задание студентам или группам")}
+          subtitle={tr(
+            "Each selected student receives an independent assignment with custom deadline & instruction.",
+            "Каждый выбранный студент получит индивидуальное задание со своим дедлайном и комментарием.",
+          )}
           onClose={() => setShowAssignWizard(false)}
           maxWidth={720}
         >
@@ -872,7 +891,7 @@ function AdminAssignmentsContent() {
           >
             <div className={styles.formGrid}>
               <div className={styles.formField}>
-                <label>Load from Template (optional)</label>
+                <label>{tr("Load from Template (optional)", "Выбрать из шаблона (опционально)")}</label>
                 <select
                   value={wizardForm.templateId}
                   onChange={(e) => {
@@ -893,7 +912,7 @@ function AdminAssignmentsContent() {
                     }
                   }}
                 >
-                  <option value="">Custom Assignment</option>
+                  <option value="">{tr("Custom Assignment", "Своё задание")}</option>
                   {assignmentTemplates
                     .filter((t) => !t.archived)
                     .map((t) => (
@@ -904,14 +923,14 @@ function AdminAssignmentsContent() {
                 </select>
               </div>
               <div className={styles.formField}>
-                <label>Link to Long-Term Goal</label>
+                <label>{tr("Link to Long-Term Goal", "Привязать к долгосрочной цели")}</label>
                 <select
                   value={wizardForm.goalId}
                   onChange={(e) =>
                     setWizardForm((p) => ({ ...p, goalId: e.target.value }))
                   }
                 >
-                  <option value="">No goal linked</option>
+                  <option value="">{tr("No goal linked", "Без привязки к цели")}</option>
                   {goals.map((g) => {
                     const stuName =
                       students.find((s) => s.id === g.studentId)?.name || "";
@@ -926,7 +945,7 @@ function AdminAssignmentsContent() {
             </div>
 
             <div className={styles.formField}>
-              <label>Assignment Title *</label>
+              <label>{tr("Assignment Title *", "Название задания *")}</label>
               <input
                 required
                 value={wizardForm.title}
@@ -938,7 +957,7 @@ function AdminAssignmentsContent() {
 
             <div className={styles.formGrid}>
               <div className={styles.formField}>
-                <label>Category</label>
+                <label>{tr("Category", "Категория")}</label>
                 <select
                   value={wizardForm.category}
                   onChange={(e) =>
@@ -953,7 +972,7 @@ function AdminAssignmentsContent() {
                 </select>
               </div>
               <div className={styles.formField}>
-                <label>Default Deadline</label>
+                <label>{tr("Default Deadline", "Дедлайн по умолчанию")}</label>
                 <input
                   type="date"
                   value={wizardForm.defaultDeadline}
@@ -968,7 +987,7 @@ function AdminAssignmentsContent() {
             </div>
 
             <div className={styles.formField}>
-              <label>Quick-Add by Student Group</label>
+              <label>{tr("Quick-Add by Student Group", "Быстрый выбор по группе")}</label>
               <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
                 {settings.groups.map((grp) => (
                   <button
@@ -986,8 +1005,10 @@ function AdminAssignmentsContent() {
 
             <div className={styles.formField}>
               <label>
-                Select Students &amp; Set Individual Deadlines / Personal Instructions (
-                {selectedStudentIds.length} selected)
+                {tr(
+                  `Select Students & Set Individual Deadlines / Personal Instructions (${selectedStudentIds.length} selected)`,
+                  `Выберите студентов и задайте индивидуальные дедлайны / комментарии (выбрано: ${selectedStudentIds.length})`,
+                )}
               </label>
               <div
                 style={{
@@ -1067,7 +1088,7 @@ function AdminAssignmentsContent() {
                           />
                           <input
                             type="text"
-                            placeholder={`Personal instruction for ${stu.name}...`}
+                            placeholder={tr(`Personal instruction for ${stu.name}...`, `Личная инструкция для ${stu.name}...`)}
                             value={cfg.personalInstruction}
                             onChange={(e) =>
                               setStudentConfigs((prev) => ({
@@ -1100,15 +1121,17 @@ function AdminAssignmentsContent() {
                 className={styles.secondaryButton}
                 onClick={() => setShowAssignWizard(false)}
               >
-                Cancel
+                {tr("Cancel", "Отмена")}
               </button>
               <button
                 type="submit"
                 className={styles.primaryButton}
                 disabled={selectedStudentIds.length === 0}
               >
-                Assign to {selectedStudentIds.length} Student
-                {selectedStudentIds.length === 1 ? "" : "s"}
+                {tr(
+                  `Assign to ${selectedStudentIds.length} Student${selectedStudentIds.length === 1 ? "" : "s"}`,
+                  `Назначить (${selectedStudentIds.length} студ.)`,
+                )}
               </button>
             </div>
           </form>
@@ -1118,8 +1141,11 @@ function AdminAssignmentsContent() {
       {/* MODAL: Edit Single Student Assignment */}
       {editAssignmentTarget && (
         <Modal
-          title="Edit Student Assignment"
-          subtitle="Changes apply only to this student's assignment and do not affect others."
+          title={tr("Edit Student Assignment", "Редактировать задание студента")}
+          subtitle={tr(
+            "Changes apply only to this student's assignment and do not affect others.",
+            "Изменения затронут только этого студента и не повлияют на остальных.",
+          )}
           onClose={() => setEditAssignmentTarget(null)}
           maxWidth={540}
         >
@@ -1131,7 +1157,7 @@ function AdminAssignmentsContent() {
             }}
           >
             <div className={styles.formField}>
-              <label>Title *</label>
+              <label>{tr("Title *", "Название *")}</label>
               <input
                 required
                 value={editAsgForm.title}
@@ -1143,7 +1169,7 @@ function AdminAssignmentsContent() {
 
             <div className={styles.formGrid}>
               <div className={styles.formField}>
-                <label>Deadline</label>
+                <label>{tr("Deadline", "Дедлайн")}</label>
                 <input
                   type="date"
                   value={editAsgForm.deadline}
@@ -1153,7 +1179,7 @@ function AdminAssignmentsContent() {
                 />
               </div>
               <div className={styles.formField}>
-                <label>Status</label>
+                <label>{tr("Status", "Статус")}</label>
                 <select
                   value={editAsgForm.status}
                   onChange={(e) =>
@@ -1164,7 +1190,7 @@ function AdminAssignmentsContent() {
                     .filter((s) => s !== "All")
                     .map((s) => (
                       <option key={s} value={s}>
-                        {s}
+                        {translateStatus(s)}
                       </option>
                     ))}
                 </select>
@@ -1172,7 +1198,7 @@ function AdminAssignmentsContent() {
             </div>
 
             <div className={styles.formField}>
-              <label>Personal Instruction</label>
+              <label>{tr("Personal Instruction", "Персональная инструкция")}</label>
               <textarea
                 value={editAsgForm.personalInstruction}
                 onChange={(e) =>
@@ -1190,10 +1216,10 @@ function AdminAssignmentsContent() {
                 className={styles.secondaryButton}
                 onClick={() => setEditAssignmentTarget(null)}
               >
-                Cancel
+                {tr("Cancel", "Отмена")}
               </button>
               <button type="submit" className={styles.primaryButton}>
-                Save Changes
+                {tr("Save Changes", "Сохранить изменения")}
               </button>
             </div>
           </form>
@@ -1203,15 +1229,15 @@ function AdminAssignmentsContent() {
       {/* MODAL: View Submission & Curator Review */}
       {submissionTarget && (
         <Modal
-          title={`Submission Review — ${submissionTarget.title}`}
-          subtitle={`Student: ${
+          title={tr(`Submission Review — ${submissionTarget.title}`, `Проверка работы — ${submissionTarget.title}`)}
+          subtitle={`${tr("Student", "Студент")}: ${
             students.find(
               (s) =>
                 s.id ===
                 (submissionTarget.studentId ||
                   submissionTarget.assignedStudentIds?.[0]),
-            )?.name || "Student"
-          } · Deadline: ${submissionTarget.deadline}`}
+            )?.name || tr("Student", "Студент")
+          } · ${tr("Deadline", "Дедлайн")}: ${submissionTarget.deadline}`}
           onClose={() => setSubmissionTarget(null)}
           maxWidth={640}
         >
@@ -1227,12 +1253,12 @@ function AdminAssignmentsContent() {
                   color: "#64748b",
                 }}
               >
-                No student submission uploaded yet.
+                {tr("No student submission uploaded yet.", "Студент ещё не загрузил решение.")}
               </div>
             ) : (
               <div>
                 <strong style={{ display: "block", fontSize: 12.5, marginBottom: 8 }}>
-                  Submission Attempts ({submissionTarget.submissions.length})
+                  {tr("Submission Attempts", "Попытки сдачи")} ({submissionTarget.submissions.length})
                 </strong>
                 <div
                   style={{
@@ -1262,11 +1288,11 @@ function AdminAssignmentsContent() {
                           marginBottom: 6,
                         }}
                       >
-                        <strong>Attempt #{sub.attemptNumber}</strong>
+                        <strong>{tr("Attempt", "Попытка")} #{sub.attemptNumber}</strong>
                         <span>{sub.submittedAt}</span>
                       </div>
                       <p style={{ margin: "0 0 6px", fontSize: 13, color: "#1e293b" }}>
-                        {sub.text || "No text response."}
+                        {sub.text || tr("No text response.", "Без текстового ответа.")}
                       </p>
                       {sub.externalLink && (
                         <a
@@ -1306,7 +1332,7 @@ function AdminAssignmentsContent() {
             {(submissionTarget.reviews || []).length > 0 && (
               <div>
                 <strong style={{ display: "block", fontSize: 12.5, marginBottom: 6 }}>
-                  Review History
+                  {tr("Review History", "История проверок")}
                 </strong>
                 <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
                   {submissionTarget.reviews.map((rev) => (
@@ -1320,7 +1346,7 @@ function AdminAssignmentsContent() {
                       }}
                     >
                       <strong>
-                        {rev.reviewerName} · {rev.decision}
+                        {rev.reviewerName} · {translateStatus(rev.decision)}
                       </strong>{" "}
                       <span style={{ color: "#94a3b8" }}>({rev.reviewedAt})</span>
                       <div style={{ color: "#475569", marginTop: 2 }}>
@@ -1333,11 +1359,11 @@ function AdminAssignmentsContent() {
             )}
 
             <div className={styles.formField} style={{ marginBottom: 0 }}>
-              <label>Review Feedback</label>
+              <label>{tr("Review Feedback", "Комментарий проверки")}</label>
               <textarea
                 value={reviewFeedback}
                 onChange={(e) => setReviewFeedback(e.target.value)}
-                placeholder="Write feedback for the student..."
+                placeholder={tr("Write feedback for the student...", "Напишите отзыв для студента...")}
               />
             </div>
 
@@ -1347,7 +1373,7 @@ function AdminAssignmentsContent() {
                 className={styles.secondaryButton}
                 onClick={() => setSubmissionTarget(null)}
               >
-                Close
+                {tr("Close", "Закрыть")}
               </button>
               <button
                 type="button"
@@ -1361,7 +1387,7 @@ function AdminAssignmentsContent() {
                   setSubmissionTarget(null);
                 }}
               >
-                Request Revision
+                {tr("Request Revision", "На доработку")}
               </button>
               <button
                 type="button"
@@ -1375,7 +1401,7 @@ function AdminAssignmentsContent() {
                   setSubmissionTarget(null);
                 }}
               >
-                Approve
+                {tr("Approve", "Одобрить")}
               </button>
             </div>
           </div>
@@ -1387,11 +1413,18 @@ function AdminAssignmentsContent() {
         <ConfirmDialog
           title={
             archiveConfirm.item.archived
-              ? `Restore ${archiveConfirm.kind === "template" ? "Template" : "Assignment"}?`
-              : `Archive ${archiveConfirm.kind === "template" ? "Template" : "Assignment"}?`
+              ? archiveConfirm.kind === "template"
+                ? tr("Restore Template?", "Восстановить шаблон?")
+                : tr("Restore Assignment?", "Восстановить задание?")
+              : archiveConfirm.kind === "template"
+                ? tr("Archive Template?", "Архивировать шаблон?")
+                : tr("Archive Assignment?", "Архивировать задание?")
           }
-          message={`Confirm action for "${archiveConfirm.item.title}".`}
-          confirmLabel={archiveConfirm.item.archived ? "Restore" : "Archive"}
+          message={tr(
+            `Confirm action for "${archiveConfirm.item.title}".`,
+            `Подтвердите действие для «${archiveConfirm.item.title}».`,
+          )}
+          confirmLabel={archiveConfirm.item.archived ? tr("Restore", "Восстановить") : tr("Archive", "Архивировать")}
           danger={!archiveConfirm.item.archived}
           onCancel={() => setArchiveConfirm(null)}
           onConfirm={() => {

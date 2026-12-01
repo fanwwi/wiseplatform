@@ -20,10 +20,11 @@ import {
 import styles from "../Admin.module.css";
 import { useAdmin } from "../context/AdminContext";
 import { ConfirmDialog, Modal, StatusBadge } from "../components/AdminUI";
+import { useLanguage } from "../../../i18n/LanguageContext";
 
 const TODAY_ISO = "2026-12-01";
 
-function analyzeDate(dateStr) {
+function analyzeDate(dateStr, tr) {
   const date = new Date(`${dateStr}T12:00:00`);
   const today = new Date(`${TODAY_ISO}T12:00:00`);
   const diffDays = Math.ceil((date - today) / (1000 * 60 * 60 * 24));
@@ -32,15 +33,20 @@ function analyzeDate(dateStr) {
 
   return {
     day: String(date.getDate()).padStart(2, "0"),
-    month: date.toLocaleDateString("en-US", { month: "short" }).toUpperCase(),
+    month: date
+      .toLocaleDateString(tr ? tr("en-US", "ru-RU") : "en-US", { month: "short" })
+      .replace(".", "")
+      .toUpperCase(),
     diffDays,
     isOverdue,
     isNext3Days,
-    label: isOverdue
-      ? `${Math.abs(diffDays)}d overdue`
-      : diffDays === 0
-        ? "Due today"
-        : `In ${diffDays}d`,
+    label: !tr
+      ? `${diffDays}d`
+      : isOverdue
+        ? tr(`${Math.abs(diffDays)}d overdue`, `Просрочено на ${Math.abs(diffDays)} дн.`)
+        : diffDays === 0
+          ? tr("Due today", "Срок сегодня")
+          : tr(`In ${diffDays}d`, `Через ${diffDays} дн.`),
   };
 }
 
@@ -63,6 +69,7 @@ export default function AdminDeadlinesPage() {
     toggleDeadlineComplete,
     deleteDeadline,
   } = useAdmin();
+  const { tr } = useLanguage();
 
   const [viewMode, setViewMode] = useState("list");
   const [filter, setFilter] = useState("All");
@@ -165,7 +172,7 @@ export default function AdminDeadlinesPage() {
     calMonth.year,
     calMonth.month,
     1,
-  ).toLocaleDateString("en-US", { month: "long", year: "numeric" });
+  ).toLocaleDateString(tr("en-US", "ru-RU"), { month: "long", year: "numeric" });
 
   return (
     <div>
@@ -173,12 +180,14 @@ export default function AdminDeadlinesPage() {
         <div>
           <div className={styles.eyebrow}>
             <span className={styles.eyebrowDot} />
-            TIMELINE CONTROL
+            {tr("TIMELINE CONTROL", "КОНТРОЛЬ СРОКОВ")}
           </div>
-          <h1>Deadlines</h1>
+          <h1>{tr("Deadlines", "Дедлайны")}</h1>
           <p>
-            Track upcoming, overdue, and completed student deadlines. Deadlines
-            within the next 3 days are highlighted automatically.
+            {tr(
+              "Track upcoming, overdue, and completed student deadlines. Deadlines within the next 3 days are highlighted automatically.",
+              "Отслеживайте предстоящие, просроченные и выполненные дедлайны студентов. Сроки в ближайшие 3 дня подсвечиваются автоматически.",
+            )}
           </p>
         </div>
 
@@ -200,7 +209,7 @@ export default function AdminDeadlinesPage() {
               onClick={() => setViewMode("list")}
             >
               <List size={14} />
-              List View
+              {tr("List View", "Список")}
             </button>
             <button
               type="button"
@@ -210,7 +219,7 @@ export default function AdminDeadlinesPage() {
               onClick={() => setViewMode("calendar")}
             >
               <CalendarDays size={14} />
-              Calendar View
+              {tr("Calendar View", "Календарь")}
             </button>
           </div>
 
@@ -220,7 +229,7 @@ export default function AdminDeadlinesPage() {
             onClick={() => openCreate()}
           >
             <Plus size={16} />
-            Add deadline
+            {tr("Add deadline", "Добавить дедлайн")}
           </button>
         </div>
       </section>
@@ -231,7 +240,7 @@ export default function AdminDeadlinesPage() {
             <CalendarClock size={20} />
           </div>
           <div className={styles.statInfo}>
-            <span>Upcoming Deadlines</span>
+            <span>{tr("Upcoming Deadlines", "Предстоящие дедлайны")}</span>
             <strong>{upcomingCount}</strong>
           </div>
         </div>
@@ -240,7 +249,7 @@ export default function AdminDeadlinesPage() {
             <AlertCircle size={20} />
           </div>
           <div className={styles.statInfo}>
-            <span>Overdue Deadlines</span>
+            <span>{tr("Overdue Deadlines", "Просроченные дедлайны")}</span>
             <strong>{overdueCount}</strong>
           </div>
         </div>
@@ -249,7 +258,7 @@ export default function AdminDeadlinesPage() {
             <CheckCircle2 size={20} />
           </div>
           <div className={styles.statInfo}>
-            <span>Completed Deadlines</span>
+            <span>{tr("Completed Deadlines", "Завершённые дедлайны")}</span>
             <strong>{completedCount}</strong>
           </div>
         </div>
@@ -259,10 +268,10 @@ export default function AdminDeadlinesPage() {
         <div className={styles.toolbar}>
           <div className={styles.filterGroup}>
             {[
-              { id: "All", label: "All" },
-              { id: "Upcoming", label: "Upcoming Deadlines" },
-              { id: "Overdue", label: "Overdue Deadlines" },
-              { id: "Completed", label: "Completed Deadlines" },
+              { id: "All", label: tr("All", "Все") },
+              { id: "Upcoming", label: tr("Upcoming Deadlines", "Предстоящие") },
+              { id: "Overdue", label: tr("Overdue Deadlines", "Просроченные") },
+              { id: "Completed", label: tr("Completed Deadlines", "Завершённые") },
             ].map((tab) => (
               <button
                 key={tab.id}
@@ -281,7 +290,7 @@ export default function AdminDeadlinesPage() {
             <Search size={15} />
             <input
               type="text"
-              placeholder="Search deadline or student..."
+              placeholder={tr("Search deadline or student...", "Поиск дедлайна или студента...")}
               value={search}
               onChange={(e) => setSearch(e.target.value)}
             />
@@ -306,7 +315,7 @@ export default function AdminDeadlinesPage() {
                   type="button"
                   className={styles.iconActionBtn}
                   onClick={() => shiftMonth(-1)}
-                  aria-label="Previous month"
+                  aria-label={tr("Previous month", "Предыдущий месяц")}
                 >
                   <ChevronLeft size={15} />
                 </button>
@@ -314,15 +323,24 @@ export default function AdminDeadlinesPage() {
                   type="button"
                   className={styles.iconActionBtn}
                   onClick={() => shiftMonth(1)}
-                  aria-label="Next month"
+                  aria-label={tr("Next month", "Следующий месяц")}
                 >
                   <ChevronRight size={15} />
                 </button>
               </div>
             </div>
 
+            <div className={styles.calendarScrollWrap}>
             <div className={styles.calendarGrid}>
-              {["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].map((d) => (
+              {[
+                tr("Mon", "Пн"),
+                tr("Tue", "Вт"),
+                tr("Wed", "Ср"),
+                tr("Thu", "Чт"),
+                tr("Fri", "Пт"),
+                tr("Sat", "Сб"),
+                tr("Sun", "Вс"),
+              ].map((d) => (
                 <div className={styles.calendarWeekday} key={d}>
                   {d}
                 </div>
@@ -373,18 +391,19 @@ export default function AdminDeadlinesPage() {
                 ),
               )}
             </div>
+            </div>
           </div>
         ) : filteredDeadlines.length === 0 ? (
           <div className={styles.emptyState}>
             <CalendarClock size={30} />
-            <h3>No deadlines in this filter</h3>
-            <p>All clear here, or try switching tabs.</p>
+            <h3>{tr("No deadlines in this filter", "Нет дедлайнов в этом фильтре")}</h3>
+            <p>{tr("All clear here, or try switching tabs.", "Здесь всё чисто или переключите вкладку.")}</p>
           </div>
         ) : (
           <div style={{ padding: "12px 22px" }}>
             <div className={styles.listStack}>
               {filteredDeadlines.map((item) => {
-                const meta = analyzeDate(item.date);
+                const meta = analyzeDate(item.date, tr);
                 const student = students.find((s) => s.id === item.studentId);
                 const highlight3Days = !item.completed && meta.isNext3Days;
 
@@ -433,7 +452,7 @@ export default function AdminDeadlinesPage() {
                             <span
                               className={`${styles.badge} ${styles.badgeWarning}`}
                             >
-                              Due within 3 days
+                              {tr("Due within 3 days", "Менее 3 дней")}
                             </span>
                           )}
                         </div>
@@ -446,11 +465,14 @@ export default function AdminDeadlinesPage() {
                               {student.name}
                             </Link>
                           ) : (
-                            "Student"
+                            tr("Student", "Студент")
                           )}{" "}
-                          · {item.category} · Due {item.date}
+                          · {item.category} · {tr("Due", "Срок")} {item.date}
                           {item.initialDate && item.initialDate !== item.date
-                            ? ` (initial: ${item.initialDate}, ${item.rescheduleCount || 0}x rescheduled)`
+                            ? tr(
+                                ` (initial: ${item.initialDate}, ${item.rescheduleCount || 0}x rescheduled)`,
+                                ` (исходно: ${item.initialDate}, переносов: ${item.rescheduleCount || 0})`,
+                              )
                             : ""}
                         </span>
                       </div>
@@ -484,12 +506,12 @@ export default function AdminDeadlinesPage() {
                         className={styles.smallButton}
                         onClick={() => toggleDeadlineComplete(item.id)}
                       >
-                        {item.completed ? "Reopen" : "Complete"}
+                        {item.completed ? tr("Reopen", "Открыть") : tr("Complete", "Завершить")}
                       </button>
                       <button
                         type="button"
                         className={styles.iconActionBtn}
-                        title="Reschedule with reason"
+                        title={tr("Reschedule with reason", "Перенести срок с причиной")}
                         onClick={() => {
                           setRescheduleTarget(item);
                           setRescheduleDate(item.date);
@@ -501,7 +523,7 @@ export default function AdminDeadlinesPage() {
                       <button
                         type="button"
                         className={styles.iconActionBtn}
-                        title="Edit deadline"
+                        title={tr("Edit deadline", "Редактировать дедлайн")}
                         onClick={() => openEdit(item)}
                       >
                         <Pencil size={14} />
@@ -509,7 +531,7 @@ export default function AdminDeadlinesPage() {
                       <button
                         type="button"
                         className={`${styles.iconActionBtn} ${styles.iconActionDanger}`}
-                        title="Delete deadline"
+                        title={tr("Delete deadline", "Удалить дедлайн")}
                         onClick={() => setDeleteConfirm(item)}
                       >
                         <Trash2 size={14} />
@@ -525,8 +547,8 @@ export default function AdminDeadlinesPage() {
 
       {(showCreateModal || editTarget) && (
         <Modal
-          title={editTarget ? "Edit Deadline" : "Create & Assign Deadline"}
-          subtitle="Assign a due date to a student and set priority."
+          title={editTarget ? tr("Edit Deadline", "Редактировать дедлайн") : tr("Create & Assign Deadline", "Создать и назначить дедлайн")}
+          subtitle={tr("Assign a due date to a student and set priority.", "Назначьте срок студенту и задайте приоритет.")}
           onClose={() => {
             setShowCreateModal(false);
             setEditTarget(null);
@@ -546,20 +568,20 @@ export default function AdminDeadlinesPage() {
             }}
           >
             <div className={styles.formField}>
-              <label>Deadline Title *</label>
+              <label>{tr("Deadline Title *", "Название дедлайна *")}</label>
               <input
                 required
                 value={form.title}
                 onChange={(e) =>
                   setForm((p) => ({ ...p, title: e.target.value }))
                 }
-                placeholder="e.g. Early Action Application Cutoff"
+                placeholder={tr("e.g. Early Action Application Cutoff", "напр. Дедлайн Early Action")}
               />
             </div>
 
             <div className={styles.formGrid}>
               <div className={styles.formField}>
-                <label>Assign to Student</label>
+                <label>{tr("Assign to Student", "Студент")}</label>
                 <select
                   value={form.studentId}
                   onChange={(e) =>
@@ -576,25 +598,25 @@ export default function AdminDeadlinesPage() {
                 </select>
               </div>
               <div className={styles.formField}>
-                <label>Category</label>
+                <label>{tr("Category", "Категория")}</label>
                 <select
                   value={form.category}
                   onChange={(e) =>
                     setForm((p) => ({ ...p, category: e.target.value }))
                   }
                 >
-                  <option value="Essay Writing">Essay Writing</option>
-                  <option value="Documents">Documents</option>
-                  <option value="Financial Aid">Financial Aid</option>
-                  <option value="University Research">University Research</option>
-                  <option value="Onboarding">Onboarding</option>
+                  <option value="Essay Writing">{tr("Essay Writing", "Написание эссе")}</option>
+                  <option value="Documents">{tr("Documents", "Документы")}</option>
+                  <option value="Financial Aid">{tr("Financial Aid", "Финансовая помощь")}</option>
+                  <option value="University Research">{tr("University Research", "Подбор вузов")}</option>
+                  <option value="Onboarding">{tr("Onboarding", "Онбординг")}</option>
                 </select>
               </div>
             </div>
 
             <div className={styles.formGrid}>
               <div className={styles.formField}>
-                <label>Due Date</label>
+                <label>{tr("Due Date", "Срок сдачи")}</label>
                 <input
                   type="date"
                   value={form.date}
@@ -604,7 +626,7 @@ export default function AdminDeadlinesPage() {
                 />
               </div>
               <div className={styles.formField}>
-                <label>Priority</label>
+                <label>{tr("Priority", "Приоритет")}</label>
                 <select
                   value={form.urgent ? "urgent" : "standard"}
                   onChange={(e) =>
@@ -614,14 +636,14 @@ export default function AdminDeadlinesPage() {
                     }))
                   }
                 >
-                  <option value="urgent">Urgent</option>
-                  <option value="standard">Standard</option>
+                  <option value="urgent">{tr("Urgent", "Срочный")}</option>
+                  <option value="standard">{tr("Standard", "Обычный")}</option>
                 </select>
               </div>
             </div>
 
             <div className={styles.formField}>
-              <label>Notes</label>
+              <label>{tr("Notes", "Заметки")}</label>
               <textarea
                 value={form.notes}
                 onChange={(e) =>
@@ -639,10 +661,10 @@ export default function AdminDeadlinesPage() {
                   setEditTarget(null);
                 }}
               >
-                Cancel
+                {tr("Cancel", "Отмена")}
               </button>
               <button type="submit" className={styles.primaryButton}>
-                {editTarget ? "Save deadline" : "Schedule deadline"}
+                {editTarget ? tr("Save deadline", "Сохранить дедлайн") : tr("Schedule deadline", "Назначить дедлайн")}
               </button>
             </div>
           </form>
@@ -651,7 +673,7 @@ export default function AdminDeadlinesPage() {
 
       {rescheduleTarget && (
         <Modal
-          title="Reschedule Deadline"
+          title={tr("Reschedule Deadline", "Перенести дедлайн")}
           subtitle={rescheduleTarget.title}
           onClose={() => setRescheduleTarget(null)}
           maxWidth={440}
@@ -669,7 +691,7 @@ export default function AdminDeadlinesPage() {
             }}
           >
             <div className={styles.formField}>
-              <label>New Date *</label>
+              <label>{tr("New Date *", "Новая дата *")}</label>
               <input
                 type="date"
                 required
@@ -678,12 +700,12 @@ export default function AdminDeadlinesPage() {
               />
             </div>
             <div className={styles.formField}>
-              <label>Reason for Reschedule *</label>
+              <label>{tr("Reason for Reschedule *", "Причина переноса *")}</label>
               <textarea
                 required
                 value={rescheduleReason}
                 onChange={(e) => setRescheduleReason(e.target.value)}
-                placeholder="Explain why this deadline was moved..."
+                placeholder={tr("Explain why this deadline was moved...", "Укажите причину переноса срока...")}
               />
             </div>
             <div className={styles.modalActions}>
@@ -692,10 +714,10 @@ export default function AdminDeadlinesPage() {
                 className={styles.secondaryButton}
                 onClick={() => setRescheduleTarget(null)}
               >
-                Cancel
+                {tr("Cancel", "Отмена")}
               </button>
               <button type="submit" className={styles.primaryButton}>
-                Save New Deadline
+                {tr("Save New Deadline", "Сохранить новую дату")}
               </button>
             </div>
           </form>
@@ -704,9 +726,12 @@ export default function AdminDeadlinesPage() {
 
       {deleteConfirm && (
         <ConfirmDialog
-          title="Delete Deadline?"
-          message={`Remove "${deleteConfirm.title}" from the deadline calendar?`}
-          confirmLabel="Delete"
+          title={tr("Delete Deadline?", "Удалить дедлайн?")}
+          message={tr(
+            `Remove "${deleteConfirm.title}" from the deadline calendar?`,
+            `Удалить «${deleteConfirm.title}» из календаря дедлайнов?`,
+          )}
+          confirmLabel={tr("Delete", "Удалить")}
           danger
           onCancel={() => setDeleteConfirm(null)}
           onConfirm={() => {

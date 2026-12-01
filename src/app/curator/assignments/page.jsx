@@ -18,6 +18,7 @@ import {
 import styles from "../../admin/Admin.module.css";
 import { useAdmin } from "../../admin/context/AdminContext";
 import { Modal, StatusBadge } from "../../admin/components/AdminUI";
+import { useLanguage } from "../../../i18n/LanguageContext";
 
 const assignmentStatuses = [
   "All",
@@ -41,6 +42,7 @@ export default function CuratorAssignmentsPage() {
     assignTaskToStudents,
     reviewAssignment,
   } = useAdmin();
+  const { tr, translateStatus } = useLanguage();
 
   const [viewTab, setViewTab] = useState("assigned"); // 'assigned' | 'templates'
   const [statusFilter, setStatusFilter] = useState("All");
@@ -162,12 +164,14 @@ export default function CuratorAssignmentsPage() {
         <div>
           <div className={styles.eyebrow}>
             <span className={styles.eyebrowDot} />
-            CURATOR REVIEW &amp; ASSIGNMENT QUEUE
+            {tr("CURATOR REVIEW & ASSIGNMENT QUEUE", "ПРОВЕРКА И ВЫДАЧА ЗАДАНИЙ")}
           </div>
-          <h1>Assignments &amp; Reviews</h1>
+          <h1>{tr("Assignments & Reviews", "Задания и проверки")}</h1>
           <p>
-            Review submissions from your assigned students and assign tasks
-            from the Admin-curated library.
+            {tr(
+              "Review submissions from your assigned students and assign tasks from the Admin-curated library.",
+              "Проверяйте работы ваших студентов и выдавайте задания из библиотеки.",
+            )}
           </p>
         </div>
 
@@ -177,7 +181,7 @@ export default function CuratorAssignmentsPage() {
           onClick={() => openAssignFromLibrary(null)}
         >
           <Send size={15} />
-          Assign to My Students
+          {tr("Assign to My Students", "Назначить моим студентам")}
         </button>
       </section>
 
@@ -187,7 +191,7 @@ export default function CuratorAssignmentsPage() {
             <ClipboardList size={20} />
           </div>
           <div className={styles.statInfo}>
-            <span>My Students&apos; Tasks</span>
+            <span>{tr("My Students' Tasks", "Задания моих студентов")}</span>
             <strong>{counts.total}</strong>
           </div>
         </div>
@@ -196,7 +200,7 @@ export default function CuratorAssignmentsPage() {
             <Clock3 size={20} />
           </div>
           <div className={styles.statInfo}>
-            <span>Pending My Review</span>
+            <span>{tr("Pending My Review", "Ожидают проверки")}</span>
             <strong>{counts.pending}</strong>
           </div>
         </div>
@@ -205,7 +209,7 @@ export default function CuratorAssignmentsPage() {
             <CheckCircle2 size={20} />
           </div>
           <div className={styles.statInfo}>
-            <span>Approved</span>
+            <span>{tr("Approved", "Одобрено")}</span>
             <strong>{counts.approved}</strong>
           </div>
         </div>
@@ -214,7 +218,7 @@ export default function CuratorAssignmentsPage() {
             <AlertCircle size={20} />
           </div>
           <div className={styles.statInfo}>
-            <span>Overdue</span>
+            <span>{tr("Overdue", "Просрочено")}</span>
             <strong>{counts.overdue}</strong>
           </div>
         </div>
@@ -231,7 +235,7 @@ export default function CuratorAssignmentsPage() {
           onClick={() => setViewTab("assigned")}
         >
           <ClipboardList size={15} />
-          My Student Assignments ({myAssignments.length})
+          {tr(`My Student Assignments (${myAssignments.length})`, `Задания студентов (${myAssignments.length})`)}
         </button>
         <button
           type="button"
@@ -243,7 +247,7 @@ export default function CuratorAssignmentsPage() {
           onClick={() => setViewTab("templates")}
         >
           <Layers size={15} />
-          Available Library Templates ({activeTemplates.length})
+          {tr(`Available Library Templates (${activeTemplates.length})`, `Шаблоны библиотеки (${activeTemplates.length})`)}
         </button>
       </div>
 
@@ -260,7 +264,7 @@ export default function CuratorAssignmentsPage() {
                   }`}
                   onClick={() => setStatusFilter(tab)}
                 >
-                  {tab}
+                  {translateStatus(tab)}
                 </button>
               ))}
             </div>
@@ -269,7 +273,7 @@ export default function CuratorAssignmentsPage() {
               <Search size={15} />
               <input
                 type="text"
-                placeholder="Search task or assigned student..."
+                placeholder={tr("Search task or assigned student...", "Поиск задания или студента...")}
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
               />
@@ -279,19 +283,19 @@ export default function CuratorAssignmentsPage() {
           {filteredAssignments.length === 0 ? (
             <div className={styles.emptyState}>
               <ClipboardList size={28} />
-              <h3>No matching assignments</h3>
+              <h3>{tr("No matching assignments", "Подходящих заданий не найдено")}</h3>
             </div>
           ) : (
             <div className={styles.tableWrap}>
               <table className={styles.table}>
                 <thead>
                   <tr>
-                    <th>Assignment</th>
-                    <th>Student</th>
-                    <th>Attempts</th>
-                    <th>Deadline</th>
-                    <th>Status</th>
-                    <th style={{ textAlign: "right" }}>Action</th>
+                    <th>{tr("Assignment", "Задание")}</th>
+                    <th>{tr("Student", "Студент")}</th>
+                    <th>{tr("Attempts", "Попытки")}</th>
+                    <th>{tr("Deadline", "Дедлайн")}</th>
+                    <th>{tr("Status", "Статус")}</th>
+                    <th style={{ textAlign: "right" }}>{tr("Action", "Действие")}</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -335,7 +339,7 @@ export default function CuratorAssignmentsPage() {
                             }}
                           >
                             <Eye size={13} />
-                            Review
+                            {tr("Review", "Проверить")}
                           </button>
                         </td>
                       </tr>
@@ -352,14 +356,16 @@ export default function CuratorAssignmentsPage() {
         <section className={styles.panelFlush}>
           <div className={styles.toolbar}>
             <span style={{ fontSize: 13, color: "#64748b" }}>
-              Read-only template library managed by Admin. Select any template to
-              assign to your students.
+              {tr(
+                "Read-only template library managed by Admin. Select any template to assign to your students.",
+                "Библиотека шаблонов (только чтение, управляется Администратором). Выберите шаблон для выдачи своим студентам.",
+              )}
             </span>
             <div className={styles.searchInputWrap}>
               <Search size={15} />
               <input
                 type="text"
-                placeholder="Search templates..."
+                placeholder={tr("Search templates...", "Поиск шаблонов...")}
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
               />
@@ -370,11 +376,11 @@ export default function CuratorAssignmentsPage() {
             <table className={styles.table}>
               <thead>
                 <tr>
-                  <th>Template</th>
-                  <th>Category</th>
-                  <th>Priority</th>
-                  <th>Default Days</th>
-                  <th style={{ textAlign: "right" }}>Assign</th>
+                  <th>{tr("Template", "Шаблон")}</th>
+                  <th>{tr("Category", "Категория")}</th>
+                  <th>{tr("Priority", "Приоритет")}</th>
+                  <th>{tr("Default Days", "Срок (дн.)")}</th>
+                  <th style={{ textAlign: "right" }}>{tr("Assign", "Назначить")}</th>
                 </tr>
               </thead>
               <tbody>
@@ -390,7 +396,7 @@ export default function CuratorAssignmentsPage() {
                     <td>
                       <StatusBadge value={tpl.priority} />
                     </td>
-                    <td>{tpl.defaultDays} days</td>
+                    <td>{tpl.defaultDays} {tr("days", "дн.")}</td>
                     <td style={{ textAlign: "right" }}>
                       <button
                         type="button"
@@ -398,7 +404,7 @@ export default function CuratorAssignmentsPage() {
                         onClick={() => openAssignFromLibrary(tpl)}
                       >
                         <Send size={13} />
-                        Assign to My Students
+                        {tr("Assign to My Students", "Назначить моим студентам")}
                       </button>
                     </td>
                   </tr>
@@ -412,8 +418,11 @@ export default function CuratorAssignmentsPage() {
       {/* Assign to My Students Modal */}
       {assignModalTpl && (
         <Modal
-          title="Assign Task to My Students"
-          subtitle="You can only assign tasks to students in your own mentorship roster."
+          title={tr("Assign Task to My Students", "Назначить задание моим студентам")}
+          subtitle={tr(
+            "You can only assign tasks to students in your own mentorship roster.",
+            "Вы можете назначать задания только студентам из своей группы кураторства.",
+          )}
           onClose={() => setAssignModalTpl(null)}
           maxWidth={680}
         >
@@ -442,7 +451,7 @@ export default function CuratorAssignmentsPage() {
             }}
           >
             <div className={styles.formField}>
-              <label>Task Title *</label>
+              <label>{tr("Task Title *", "Название задания *")}</label>
               <input
                 required
                 value={assignForm.title}
@@ -454,7 +463,7 @@ export default function CuratorAssignmentsPage() {
 
             <div className={styles.formGrid}>
               <div className={styles.formField}>
-                <label>Category</label>
+                <label>{tr("Category", "Категория")}</label>
                 <select
                   value={assignForm.category}
                   onChange={(e) =>
@@ -469,14 +478,14 @@ export default function CuratorAssignmentsPage() {
                 </select>
               </div>
               <div className={styles.formField}>
-                <label>Link to Student Goal (optional)</label>
+                <label>{tr("Link to Student Goal (optional)", "Привязать к цели (опционально)")}</label>
                 <select
                   value={assignForm.goalId}
                   onChange={(e) =>
                     setAssignForm((p) => ({ ...p, goalId: e.target.value }))
                   }
                 >
-                  <option value="">None</option>
+                  <option value="">{tr("None", "Без цели")}</option>
                   {myGoals.map((g) => {
                     const stu = myStudents.find((s) => s.id === g.studentId);
                     return (
@@ -491,7 +500,7 @@ export default function CuratorAssignmentsPage() {
 
             <div className={styles.formField}>
               <label>
-                Select Assigned Students ({selectedIds.length} selected)
+                {tr(`Select Assigned Students (${selectedIds.length} selected)`, `Выберите студентов (выбрано: ${selectedIds.length})`)}
               </label>
               <div
                 style={{
@@ -546,7 +555,7 @@ export default function CuratorAssignmentsPage() {
                           />
                           <input
                             type="text"
-                            placeholder={`Personal instruction for ${stu.name}...`}
+                            placeholder={tr(`Personal instruction for ${stu.name}...`, `Личная инструкция для ${stu.name}...`)}
                             value={cfg.personalInstruction}
                             onChange={(e) =>
                               setStudentConfigs((prev) => ({
@@ -572,14 +581,14 @@ export default function CuratorAssignmentsPage() {
                 className={styles.secondaryButton}
                 onClick={() => setAssignModalTpl(null)}
               >
-                Cancel
+                {tr("Cancel", "Отмена")}
               </button>
               <button
                 type="submit"
                 className={styles.primaryButton}
                 disabled={selectedIds.length === 0}
               >
-                Assign ({selectedIds.length})
+                {tr(`Assign (${selectedIds.length})`, `Назначить (${selectedIds.length})`)}
               </button>
             </div>
           </form>
@@ -589,15 +598,15 @@ export default function CuratorAssignmentsPage() {
       {/* Review Submission Modal */}
       {reviewTarget && (
         <Modal
-          title={`Review: ${reviewTarget.title}`}
-          subtitle={`Deadline: ${reviewTarget.deadline}`}
+          title={tr(`Review: ${reviewTarget.title}`, `Проверка: ${reviewTarget.title}`)}
+          subtitle={`${tr("Deadline:", "Дедлайн:")} ${reviewTarget.deadline}`}
           onClose={() => setReviewTarget(null)}
           maxWidth={620}
         >
           <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
             {(reviewTarget.submissions || []).length === 0 ? (
               <p style={{ margin: 0, fontSize: 13, color: "#64748b" }}>
-                No submission attempts uploaded yet.
+                {tr("No submission attempts uploaded yet.", "Попытки сдачи пока не загружены.")}
               </p>
             ) : (
               <div style={{ display: "flex", flexDirection: "column", gap: 10, maxHeight: 220, overflowY: "auto" }}>
@@ -612,11 +621,11 @@ export default function CuratorAssignmentsPage() {
                     }}
                   >
                     <div style={{ display: "flex", justifyContent: "space-between", fontSize: 11.5, color: "#64748b", marginBottom: 6 }}>
-                      <strong>Attempt #{sub.attemptNumber}</strong>
+                      <strong>{tr("Attempt", "Попытка")} #{sub.attemptNumber}</strong>
                       <span>{sub.submittedAt}</span>
                     </div>
                     <p style={{ margin: "0 0 6px", fontSize: 13, color: "#1e293b" }}>
-                      {sub.text || "No text response."}
+                      {sub.text || tr("No text response.", "Без текстового ответа.")}
                     </p>
                     {sub.externalLink && (
                       <a
@@ -644,11 +653,11 @@ export default function CuratorAssignmentsPage() {
             )}
 
             <div className={styles.formField} style={{ marginBottom: 0 }}>
-              <label>Curator Feedback</label>
+              <label>{tr("Curator Feedback", "Обратная связь куратора")}</label>
               <textarea
                 value={reviewFeedback}
                 onChange={(e) => setReviewFeedback(e.target.value)}
-                placeholder="Write constructive feedback..."
+                placeholder={tr("Write constructive feedback...", "Напишите развёрнутый отзыв...")}
               />
             </div>
 
@@ -658,7 +667,7 @@ export default function CuratorAssignmentsPage() {
                 className={styles.secondaryButton}
                 onClick={() => setReviewTarget(null)}
               >
-                Close
+                {tr("Close", "Закрыть")}
               </button>
               <button
                 type="button"
@@ -673,7 +682,7 @@ export default function CuratorAssignmentsPage() {
                   setReviewTarget(null);
                 }}
               >
-                Request Revision
+                {tr("Request Revision", "На доработку")}
               </button>
               <button
                 type="button"
@@ -688,7 +697,7 @@ export default function CuratorAssignmentsPage() {
                   setReviewTarget(null);
                 }}
               >
-                Approve
+                {tr("Approve", "Одобрить")}
               </button>
             </div>
           </div>

@@ -1,5 +1,8 @@
+"use client";
+
 import Link from "next/link";
 import styles from "./Footer.module.css";
+import { useLanguage } from "../../../i18n/LanguageContext";
 
 const phone = "13154030957";
 
@@ -30,6 +33,8 @@ function ArrowIcon() {
 }
 
 export default function Footer() {
+  const { t } = useLanguage();
+
   return (
     <footer className={styles.footer}>
       <div className={styles.container}>
@@ -39,37 +44,35 @@ export default function Footer() {
               <img src="/assets/logo2.png" alt="WISE" />
             </Link>
 
-            <p>
-              Helping ambitious students find their way to global education.
-            </p>
+            <p>{t("home.footerTagline")}</p>
           </div>
 
           <div className={styles.column}>
-            <h3>Explore</h3>
-            <Link href="/#about">About us</Link>
+            <h3>{t("home.footerExplore")}</h3>
+            <Link href="/#about">{t("home.footerAboutUs")}</Link>
           </div>
 
           <div className={styles.column}>
-            <h3>Resources</h3>
+            <h3>{t("home.footerResources")}</h3>
             <a href={whatsappLink} target="_blank" rel="noopener noreferrer">
-              Contact
+              {t("home.footerContact")}
             </a>
           </div>
 
           <div className={styles.column}>
-            <h3>Get started</h3>
-            <p>Ready to take the next step?</p>
+            <h3>{t("home.footerGetStarted")}</h3>
+            <p>{t("home.footerReady")}</p>
 
             <Link href="/login" className={styles.footerLink}>
-              Log in
+              {t("home.footerLogin")}
               <ArrowIcon />
             </Link>
           </div>
         </div>
 
         <div className={styles.bottom}>
-          <span>© 2026 WISE. All rights reserved.</span>
-          <span>Built for your future.</span>
+          <span>{t("common.allRightsReserved")}</span>
+          <span>{t("home.footerBuilt")}</span>
         </div>
       </div>
     </footer>

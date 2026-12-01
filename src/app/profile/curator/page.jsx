@@ -32,23 +32,24 @@ import styles from "./CuratorProfile.module.css";
 import adminStyles from "../../admin/Admin.module.css";
 import { useAdmin } from "../../admin/context/AdminContext";
 import { Modal, StatusBadge } from "../../admin/components/AdminUI";
+import { useLanguage } from "../../../i18n/LanguageContext";
 
 const curatorTabs = [
-  { id: "overview", label: "Personal & Overview", icon: UserRound },
-  { id: "students", label: "My Students", icon: Users },
-  { id: "reviews", label: "Submissions & Reviews", icon: ClipboardCheck },
-  { id: "activity", label: "My Activity", icon: History },
-  { id: "notifications", label: "Notifications", icon: Bell },
-  { id: "settings", label: "Settings", icon: Settings },
+  { id: "overview", en: "Personal & Overview", ru: "Профиль и сводка", icon: UserRound },
+  { id: "students", en: "My Students", ru: "Мои студенты", icon: Users },
+  { id: "reviews", en: "Submissions & Reviews", ru: "Работы и проверки", icon: ClipboardCheck },
+  { id: "activity", en: "My Activity", ru: "Моя активность", icon: History },
+  { id: "notifications", en: "Notifications", ru: "Уведомления", icon: Bell },
+  { id: "settings", en: "Settings", ru: "Настройки", icon: Settings },
 ];
 
 const activityFilters = [
-  { id: "all", label: "All Activity" },
-  { id: "review", label: "Recently Reviewed" },
-  { id: "assignment", label: "Recently Assigned" },
-  { id: "goal", label: "Modified Goals" },
-  { id: "deadline", label: "Rescheduled Deadlines" },
-  { id: "feedback", label: "Latest Feedback" },
+  { id: "all", en: "All Activity", ru: "Все события" },
+  { id: "review", en: "Recently Reviewed", ru: "Недавние проверки" },
+  { id: "assignment", en: "Recently Assigned", ru: "Выданные задания" },
+  { id: "goal", en: "Modified Goals", ru: "Изменённые цели" },
+  { id: "deadline", en: "Rescheduled Deadlines", ru: "Перенесённые дедлайны" },
+  { id: "feedback", en: "Latest Feedback", ru: "Обратная связь" },
 ];
 
 export default function CuratorProfilePage() {
@@ -63,6 +64,7 @@ export default function CuratorProfilePage() {
     markNotificationRead,
     markAllNotificationsRead,
   } = useAdmin();
+  const { lang, setLang, tr, translateStatus } = useLanguage();
 
   const [activeTab, setActiveTab] = useState("overview");
   const [studentSearch, setStudentSearch] = useState("");
@@ -264,7 +266,7 @@ export default function CuratorProfilePage() {
         <div className={styles.heroIdentity}>
           <label
             className={styles.avatarWrap}
-            title="Upload profile photo"
+            title={tr("Upload profile photo", "Загрузить фото профиля")}
             style={{ cursor: "pointer" }}
           >
             {currentCurator.photoUrl ? (
@@ -289,7 +291,7 @@ export default function CuratorProfilePage() {
               <h1>{currentCurator.name}</h1>
               <StatusBadge value={currentCurator.status} />
               <span className={`${adminStyles.badge} ${adminStyles.badgeBlue}`}>
-                {currentCurator.language || "English"}
+                {lang === "ru" ? "Русский" : "English"}
               </span>
             </div>
 
@@ -305,7 +307,7 @@ export default function CuratorProfilePage() {
                 <Phone size={14} /> {currentCurator.phone}
               </span>
               <span>
-                <Calendar size={14} /> Joined {currentCurator.joined}
+                <Calendar size={14} /> {tr("Joined", "В команде с")} {currentCurator.joined}
               </span>
             </div>
           </div>
@@ -318,7 +320,7 @@ export default function CuratorProfilePage() {
             onClick={() => setActiveTab("reviews")}
           >
             <ClipboardCheck size={15} />
-            Review Queue ({pendingReviewsList.length})
+            {tr(`Review Queue (${pendingReviewsList.length})`, `Очередь проверки (${pendingReviewsList.length})`)}
           </button>
           <button
             type="button"
@@ -326,16 +328,16 @@ export default function CuratorProfilePage() {
             onClick={openEditProfile}
           >
             <Pencil size={15} />
-            Edit My Profile
+            {tr("Edit My Profile", "Редактировать профиль")}
           </button>
         </div>
       </section>
 
       {/* Work Overview KPIs */}
-      <section className={styles.overviewGrid} aria-label="Work overview">
+      <section className={styles.overviewGrid} aria-label={tr("Work overview", "Обзор работы")}>
         <div className={styles.overviewCard}>
           <div className={styles.overviewTop}>
-            <span>Assigned Students</span>
+            <span>{tr("Assigned Students", "Назначенные студенты")}</span>
             <div className={`${styles.overviewIcon} ${styles.iconBlue}`}>
               <Users size={16} />
             </div>
@@ -345,7 +347,7 @@ export default function CuratorProfilePage() {
 
         <div className={styles.overviewCard}>
           <div className={styles.overviewTop}>
-            <span>Active Students</span>
+            <span>{tr("Active Students", "Активные студенты")}</span>
             <div className={`${styles.overviewIcon} ${styles.iconGreen}`}>
               <CheckCircle2 size={16} />
             </div>
@@ -355,7 +357,7 @@ export default function CuratorProfilePage() {
 
         <div className={styles.overviewCard}>
           <div className={styles.overviewTop}>
-            <span>Completed Students</span>
+            <span>{tr("Completed Students", "Завершили программу")}</span>
             <div className={`${styles.overviewIcon} ${styles.iconPurple}`}>
               <Briefcase size={16} />
             </div>
@@ -365,7 +367,7 @@ export default function CuratorProfilePage() {
 
         <div className={styles.overviewCard}>
           <div className={styles.overviewTop}>
-            <span>Pending Reviews</span>
+            <span>{tr("Pending Reviews", "Работ на проверке")}</span>
             <div className={`${styles.overviewIcon} ${styles.iconOrange}`}>
               <Clock3 size={16} />
             </div>
@@ -375,7 +377,7 @@ export default function CuratorProfilePage() {
 
         <div className={styles.overviewCard}>
           <div className={styles.overviewTop}>
-            <span>Overdue Assignments</span>
+            <span>{tr("Overdue Assignments", "Просроченные задания")}</span>
             <div className={`${styles.overviewIcon} ${styles.iconRed}`}>
               <AlertCircle size={16} />
             </div>
@@ -385,7 +387,7 @@ export default function CuratorProfilePage() {
 
         <div className={styles.overviewCard}>
           <div className={styles.overviewTop}>
-            <span>Avg. Student Progress</span>
+            <span>{tr("Avg. Student Progress", "Средний прогресс")}</span>
             <div className={`${styles.overviewIcon} ${styles.iconBlue}`}>
               <TrendingUp size={16} />
             </div>
@@ -395,7 +397,7 @@ export default function CuratorProfilePage() {
       </section>
 
       {/* Tabs */}
-      <nav className={styles.tabsBar} role="tablist" aria-label="Curator sections">
+      <nav className={styles.tabsBar} role="tablist" aria-label={tr("Curator sections", "Разделы профиля куратора")}>
         {curatorTabs.map((tab) => {
           const Icon = tab.icon;
           const active = activeTab === tab.id;
@@ -417,7 +419,7 @@ export default function CuratorProfilePage() {
               onClick={() => setActiveTab(tab.id)}
             >
               <Icon size={15} />
-              {tab.label}
+              {tr(tab.en, tab.ru)}
               {count !== null && count > 0 && (
                 <span className={styles.tabCount}>{count}</span>
               )}
@@ -432,8 +434,8 @@ export default function CuratorProfilePage() {
           <section className={styles.card}>
             <div className={styles.cardHeader}>
               <div>
-                <h2>Personal Information</h2>
-                <p>Account status and student capacity are managed by Admin</p>
+                <h2>{tr("Personal Information", "Личная информация")}</h2>
+                <p>{tr("Account status and student capacity are managed by Admin", "Статус аккаунта и лимит студентов управляются Администратором")}</p>
               </div>
               <button
                 type="button"
@@ -441,77 +443,77 @@ export default function CuratorProfilePage() {
                 onClick={openEditProfile}
               >
                 <Pencil size={13} />
-                Edit
+                {tr("Edit", "Изменить")}
               </button>
             </div>
 
             <div className={styles.infoGrid}>
               <div className={styles.infoBox}>
-                <span>Full Name</span>
+                <span>{tr("Full Name", "Полное имя")}</span>
                 <strong>{currentCurator.name}</strong>
               </div>
               <div className={styles.infoBox}>
-                <span>Email (Read-Only)</span>
+                <span>{tr("Email (Read-Only)", "Email (только чтение)")}</span>
                 <strong>{currentCurator.email}</strong>
               </div>
               <div className={styles.infoBox}>
-                <span>Phone</span>
+                <span>{tr("Phone", "Телефон")}</span>
                 <strong>{currentCurator.phone || "—"}</strong>
               </div>
               <div className={styles.infoBox}>
-                <span>Specialization</span>
+                <span>{tr("Specialization", "Специализация")}</span>
                 <strong>{currentCurator.specialization}</strong>
               </div>
               <div className={styles.infoBox}>
-                <span>Account Status</span>
+                <span>{tr("Account Status", "Статус аккаунта")}</span>
                 <div style={{ marginTop: 2 }}>
                   <StatusBadge value={currentCurator.status} />
                 </div>
               </div>
               <div className={styles.infoBox}>
-                <span>Join Date</span>
+                <span>{tr("Join Date", "Дата присоединения")}</span>
                 <strong>{currentCurator.joined}</strong>
               </div>
               <div className={styles.infoBox}>
-                <span>Target Region</span>
+                <span>{tr("Target Region", "Регион специализации")}</span>
                 <strong>{currentCurator.region}</strong>
               </div>
               <div className={styles.infoBox}>
-                <span>Assigned Capacity</span>
+                <span>{tr("Assigned Capacity", "Занятость мест")}</span>
                 <strong>
-                  {activeStudents.length} / {currentCurator.capacity} slots
+                  {activeStudents.length} / {currentCurator.capacity} {tr("slots", "мест")}
                 </strong>
               </div>
             </div>
 
             <div className={styles.bioBox}>
               <strong style={{ display: "block", marginBottom: 4, color: "#172b4d" }}>
-                Curator Bio
+                {tr("Curator Bio", "О кураторе")}
               </strong>
-              {currentCurator.bio || "No bio added yet."}
+              {currentCurator.bio || tr("No bio added yet.", "Описание пока не добавлено.")}
             </div>
           </section>
 
           <section className={styles.card}>
             <div className={styles.cardHeader}>
               <div>
-                <h2>Assigned Students Queue</h2>
-                <p>Students in your mentorship roster</p>
+                <h2>{tr("Assigned Students Queue", "Мои назначенные студенты")}</h2>
+                <p>{tr("Students in your mentorship roster", "Студенты в вашем кураторском списке")}</p>
               </div>
               <button
                 type="button"
                 className={adminStyles.viewAll}
                 onClick={() => setActiveTab("students")}
               >
-                All assigned students
+                {tr("All assigned students", "Все мои студенты")}
               </button>
             </div>
 
             {assignedStudents.length === 0 ? (
               <div className={adminStyles.emptyState}>
                 <Users size={28} />
-                <h3>No students assigned</h3>
-                <p>Assigned students will appear here.</p>
+                <h3>{tr("No students assigned", "Студенты не назначены")}</h3>
+                <p>{tr("Assigned students will appear here.", "Назначенные вам студенты появятся здесь.")}</p>
               </div>
             ) : (
               <div className={adminStyles.listStack}>
@@ -532,7 +534,7 @@ export default function CuratorProfilePage() {
                             {stu.name}
                           </Link>
                           <span>
-                            {stu.country} · {stu.major} · {stu.progress}% progress
+                            {stu.country} · {stu.major} · {stu.progress}% {tr("progress", "прогресс")}
                           </span>
                         </div>
                       </div>
@@ -540,19 +542,19 @@ export default function CuratorProfilePage() {
                       <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
                         {st.overdueCount > 0 && (
                           <span className={`${adminStyles.badge} ${adminStyles.badgeDanger}`}>
-                            {st.overdueCount} overdue
+                            {st.overdueCount} {tr("overdue", "просроч.")}
                           </span>
                         )}
                         {st.pendingReviewCount > 0 && (
                           <span className={`${adminStyles.badge} ${adminStyles.badgeBlue}`}>
-                            {st.pendingReviewCount} to review
+                            {st.pendingReviewCount} {tr("to review", "на проверке")}
                           </span>
                         )}
                         <Link
                           href={`/curator/students/${stu.id}`}
                           className={adminStyles.smallButton}
                         >
-                          Open
+                          {tr("Open", "Открыть")}
                         </Link>
                       </div>
                     </div>
@@ -578,17 +580,17 @@ export default function CuratorProfilePage() {
                   }`}
                   onClick={() => setStudentStatusFilter(st)}
                 >
-                  {st}
+                  {translateStatus(st)}
                 </button>
               ))}
 
               <select
-                aria-label="Filter by admission cycle"
+                aria-label={tr("Filter by admission cycle", "Фильтр по циклу")}
                 className={adminStyles.selectInput}
                 value={studentCycleFilter}
                 onChange={(e) => setStudentCycleFilter(e.target.value)}
               >
-                <option value="All">All Cycles</option>
+                <option value="All">{tr("All Cycles", "Все циклы")}</option>
                 {uniqueCycles.map((cyc) => (
                   <option key={cyc} value={cyc}>
                     {cyc}
@@ -597,14 +599,14 @@ export default function CuratorProfilePage() {
               </select>
 
               <select
-                aria-label="Filter by attention needed"
+                aria-label={tr("Filter by attention needed", "Фильтр по статусу задач")}
                 className={adminStyles.selectInput}
                 value={studentIssueFilter}
                 onChange={(e) => setStudentIssueFilter(e.target.value)}
               >
-                <option value="All">All Tasks</option>
-                <option value="Overdue">Has Overdue</option>
-                <option value="PendingReview">Pending Review</option>
+                <option value="All">{tr("All Tasks", "Все задачи")}</option>
+                <option value="Overdue">{tr("Has Overdue", "Есть просрочка")}</option>
+                <option value="PendingReview">{tr("Pending Review", "На проверке")}</option>
               </select>
             </div>
 
@@ -612,7 +614,7 @@ export default function CuratorProfilePage() {
               <Search size={15} />
               <input
                 type="text"
-                placeholder="Search student, country, major..."
+                placeholder={tr("Search student, country, major...", "Поиск студента, страны, специальности...")}
                 value={studentSearch}
                 onChange={(e) => setStudentSearch(e.target.value)}
               />
@@ -622,21 +624,21 @@ export default function CuratorProfilePage() {
           {filteredStudents.length === 0 ? (
             <div className={adminStyles.emptyState}>
               <Users size={30} />
-              <h3>No matching students</h3>
+              <h3>{tr("No matching students", "Подходящие студенты не найдены")}</h3>
             </div>
           ) : (
             <div className={adminStyles.tableWrap}>
               <table className={adminStyles.table}>
                 <thead>
                   <tr>
-                    <th>Student</th>
-                    <th>Country</th>
-                    <th>Major &amp; Cycle</th>
-                    <th>Overall Progress</th>
-                    <th>Overdue</th>
-                    <th>Pending Review</th>
-                    <th>Status</th>
-                    <th style={{ textAlign: "right" }}>Profile</th>
+                    <th>{tr("Student", "Студент")}</th>
+                    <th>{tr("Country", "Страна")}</th>
+                    <th>{tr("Major & Cycle", "Специальность и цикл")}</th>
+                    <th>{tr("Overall Progress", "Общий прогресс")}</th>
+                    <th>{tr("Overdue", "Просрочено")}</th>
+                    <th>{tr("Pending Review", "На проверке")}</th>
+                    <th>{tr("Status", "Статус")}</th>
+                    <th style={{ textAlign: "right" }}>{tr("Profile", "Профиль")}</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -715,7 +717,7 @@ export default function CuratorProfilePage() {
                             href={`/curator/students/${stu.id}`}
                             className={adminStyles.smallButton}
                           >
-                            Open Profile
+                            {tr("Open Profile", "Открыть профиль")}
                             <ArrowUpRight size={13} />
                           </Link>
                         </td>
@@ -734,8 +736,8 @@ export default function CuratorProfilePage() {
         <section className={styles.cardFlush}>
           <div className={adminStyles.panelHeader} style={{ padding: "20px 22px 0" }}>
             <div>
-              <h2>Submissions &amp; Curator Review Queue</h2>
-              <p>Inspect assigned student submissions and approve or request revisions</p>
+              <h2>{tr("Submissions & Curator Review Queue", "Работы студентов на проверке")}</h2>
+              <p>{tr("Inspect assigned student submissions and approve or request revisions", "Проверяйте загруженные работы и отправляйте на доработку или одобряйте")}</p>
             </div>
           </div>
 
@@ -743,12 +745,12 @@ export default function CuratorProfilePage() {
             <table className={adminStyles.table}>
               <thead>
                 <tr>
-                  <th>Assignment</th>
-                  <th>Student</th>
-                  <th>Attempts</th>
-                  <th>Deadline</th>
-                  <th>Status</th>
-                  <th style={{ textAlign: "right" }}>Action</th>
+                  <th>{tr("Assignment", "Задание")}</th>
+                  <th>{tr("Student", "Студент")}</th>
+                  <th>{tr("Attempts", "Попытки")}</th>
+                  <th>{tr("Deadline", "Дедлайн")}</th>
+                  <th>{tr("Status", "Статус")}</th>
+                  <th style={{ textAlign: "right" }}>{tr("Action", "Действие")}</th>
                 </tr>
               </thead>
               <tbody>
@@ -775,7 +777,7 @@ export default function CuratorProfilePage() {
                           "—"
                         )}
                       </td>
-                      <td>{(asg.submissions || []).length} attempts</td>
+                      <td>{(asg.submissions || []).length} {tr("attempts", "поп.")}</td>
                       <td>{asg.deadline}</td>
                       <td>
                         <StatusBadge value={asg.status} />
@@ -789,7 +791,7 @@ export default function CuratorProfilePage() {
                             setReviewFeedback(asg.feedback || "");
                           }}
                         >
-                          Review
+                          {tr("Review", "Проверить")}
                         </button>
                       </td>
                     </tr>
@@ -806,8 +808,8 @@ export default function CuratorProfilePage() {
         <section className={styles.card}>
           <div className={styles.cardHeader}>
             <div>
-              <h2>My Activity</h2>
-              <p>Recent reviews, assignments, goals, deadlines, and feedback</p>
+              <h2>{tr("My Activity", "Моя активность")}</h2>
+              <p>{tr("Recent reviews, assignments, goals, deadlines, and feedback", "Недавние проверки, назначения, цели, дедлайны и отзывы")}</p>
             </div>
           </div>
 
@@ -821,7 +823,7 @@ export default function CuratorProfilePage() {
                 }`}
                 onClick={() => setActivityFilter(f.id)}
               >
-                {f.label}
+                {tr(f.en, f.ru)}
               </button>
             ))}
           </div>
@@ -829,7 +831,7 @@ export default function CuratorProfilePage() {
           {curatorActivities.length === 0 ? (
             <div className={adminStyles.emptyState}>
               <History size={28} />
-              <h3>No activity in this category</h3>
+              <h3>{tr("No activity in this category", "Нет событий в этой категории")}</h3>
             </div>
           ) : (
             <div className={adminStyles.listStack}>
@@ -875,8 +877,8 @@ export default function CuratorProfilePage() {
         <section className={styles.card}>
           <div className={styles.cardHeader}>
             <div>
-              <h2>Curator Notifications</h2>
-              <p>Submissions, overdue alerts, and deadline changes for your students</p>
+              <h2>{tr("Curator Notifications", "Уведомления куратора")}</h2>
+              <p>{tr("Submissions, overdue alerts, and deadline changes for your students", "Сдачи работ, просрочки и переносы дедлайнов по вашим студентам")}</p>
             </div>
             <button
               type="button"
@@ -889,7 +891,7 @@ export default function CuratorProfilePage() {
               }
             >
               <CheckCheck size={15} />
-              Mark All as Read
+              {tr("Mark All as Read", "Прочитать все")}
             </button>
           </div>
 
@@ -904,7 +906,7 @@ export default function CuratorProfilePage() {
                   }`}
                   onClick={() => setNotifFilter(tab)}
                 >
-                  {tab}
+                  {translateStatus(tab)}
                 </button>
               ),
             )}
@@ -943,7 +945,7 @@ export default function CuratorProfilePage() {
                       className={adminStyles.smallButton}
                       onClick={() => markNotificationRead(n.id, true)}
                     >
-                      Open
+                      {tr("Open", "Открыть")}
                       <ArrowUpRight size={13} />
                     </Link>
                   )}
@@ -954,7 +956,7 @@ export default function CuratorProfilePage() {
                       onClick={() => markNotificationRead(n.id, true)}
                     >
                       <Check size={13} />
-                      Mark Read
+                      {tr("Mark Read", "Прочитано")}
                     </button>
                   )}
                 </div>
@@ -970,14 +972,14 @@ export default function CuratorProfilePage() {
           <section className={styles.card}>
             <div className={styles.cardHeader}>
               <div>
-                <h2>Edit My Profile &amp; Language</h2>
-                <p>Personal details, photo, and language preferences</p>
+                <h2>{tr("Edit My Profile & Language", "Профиль и язык интерфейса")}</h2>
+                <p>{tr("Personal details, photo, and language preferences", "Личные данные, фото и выбор языка")}</p>
               </div>
             </div>
 
             <div className={adminStyles.formField}>
-              <label>Profile Photo</label>
-              <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+              <label>{tr("Profile Photo", "Фото профиля")}</label>
+              <div style={{ display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
                 <div
                   className={styles.avatarWrap}
                   style={{ width: 56, height: 56, borderRadius: 14, fontSize: 18 }}
@@ -994,7 +996,7 @@ export default function CuratorProfilePage() {
                 </div>
                 <label className={adminStyles.secondaryButton} style={{ cursor: "pointer" }}>
                   <Camera size={15} />
-                  Upload Photo
+                  {tr("Upload Photo", "Загрузить фото")}
                   <input
                     type="file"
                     accept="image/*"
@@ -1008,7 +1010,7 @@ export default function CuratorProfilePage() {
                   onClick={openEditProfile}
                 >
                   <Pencil size={13} />
-                  Edit Profile
+                  {tr("Edit Profile", "Редактировать профиль")}
                 </button>
               </div>
             </div>
@@ -1016,17 +1018,20 @@ export default function CuratorProfilePage() {
             <div className={adminStyles.formField}>
               <label>
                 <Languages size={13} style={{ verticalAlign: "-2px", marginRight: 5 }} />
-                Interface Language
+                {tr("Interface Language", "Язык интерфейса")}
               </label>
               <select
-                value={currentCurator.language || "English"}
-                onChange={(e) =>
-                  updateCurator(currentCurator.id, { language: e.target.value })
-                }
+                value={lang}
+                onChange={(e) => {
+                  const nextLang = e.target.value;
+                  setLang(nextLang);
+                  updateCurator(currentCurator.id, {
+                    language: nextLang === "ru" ? "Русский" : "English",
+                  });
+                }}
               >
-                <option value="English">English (US)</option>
-                <option value="Русский">Русский (RU)</option>
-                <option value="Кыргызча">Кыргызча (KG)</option>
+                <option value="en">English (EN)</option>
+                <option value="ru">Русский (RU)</option>
               </select>
             </div>
           </section>
@@ -1034,8 +1039,8 @@ export default function CuratorProfilePage() {
           <section className={styles.card}>
             <div className={styles.cardHeader}>
               <div>
-                <h2>Notification Preferences</h2>
-                <p>Manage personal alerts for your assigned students</p>
+                <h2>{tr("Notification Preferences", "Настройки уведомлений")}</h2>
+                <p>{tr("Manage personal alerts for your assigned students", "Личные оповещения по вашим студентам")}</p>
               </div>
             </div>
 
@@ -1043,23 +1048,35 @@ export default function CuratorProfilePage() {
               {[
                 {
                   key: "newSubmissions",
-                  title: "New Student Submissions",
-                  desc: "Alert when an assigned student uploads or resubmits work.",
+                  title: tr("New Student Submissions", "Новые сдачи студентов"),
+                  desc: tr(
+                    "Alert when an assigned student uploads or resubmits work.",
+                    "Оповещать при загрузке или повторной отправке работы студентом.",
+                  ),
                 },
                 {
                   key: "overdueAlerts",
-                  title: "Overdue Escalations",
-                  desc: "Highlight missed deadlines in your curator inbox.",
+                  title: tr("Overdue Escalations", "Просроченные задания"),
+                  desc: tr(
+                    "Highlight missed deadlines in your curator inbox.",
+                    "Подсвечивать просроченные дедлайны во входящих уведомлениях.",
+                  ),
                 },
                 {
                   key: "deadlineReminders",
-                  title: "Upcoming Deadline Digest",
-                  desc: "Notify 72 hours before assigned student milestones fall due.",
+                  title: tr("Upcoming Deadline Digest", "Напоминания о скорых сроках"),
+                  desc: tr(
+                    "Notify 72 hours before assigned student milestones fall due.",
+                    "Уведомлять за 72 часа до наступления срока сдачи.",
+                  ),
                 },
                 {
                   key: "goalReviewRequests",
-                  title: "Goal Completion Requests",
-                  desc: "Notify when a student requests confirmation of a goal.",
+                  title: tr("Goal Completion Requests", "Запросы подтверждения целей"),
+                  desc: tr(
+                    "Notify when a student requests confirmation of a goal.",
+                    "Оповещать, когда цель готова к проверке куратором.",
+                  ),
                 },
               ].map((item) => (
                 <div className={adminStyles.listRow} key={item.key}>
@@ -1088,8 +1105,11 @@ export default function CuratorProfilePage() {
       {/* Edit Own Profile Modal (Status & Capacity locked to Admin) */}
       {showEditModal && (
         <Modal
-          title="Edit My Curator Profile"
-          subtitle="Email, account status, and capacity are managed by Admin."
+          title={tr("Edit My Curator Profile", "Редактировать мой профиль куратора")}
+          subtitle={tr(
+            "Email, account status, and capacity are managed by Admin.",
+            "Email, статус аккаунта и лимит студентов управляются Администратором.",
+          )}
           onClose={() => setShowEditModal(false)}
           maxWidth={520}
         >
@@ -1102,7 +1122,7 @@ export default function CuratorProfilePage() {
           >
             <div className={adminStyles.formGrid}>
               <div className={adminStyles.formField}>
-                <label>Full Name *</label>
+                <label>{tr("Full Name *", "Полное имя *")}</label>
                 <input
                   required
                   value={profileForm.name}
@@ -1112,7 +1132,7 @@ export default function CuratorProfilePage() {
                 />
               </div>
               <div className={adminStyles.formField}>
-                <label>Phone</label>
+                <label>{tr("Phone", "Телефон")}</label>
                 <input
                   value={profileForm.phone}
                   onChange={(e) =>
@@ -1124,7 +1144,7 @@ export default function CuratorProfilePage() {
 
             <div className={adminStyles.formGrid}>
               <div className={adminStyles.formField}>
-                <label>Specialization</label>
+                <label>{tr("Specialization", "Специализация")}</label>
                 <input
                   value={profileForm.specialization}
                   onChange={(e) =>
@@ -1136,7 +1156,7 @@ export default function CuratorProfilePage() {
                 />
               </div>
               <div className={adminStyles.formField}>
-                <label>Region</label>
+                <label>{tr("Region", "Регион")}</label>
                 <input
                   value={profileForm.region}
                   onChange={(e) =>
@@ -1147,7 +1167,7 @@ export default function CuratorProfilePage() {
             </div>
 
             <div className={adminStyles.formField}>
-              <label>Bio</label>
+              <label>{tr("Bio", "О себе")}</label>
               <textarea
                 value={profileForm.bio}
                 onChange={(e) =>
@@ -1162,10 +1182,10 @@ export default function CuratorProfilePage() {
                 className={adminStyles.secondaryButton}
                 onClick={() => setShowEditModal(false)}
               >
-                Cancel
+                {tr("Cancel", "Отмена")}
               </button>
               <button type="submit" className={adminStyles.primaryButton}>
-                Save Changes
+                {tr("Save Changes", "Сохранить изменения")}
               </button>
             </div>
           </form>
@@ -1175,15 +1195,15 @@ export default function CuratorProfilePage() {
       {/* Review Submission Modal */}
       {reviewTarget && (
         <Modal
-          title={`Review: ${reviewTarget.title}`}
-          subtitle={`Deadline: ${reviewTarget.deadline}`}
+          title={tr(`Review: ${reviewTarget.title}`, `Проверка: ${reviewTarget.title}`)}
+          subtitle={`${tr("Deadline:", "Дедлайн:")} ${reviewTarget.deadline}`}
           onClose={() => setReviewTarget(null)}
           maxWidth={620}
         >
           <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
             {(reviewTarget.submissions || []).length === 0 ? (
               <p style={{ margin: 0, fontSize: 13, color: "#64748b" }}>
-                No student submission uploaded yet.
+                {tr("No student submission uploaded yet.", "Студент ещё не загрузил решение.")}
               </p>
             ) : (
               <div style={{ display: "flex", flexDirection: "column", gap: 10, maxHeight: 220, overflowY: "auto" }}>
@@ -1198,11 +1218,11 @@ export default function CuratorProfilePage() {
                     }}
                   >
                     <div style={{ display: "flex", justifyContent: "space-between", fontSize: 11.5, color: "#64748b", marginBottom: 6 }}>
-                      <strong>Attempt #{sub.attemptNumber}</strong>
+                      <strong>{tr("Attempt", "Попытка")} #{sub.attemptNumber}</strong>
                       <span>{sub.submittedAt}</span>
                     </div>
                     <p style={{ margin: "0 0 6px", fontSize: 13, color: "#1e293b" }}>
-                      {sub.text || "No text response."}
+                      {sub.text || tr("No text response.", "Без текстового ответа.")}
                     </p>
                     {sub.externalLink && (
                       <a
@@ -1230,11 +1250,11 @@ export default function CuratorProfilePage() {
             )}
 
             <div className={adminStyles.formField} style={{ marginBottom: 0 }}>
-              <label>Curator Feedback</label>
+              <label>{tr("Curator Feedback", "Обратная связь куратора")}</label>
               <textarea
                 value={reviewFeedback}
                 onChange={(e) => setReviewFeedback(e.target.value)}
-                placeholder="Write constructive feedback..."
+                placeholder={tr("Write constructive feedback...", "Напишите развёрнутый отзыв...")}
               />
             </div>
 
@@ -1244,7 +1264,7 @@ export default function CuratorProfilePage() {
                 className={adminStyles.secondaryButton}
                 onClick={() => setReviewTarget(null)}
               >
-                Close
+                {tr("Close", "Закрыть")}
               </button>
               <button
                 type="button"
@@ -1259,7 +1279,7 @@ export default function CuratorProfilePage() {
                   setReviewTarget(null);
                 }}
               >
-                Request Revision
+                {tr("Request Revision", "На доработку")}
               </button>
               <button
                 type="button"
@@ -1274,7 +1294,7 @@ export default function CuratorProfilePage() {
                   setReviewTarget(null);
                 }}
               >
-                Approve
+                {tr("Approve", "Одобрить")}
               </button>
             </div>
           </div>

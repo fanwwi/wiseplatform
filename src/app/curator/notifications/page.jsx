@@ -7,6 +7,7 @@ import { Bell, CheckCheck, Check, ArrowUpRight, Search } from "lucide-react";
 import styles from "../../admin/Admin.module.css";
 import { useAdmin } from "../../admin/context/AdminContext";
 import { StatusBadge } from "../../admin/components/AdminUI";
+import { useLanguage } from "../../../i18n/LanguageContext";
 
 export default function CuratorNotificationsPage() {
   const {
@@ -16,6 +17,7 @@ export default function CuratorNotificationsPage() {
     markNotificationRead,
     markAllNotificationsRead,
   } = useAdmin();
+  const { tr, translateStatus } = useLanguage();
 
   const [filter, setFilter] = useState("All");
   const [search, setSearch] = useState("");
@@ -68,12 +70,14 @@ export default function CuratorNotificationsPage() {
         <div>
           <div className={styles.eyebrow}>
             <span className={styles.eyebrowDot} />
-            CURATOR ALERTS
+            {tr("CURATOR ALERTS", "ОПОВЕЩЕНИЯ КУРАТОРА")}
           </div>
-          <h1>Notifications</h1>
+          <h1>{tr("Notifications", "Уведомления")}</h1>
           <p>
-            Submissions, overdue escalations, and deadline updates for your
-            assigned students.
+            {tr(
+              "Submissions, overdue escalations, and deadline updates for your assigned students.",
+              "Новые сдачи, эскалации просрочек и переносы сроков по вашим студентам.",
+            )}
           </p>
         </div>
 
@@ -88,7 +92,7 @@ export default function CuratorNotificationsPage() {
           }
         >
           <CheckCheck size={15} />
-          Mark All as Read
+          {tr("Mark All as Read", "Прочитать все")}
         </button>
       </section>
 
@@ -105,7 +109,7 @@ export default function CuratorNotificationsPage() {
                   }`}
                   onClick={() => setFilter(tab)}
                 >
-                  {tab}
+                  {translateStatus(tab)}
                 </button>
               ),
             )}
@@ -115,7 +119,7 @@ export default function CuratorNotificationsPage() {
             <Search size={15} />
             <input
               type="text"
-              placeholder="Search notifications..."
+              placeholder={tr("Search notifications...", "Поиск уведомлений...")}
               value={search}
               onChange={(e) => setSearch(e.target.value)}
             />
@@ -125,7 +129,7 @@ export default function CuratorNotificationsPage() {
         {filtered.length === 0 ? (
           <div className={styles.emptyState}>
             <Bell size={28} />
-            <h3>No notifications</h3>
+            <h3>{tr("No notifications", "Уведомлений нет")}</h3>
           </div>
         ) : (
           <div style={{ padding: 18, display: "flex", flexDirection: "column", gap: 10 }}>
@@ -171,7 +175,7 @@ export default function CuratorNotificationsPage() {
                       className={styles.smallButton}
                       onClick={() => markNotificationRead(n.id, true)}
                     >
-                      Open
+                      {tr("Open", "Открыть")}
                       <ArrowUpRight size={13} />
                     </Link>
                     {!n.read && (
@@ -181,7 +185,7 @@ export default function CuratorNotificationsPage() {
                         onClick={() => markNotificationRead(n.id, true)}
                       >
                         <Check size={13} />
-                        Mark Read
+                        {tr("Mark Read", "Прочитано")}
                       </button>
                     )}
                   </div>

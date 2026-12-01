@@ -17,6 +17,7 @@ import styles from "../Admin.module.css";
 import { useAdmin } from "../context/AdminContext";
 import { notificationEventTypes } from "../data/mockAdminData";
 import { ConfirmDialog, Modal, StatusBadge } from "../components/AdminUI";
+import { useLanguage } from "../../../i18n/LanguageContext";
 
 export default function AdminNotificationsPage() {
   const {
@@ -29,6 +30,7 @@ export default function AdminNotificationsPage() {
     deleteNotification,
     sendNotification,
   } = useAdmin();
+  const { tr, translateStatus } = useLanguage();
 
   const [typeFilter, setTypeFilter] = useState("All");
   const [roleFilter, setRoleFilter] = useState("All");
@@ -99,12 +101,14 @@ export default function AdminNotificationsPage() {
         <div>
           <div className={styles.eyebrow}>
             <span className={styles.eyebrowDot} />
-            MULTI-ROLE DISPATCH &amp; EVENT FEED
+            {tr("MULTI-ROLE DISPATCH & EVENT FEED", "МУЛЬТИРОЛЕВАЯ РАССЫЛКА И СОБЫТИЯ")}
           </div>
-          <h1>Notifications</h1>
+          <h1>{tr("Notifications", "Уведомления")}</h1>
           <p>
-            Broadcast alerts across Students, Curators, and Admins, track read
-            status, and jump directly to linked objects.
+            {tr(
+              "Broadcast alerts across Students, Curators, and Admins, track read status, and jump directly to linked objects.",
+              "Отправляйте уведомления студентам, кураторам и администратору, отслеживайте прочтение и переходите к объектам.",
+            )}
           </p>
         </div>
 
@@ -116,7 +120,7 @@ export default function AdminNotificationsPage() {
             disabled={metrics.unreadNotificationsCount === 0}
           >
             <CheckCheck size={16} />
-            Mark all read
+            {tr("Mark all read", "Прочитать все")}
           </button>
           <button
             type="button"
@@ -124,7 +128,7 @@ export default function AdminNotificationsPage() {
             onClick={() => setShowComposeModal(true)}
           >
             <Send size={15} />
-            Create notification
+            {tr("Create notification", "Создать уведомление")}
           </button>
         </div>
       </section>
@@ -145,8 +149,10 @@ export default function AdminNotificationsPage() {
       >
         <Info size={16} color="#1769ea" />
         <span>
-          Notifications are one-way broadcasts: students can read and mark them
-          as read without replying.
+          {tr(
+            "Notifications are one-way broadcasts: students can read and mark them as read without replying.",
+            "Уведомления являются односторонними: студенты могут читать их и отмечать как прочитанные без ответа.",
+          )}
         </span>
       </div>
 
@@ -162,29 +168,29 @@ export default function AdminNotificationsPage() {
                 }`}
                 onClick={() => setTypeFilter(tab)}
               >
-                {tab}
+                {translateStatus(tab)}
               </button>
             ))}
           </div>
 
           <div className={styles.controlsRight}>
             <select
-              aria-label="Filter by role"
+              aria-label={tr("Filter by role", "Фильтр по роли")}
               className={styles.selectInput}
               value={roleFilter}
               onChange={(e) => setRoleFilter(e.target.value)}
             >
-              <option value="All">All Roles</option>
-              <option value="Student">Student</option>
-              <option value="Curator">Curator</option>
-              <option value="Admin">Admin</option>
+              <option value="All">{tr("All Roles", "Все роли")}</option>
+              <option value="Student">{translateStatus("Student")}</option>
+              <option value="Curator">{translateStatus("Curator")}</option>
+              <option value="Admin">{translateStatus("Admin")}</option>
             </select>
 
             <div className={styles.searchInputWrap}>
               <Search size={15} />
               <input
                 type="text"
-                placeholder="Search title, recipient..."
+                placeholder={tr("Search title, recipient...", "Поиск заголовка, получателя...")}
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
               />
@@ -195,20 +201,20 @@ export default function AdminNotificationsPage() {
         {filtered.length === 0 ? (
           <div className={styles.emptyState}>
             <Bell size={30} />
-            <h3>No notifications found</h3>
-            <p>Adjust filters or create a new notification.</p>
+            <h3>{tr("No notifications found", "Уведомления не найдены")}</h3>
+            <p>{tr("Adjust filters or create a new notification.", "Измените фильтры или создайте новое уведомление.")}</p>
           </div>
         ) : (
           <div className={styles.tableWrap}>
             <table className={styles.table}>
               <thead>
                 <tr>
-                  <th>Notification</th>
-                  <th>Event Type</th>
-                  <th>Role &amp; Recipients</th>
-                  <th>Read Status</th>
-                  <th>Sent At</th>
-                  <th style={{ textAlign: "right" }}>Actions</th>
+                  <th>{tr("Notification", "Уведомление")}</th>
+                  <th>{tr("Event Type", "Тип события")}</th>
+                  <th>{tr("Role & Recipients", "Роль и получатели")}</th>
+                  <th>{tr("Read Status", "Статус чтения")}</th>
+                  <th>{tr("Sent At", "Отправлено")}</th>
+                  <th style={{ textAlign: "right" }}>{tr("Actions", "Действия")}</th>
                 </tr>
               </thead>
               <tbody>
@@ -245,7 +251,7 @@ export default function AdminNotificationsPage() {
                         <div className={styles.personMeta}>
                           <strong>{item.recipientLabel}</strong>
                           <span>
-                            {item.targetRole || "All"} · {item.recipientType}
+                            {translateStatus(item.targetRole || "All")} · {translateStatus(item.recipientType)}
                           </span>
                         </div>
                       </td>
@@ -261,7 +267,7 @@ export default function AdminNotificationsPage() {
                               className={styles.smallButton}
                               onClick={() => markNotificationRead(item.id, true)}
                             >
-                              Open
+                              {tr("Open", "Открыть")}
                               <ArrowUpRight size={13} />
                             </Link>
                           )}
@@ -273,12 +279,12 @@ export default function AdminNotificationsPage() {
                             }
                           >
                             <Check size={13} />
-                            {item.read ? "Unread" : "Mark read"}
+                            {item.read ? tr("Unread", "Непрочит.") : tr("Mark read", "Прочитано")}
                           </button>
                           <button
                             type="button"
                             className={`${styles.iconActionBtn} ${styles.iconActionDanger}`}
-                            title="Delete notification"
+                            title={tr("Delete notification", "Удалить уведомление")}
                             onClick={() => setDeleteConfirm(item)}
                           >
                             <Trash2 size={14} />
@@ -296,26 +302,29 @@ export default function AdminNotificationsPage() {
 
       {showComposeModal && (
         <Modal
-          title="Create Notification"
-          subtitle="Choose event type, target audience, and message content."
+          title={tr("Create Notification", "Создать уведомление")}
+          subtitle={tr(
+            "Choose event type, target audience, and message content.",
+            "Выберите тип события, аудиторию и текст сообщения.",
+          )}
           onClose={() => setShowComposeModal(false)}
         >
           <form onSubmit={handleSend}>
             <div className={styles.formField}>
-              <label>Title *</label>
+              <label>{tr("Title *", "Заголовок *")}</label>
               <input
                 required
                 value={form.title}
                 onChange={(e) =>
                   setForm((p) => ({ ...p, title: e.target.value }))
                 }
-                placeholder="e.g. Fall 2027 Essay Deadline Reminder"
+                placeholder={tr("e.g. Fall 2027 Essay Deadline Reminder", "напр. Напоминание о дедлайне эссе")}
               />
             </div>
 
             <div className={styles.formGrid}>
               <div className={styles.formField}>
-                <label>Event Type</label>
+                <label>{tr("Event Type", "Тип события")}</label>
                 <select
                   value={form.type}
                   onChange={(e) =>
@@ -324,21 +333,21 @@ export default function AdminNotificationsPage() {
                 >
                   {notificationEventTypes.map((t) => (
                     <option key={t} value={t}>
-                      {t}
+                      {translateStatus(t)}
                     </option>
                   ))}
                 </select>
               </div>
               <div className={styles.formField}>
-                <label>Recipients</label>
+                <label>{tr("Recipients", "Получатели")}</label>
                 <select
                   value={form.recipientType}
                   onChange={(e) => handleRecipientTypeChange(e.target.value)}
                 >
-                  <option value="All Students">All Students</option>
-                  <option value="Group">Group</option>
-                  <option value="Individual Student">Individual Student</option>
-                  <option value="All Curators">All Curators</option>
+                  <option value="All Students">{translateStatus("All Students")}</option>
+                  <option value="Group">{translateStatus("Group")}</option>
+                  <option value="Individual Student">{translateStatus("Individual Student")}</option>
+                  <option value="All Curators">{translateStatus("All Curators")}</option>
                 </select>
               </div>
             </div>
@@ -347,8 +356,9 @@ export default function AdminNotificationsPage() {
               form.recipientType === "Individual Student") && (
               <div className={styles.formField}>
                 <label>
-                  Select{" "}
-                  {form.recipientType === "Group" ? "Group" : "Student"}
+                  {form.recipientType === "Group"
+                    ? tr("Select Group", "Выберите группу")
+                    : tr("Select Student", "Выберите студента")}
                 </label>
                 <select
                   value={form.recipientLabel}
@@ -374,14 +384,14 @@ export default function AdminNotificationsPage() {
             )}
 
             <div className={styles.formField}>
-              <label>Message *</label>
+              <label>{tr("Message *", "Сообщение *")}</label>
               <textarea
                 required
                 value={form.message}
                 onChange={(e) =>
                   setForm((p) => ({ ...p, message: e.target.value }))
                 }
-                placeholder="Write clear, actionable notification content..."
+                placeholder={tr("Write clear, actionable notification content...", "Напишите чёткий и понятный текст уведомления...")}
               />
             </div>
 
@@ -391,11 +401,11 @@ export default function AdminNotificationsPage() {
                 className={styles.secondaryButton}
                 onClick={() => setShowComposeModal(false)}
               >
-                Cancel
+                {tr("Cancel", "Отмена")}
               </button>
               <button type="submit" className={styles.primaryButton}>
                 <Send size={15} />
-                Send notification
+                {tr("Send notification", "Отправить уведомление")}
               </button>
             </div>
           </form>
@@ -404,9 +414,12 @@ export default function AdminNotificationsPage() {
 
       {deleteConfirm && (
         <ConfirmDialog
-          title="Delete Notification?"
-          message={`Remove "${deleteConfirm.title}" from the sent notifications log?`}
-          confirmLabel="Delete"
+          title={tr("Delete Notification?", "Удалить уведомление?")}
+          message={tr(
+            `Remove "${deleteConfirm.title}" from the sent notifications log?`,
+            `Удалить «${deleteConfirm.title}» из журнала уведомлений?`,
+          )}
+          confirmLabel={tr("Delete", "Удалить")}
           danger
           onCancel={() => setDeleteConfirm(null)}
           onConfirm={() => {

@@ -33,18 +33,19 @@ import {
 import styles from "../../Admin.module.css";
 import { computeDaysLate, useAdmin } from "../../context/AdminContext";
 import { Modal, StatusBadge } from "../../components/AdminUI";
+import { useLanguage } from "../../../../i18n/LanguageContext";
 
 const profileTabs = [
-  { id: "overview", label: "Overview", icon: UserRound },
-  { id: "goals", label: "Goals & Plan", icon: Target },
-  { id: "assignments", label: "Assignments", icon: ClipboardList },
-  { id: "deadlines", label: "Deadlines", icon: CalendarClock },
-  { id: "documents", label: "Documents & Essays", icon: FileText },
-  { id: "universities", label: "Universities", icon: GraduationCap },
-  { id: "resources", label: "Resources", icon: BookOpen },
-  { id: "activity", label: "Activity History", icon: History },
-  { id: "issues", label: "Issues & Feedback", icon: MessageSquareWarning },
-  { id: "notes", label: "Internal Notes", icon: StickyNote },
+  { id: "overview", en: "Overview", ru: "Обзор", icon: UserRound },
+  { id: "goals", en: "Goals & Plan", ru: "Цели и план", icon: Target },
+  { id: "assignments", en: "Assignments", ru: "Задания", icon: ClipboardList },
+  { id: "deadlines", en: "Deadlines", ru: "Дедлайны", icon: CalendarClock },
+  { id: "documents", en: "Documents & Essays", ru: "Документы и эссе", icon: FileText },
+  { id: "universities", en: "Universities", ru: "Университеты", icon: GraduationCap },
+  { id: "resources", en: "Resources", ru: "Материалы", icon: BookOpen },
+  { id: "activity", en: "Activity History", ru: "История активности", icon: History },
+  { id: "issues", en: "Issues & Feedback", ru: "Проблемы и замечания", icon: MessageSquareWarning },
+  { id: "notes", en: "Internal Notes", ru: "Внутренние заметки", icon: StickyNote },
 ];
 
 const GOAL_STAGES = [
@@ -104,6 +105,7 @@ export default function AdminStudentProfilePage() {
     toggleDeadlineComplete,
     addResource,
   } = useAdmin();
+  const { tr, translateStatus } = useLanguage();
 
   const student = students.find((s) => s.id === studentId);
   const [activeTab, setActiveTab] = useState("overview");
@@ -269,11 +271,11 @@ export default function AdminStudentProfilePage() {
       <div className={styles.panel}>
         <div className={styles.emptyState}>
           <UserRound size={32} />
-          <h3>Student not found</h3>
-          <p>The requested student profile does not exist.</p>
+          <h3>{tr("Student not found", "Студент не найден")}</h3>
+          <p>{tr("The requested student profile does not exist.", "Запрошенный профиль студента не существует.")}</p>
           <Link href="/admin/students" className={styles.primaryButton}>
             <ArrowLeft size={16} />
-            Back to students
+            {tr("Back to students", "Назад к студентам")}
           </Link>
         </div>
       </div>
@@ -409,7 +411,7 @@ export default function AdminStudentProfilePage() {
       <div style={{ marginBottom: 14 }}>
         <Link href="/admin/students" className={styles.viewAll}>
           <ArrowLeft size={15} />
-          Back to Students
+          {tr("Back to Students", "Назад к студентам")}
         </Link>
       </div>
 
@@ -456,7 +458,10 @@ export default function AdminStudentProfilePage() {
                 </span>
                 {activeIssues.length > 0 && (
                   <span className={`${styles.badge} ${styles.badgeDanger}`}>
-                    {activeIssues.length} active issue{activeIssues.length > 1 ? "s" : ""}
+                    {tr(
+                      `${activeIssues.length} active issue${activeIssues.length > 1 ? "s" : ""}`,
+                      `Активных проблем: ${activeIssues.length}`,
+                    )}
                   </span>
                 )}
               </div>
@@ -467,8 +472,8 @@ export default function AdminStudentProfilePage() {
                   fontSize: 13,
                 }}
               >
-                {student.major} · Target: {student.targetCountry} · Group:{" "}
-                {student.group || "General"}
+                {student.major} · {tr("Target", "Цель")}: {student.targetCountry} · {tr("Group", "Группа")}:{" "}
+                {student.group || tr("General", "Общая")}
               </p>
             </div>
           </div>
@@ -476,7 +481,7 @@ export default function AdminStudentProfilePage() {
           <div style={{ display: "flex", alignItems: "center", gap: 14, flexWrap: "wrap" }}>
             <div style={{ textAlign: "right" }}>
               <span style={{ fontSize: 11, color: "#7d8ba0" }}>
-                Weighted Progress ({confirmedGoalWeight}/{totalGoalWeight || 100}%)
+                {tr("Weighted Progress", "Взвешенный прогресс")} ({confirmedGoalWeight}/{totalGoalWeight || 100}%)
               </span>
               <div style={{ fontSize: 22, fontWeight: 750, color: "#1769ea" }}>
                 {student.progress}%
@@ -484,15 +489,15 @@ export default function AdminStudentProfilePage() {
             </div>
 
             <select
-              aria-label="Quick assign curator"
+              aria-label={tr("Quick assign curator", "Быстрое назначение куратора")}
               className={styles.selectInput}
               value={student.curatorId || ""}
               onChange={(e) => assignCuratorToStudent(student.id, e.target.value)}
             >
-              <option value="">Unassigned Curator</option>
+              <option value="">{tr("Unassigned Curator", "Без куратора")}</option>
               {curators.map((c) => (
                 <option key={c.id} value={c.id}>
-                  Curator: {c.name}
+                  {tr("Curator:", "Куратор:")} {c.name}
                 </option>
               ))}
             </select>
@@ -503,14 +508,14 @@ export default function AdminStudentProfilePage() {
               onClick={openEdit}
             >
               <Pencil size={15} />
-              Edit profile
+              {tr("Edit profile", "Редактировать профиль")}
             </button>
           </div>
         </div>
       </section>
 
       {/* 10 Tabs */}
-      <div className={styles.tabsBar} role="tablist" aria-label="Student sections">
+      <div className={styles.tabsBar} role="tablist" aria-label={tr("Student sections", "Разделы профиля студента")}>
         {profileTabs.map((tab) => {
           const Icon = tab.icon;
           const active = activeTab === tab.id;
@@ -524,7 +529,7 @@ export default function AdminStudentProfilePage() {
               onClick={() => setActiveTab(tab.id)}
             >
               <Icon size={15} />
-              {tab.label}
+              {tr(tab.en, tab.ru)}
               {tab.id === "issues" && activeIssues.length > 0 && (
                 <span className={styles.filterCount}>{activeIssues.length}</span>
               )}
@@ -539,29 +544,29 @@ export default function AdminStudentProfilePage() {
           <section className={styles.panel}>
             <div className={styles.panelHeader}>
               <div>
-                <h2>Personal &amp; Contact Information</h2>
-                <p>Student identity, curator assignment, and enrollment details</p>
+                <h2>{tr("Personal & Contact Information", "Личная и контактная информация")}</h2>
+                <p>{tr("Student identity, curator assignment, and enrollment details", "Данные студента, назначенный куратор и параметры программы")}</p>
               </div>
             </div>
             <div className={styles.listStack}>
               <div className={styles.listRow}>
                 <span style={{ color: "#7d8ba0", fontSize: 13 }}>
                   <Mail size={14} style={{ verticalAlign: "-2px", marginRight: 6 }} />
-                  Email
+                  {tr("Email", "Email")}
                 </span>
                 <strong style={{ fontSize: 13 }}>{student.email}</strong>
               </div>
               <div className={styles.listRow}>
                 <span style={{ color: "#7d8ba0", fontSize: 13 }}>
                   <Phone size={14} style={{ verticalAlign: "-2px", marginRight: 6 }} />
-                  Phone
+                  {tr("Phone", "Телефон")}
                 </span>
                 <strong style={{ fontSize: 13 }}>{student.phone || "—"}</strong>
               </div>
               <div className={styles.listRow}>
                 <span style={{ color: "#7d8ba0", fontSize: 13 }}>
                   <MapPin size={14} style={{ verticalAlign: "-2px", marginRight: 6 }} />
-                  Residence
+                  {tr("Residence", "Место проживания")}
                 </span>
                 <strong style={{ fontSize: 13 }}>
                   {student.city ? `${student.city}, ` : ""}
@@ -570,7 +575,7 @@ export default function AdminStudentProfilePage() {
               </div>
               <div className={styles.listRow}>
                 <span style={{ color: "#7d8ba0", fontSize: 13 }}>
-                  Target Countries
+                  {tr("Target Countries", "Целевые страны")}
                 </span>
                 <strong style={{ fontSize: 13 }}>
                   {(student.targetCountries || [student.targetCountry]).join(", ")}
@@ -579,7 +584,7 @@ export default function AdminStudentProfilePage() {
               <div className={styles.listRow}>
                 <span style={{ color: "#7d8ba0", fontSize: 13 }}>
                   <UserCheck size={14} style={{ verticalAlign: "-2px", marginRight: 6 }} />
-                  Assigned Curator
+                  {tr("Assigned Curator", "Назначенный куратор")}
                 </span>
                 {curator ? (
                   <Link href="/admin/curators" className={styles.viewAll}>
@@ -588,16 +593,16 @@ export default function AdminStudentProfilePage() {
                   </Link>
                 ) : (
                   <strong style={{ fontSize: 13, color: "#d94a4a" }}>
-                    Unassigned
+                    {tr("Unassigned", "Не назначен")}
                   </strong>
                 )}
               </div>
               <div className={styles.listRow}>
                 <span style={{ color: "#7d8ba0", fontSize: 13 }}>
-                  Program Start &amp; Grad Year
+                  {tr("Program Start & Grad Year", "Старт программы и год выпуска")}
                 </span>
                 <strong style={{ fontSize: 13 }}>
-                  {student.programStartDate || student.joinedDate} · Class of{" "}
+                  {student.programStartDate || student.joinedDate} · {tr("Class of", "Выпуск")}{" "}
                   {student.graduationYear || "2027"}
                 </strong>
               </div>
@@ -607,49 +612,49 @@ export default function AdminStudentProfilePage() {
           <section className={styles.panel}>
             <div className={styles.panelHeader}>
               <div>
-                <h2>Academic Profile &amp; Activities</h2>
-                <p>GPA, grading scale, standardized tests, and schools</p>
+                <h2>{tr("Academic Profile & Activities", "Академический профиль и достижения")}</h2>
+                <p>{tr("GPA, grading scale, standardized tests, and schools", "GPA, система оценивания, тесты и школы")}</p>
               </div>
             </div>
             <div className={styles.listStack}>
               <div className={styles.listRow}>
-                <span style={{ color: "#7d8ba0", fontSize: 13 }}>Current Grade</span>
+                <span style={{ color: "#7d8ba0", fontSize: 13 }}>{tr("Current Grade", "Текущий класс")}</span>
                 <strong style={{ fontSize: 13 }}>{student.grade || "—"}</strong>
               </div>
               <div className={styles.listRow}>
-                <span style={{ color: "#7d8ba0", fontSize: 13 }}>GPA &amp; Scale</span>
+                <span style={{ color: "#7d8ba0", fontSize: 13 }}>{tr("GPA & Scale", "GPA и шкала")}</span>
                 <strong style={{ fontSize: 13 }}>
                   {student.gpa || "—"} ({student.gradingScale || "4.0 Scale"})
                 </strong>
               </div>
               <div className={styles.listRow}>
-                <span style={{ color: "#7d8ba0", fontSize: 13 }}>SAT / IELTS / TOEFL</span>
+                <span style={{ color: "#7d8ba0", fontSize: 13 }}>{tr("SAT / IELTS / TOEFL", "SAT / IELTS / TOEFL")}</span>
                 <strong style={{ fontSize: 13 }}>
                   SAT {student.satScore || "—"} · IELTS {student.ieltsScore || "—"} · TOEFL{" "}
                   {student.toeflScore || "—"}
                 </strong>
               </div>
               <div className={styles.listRow}>
-                <span style={{ color: "#7d8ba0", fontSize: 13 }}>Schools</span>
+                <span style={{ color: "#7d8ba0", fontSize: 13 }}>{tr("Schools", "Учебные заведения")}</span>
                 <strong style={{ fontSize: 13 }}>
                   {(student.schools || []).map((s) => s.name).join(", ") || "—"}
                 </strong>
               </div>
               <div className={styles.listRow}>
                 <span style={{ color: "#7d8ba0", fontSize: 13 }}>
-                  Extracurriculars &amp; Awards
+                  {tr("Extracurriculars & Awards", "Активности и награды")}
                 </span>
                 <strong style={{ fontSize: 13 }}>
-                  {(student.activitiesList || []).length} recorded entries
+                  {(student.activitiesList || []).length} {tr("recorded entries", "записей")}
                 </strong>
               </div>
               <div className={styles.listRow}>
                 <span style={{ color: "#7d8ba0", fontSize: 13 }}>
-                  Active Assignments / Confirmed Goals
+                  {tr("Active Assignments / Confirmed Goals", "Активные задания / Подтверждённые цели")}
                 </span>
                 <strong style={{ fontSize: 13 }}>
-                  {studentAssignments.length} tasks · {student.completedGoalsCount || 0}/
-                  {student.goalsCount || 0} goals
+                  {studentAssignments.length} {tr("tasks", "заданий")} · {student.completedGoalsCount || 0}/
+                  {student.goalsCount || 0} {tr("goals", "целей")}
                 </strong>
               </div>
             </div>
@@ -662,10 +667,12 @@ export default function AdminStudentProfilePage() {
         <section className={styles.panelFlush}>
           <div className={styles.panelHeader} style={{ padding: "20px 22px 0" }}>
             <div>
-              <h2>Goals &amp; Individual Admission Plan</h2>
+              <h2>{tr("Goals & Individual Admission Plan", "Цели и индивидуальный план поступления")}</h2>
               <p>
-                Overall progress ({student.progress}%) is calculated from weights of
-                curator/admin-confirmed goals.
+                {tr(
+                  `Overall progress (${student.progress}%) is calculated from weights of curator/admin-confirmed goals.`,
+                  `Общий прогресс (${student.progress}%) рассчитывается по весам подтверждённых целей.`,
+                )}
               </p>
             </div>
             <button
@@ -674,15 +681,15 @@ export default function AdminStudentProfilePage() {
               onClick={openCreateGoal}
             >
               <Plus size={14} />
-              Add Goal
+              {tr("Add Goal", "Добавить цель")}
             </button>
           </div>
 
           {studentGoals.length === 0 ? (
             <div className={styles.emptyState}>
               <Target size={28} />
-              <h3>No goals defined</h3>
-              <p>Add weighted long-term goals to build the admission roadmap.</p>
+              <h3>{tr("No goals defined", "Цели пока не заданы")}</h3>
+              <p>{tr("Add weighted long-term goals to build the admission roadmap.", "Добавьте взвешенные цели для построения плана поступления.")}</p>
             </div>
           ) : (
             <div style={{ padding: 20, display: "flex", flexDirection: "column", gap: 12 }}>
@@ -716,10 +723,10 @@ export default function AdminStudentProfilePage() {
                             {g.title}
                           </strong>
                           <span className={`${styles.badge} ${styles.badgeBlue}`}>
-                            {g.stage}
+                            {translateStatus(g.stage)}
                           </span>
                           <span className={`${styles.badge} ${styles.badgePurple}`}>
-                            Weight: {g.weight || 0}%
+                            {tr("Weight", "Вес")}: {g.weight || 0}%
                           </span>
                           <StatusBadge value={g.priority} />
                           <StatusBadge value={g.status} />
@@ -730,19 +737,19 @@ export default function AdminStudentProfilePage() {
                           </p>
                         )}
                         <div style={{ marginTop: 6, fontSize: 12, color: "#64748b", display: "flex", gap: 14, flexWrap: "wrap" }}>
-                          <span>Target Date: {g.targetDate}</span>
+                          <span>{tr("Target Date", "Целевая дата")}: {g.targetDate}</span>
                           <span>
-                            Responsible Curator: {respCurator ? respCurator.name : "Unassigned"}
+                            {tr("Responsible Curator", "Ответственный куратор")}: {respCurator ? respCurator.name : tr("Unassigned", "Не назначен")}
                           </span>
                           {g.confirmedBy && (
                             <span style={{ color: "#199565", fontWeight: 600 }}>
-                              Confirmed by {g.confirmedBy} ({g.confirmedAt})
+                              {tr(`Confirmed by ${g.confirmedBy} (${g.confirmedAt})`, `Подтвердил: ${g.confirmedBy} (${g.confirmedAt})`)}
                             </span>
                           )}
                         </div>
                         {g.completionCriteria && (
                           <div style={{ marginTop: 6, fontSize: 12, color: "#334155" }}>
-                            <strong>Completion Criteria:</strong> {g.completionCriteria}
+                            <strong>{tr("Completion Criteria:", "Критерии выполнения:")}</strong> {g.completionCriteria}
                           </div>
                         )}
                       </div>
@@ -754,7 +761,7 @@ export default function AdminStudentProfilePage() {
                           onClick={() => openEditGoal(g)}
                         >
                           <Pencil size={12} />
-                          Edit
+                          {tr("Edit", "Изменить")}
                         </button>
                         {g.status !== "Completed" && (
                           <button
@@ -764,7 +771,7 @@ export default function AdminStudentProfilePage() {
                             onClick={() => confirmGoalCompletion(g.id)}
                           >
                             <CheckCircle2 size={13} />
-                            Confirm Goal Completion
+                            {tr("Confirm Goal Completion", "Подтвердить завершение")}
                           </button>
                         )}
                       </div>
@@ -774,7 +781,7 @@ export default function AdminStudentProfilePage() {
                     {(g.milestones || []).length > 0 && (
                       <div style={{ marginTop: 12, paddingTop: 10, borderTop: "1px solid #eef2f8" }}>
                         <strong style={{ fontSize: 11.5, color: "#64748b", display: "block", marginBottom: 6 }}>
-                          MILESTONES
+                          {tr("MILESTONES", "ЭТАПЫ")}
                         </strong>
                         <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
                           {g.milestones.map((m) => (
@@ -814,7 +821,7 @@ export default function AdminStudentProfilePage() {
                     {/* Linked Assignments */}
                     {linkedAsgs.length > 0 && (
                       <div style={{ marginTop: 10, display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", fontSize: 12 }}>
-                        <span style={{ color: "#64748b", fontWeight: 600 }}>Related Assignments:</span>
+                        <span style={{ color: "#64748b", fontWeight: 600 }}>{tr("Related Assignments:", "Связанные задания:")}</span>
                         {linkedAsgs.map((a) => (
                           <button
                             key={a.id}
@@ -825,7 +832,7 @@ export default function AdminStudentProfilePage() {
                               setReviewFeedback(a.feedback || "");
                             }}
                           >
-                            {a.title} ({a.status})
+                            {a.title} ({translateStatus(a.status)})
                           </button>
                         ))}
                       </div>
@@ -843,15 +850,17 @@ export default function AdminStudentProfilePage() {
         <section className={styles.panelFlush}>
           <div className={styles.panelHeader} style={{ padding: "20px 22px 0" }}>
             <div>
-              <h2>Student Assignments &amp; Submissions</h2>
+              <h2>{tr("Student Assignments & Submissions", "Задания и сданные работы студента")}</h2>
               <p>
-                Independent tasks for {student.name}. Editing a task here does not
-                affect other students.
+                {tr(
+                  `Independent tasks for ${student.name}. Editing a task here does not affect other students.`,
+                  `Персональные задания для ${student.name}. Изменения здесь не влияют на других студентов.`,
+                )}
               </p>
             </div>
-            <div style={{ display: "flex", gap: 8 }}>
+            <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
               <Link href="/admin/assignments" className={styles.secondaryButton}>
-                Assignments Library
+                {tr("Assignments Library", "Библиотека заданий")}
               </Link>
               <button
                 type="button"
@@ -870,7 +879,7 @@ export default function AdminStudentProfilePage() {
                 }}
               >
                 <Plus size={14} />
-                Assign Task
+                {tr("Assign Task", "Назначить задание")}
               </button>
             </div>
           </div>
@@ -878,21 +887,21 @@ export default function AdminStudentProfilePage() {
           {studentAssignments.length === 0 ? (
             <div className={styles.emptyState}>
               <ClipboardList size={28} />
-              <h3>No assignments yet</h3>
-              <p>Assign a personalized task to this student.</p>
+              <h3>{tr("No assignments yet", "Заданий пока нет")}</h3>
+              <p>{tr("Assign a personalized task to this student.", "Назначьте персональное задание этому студенту.")}</p>
             </div>
           ) : (
             <div className={styles.tableWrap}>
               <table className={styles.table}>
                 <thead>
                   <tr>
-                    <th>Title &amp; Instruction</th>
-                    <th>Category</th>
-                    <th>Attempts</th>
-                    <th>Revisions</th>
-                    <th>Deadline</th>
-                    <th>Status</th>
-                    <th style={{ textAlign: "right" }}>Review</th>
+                    <th>{tr("Title & Instruction", "Задание и инструкции")}</th>
+                    <th>{tr("Category", "Категория")}</th>
+                    <th>{tr("Attempts", "Попытки")}</th>
+                    <th>{tr("Revisions", "Доработки")}</th>
+                    <th>{tr("Deadline", "Дедлайн")}</th>
+                    <th>{tr("Status", "Статус")}</th>
+                    <th style={{ textAlign: "right" }}>{tr("Review", "Проверка")}</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -902,7 +911,7 @@ export default function AdminStudentProfilePage() {
                         <div className={styles.personMeta}>
                           <strong>{a.title}</strong>
                           <span>
-                            {a.personalInstruction || a.description || "Standard instructions"}
+                            {a.personalInstruction || a.description || tr("Standard instructions", "Стандартные инструкции")}
                           </span>
                         </div>
                       </td>
@@ -924,12 +933,12 @@ export default function AdminStudentProfilePage() {
                             }}
                           >
                             <Eye size={13} />
-                            Submissions ({(a.submissions || []).length})
+                            {tr("Submissions", "Попытки")} ({(a.submissions || []).length})
                           </button>
                           <button
                             type="button"
                             className={styles.iconActionBtn}
-                            title="Reschedule deadline"
+                            title={tr("Reschedule deadline", "Перенести дедлайн")}
                             onClick={() => {
                               setRescheduleTarget({ kind: "assignment", item: a });
                               setRescheduleDate(a.deadline);
@@ -958,7 +967,7 @@ export default function AdminStudentProfilePage() {
                 <ShieldAlert size={20} />
               </div>
               <div className={styles.statInfo}>
-                <span>Current Overdue</span>
+                <span>{tr("Current Overdue", "Текущие просрочки")}</span>
                 <strong>{currentOverdueDeadlines.length}</strong>
               </div>
             </div>
@@ -967,7 +976,7 @@ export default function AdminStudentProfilePage() {
                 <CalendarClock size={20} />
               </div>
               <div className={styles.statInfo}>
-                <span>Historical Overdue</span>
+                <span>{tr("Historical Overdue", "Просрочки в истории")}</span>
                 <strong>{historicalOverdueDeadlines.length}</strong>
               </div>
             </div>
@@ -976,7 +985,7 @@ export default function AdminStudentProfilePage() {
                 <History size={20} />
               </div>
               <div className={styles.statInfo}>
-                <span>Total Reschedules</span>
+                <span>{tr("Total Reschedules", "Всего переносов")}</span>
                 <strong>
                   {studentDeadlines.reduce(
                     (sum, d) => sum + (d.rescheduleCount || 0),
@@ -990,10 +999,12 @@ export default function AdminStudentProfilePage() {
           <section className={styles.panelFlush}>
             <div className={styles.panelHeader} style={{ padding: "20px 22px 0" }}>
               <div>
-                <h2>Deadline Compliance &amp; Reschedule History</h2>
+                <h2>{tr("Deadline Compliance & Reschedule History", "Соблюдение дедлайнов и история переносов")}</h2>
                 <p>
-                  Tracks initial deadline, current deadline, actual submission date,
-                  days late, reschedule count &amp; reasons
+                  {tr(
+                    "Tracks initial deadline, current deadline, actual submission date, days late, reschedule count & reasons",
+                    "Фиксирует исходный дедлайн, текущий срок, фактическую сдачу, просрочку в днях и причины переносов",
+                  )}
                 </p>
               </div>
             </div>
@@ -1001,21 +1012,21 @@ export default function AdminStudentProfilePage() {
             {studentDeadlines.length === 0 ? (
               <div className={styles.emptyState}>
                 <CalendarClock size={28} />
-                <h3>No deadlines scheduled</h3>
+                <h3>{tr("No deadlines scheduled", "Дедлайны не назначены")}</h3>
               </div>
             ) : (
               <div className={styles.tableWrap}>
                 <table className={styles.table}>
                   <thead>
                     <tr>
-                      <th>Milestone / Deadline</th>
-                      <th>Initial Deadline</th>
-                      <th>Current Deadline</th>
-                      <th>Actual Submitted</th>
-                      <th>Days Late</th>
-                      <th>Reschedules &amp; Reason</th>
-                      <th>Status</th>
-                      <th style={{ textAlign: "right" }}>Actions</th>
+                      <th>{tr("Milestone / Deadline", "Этап / Дедлайн")}</th>
+                      <th>{tr("Initial Deadline", "Исходный срок")}</th>
+                      <th>{tr("Current Deadline", "Текущий срок")}</th>
+                      <th>{tr("Actual Submitted", "Факт сдачи")}</th>
+                      <th>{tr("Days Late", "Опоздание")}</th>
+                      <th>{tr("Reschedules & Reason", "Переносы и причина")}</th>
+                      <th>{tr("Status", "Статус")}</th>
+                      <th style={{ textAlign: "right" }}>{tr("Actions", "Действия")}</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -1040,15 +1051,15 @@ export default function AdminStudentProfilePage() {
                           <td>
                             {daysLate > 0 ? (
                               <span className={`${styles.badge} ${styles.badgeDanger}`}>
-                                {daysLate}d late
+                                {daysLate} {tr("d late", "дн. опоздания")}
                               </span>
                             ) : (
-                              <span style={{ color: "#199565", fontSize: 12 }}>On time</span>
+                              <span style={{ color: "#199565", fontSize: 12 }}>{tr("On time", "В срок")}</span>
                             )}
                           </td>
                           <td>
                             <div className={styles.personMeta}>
-                              <strong>{d.rescheduleCount || 0}x rescheduled</strong>
+                              <strong>{d.rescheduleCount || 0} {tr("x rescheduled", "перенос(ов)")}</strong>
                               <span>{d.rescheduleReason || "—"}</span>
                             </div>
                           </td>
@@ -1076,14 +1087,14 @@ export default function AdminStudentProfilePage() {
                                   setRescheduleReason("");
                                 }}
                               >
-                                Reschedule
+                                {tr("Reschedule", "Перенести")}
                               </button>
                               <button
                                 type="button"
                                 className={styles.smallButton}
                                 onClick={() => toggleDeadlineComplete(d.id)}
                               >
-                                {d.completed ? "Reopen" : "Done"}
+                                {d.completed ? tr("Reopen", "Открыть") : tr("Done", "Готово")}
                               </button>
                             </div>
                           </td>
@@ -1103,8 +1114,8 @@ export default function AdminStudentProfilePage() {
         <section className={styles.panelFlush}>
           <div className={styles.panelHeader} style={{ padding: "20px 22px 0" }}>
             <div>
-              <h2>Documents &amp; Essays</h2>
-              <p>Transcripts, test certificates, and essay drafts</p>
+              <h2>{tr("Documents & Essays", "Документы и эссе")}</h2>
+              <p>{tr("Transcripts, test certificates, and essay drafts", "Транскрипты, сертификаты тестов и черновики эссе")}</p>
             </div>
             <button
               type="button"
@@ -1112,25 +1123,25 @@ export default function AdminStudentProfilePage() {
               onClick={() => setShowDocModal(true)}
             >
               <Plus size={14} />
-              Add document
+              {tr("Add document", "Добавить документ")}
             </button>
           </div>
           {(student.documents || []).length === 0 ? (
             <div className={styles.emptyState}>
               <FileText size={28} />
-              <h3>No documents uploaded</h3>
-              <p>Record student transcripts or test score certificates here.</p>
+              <h3>{tr("No documents uploaded", "Документы не загружены")}</h3>
+              <p>{tr("Record student transcripts or test score certificates here.", "Добавляйте транскрипты и сертификаты экзаменов сюда.")}</p>
             </div>
           ) : (
             <div className={styles.tableWrap}>
               <table className={styles.table}>
                 <thead>
                   <tr>
-                    <th>Document Name</th>
-                    <th>Type</th>
-                    <th>Uploaded</th>
-                    <th>Verification</th>
-                    <th style={{ textAlign: "right" }}>Action</th>
+                    <th>{tr("Document Name", "Название документа")}</th>
+                    <th>{tr("Type", "Тип")}</th>
+                    <th>{tr("Uploaded", "Загружен")}</th>
+                    <th>{tr("Verification", "Проверка")}</th>
+                    <th style={{ textAlign: "right" }}>{tr("Action", "Действие")}</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -1139,14 +1150,14 @@ export default function AdminStudentProfilePage() {
                       <td>
                         <strong>{doc.name}</strong>
                       </td>
-                      <td>{doc.type}</td>
+                      <td>{translateStatus(doc.type)}</td>
                       <td>{doc.uploadedAt}</td>
                       <td>
                         <StatusBadge value={doc.status} />
                       </td>
                       <td style={{ textAlign: "right" }}>
                         <select
-                          aria-label={`Verification status for ${doc.name}`}
+                          aria-label={tr(`Verification status for ${doc.name}`, `Статус проверки ${doc.name}`)}
                           className={styles.selectInput}
                           value={doc.status}
                           onChange={(e) =>
@@ -1155,9 +1166,9 @@ export default function AdminStudentProfilePage() {
                             })
                           }
                         >
-                          <option value="Verified">Verified</option>
-                          <option value="Under Review">Under Review</option>
-                          <option value="Pending">Pending</option>
+                          <option value="Verified">{translateStatus("Verified")}</option>
+                          <option value="Under Review">{translateStatus("Under Review")}</option>
+                          <option value="Pending">{translateStatus("Pending")}</option>
                         </select>
                       </td>
                     </tr>
@@ -1174,8 +1185,8 @@ export default function AdminStudentProfilePage() {
         <section className={styles.panelFlush}>
           <div className={styles.panelHeader} style={{ padding: "20px 22px 0" }}>
             <div>
-              <h2>Target Universities</h2>
-              <p>Shortlisted institutions, intended programs, and application rounds</p>
+              <h2>{tr("Target Universities", "Целевые университеты")}</h2>
+              <p>{tr("Shortlisted institutions, intended programs, and application rounds", "Выбранные вузы, программы и волны подачи")}</p>
             </div>
             <button
               type="button"
@@ -1183,26 +1194,26 @@ export default function AdminStudentProfilePage() {
               onClick={() => setShowUniModal(true)}
             >
               <Plus size={14} />
-              Add university
+              {tr("Add university", "Добавить вуз")}
             </button>
           </div>
           {(student.universities || []).length === 0 ? (
             <div className={styles.emptyState}>
               <GraduationCap size={28} />
-              <h3>No universities shortlisted</h3>
-              <p>Add target institutions to monitor application deadlines.</p>
+              <h3>{tr("No universities shortlisted", "Список вузов пуст")}</h3>
+              <p>{tr("Add target institutions to monitor application deadlines.", "Добавьте целевые университеты для контроля сроков.")}</p>
             </div>
           ) : (
             <div className={styles.tableWrap}>
               <table className={styles.table}>
                 <thead>
                   <tr>
-                    <th>University</th>
-                    <th>Country</th>
-                    <th>Intended Program</th>
-                    <th>App Type</th>
-                    <th>Deadline</th>
-                    <th>Status</th>
+                    <th>{tr("University", "Университет")}</th>
+                    <th>{tr("Country", "Страна")}</th>
+                    <th>{tr("Intended Program", "Программа")}</th>
+                    <th>{tr("App Type", "Тип подачи")}</th>
+                    <th>{tr("Deadline", "Дедлайн")}</th>
+                    <th>{tr("Status", "Статус")}</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -1213,11 +1224,11 @@ export default function AdminStudentProfilePage() {
                       </td>
                       <td>{u.country}</td>
                       <td>{u.intendedProgram || u.major}</td>
-                      <td>{u.applicationType || "Regular Decision"}</td>
+                      <td>{translateStatus(u.applicationType || "Regular Decision")}</td>
                       <td>{u.deadline}</td>
                       <td>
                         <select
-                          aria-label={`Status for ${u.name}`}
+                          aria-label={tr(`Status for ${u.name}`, `Статус для ${u.name}`)}
                           className={styles.selectInput}
                           value={u.status}
                           onChange={(e) =>
@@ -1226,13 +1237,13 @@ export default function AdminStudentProfilePage() {
                             })
                           }
                         >
-                          <option value="Researching">Researching</option>
-                          <option value="Shortlisted">Shortlisted</option>
-                          <option value="Applying">Applying</option>
-                          <option value="Submitted">Submitted</option>
-                          <option value="Accepted">Accepted</option>
-                          <option value="Waitlisted">Waitlisted</option>
-                          <option value="Rejected">Rejected</option>
+                          <option value="Researching">{translateStatus("Researching")}</option>
+                          <option value="Shortlisted">{translateStatus("Shortlisted")}</option>
+                          <option value="Applying">{translateStatus("Applying")}</option>
+                          <option value="Submitted">{translateStatus("Submitted")}</option>
+                          <option value="Accepted">{translateStatus("Accepted")}</option>
+                          <option value="Waitlisted">{translateStatus("Waitlisted")}</option>
+                          <option value="Rejected">{translateStatus("Rejected")}</option>
                         </select>
                       </td>
                     </tr>
@@ -1249,10 +1260,12 @@ export default function AdminStudentProfilePage() {
         <section className={styles.panelFlush}>
           <div className={styles.panelHeader} style={{ padding: "20px 22px 0" }}>
             <div>
-              <h2>Assigned Resources</h2>
+              <h2>{tr("Assigned Resources", "Назначенные материалы")}</h2>
               <p>
-                Materials visible to {student.name} (All Students, {student.group},
-                or Individual)
+                {tr(
+                  `Materials visible to ${student.name} (All Students, ${student.group}, or Individual)`,
+                  `Материалы, доступные ${student.name} (Все студенты, ${student.group} или лично)`,
+                )}
               </p>
             </div>
             <button
@@ -1261,18 +1274,18 @@ export default function AdminStudentProfilePage() {
               onClick={() => setShowResourceModal(true)}
             >
               <Plus size={14} />
-              Assign Personal Resource
+              {tr("Assign Personal Resource", "Назначить материал лично")}
             </button>
           </div>
           <div className={styles.tableWrap}>
             <table className={styles.table}>
               <thead>
                 <tr>
-                  <th>Title</th>
-                  <th>Category</th>
-                  <th>Type</th>
-                  <th>Audience</th>
-                  <th style={{ textAlign: "right" }}>Link</th>
+                  <th>{tr("Title", "Название")}</th>
+                  <th>{tr("Category", "Категория")}</th>
+                  <th>{tr("Type", "Тип")}</th>
+                  <th>{tr("Audience", "Аудитория")}</th>
+                  <th style={{ textAlign: "right" }}>{tr("Link", "Ссылка")}</th>
                 </tr>
               </thead>
               <tbody>
@@ -1282,7 +1295,7 @@ export default function AdminStudentProfilePage() {
                       <strong>{r.title}</strong>
                     </td>
                     <td>{r.category}</td>
-                    <td>{r.type}</td>
+                    <td>{translateStatus(r.type)}</td>
                     <td>
                       <span className={`${styles.badge} ${styles.badgeBlue}`}>
                         {r.audienceTarget}
@@ -1295,7 +1308,7 @@ export default function AdminStudentProfilePage() {
                         rel="noreferrer"
                         className={styles.smallButton}
                       >
-                        Open <ExternalLink size={12} />
+                        {tr("Open", "Открыть")} <ExternalLink size={12} />
                       </a>
                     </td>
                   </tr>
@@ -1311,13 +1324,13 @@ export default function AdminStudentProfilePage() {
         <section className={styles.panel}>
           <div className={styles.panelHeader}>
             <div>
-              <h2>Activity History</h2>
-              <p>Complete chronological log for {student.name}</p>
+              <h2>{tr("Activity History", "История активности")}</h2>
+              <p>{tr(`Complete chronological log for ${student.name}`, `Полная хронология событий для ${student.name}`)}</p>
             </div>
           </div>
           {studentActivities.length === 0 ? (
             <p style={{ fontSize: 13, color: "#7d8ba0" }}>
-              No recent activity recorded for this student.
+              {tr("No recent activity recorded for this student.", "Недавняя активность по студенту не зафиксирована.")}
             </p>
           ) : (
             <div className={styles.listStack}>
@@ -1348,11 +1361,12 @@ export default function AdminStudentProfilePage() {
           <section className={styles.panel}>
             <div className={styles.panelHeader}>
               <div>
-                <h2>Active Issues &amp; Escalations ({activeIssues.length})</h2>
+                <h2>{tr(`Active Issues & Escalations (${activeIssues.length})`, `Активные проблемы и эскалации (${activeIssues.length})`)}</h2>
                 <p>
-                  Log missed meetings, broken agreements, repeated resubmissions, and
-                  internal curator comments. Resolved issues move to closed history
-                  and are never deleted.
+                  {tr(
+                    "Log missed meetings, broken agreements, repeated resubmissions, and internal curator comments. Resolved issues move to closed history and are never deleted.",
+                    "Фиксируйте пропущенные встречи, нарушения договорённостей и внутренние комментарии. Закрытые инциденты сохраняются в архиве навсегда.",
+                  )}
                 </p>
               </div>
               <button
@@ -1361,13 +1375,13 @@ export default function AdminStudentProfilePage() {
                 onClick={() => setShowIssueModal(true)}
               >
                 <Plus size={14} />
-                Log Student Issue
+                {tr("Log Student Issue", "Зафиксировать проблему")}
               </button>
             </div>
 
             {activeIssues.length === 0 ? (
               <p style={{ margin: 0, fontSize: 13, color: "#7d8ba0" }}>
-                No active issues for {student.name}.
+                {tr(`No active issues for ${student.name}.`, `У ${student.name} нет активных проблем.`)}
               </p>
             ) : (
               <div className={styles.listStack}>
@@ -1396,7 +1410,7 @@ export default function AdminStudentProfilePage() {
                             {iss.title}
                           </strong>
                           <span className={`${styles.badge} ${styles.badgeDanger}`}>
-                            {iss.category}
+                            {translateStatus(iss.category)}
                           </span>
                           <StatusBadge value={iss.severity} />
                           <StatusBadge value={iss.status} />
@@ -1406,15 +1420,15 @@ export default function AdminStudentProfilePage() {
                         </p>
                         {iss.curatorComment && (
                           <div style={{ fontSize: 12.5, color: "#475569" }}>
-                            <strong>Internal Curator Comment:</strong> {iss.curatorComment}
+                            <strong>{tr("Internal Curator Comment:", "Комментарий куратора:")}</strong> {iss.curatorComment}
                           </div>
                         )}
                         <span style={{ display: "block", marginTop: 4, fontSize: 11.5, color: "#94a3b8" }}>
-                          Reported by {iss.reportedBy} on {iss.createdAt}
+                          {tr(`Reported by ${iss.reportedBy} on ${iss.createdAt}`, `Автор: ${iss.reportedBy} · ${iss.createdAt}`)}
                         </span>
                       </div>
 
-                      <div style={{ display: "flex", gap: 8 }}>
+                      <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
                         <button
                           type="button"
                           className={styles.smallButton}
@@ -1424,7 +1438,7 @@ export default function AdminStudentProfilePage() {
                             })
                           }
                         >
-                          In Progress
+                          {translateStatus("In Progress")}
                         </button>
                         <button
                           type="button"
@@ -1436,7 +1450,7 @@ export default function AdminStudentProfilePage() {
                             })
                           }
                         >
-                          Resolve &amp; Close
+                          {tr("Resolve & Close", "Решить и закрыть")}
                         </button>
                       </div>
                     </div>
@@ -1449,14 +1463,14 @@ export default function AdminStudentProfilePage() {
           <section className={styles.panel}>
             <div className={styles.panelHeader}>
               <div>
-                <h2>Closed &amp; Resolved Issues History ({closedIssues.length})</h2>
-                <p>Permanent record retained for audit and mentorship continuity</p>
+                <h2>{tr(`Closed & Resolved Issues History (${closedIssues.length})`, `История закрытых инцидентов (${closedIssues.length})`)}</h2>
+                <p>{tr("Permanent record retained for audit and mentorship continuity", "Постоянный журнал для аудита и преемственности менторства")}</p>
               </div>
             </div>
 
             {closedIssues.length === 0 ? (
               <p style={{ margin: 0, fontSize: 13, color: "#7d8ba0" }}>
-                No closed issues recorded yet.
+                {tr("No closed issues recorded yet.", "Закрытых проблем пока не зафиксировано.")}
               </p>
             ) : (
               <div className={styles.listStack}>
@@ -1468,7 +1482,7 @@ export default function AdminStudentProfilePage() {
                           {iss.title}
                         </strong>
                         <span className={`${styles.badge} ${styles.badgeMuted}`}>
-                          {iss.category}
+                          {translateStatus(iss.category)}
                         </span>
                         <StatusBadge value={iss.status} />
                       </div>
@@ -1477,12 +1491,12 @@ export default function AdminStudentProfilePage() {
                       </p>
                       {iss.curatorComment && (
                         <small style={{ color: "#334155" }}>
-                          Resolution note: {iss.curatorComment}
+                          {tr("Resolution note:", "Комментарий решения:")} {iss.curatorComment}
                         </small>
                       )}
                     </div>
                     <span style={{ fontSize: 11.5, color: "#94a3b8", whiteSpace: "nowrap" }}>
-                      Closed {iss.resolvedAt || iss.createdAt}
+                      {tr("Closed", "Закрыто")} {iss.resolvedAt || iss.createdAt}
                     </span>
                   </div>
                 ))}
@@ -1497,10 +1511,13 @@ export default function AdminStudentProfilePage() {
         <section className={styles.panel}>
           <div className={styles.panelHeader}>
             <div>
-              <h2>Internal Admin &amp; Curator Notes</h2>
+              <h2>{tr("Internal Admin & Curator Notes", "Внутренние заметки Администратора и Куратора")}</h2>
               <p>
                 <Lock size={12} style={{ verticalAlign: "-1px", marginRight: 4 }} />
-                Strictly confidential staff notes — never visible to the student.
+                {tr(
+                  "Strictly confidential staff notes — never visible to the student.",
+                  "Конфиденциальные заметки персонала — никогда не отображаются студенту.",
+                )}
               </p>
             </div>
           </div>
@@ -1509,22 +1526,23 @@ export default function AdminStudentProfilePage() {
             onSubmit={handleNoteSubmit}
             style={{ display: "flex", flexDirection: "column", gap: 10, marginBottom: 18 }}
           >
-            <div style={{ display: "flex", gap: 10 }}>
+            <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
               <input
                 style={{
                   flex: 1,
+                  minWidth: 200,
                   height: 40,
                   padding: "0 12px",
                   border: "1px solid #e8edf5",
                   borderRadius: 9,
                   fontSize: 13,
                 }}
-                placeholder="Write an internal note about this student..."
+                placeholder={tr("Write an internal note about this student...", "Напишите внутреннюю заметку о студенте...")}
                 value={noteInput}
                 onChange={(e) => setNoteInput(e.target.value)}
               />
               <button type="submit" className={styles.primaryButton}>
-                Add note
+                {tr("Add note", "Добавить заметку")}
               </button>
             </div>
             <label style={{ display: "inline-flex", alignItems: "center", gap: 8, fontSize: 12.5, color: "#475569", cursor: "pointer" }}>
@@ -1533,13 +1551,13 @@ export default function AdminStudentProfilePage() {
                 checked={noteAdminOnly}
                 onChange={(e) => setNoteAdminOnly(e.target.checked)}
               />
-              Admin-only note (hidden from curators)
+              {tr("Admin-only note (hidden from curators)", "Только для администратора (скрыто от кураторов)")}
             </label>
           </form>
 
           {(student.internalNotes || []).length === 0 ? (
             <p style={{ color: "#7d8ba0", fontSize: 13 }}>
-              No internal notes recorded yet.
+              {tr("No internal notes recorded yet.", "Внутренних заметок пока нет.")}
             </p>
           ) : (
             <div className={styles.listStack}>
@@ -1552,17 +1570,18 @@ export default function AdminStudentProfilePage() {
                         alignItems: "center",
                         gap: 8,
                         marginBottom: 4,
+                        flexWrap: "wrap",
                       }}
                     >
                       <strong style={{ fontSize: 13, color: "#172b4d" }}>
                         {note.author}
                       </strong>
                       <span className={`${styles.badge} ${styles.badgeMuted}`}>
-                        {note.role}
+                        {translateStatus(note.role)}
                       </span>
                       {note.adminOnly && (
                         <span className={`${styles.badge} ${styles.badgeDanger}`}>
-                          Admin Only
+                          {tr("Admin Only", "Только Admin")}
                         </span>
                       )}
                       <span style={{ fontSize: 11.5, color: "#94a3b8" }}>
@@ -1590,15 +1609,18 @@ export default function AdminStudentProfilePage() {
       {/* MODAL: Edit Profile */}
       {showEditModal && (
         <Modal
-          title={`Edit Profile — ${student.name}`}
-          subtitle="Update personal, academic, and curator assignment details."
+          title={tr(`Edit Profile — ${student.name}`, `Редактировать профиль — ${student.name}`)}
+          subtitle={tr(
+            "Update personal, academic, and curator assignment details.",
+            "Обновите личные, академические данные и назначение куратора.",
+          )}
           onClose={() => setShowEditModal(false)}
           maxWidth={600}
         >
           <form onSubmit={handleEditSubmit}>
             <div className={styles.formGrid}>
               <div className={styles.formField}>
-                <label>Full Name</label>
+                <label>{tr("Full Name", "Полное имя")}</label>
                 <input
                   required
                   value={editForm.name}
@@ -1608,7 +1630,7 @@ export default function AdminStudentProfilePage() {
                 />
               </div>
               <div className={styles.formField}>
-                <label>Email</label>
+                <label>{tr("Email", "Email")}</label>
                 <input
                   type="email"
                   required
@@ -1622,7 +1644,7 @@ export default function AdminStudentProfilePage() {
 
             <div className={styles.formGrid}>
               <div className={styles.formField}>
-                <label>Phone</label>
+                <label>{tr("Phone", "Телефон")}</label>
                 <input
                   value={editForm.phone}
                   onChange={(e) =>
@@ -1631,7 +1653,7 @@ export default function AdminStudentProfilePage() {
                 />
               </div>
               <div className={styles.formField}>
-                <label>Intended Major</label>
+                <label>{tr("Intended Major", "Целевая специальность")}</label>
                 <input
                   value={editForm.major}
                   onChange={(e) =>
@@ -1681,14 +1703,14 @@ export default function AdminStudentProfilePage() {
 
             <div className={styles.formGrid}>
               <div className={styles.formField}>
-                <label>Assigned Curator</label>
+                <label>{tr("Assigned Curator", "Назначенный куратор")}</label>
                 <select
                   value={editForm.curatorId}
                   onChange={(e) =>
                     setEditForm((p) => ({ ...p, curatorId: e.target.value }))
                   }
                 >
-                  <option value="">Unassigned</option>
+                  <option value="">{tr("Unassigned", "Без куратора")}</option>
                   {curators.map((c) => (
                     <option key={c.id} value={c.id}>
                       {c.name}
@@ -1697,7 +1719,7 @@ export default function AdminStudentProfilePage() {
                 </select>
               </div>
               <div className={styles.formField}>
-                <label>Group</label>
+                <label>{tr("Group", "Группа")}</label>
                 <select
                   value={editForm.group}
                   onChange={(e) =>
@@ -1719,10 +1741,10 @@ export default function AdminStudentProfilePage() {
                 className={styles.secondaryButton}
                 onClick={() => setShowEditModal(false)}
               >
-                Cancel
+                {tr("Cancel", "Отмена")}
               </button>
               <button type="submit" className={styles.primaryButton}>
-                Save profile
+                {tr("Save profile", "Сохранить профиль")}
               </button>
             </div>
           </form>
@@ -1732,26 +1754,29 @@ export default function AdminStudentProfilePage() {
       {/* MODAL: Add / Edit Goal */}
       {showGoalModal && (
         <Modal
-          title={editingGoal ? "Edit Goal" : "Add Long-Term Goal"}
-          subtitle="Goals contribute to overall student progress via their weight when confirmed."
+          title={editingGoal ? tr("Edit Goal", "Редактировать цель") : tr("Add Long-Term Goal", "Добавить долгосрочную цель")}
+          subtitle={tr(
+            "Goals contribute to overall student progress via their weight when confirmed.",
+            "Цели формируют общий прогресс студента по своему весу после подтверждения.",
+          )}
           onClose={() => setShowGoalModal(false)}
           maxWidth={560}
         >
           <form onSubmit={handleGoalSubmit}>
             <div className={styles.formField}>
-              <label>Goal Title *</label>
+              <label>{tr("Goal Title *", "Название цели *")}</label>
               <input
                 required
                 value={goalForm.title}
                 onChange={(e) =>
                   setGoalForm((p) => ({ ...p, title: e.target.value }))
                 }
-                placeholder="e.g. Finalize Personal Statement & Supplementals"
+                placeholder={tr("e.g. Finalize Personal Statement & Supplementals", "напр. Завершить Personal Statement и эссе")}
               />
             </div>
 
             <div className={styles.formField}>
-              <label>Description</label>
+              <label>{tr("Description", "Описание")}</label>
               <textarea
                 value={goalForm.description}
                 onChange={(e) =>
@@ -1762,7 +1787,7 @@ export default function AdminStudentProfilePage() {
 
             <div className={styles.formGrid}>
               <div className={styles.formField}>
-                <label>Stage</label>
+                <label>{tr("Stage", "Этап")}</label>
                 <select
                   value={goalForm.stage}
                   onChange={(e) =>
@@ -1771,13 +1796,13 @@ export default function AdminStudentProfilePage() {
                 >
                   {GOAL_STAGES.map((st) => (
                     <option key={st} value={st}>
-                      {st}
+                      {translateStatus(st)}
                     </option>
                   ))}
                 </select>
               </div>
               <div className={styles.formField}>
-                <label>Status</label>
+                <label>{tr("Status", "Статус")}</label>
                 <select
                   value={goalForm.status}
                   onChange={(e) =>
@@ -1786,7 +1811,7 @@ export default function AdminStudentProfilePage() {
                 >
                   {GOAL_STATUSES.map((st) => (
                     <option key={st} value={st}>
-                      {st}
+                      {translateStatus(st)}
                     </option>
                   ))}
                 </select>
@@ -1795,20 +1820,20 @@ export default function AdminStudentProfilePage() {
 
             <div className={styles.formGrid}>
               <div className={styles.formField}>
-                <label>Priority</label>
+                <label>{tr("Priority", "Приоритет")}</label>
                 <select
                   value={goalForm.priority}
                   onChange={(e) =>
                     setGoalForm((p) => ({ ...p, priority: e.target.value }))
                   }
                 >
-                  <option value="High">High</option>
-                  <option value="Medium">Medium</option>
-                  <option value="Low">Low</option>
+                  <option value="High">{translateStatus("High")}</option>
+                  <option value="Medium">{translateStatus("Medium")}</option>
+                  <option value="Low">{translateStatus("Low")}</option>
                 </select>
               </div>
               <div className={styles.formField}>
-                <label>Weight (%)</label>
+                <label>{tr("Weight (%)", "Вес (%)")}</label>
                 <input
                   type="number"
                   min="5"
@@ -1823,7 +1848,7 @@ export default function AdminStudentProfilePage() {
 
             <div className={styles.formGrid}>
               <div className={styles.formField}>
-                <label>Target Date</label>
+                <label>{tr("Target Date", "Целевая дата")}</label>
                 <input
                   type="date"
                   value={goalForm.targetDate}
@@ -1833,14 +1858,14 @@ export default function AdminStudentProfilePage() {
                 />
               </div>
               <div className={styles.formField}>
-                <label>Responsible Curator</label>
+                <label>{tr("Responsible Curator", "Ответственный куратор")}</label>
                 <select
                   value={goalForm.curatorId}
                   onChange={(e) =>
                     setGoalForm((p) => ({ ...p, curatorId: e.target.value }))
                   }
                 >
-                  <option value="">Unassigned</option>
+                  <option value="">{tr("Unassigned", "Без куратора")}</option>
                   {curators.map((c) => (
                     <option key={c.id} value={c.id}>
                       {c.name}
@@ -1851,7 +1876,7 @@ export default function AdminStudentProfilePage() {
             </div>
 
             <div className={styles.formField}>
-              <label>Completion Criteria</label>
+              <label>{tr("Completion Criteria", "Критерии выполнения")}</label>
               <input
                 value={goalForm.completionCriteria}
                 onChange={(e) =>
@@ -1860,18 +1885,18 @@ export default function AdminStudentProfilePage() {
                     completionCriteria: e.target.value,
                   }))
                 }
-                placeholder="What must be verified before confirming completion?"
+                placeholder={tr("What must be verified before confirming completion?", "Что нужно проверить перед подтверждением?")}
               />
             </div>
 
             <div className={styles.formField}>
-              <label>Milestones (one per line)</label>
+              <label>{tr("Milestones (one per line)", "Этапы (по одному в строке)")}</label>
               <textarea
                 value={goalForm.milestonesText}
                 onChange={(e) =>
                   setGoalForm((p) => ({ ...p, milestonesText: e.target.value }))
                 }
-                placeholder="Outline approved&#10;First draft submitted&#10;Final polish verified"
+                placeholder={tr("Outline approved\nFirst draft submitted\nFinal polish verified", "План согласован\nПервый черновик сдан\nФинал проверен")}
               />
             </div>
 
@@ -1881,10 +1906,10 @@ export default function AdminStudentProfilePage() {
                 className={styles.secondaryButton}
                 onClick={() => setShowGoalModal(false)}
               >
-                Cancel
+                {tr("Cancel", "Отмена")}
               </button>
               <button type="submit" className={styles.primaryButton}>
-                {editingGoal ? "Save Goal" : "Create Goal"}
+                {editingGoal ? tr("Save Goal", "Сохранить цель") : tr("Create Goal", "Создать цель")}
               </button>
             </div>
           </form>
@@ -1894,8 +1919,8 @@ export default function AdminStudentProfilePage() {
       {/* MODAL: Assign Task Directly to Student */}
       {showAssignModal && (
         <Modal
-          title={`Assign Task to ${student.name}`}
-          subtitle="Creates an individual assignment instance linked to this student."
+          title={tr(`Assign Task to ${student.name}`, `Назначить задание — ${student.name}`)}
+          subtitle={tr("Creates an individual assignment instance linked to this student.", "Создаёт индивидуальное задание только для этого студента.")}
           onClose={() => setShowAssignModal(false)}
           maxWidth={540}
         >
@@ -1923,7 +1948,7 @@ export default function AdminStudentProfilePage() {
             }}
           >
             <div className={styles.formField}>
-              <label>Assignment Title *</label>
+              <label>{tr("Assignment Title *", "Название задания *")}</label>
               <input
                 required
                 value={assignForm.title}
@@ -1934,7 +1959,7 @@ export default function AdminStudentProfilePage() {
             </div>
             <div className={styles.formGrid}>
               <div className={styles.formField}>
-                <label>Category</label>
+                <label>{tr("Category", "Категория")}</label>
                 <select
                   value={assignForm.category}
                   onChange={(e) =>
@@ -1949,23 +1974,23 @@ export default function AdminStudentProfilePage() {
                 </select>
               </div>
               <div className={styles.formField}>
-                <label>Priority</label>
+                <label>{tr("Priority", "Приоритет")}</label>
                 <select
                   value={assignForm.priority}
                   onChange={(e) =>
                     setAssignForm((p) => ({ ...p, priority: e.target.value }))
                   }
                 >
-                  <option value="High">High</option>
-                  <option value="Medium">Medium</option>
-                  <option value="Low">Low</option>
+                  <option value="High">{translateStatus("High")}</option>
+                  <option value="Medium">{translateStatus("Medium")}</option>
+                  <option value="Low">{translateStatus("Low")}</option>
                 </select>
               </div>
             </div>
 
             <div className={styles.formGrid}>
               <div className={styles.formField}>
-                <label>Individual Deadline</label>
+                <label>{tr("Individual Deadline", "Индивидуальный дедлайн")}</label>
                 <input
                   type="date"
                   value={assignForm.deadline}
@@ -1975,14 +2000,14 @@ export default function AdminStudentProfilePage() {
                 />
               </div>
               <div className={styles.formField}>
-                <label>Link to Long-Term Goal</label>
+                <label>{tr("Link to Long-Term Goal", "Привязать к цели")}</label>
                 <select
                   value={assignForm.goalId}
                   onChange={(e) =>
                     setAssignForm((p) => ({ ...p, goalId: e.target.value }))
                   }
                 >
-                  <option value="">None</option>
+                  <option value="">{tr("None", "Без цели")}</option>
                   {studentGoals.map((g) => (
                     <option key={g.id} value={g.id}>
                       {g.title}
@@ -1993,7 +2018,7 @@ export default function AdminStudentProfilePage() {
             </div>
 
             <div className={styles.formField}>
-              <label>General Description</label>
+              <label>{tr("General Description", "Общее описание")}</label>
               <textarea
                 value={assignForm.description}
                 onChange={(e) =>
@@ -2003,7 +2028,7 @@ export default function AdminStudentProfilePage() {
             </div>
 
             <div className={styles.formField}>
-              <label>Personal Instruction for {student.name}</label>
+              <label>{tr(`Personal Instruction for ${student.name}`, `Личная инструкция для ${student.name}`)}</label>
               <textarea
                 value={assignForm.personalInstruction}
                 onChange={(e) =>
@@ -2012,7 +2037,7 @@ export default function AdminStudentProfilePage() {
                     personalInstruction: e.target.value,
                   }))
                 }
-                placeholder="Specific guidance only for this student..."
+                placeholder={tr("Specific guidance only for this student...", "Персональные рекомендации только для этого студента...")}
               />
             </div>
 
@@ -2022,10 +2047,10 @@ export default function AdminStudentProfilePage() {
                 className={styles.secondaryButton}
                 onClick={() => setShowAssignModal(false)}
               >
-                Cancel
+                {tr("Cancel", "Отмена")}
               </button>
               <button type="submit" className={styles.primaryButton}>
-                Assign Task
+                {tr("Assign Task", "Назначить")}
               </button>
             </div>
           </form>
@@ -2035,15 +2060,15 @@ export default function AdminStudentProfilePage() {
       {/* MODAL: View Submission Attempts & Review */}
       {reviewTarget && (
         <Modal
-          title={`Submissions & Review — ${reviewTarget.title}`}
-          subtitle={`${student.name} · Deadline: ${reviewTarget.deadline}`}
+          title={tr(`Submissions & Review — ${reviewTarget.title}`, `Попытки и проверка — ${reviewTarget.title}`)}
+          subtitle={`${student.name} · ${tr("Deadline:", "Дедлайн:")} ${reviewTarget.deadline}`}
           onClose={() => setReviewTarget(null)}
           maxWidth={640}
         >
           <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
             {(reviewTarget.submissions || []).length === 0 ? (
               <p style={{ margin: 0, fontSize: 13, color: "#64748b" }}>
-                No submission attempts uploaded yet.
+                {tr("No submission attempts uploaded yet.", "Попытки сдачи пока не загружены.")}
               </p>
             ) : (
               <div style={{ display: "flex", flexDirection: "column", gap: 10, maxHeight: 240, overflowY: "auto" }}>
@@ -2066,11 +2091,11 @@ export default function AdminStudentProfilePage() {
                         marginBottom: 6,
                       }}
                     >
-                      <strong>Attempt #{sub.attemptNumber}</strong>
+                      <strong>{tr("Attempt", "Попытка")} #{sub.attemptNumber}</strong>
                       <span>{sub.submittedAt}</span>
                     </div>
                     <p style={{ margin: "0 0 6px", fontSize: 13, color: "#1e293b" }}>
-                      {sub.text || "No text response."}
+                      {sub.text || tr("No text response.", "Без текстового ответа.")}
                     </p>
                     {sub.externalLink && (
                       <a
@@ -2099,7 +2124,7 @@ export default function AdminStudentProfilePage() {
             {(reviewTarget.reviews || []).length > 0 && (
               <div>
                 <strong style={{ display: "block", fontSize: 12.5, marginBottom: 6 }}>
-                  Review History
+                  {tr("Review History", "История проверок")}
                 </strong>
                 <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
                   {reviewTarget.reviews.map((rev) => (
@@ -2113,7 +2138,7 @@ export default function AdminStudentProfilePage() {
                       }}
                     >
                       <strong>
-                        {rev.reviewerName} · {rev.decision}
+                        {rev.reviewerName} · {translateStatus(rev.decision)}
                       </strong>{" "}
                       <span style={{ color: "#94a3b8" }}>({rev.reviewedAt})</span>
                       <div style={{ color: "#475569", marginTop: 2 }}>{rev.feedback}</div>
@@ -2124,11 +2149,11 @@ export default function AdminStudentProfilePage() {
             )}
 
             <div className={styles.formField} style={{ marginBottom: 0 }}>
-              <label>Feedback</label>
+              <label>{tr("Feedback", "Обратная связь")}</label>
               <textarea
                 value={reviewFeedback}
                 onChange={(e) => setReviewFeedback(e.target.value)}
-                placeholder="Write review feedback..."
+                placeholder={tr("Write review feedback...", "Напишите комментарий к работе...")}
               />
             </div>
 
@@ -2138,7 +2163,7 @@ export default function AdminStudentProfilePage() {
                 className={styles.secondaryButton}
                 onClick={() => setReviewTarget(null)}
               >
-                Close
+                {tr("Close", "Закрыть")}
               </button>
               <button
                 type="button"
@@ -2152,7 +2177,7 @@ export default function AdminStudentProfilePage() {
                   setReviewTarget(null);
                 }}
               >
-                Request Revision
+                {tr("Request Revision", "На доработку")}
               </button>
               <button
                 type="button"
@@ -2166,7 +2191,7 @@ export default function AdminStudentProfilePage() {
                   setReviewTarget(null);
                 }}
               >
-                Approve
+                {tr("Approve", "Одобрить")}
               </button>
             </div>
           </div>
@@ -2176,7 +2201,7 @@ export default function AdminStudentProfilePage() {
       {/* MODAL: Reschedule Deadline */}
       {rescheduleTarget && (
         <Modal
-          title="Reschedule Deadline"
+          title={tr("Reschedule Deadline", "Перенести дедлайн")}
           subtitle={rescheduleTarget.item.title}
           onClose={() => setRescheduleTarget(null)}
           maxWidth={440}
@@ -2202,7 +2227,7 @@ export default function AdminStudentProfilePage() {
             }}
           >
             <div className={styles.formField}>
-              <label>New Deadline Date *</label>
+              <label>{tr("New Deadline Date *", "Новая дата дедлайна *")}</label>
               <input
                 type="date"
                 required
@@ -2211,12 +2236,12 @@ export default function AdminStudentProfilePage() {
               />
             </div>
             <div className={styles.formField}>
-              <label>Reason for Reschedule *</label>
+              <label>{tr("Reason for Reschedule *", "Причина переноса *")}</label>
               <textarea
                 required
                 value={rescheduleReason}
                 onChange={(e) => setRescheduleReason(e.target.value)}
-                placeholder="Document why the deadline is being extended..."
+                placeholder={tr("Document why the deadline is being extended...", "Опишите причину переноса срока...")}
               />
             </div>
             <div className={styles.modalActions}>
@@ -2225,10 +2250,10 @@ export default function AdminStudentProfilePage() {
                 className={styles.secondaryButton}
                 onClick={() => setRescheduleTarget(null)}
               >
-                Cancel
+                {tr("Cancel", "Отмена")}
               </button>
               <button type="submit" className={styles.primaryButton}>
-                Save New Deadline
+                {tr("Save New Deadline", "Сохранить новый срок")}
               </button>
             </div>
           </form>
@@ -2238,8 +2263,11 @@ export default function AdminStudentProfilePage() {
       {/* MODAL: Log Issue */}
       {showIssueModal && (
         <Modal
-          title={`Log Student Issue — ${student.name}`}
-          subtitle="Internal record of missed meetings, broken agreements, or resubmission issues."
+          title={tr(`Log Student Issue — ${student.name}`, `Зафиксировать проблему — ${student.name}`)}
+          subtitle={tr(
+            "Internal record of missed meetings, broken agreements, or resubmission issues.",
+            "Внутренняя запись о пропущенных встречах, срывах договорённостей или доработках.",
+          )}
           onClose={() => setShowIssueModal(false)}
           maxWidth={500}
         >
@@ -2263,7 +2291,7 @@ export default function AdminStudentProfilePage() {
           >
             <div className={styles.formGrid}>
               <div className={styles.formField}>
-                <label>Issue Type</label>
+                <label>{tr("Issue Type", "Тип проблемы")}</label>
                 <select
                   value={issueForm.category}
                   onChange={(e) =>
@@ -2272,40 +2300,40 @@ export default function AdminStudentProfilePage() {
                 >
                   {ISSUE_CATEGORIES.map((c) => (
                     <option key={c} value={c}>
-                      {c}
+                      {translateStatus(c)}
                     </option>
                   ))}
                 </select>
               </div>
               <div className={styles.formField}>
-                <label>Severity</label>
+                <label>{tr("Severity", "Серьёзность")}</label>
                 <select
                   value={issueForm.severity}
                   onChange={(e) =>
                     setIssueForm((p) => ({ ...p, severity: e.target.value }))
                   }
                 >
-                  <option value="High">High</option>
-                  <option value="Medium">Medium</option>
-                  <option value="Low">Low</option>
+                  <option value="High">{translateStatus("High")}</option>
+                  <option value="Medium">{translateStatus("Medium")}</option>
+                  <option value="Low">{translateStatus("Low")}</option>
                 </select>
               </div>
             </div>
 
             <div className={styles.formField}>
-              <label>Issue Title *</label>
+              <label>{tr("Issue Title *", "Заголовок проблемы *")}</label>
               <input
                 required
                 value={issueForm.title}
                 onChange={(e) =>
                   setIssueForm((p) => ({ ...p, title: e.target.value }))
                 }
-                placeholder="e.g. Missed weekly mentorship check-in"
+                placeholder={tr("e.g. Missed weekly mentorship check-in", "напр. Пропущена еженедельная встреча")}
               />
             </div>
 
             <div className={styles.formField}>
-              <label>Details</label>
+              <label>{tr("Details", "Подробности")}</label>
               <textarea
                 value={issueForm.description}
                 onChange={(e) =>
@@ -2315,7 +2343,7 @@ export default function AdminStudentProfilePage() {
             </div>
 
             <div className={styles.formField}>
-              <label>Internal Curator Comment</label>
+              <label>{tr("Internal Curator Comment", "Внутренний комментарий куратора")}</label>
               <textarea
                 value={issueForm.curatorComment}
                 onChange={(e) =>
@@ -2330,10 +2358,10 @@ export default function AdminStudentProfilePage() {
                 className={styles.secondaryButton}
                 onClick={() => setShowIssueModal(false)}
               >
-                Cancel
+                {tr("Cancel", "Отмена")}
               </button>
               <button type="submit" className={styles.primaryButton}>
-                Log Issue
+                {tr("Log Issue", "Зафиксировать")}
               </button>
             </div>
           </form>
@@ -2343,7 +2371,7 @@ export default function AdminStudentProfilePage() {
       {/* MODAL: Add University */}
       {showUniModal && (
         <Modal
-          title="Add Target University"
+          title={tr("Add Target University", "Добавить целевой университет")}
           onClose={() => setShowUniModal(false)}
           maxWidth={480}
         >
@@ -2359,7 +2387,7 @@ export default function AdminStudentProfilePage() {
             }}
           >
             <div className={styles.formField}>
-              <label>University Name *</label>
+              <label>{tr("University Name *", "Название университета *")}</label>
               <input
                 required
                 value={uniForm.name}
@@ -2370,7 +2398,7 @@ export default function AdminStudentProfilePage() {
             </div>
             <div className={styles.formGrid}>
               <div className={styles.formField}>
-                <label>Country</label>
+                <label>{tr("Country", "Страна")}</label>
                 <input
                   value={uniForm.country}
                   onChange={(e) =>
@@ -2379,7 +2407,7 @@ export default function AdminStudentProfilePage() {
                 />
               </div>
               <div className={styles.formField}>
-                <label>Application Type</label>
+                <label>{tr("Application Type", "Тип подачи")}</label>
                 <select
                   value={uniForm.applicationType}
                   onChange={(e) =>
@@ -2389,16 +2417,16 @@ export default function AdminStudentProfilePage() {
                     }))
                   }
                 >
-                  <option value="Early Action">Early Action</option>
-                  <option value="Early Decision">Early Decision</option>
-                  <option value="Regular Decision">Regular Decision</option>
+                  <option value="Early Action">{translateStatus("Early Action")}</option>
+                  <option value="Early Decision">{translateStatus("Early Decision")}</option>
+                  <option value="Regular Decision">{translateStatus("Regular Decision")}</option>
                   <option value="UCAS">UCAS</option>
                 </select>
               </div>
             </div>
             <div className={styles.formGrid}>
               <div className={styles.formField}>
-                <label>Intended Program</label>
+                <label>{tr("Intended Program", "Программа")}</label>
                 <input
                   value={uniForm.intendedProgram}
                   onChange={(e) =>
@@ -2410,7 +2438,7 @@ export default function AdminStudentProfilePage() {
                 />
               </div>
               <div className={styles.formField}>
-                <label>Deadline</label>
+                <label>{tr("Deadline", "Дедлайн")}</label>
                 <input
                   type="date"
                   value={uniForm.deadline}
@@ -2426,10 +2454,10 @@ export default function AdminStudentProfilePage() {
                 className={styles.secondaryButton}
                 onClick={() => setShowUniModal(false)}
               >
-                Cancel
+                {tr("Cancel", "Отмена")}
               </button>
               <button type="submit" className={styles.primaryButton}>
-                Add university
+                {tr("Add university", "Добавить вуз")}
               </button>
             </div>
           </form>
@@ -2439,7 +2467,7 @@ export default function AdminStudentProfilePage() {
       {/* MODAL: Add Document */}
       {showDocModal && (
         <Modal
-          title="Add Student Document / Essay"
+          title={tr("Add Student Document / Essay", "Добавить документ / эссе")}
           onClose={() => setShowDocModal(false)}
           maxWidth={440}
         >
@@ -2453,7 +2481,7 @@ export default function AdminStudentProfilePage() {
             }}
           >
             <div className={styles.formField}>
-              <label>Document Title *</label>
+              <label>{tr("Document Title *", "Название документа *")}</label>
               <input
                 required
                 value={docForm.name}
@@ -2464,30 +2492,30 @@ export default function AdminStudentProfilePage() {
             </div>
             <div className={styles.formGrid}>
               <div className={styles.formField}>
-                <label>Type</label>
+                <label>{tr("Type", "Тип")}</label>
                 <select
                   value={docForm.type}
                   onChange={(e) =>
                     setDocForm((p) => ({ ...p, type: e.target.value }))
                   }
                 >
-                  <option value="Transcript">Transcript</option>
-                  <option value="Test Score">Test Score</option>
-                  <option value="Essay">Essay</option>
-                  <option value="Recommendation">Recommendation</option>
+                  <option value="Transcript">{translateStatus("Transcript")}</option>
+                  <option value="Test Score">{translateStatus("Test Score")}</option>
+                  <option value="Essay">{translateStatus("Essay")}</option>
+                  <option value="Recommendation">{translateStatus("Recommendation")}</option>
                 </select>
               </div>
               <div className={styles.formField}>
-                <label>Status</label>
+                <label>{tr("Status", "Статус")}</label>
                 <select
                   value={docForm.status}
                   onChange={(e) =>
                     setDocForm((p) => ({ ...p, status: e.target.value }))
                   }
                 >
-                  <option value="Verified">Verified</option>
-                  <option value="Pending">Pending</option>
-                  <option value="Under Review">Under Review</option>
+                  <option value="Verified">{translateStatus("Verified")}</option>
+                  <option value="Pending">{translateStatus("Pending")}</option>
+                  <option value="Under Review">{translateStatus("Under Review")}</option>
                 </select>
               </div>
             </div>
@@ -2497,10 +2525,10 @@ export default function AdminStudentProfilePage() {
                 className={styles.secondaryButton}
                 onClick={() => setShowDocModal(false)}
               >
-                Cancel
+                {tr("Cancel", "Отмена")}
               </button>
               <button type="submit" className={styles.primaryButton}>
-                Save document
+                {tr("Save document", "Сохранить документ")}
               </button>
             </div>
           </form>
@@ -2510,7 +2538,7 @@ export default function AdminStudentProfilePage() {
       {/* MODAL: Assign Personal Resource */}
       {showResourceModal && (
         <Modal
-          title={`Assign Resource to ${student.name}`}
+          title={tr(`Assign Resource to ${student.name}`, `Назначить материал — ${student.name}`)}
           onClose={() => setShowResourceModal(false)}
           maxWidth={480}
         >
@@ -2535,7 +2563,7 @@ export default function AdminStudentProfilePage() {
             }}
           >
             <div className={styles.formField}>
-              <label>Resource Title *</label>
+              <label>{tr("Resource Title *", "Название материала *")}</label>
               <input
                 required
                 value={resForm.title}
@@ -2546,7 +2574,7 @@ export default function AdminStudentProfilePage() {
             </div>
             <div className={styles.formGrid}>
               <div className={styles.formField}>
-                <label>Category</label>
+                <label>{tr("Category", "Категория")}</label>
                 <select
                   value={resForm.category}
                   onChange={(e) =>
@@ -2561,7 +2589,7 @@ export default function AdminStudentProfilePage() {
                 </select>
               </div>
               <div className={styles.formField}>
-                <label>Type</label>
+                <label>{tr("Type", "Тип")}</label>
                 <select
                   value={resForm.type}
                   onChange={(e) =>
@@ -2569,10 +2597,10 @@ export default function AdminStudentProfilePage() {
                   }
                 >
                   <option value="PDF">PDF</option>
-                  <option value="Video">Video</option>
-                  <option value="Article">Article</option>
-                  <option value="Link">Link</option>
-                  <option value="Guide">Guide</option>
+                  <option value="Video">{translateStatus("Video")}</option>
+                  <option value="Article">{translateStatus("Article")}</option>
+                  <option value="Link">{translateStatus("Link")}</option>
+                  <option value="Guide">{translateStatus("Guide")}</option>
                 </select>
               </div>
             </div>
@@ -2592,10 +2620,10 @@ export default function AdminStudentProfilePage() {
                 className={styles.secondaryButton}
                 onClick={() => setShowResourceModal(false)}
               >
-                Cancel
+                {tr("Cancel", "Отмена")}
               </button>
               <button type="submit" className={styles.primaryButton}>
-                Assign Resource
+                {tr("Assign Resource", "Назначить материал")}
               </button>
             </div>
           </form>

@@ -21,21 +21,23 @@ import {
 
 import styles from "../Admin.module.css";
 import { useAdmin } from "../context/AdminContext";
+import { useLanguage } from "../../../i18n/LanguageContext";
 
-function formatDeadlineBadge(dateStr) {
+function formatDeadlineBadge(dateStr, tr) {
   const date = new Date(`${dateStr}T12:00:00`);
   const day = String(date.getDate()).padStart(2, "0");
   const month = date
-    .toLocaleDateString("en-US", { month: "short" })
+    .toLocaleDateString(tr ? tr("en-US", "ru-RU") : "en-US", { month: "short" })
+    .replace(".", "")
     .toUpperCase();
   const today = new Date("2026-12-01T12:00:00");
   const diffDays = Math.ceil((date - today) / (1000 * 60 * 60 * 24));
   const remaining =
     diffDays < 0
-      ? `${Math.abs(diffDays)}d overdue`
+      ? tr(`${Math.abs(diffDays)}d overdue`, `Просрочено на ${Math.abs(diffDays)} дн.`)
       : diffDays === 0
-        ? "Due today"
-        : `${diffDays}d left`;
+        ? tr("Due today", "Срок сегодня")
+        : tr(`${diffDays}d left`, `Осталось ${diffDays} дн.`);
 
   return { day, month, remaining, isOverdue: diffDays < 0 };
 }
@@ -50,6 +52,7 @@ export default function AdminDashboardPage() {
     metrics,
     assignCuratorToStudent,
   } = useAdmin();
+  const { tr, translateStatus } = useLanguage();
 
   const [assignModalStudent, setAssignModalStudent] = useState(null);
   const [selectedCuratorId, setSelectedCuratorId] = useState("");
@@ -57,56 +60,56 @@ export default function AdminDashboardPage() {
 
   const statCards = [
     {
-      label: "Total Students",
+      label: tr("Total Students", "Всего студентов"),
       value: metrics.totalStudents,
       icon: Users,
       tone: "primary",
       href: "/admin/students",
     },
     {
-      label: "Active Students",
+      label: tr("Active Students", "Активные студенты"),
       value: metrics.activeStudentsCount,
       icon: CheckCircle2,
       tone: "success",
       href: "/admin/students?status=Active",
     },
     {
-      label: "Archived Students",
+      label: tr("Archived Students", "В архиве"),
       value: metrics.archivedStudentsCount,
       icon: Archive,
       tone: "neutral",
       href: "/admin/students?status=Archived",
     },
     {
-      label: "Total Curators",
+      label: tr("Total Curators", "Всего кураторов"),
       value: metrics.totalCurators,
       icon: UserCheck,
       tone: "purple",
       href: "/admin/curators",
     },
     {
-      label: "Students Without Curator",
+      label: tr("Students Without Curator", "Без куратора"),
       value: metrics.studentsWithoutCuratorCount,
       icon: ShieldAlert,
       tone: "warning",
       href: "/admin/students?curator=unassigned",
     },
     {
-      label: "Pending Assignments",
+      label: tr("Pending Assignments", "На проверке"),
       value: metrics.pendingAssignmentsCount,
       icon: Clock3,
       tone: "primary",
       href: "/admin/assignments",
     },
     {
-      label: "Overdue Assignments",
+      label: tr("Overdue Assignments", "Просрочено заданий"),
       value: metrics.overdueAssignmentsCount,
       icon: AlertCircle,
       tone: "danger",
       href: "/admin/assignments?status=Overdue",
     },
     {
-      label: "Upcoming Deadlines",
+      label: tr("Upcoming Deadlines", "Ближайшие дедлайны"),
       value: metrics.upcomingDeadlinesCount,
       icon: CalendarClock,
       tone: "warning",
@@ -177,22 +180,24 @@ export default function AdminDashboardPage() {
         <div>
           <div className={styles.eyebrow}>
             <span className={styles.eyebrowDot} />
-            ADMINISTRATION OVERVIEW
+            {tr("ADMINISTRATION OVERVIEW", "ОБЗОР АДМИНИСТРАТОРА")}
           </div>
-          <h1>Platform Dashboard</h1>
+          <h1>{tr("Platform Dashboard", "Дашборд платформы")}</h1>
           <p>
-            Monitor student progress, curator assignments, deadlines, and review
-            queues across WISE.
+            {tr(
+              "Monitor student progress, curator assignments, deadlines, and review queues across WISE.",
+              "Контролируйте прогресс студентов, распределение кураторов, дедлайны и проверки по всей платформе WISE.",
+            )}
           </p>
         </div>
 
         <div className={styles.headerActions}>
           <Link href="/admin/reports" className={styles.secondaryButton}>
-            View reports
+            {tr("View reports", "Отчёты")}
           </Link>
           <Link href="/admin/students" className={styles.primaryButton}>
             <UserPlus size={16} />
-            Manage students
+            {tr("Manage students", "Студенты")}
           </Link>
         </div>
       </section>
@@ -201,11 +206,15 @@ export default function AdminDashboardPage() {
       <section className={styles.heroCard}>
         <div className={styles.heroTop}>
           <div>
-            <span className={styles.heroEyebrow}>COHORT READINESS</span>
-            <h2>Average Student Progress</h2>
+            <span className={styles.heroEyebrow}>
+              {tr("COHORT READINESS", "ГОТОВНОСТЬ ПОТОКА")}
+            </span>
+            <h2>{tr("Average Student Progress", "Средний прогресс студентов")}</h2>
             <p>
-              Aggregated milestone completion across{" "}
-              {metrics.activeStudentsCount} active students in current cycles.
+              {tr(
+                `Aggregated milestone completion across ${metrics.activeStudentsCount} active students in current cycles.`,
+                `Средний взвешенный прогресс по ${metrics.activeStudentsCount} активным студентам текущих циклов.`,
+              )}
             </p>
           </div>
           <div className={styles.heroValue}>{metrics.avgProgress}%</div>
@@ -222,11 +231,18 @@ export default function AdminDashboardPage() {
           <span>
             <GraduationCap size={16} />
             {metrics.studentsWithoutCuratorCount === 0
-              ? "All active students have an assigned curator"
-              : `${metrics.studentsWithoutCuratorCount} active students waiting for curator assignment`}
+              ? tr(
+                  "All active students have an assigned curator",
+                  "Все активные студенты распределены по кураторам",
+                )
+              : tr(
+                  `${metrics.studentsWithoutCuratorCount} active students waiting for curator assignment`,
+                  `${metrics.studentsWithoutCuratorCount} активных студентов ожидают назначения куратора`,
+                )}
           </span>
           <Link href="/admin/goals">
-            Explore goals &amp; plans <ArrowUpRight size={15} />
+            {tr("Explore goals & plans", "Открыть цели и планы")}{" "}
+            <ArrowUpRight size={15} />
           </Link>
         </div>
       </section>
@@ -259,14 +275,18 @@ export default function AdminDashboardPage() {
           <section className={styles.panelFlush}>
             <div className={styles.panelHeader} style={{ padding: "20px 22px 0" }}>
               <div>
-                <h2>Students Requiring Attention</h2>
+                <h2>
+                  {tr("Students Requiring Attention", "Студенты, требующие внимания")}
+                </h2>
                 <p>
-                  Unassigned students, overdue tasks, or urgent upcoming
-                  milestones
+                  {tr(
+                    "Unassigned students, overdue tasks, or urgent upcoming milestones",
+                    "Студенты без куратора, с просроченными задачами или срочными дедлайнами",
+                  )}
                 </p>
               </div>
               <Link href="/admin/students" className={styles.viewAll}>
-                All students <ChevronRight size={15} />
+                {tr("All students", "Все студенты")} <ChevronRight size={15} />
               </Link>
             </div>
 
@@ -281,10 +301,12 @@ export default function AdminDashboardPage() {
                 <table className={styles.table}>
                   <thead>
                     <tr>
-                      <th>Student</th>
-                      <th>Issue</th>
-                      <th>Progress</th>
-                      <th style={{ textAlign: "right" }}>Action</th>
+                      <th>{tr("Student", "Студент")}</th>
+                      <th>{tr("Issue", "Причина")}</th>
+                      <th>{tr("Progress", "Прогресс")}</th>
+                      <th style={{ textAlign: "right" }}>
+                        {tr("Action", "Действие")}
+                      </th>
                     </tr>
                   </thead>
                   <tbody>
@@ -362,15 +384,18 @@ export default function AdminDashboardPage() {
           <section className={styles.panel}>
             <div className={styles.panelHeader}>
               <div>
-                <h2>Assignment Review Overview</h2>
+                <h2>
+                  {tr("Assignment Review Overview", "Статусы заданий")}
+                </h2>
                 <p>
-                  Status distribution across{" "}
-                  {assignments.filter((a) => !a.archived).length} active
-                  assignments
+                  {tr(
+                    `Status distribution across ${assignments.filter((a) => !a.archived).length} active assignments`,
+                    `Распределение по ${assignments.filter((a) => !a.archived).length} активным заданиям`,
+                  )}
                 </p>
               </div>
               <Link href="/admin/assignments" className={styles.viewAll}>
-                Review queue <ChevronRight size={15} />
+                {tr("Review queue", "К проверкам")} <ChevronRight size={15} />
               </Link>
             </div>
 
@@ -378,7 +403,7 @@ export default function AdminDashboardPage() {
               {assignmentBreakdown.map((row) => (
                 <div className={styles.barChartItem} key={row.label}>
                   <div className={styles.barChartHead}>
-                    <span>{row.label}</span>
+                    <span>{translateStatus(row.label)}</span>
                     <strong>
                       {row.count} ({row.percent}%)
                     </strong>
@@ -403,17 +428,22 @@ export default function AdminDashboardPage() {
           <section className={styles.panel}>
             <div className={styles.panelHeader}>
               <div>
-                <h2>Upcoming Deadlines</h2>
-                <p>Nearest student milestones and submissions</p>
+                <h2>{tr("Upcoming Deadlines", "Ближайшие дедлайны")}</h2>
+                <p>
+                  {tr(
+                    "Nearest student milestones and submissions",
+                    "Ближайшие сроки сдачи и вехи студентов",
+                  )}
+                </p>
               </div>
               <Link href="/admin/deadlines" className={styles.viewAll}>
-                View all <ChevronRight size={15} />
+                {tr("View all", "Все")} <ChevronRight size={15} />
               </Link>
             </div>
 
             <div className={styles.listStack}>
               {upcomingDeadlines.map((item) => {
-                const badge = formatDeadlineBadge(item.date);
+                const badge = formatDeadlineBadge(item.date, tr);
                 return (
                   <div className={styles.listRow} key={item.id}>
                     <div
@@ -458,8 +488,13 @@ export default function AdminDashboardPage() {
           <section className={styles.panel}>
             <div className={styles.panelHeader}>
               <div>
-                <h2>Recent Activity</h2>
-                <p>Latest updates from students and curators</p>
+                <h2>{tr("Recent Activity", "Недавняя активность")}</h2>
+                <p>
+                  {tr(
+                    "Latest updates from students and curators",
+                    "Последние действия студентов и кураторов",
+                  )}
+                </p>
               </div>
               <select
                 aria-label="Filter activity type"
@@ -468,18 +503,18 @@ export default function AdminDashboardPage() {
                 value={activityFilter}
                 onChange={(e) => setActivityFilter(e.target.value)}
               >
-                <option value="all">All events</option>
-                <option value="assignment">Assignments</option>
-                <option value="review">Reviews</option>
-                <option value="student">Students</option>
-                <option value="alert">Alerts</option>
+                <option value="all">{tr("All events", "Все события")}</option>
+                <option value="assignment">{tr("Assignments", "Задания")}</option>
+                <option value="review">{tr("Reviews", "Проверки")}</option>
+                <option value="student">{tr("Students", "Студенты")}</option>
+                <option value="alert">{tr("Alerts", "Предупреждения")}</option>
               </select>
             </div>
 
             <div className={styles.listStack}>
               {filteredActivities.length === 0 ? (
                 <p style={{ fontSize: 13, color: "#7d8ba0" }}>
-                  No recent events in this category.
+                  {tr("No recent events in this category.", "В этой категории пока нет событий.")}
                 </p>
               ) : (
                 filteredActivities.map((act) => {
@@ -540,38 +575,40 @@ export default function AdminDashboardPage() {
           <form className={styles.modal} onSubmit={handleAssignSubmit}>
             <div className={styles.modalHeader}>
               <div>
-                <h2>Assign Curator</h2>
+                <h2>{tr("Assign Curator", "Назначить куратора")}</h2>
                 <p>
-                  Select a curator for {assignModalStudent.name} (
-                  {assignModalStudent.major})
+                  {tr(
+                    `Select a curator for ${assignModalStudent.name} (${assignModalStudent.major})`,
+                    `Выберите куратора для ${assignModalStudent.name} (${assignModalStudent.major})`,
+                  )}
                 </p>
               </div>
               <button
                 type="button"
                 className={styles.modalClose}
                 onClick={() => setAssignModalStudent(null)}
-                aria-label="Close"
+                aria-label={tr("Close", "Закрыть")}
               >
                 <X size={18} />
               </button>
             </div>
 
             <div className={styles.formField}>
-              <label htmlFor="dash-curator-select">Curator</label>
+              <label htmlFor="dash-curator-select">{tr("Curator", "Куратор")}</label>
               <select
                 id="dash-curator-select"
                 value={selectedCuratorId}
                 onChange={(e) => setSelectedCuratorId(e.target.value)}
               >
-                <option value="">Unassigned</option>
+                <option value="">{tr("Unassigned", "Без куратора")}</option>
                 {curators.map((cur) => {
                   const assignedCount = students.filter(
                     (s) => s.curatorId === cur.id && s.status === "Active",
                   ).length;
                   return (
                     <option key={cur.id} value={cur.id}>
-                      {cur.name} — {assignedCount}/{cur.capacity} students (
-                      {cur.status})
+                      {cur.name} — {assignedCount}/{cur.capacity} {tr("students", "студ.")} (
+                      {translateStatus(cur.status)})
                     </option>
                   );
                 })}
@@ -584,10 +621,10 @@ export default function AdminDashboardPage() {
                 className={styles.secondaryButton}
                 onClick={() => setAssignModalStudent(null)}
               >
-                Cancel
+                {tr("Cancel", "Отмена")}
               </button>
               <button type="submit" className={styles.primaryButton}>
-                Save assignment
+                {tr("Save assignment", "Сохранить назначение")}
               </button>
             </div>
           </form>

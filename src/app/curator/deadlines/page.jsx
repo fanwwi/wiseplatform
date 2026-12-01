@@ -7,6 +7,7 @@ import { CalendarClock, Plus, Search, CalendarPlus } from "lucide-react";
 import styles from "../../admin/Admin.module.css";
 import { computeDaysLate, useAdmin } from "../../admin/context/AdminContext";
 import { Modal, StatusBadge } from "../../admin/components/AdminUI";
+import { useLanguage } from "../../../i18n/LanguageContext";
 
 export default function CuratorDeadlinesPage() {
   const {
@@ -17,6 +18,7 @@ export default function CuratorDeadlinesPage() {
     rescheduleDeadline,
     toggleDeadlineComplete,
   } = useAdmin();
+  const { tr } = useLanguage();
 
   const [filter, setFilter] = useState("All");
   const [search, setSearch] = useState("");
@@ -83,12 +85,14 @@ export default function CuratorDeadlinesPage() {
         <div>
           <div className={styles.eyebrow}>
             <span className={styles.eyebrowDot} />
-            TIMELINE &amp; COMPLIANCE
+            {tr("TIMELINE & COMPLIANCE", "СРОКИ И ИСПОЛНИТЕЛЬНОСТЬ")}
           </div>
-          <h1>My Students&apos; Deadlines</h1>
+          <h1>{tr("My Students' Deadlines", "Дедлайны моих студентов")}</h1>
           <p>
-            Schedule, reschedule with documented reasons, and track completion
-            for your assigned students.
+            {tr(
+              "Schedule, reschedule with documented reasons, and track completion for your assigned students.",
+              "Планируйте, переносите с указанием причины и контролируйте выполнение сроков ваших студентов.",
+            )}
           </p>
         </div>
 
@@ -109,23 +113,28 @@ export default function CuratorDeadlinesPage() {
           }}
         >
           <Plus size={16} />
-          Add Deadline
+          {tr("Add Deadline", "Добавить дедлайн")}
         </button>
       </section>
 
       <section className={styles.panelFlush}>
         <div className={styles.toolbar}>
           <div className={styles.filterGroup}>
-            {["All", "Upcoming", "Overdue", "Completed"].map((tab) => (
+            {[
+              { id: "All", label: tr("All", "Все") },
+              { id: "Upcoming", label: tr("Upcoming", "Предстоящие") },
+              { id: "Overdue", label: tr("Overdue", "Просроченные") },
+              { id: "Completed", label: tr("Completed", "Завершённые") },
+            ].map((tab) => (
               <button
-                key={tab}
+                key={tab.id}
                 type="button"
                 className={`${styles.filterPill} ${
-                  filter === tab ? styles.filterPillActive : ""
+                  filter === tab.id ? styles.filterPillActive : ""
                 }`}
-                onClick={() => setFilter(tab)}
+                onClick={() => setFilter(tab.id)}
               >
-                {tab}
+                {tab.label}
               </button>
             ))}
           </div>
@@ -134,7 +143,7 @@ export default function CuratorDeadlinesPage() {
             <Search size={15} />
             <input
               type="text"
-              placeholder="Search deadline or student..."
+              placeholder={tr("Search deadline or student...", "Поиск дедлайна или студента...")}
               value={search}
               onChange={(e) => setSearch(e.target.value)}
             />
@@ -144,19 +153,19 @@ export default function CuratorDeadlinesPage() {
         {filtered.length === 0 ? (
           <div className={styles.emptyState}>
             <CalendarClock size={28} />
-            <h3>No deadlines found</h3>
+            <h3>{tr("No deadlines found", "Дедлайны не найдены")}</h3>
           </div>
         ) : (
           <div className={styles.tableWrap}>
             <table className={styles.table}>
               <thead>
                 <tr>
-                  <th>Deadline</th>
-                  <th>Student</th>
-                  <th>Initial Date</th>
-                  <th>Current Date</th>
-                  <th>Status</th>
-                  <th style={{ textAlign: "right" }}>Actions</th>
+                  <th>{tr("Deadline", "Дедлайн")}</th>
+                  <th>{tr("Student", "Студент")}</th>
+                  <th>{tr("Initial Date", "Исходная дата")}</th>
+                  <th>{tr("Current Date", "Текущая дата")}</th>
+                  <th>{tr("Status", "Статус")}</th>
+                  <th style={{ textAlign: "right" }}>{tr("Actions", "Действия")}</th>
                 </tr>
               </thead>
               <tbody>
@@ -171,7 +180,7 @@ export default function CuratorDeadlinesPage() {
                           <span>
                             {d.category}
                             {d.rescheduleCount > 0
-                              ? ` · ${d.rescheduleCount}x rescheduled`
+                              ? tr(` · ${d.rescheduleCount}x rescheduled`, ` · переносов: ${d.rescheduleCount}`)
                               : ""}
                           </span>
                         </div>
@@ -217,14 +226,14 @@ export default function CuratorDeadlinesPage() {
                             }}
                           >
                             <CalendarPlus size={13} />
-                            Reschedule
+                            {tr("Reschedule", "Перенести")}
                           </button>
                           <button
                             type="button"
                             className={styles.smallButton}
                             onClick={() => toggleDeadlineComplete(d.id)}
                           >
-                            {d.completed ? "Reopen" : "Complete"}
+                            {d.completed ? tr("Reopen", "Открыть") : tr("Complete", "Завершить")}
                           </button>
                         </div>
                       </td>
@@ -239,7 +248,7 @@ export default function CuratorDeadlinesPage() {
 
       {showCreate && (
         <Modal
-          title="Schedule Student Deadline"
+          title={tr("Schedule Student Deadline", "Назначить дедлайн студенту")}
           onClose={() => setShowCreate(false)}
           maxWidth={480}
         >
@@ -252,7 +261,7 @@ export default function CuratorDeadlinesPage() {
             }}
           >
             <div className={styles.formField}>
-              <label>Deadline Title *</label>
+              <label>{tr("Deadline Title *", "Название дедлайна *")}</label>
               <input
                 required
                 value={form.title}
@@ -263,7 +272,7 @@ export default function CuratorDeadlinesPage() {
             </div>
             <div className={styles.formGrid}>
               <div className={styles.formField}>
-                <label>Assigned Student</label>
+                <label>{tr("Assigned Student", "Студент")}</label>
                 <select
                   value={form.studentId}
                   onChange={(e) =>
@@ -278,7 +287,7 @@ export default function CuratorDeadlinesPage() {
                 </select>
               </div>
               <div className={styles.formField}>
-                <label>Due Date</label>
+                <label>{tr("Due Date", "Срок сдачи")}</label>
                 <input
                   type="date"
                   value={form.date}
@@ -294,10 +303,10 @@ export default function CuratorDeadlinesPage() {
                 className={styles.secondaryButton}
                 onClick={() => setShowCreate(false)}
               >
-                Cancel
+                {tr("Cancel", "Отмена")}
               </button>
               <button type="submit" className={styles.primaryButton}>
-                Schedule
+                {tr("Schedule", "Назначить")}
               </button>
             </div>
           </form>
@@ -306,7 +315,7 @@ export default function CuratorDeadlinesPage() {
 
       {rescheduleTarget && (
         <Modal
-          title="Reschedule Deadline"
+          title={tr("Reschedule Deadline", "Перенести дедлайн")}
           subtitle={rescheduleTarget.title}
           onClose={() => setRescheduleTarget(null)}
           maxWidth={440}
@@ -325,7 +334,7 @@ export default function CuratorDeadlinesPage() {
             }}
           >
             <div className={styles.formField}>
-              <label>New Date *</label>
+              <label>{tr("New Date *", "Новая дата *")}</label>
               <input
                 type="date"
                 required
@@ -334,7 +343,7 @@ export default function CuratorDeadlinesPage() {
               />
             </div>
             <div className={styles.formField}>
-              <label>Reason *</label>
+              <label>{tr("Reason *", "Причина переноса *")}</label>
               <textarea
                 required
                 value={rescheduleReason}
@@ -347,10 +356,10 @@ export default function CuratorDeadlinesPage() {
                 className={styles.secondaryButton}
                 onClick={() => setRescheduleTarget(null)}
               >
-                Cancel
+                {tr("Cancel", "Отмена")}
               </button>
               <button type="submit" className={styles.primaryButton}>
-                Save
+                {tr("Save", "Сохранить")}
               </button>
             </div>
           </form>

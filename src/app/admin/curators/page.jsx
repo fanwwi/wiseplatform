@@ -22,6 +22,7 @@ import {
 import styles from "../Admin.module.css";
 import { useAdmin } from "../context/AdminContext";
 import { ConfirmDialog, Modal, StatusBadge } from "../components/AdminUI";
+import { useLanguage } from "../../../i18n/LanguageContext";
 
 const emptyCuratorForm = {
   name: "",
@@ -44,6 +45,7 @@ export default function AdminCuratorsPage() {
     deleteCurator,
     assignStudentsToCurator,
   } = useAdmin();
+  const { tr, translateStatus } = useLanguage();
 
   const [statusFilter, setStatusFilter] = useState("All");
   const [search, setSearch] = useState("");
@@ -141,18 +143,20 @@ export default function AdminCuratorsPage() {
         <div>
           <div className={styles.eyebrow}>
             <span className={styles.eyebrowDot} />
-            MENTORSHIP TEAM
+            {tr("MENTORSHIP TEAM", "КОМАНДА КУРАТОРОВ")}
           </div>
-          <h1>Curators</h1>
+          <h1>{tr("Curators", "Кураторы")}</h1>
           <p>
-            Monitor curator workload, pending review queues, overdue students,
-            and roster assignments.
+            {tr(
+              "Monitor curator workload, pending review queues, overdue students, and roster assignments.",
+              "Отслеживайте нагрузку кураторов, очереди на проверку, просрочки студентов и распределение учеников.",
+            )}
           </p>
         </div>
 
         <button type="button" className={styles.primaryButton} onClick={openAdd}>
           <Plus size={16} />
-          Add curator
+          {tr("Add curator", "Добавить куратора")}
         </button>
       </section>
 
@@ -162,7 +166,7 @@ export default function AdminCuratorsPage() {
             <UserCheck size={20} />
           </div>
           <div className={styles.statInfo}>
-            <span>Total Curators</span>
+            <span>{tr("Total Curators", "Всего кураторов")}</span>
             <strong>{curators.length}</strong>
           </div>
         </div>
@@ -171,7 +175,7 @@ export default function AdminCuratorsPage() {
             <Users size={20} />
           </div>
           <div className={styles.statInfo}>
-            <span>Active Curators</span>
+            <span>{tr("Active Curators", "Активные кураторы")}</span>
             <strong>{activeCuratorsCount}</strong>
           </div>
         </div>
@@ -180,7 +184,7 @@ export default function AdminCuratorsPage() {
             <Clock3 size={20} />
           </div>
           <div className={styles.statInfo}>
-            <span>Assigned Active Students</span>
+            <span>{tr("Assigned Active Students", "Назначенных активных студентов")}</span>
             <strong>{totalAssignedStudents}</strong>
           </div>
         </div>
@@ -198,7 +202,7 @@ export default function AdminCuratorsPage() {
                 }`}
                 onClick={() => setStatusFilter(tab)}
               >
-                {tab}
+                {translateStatus(tab)}
               </button>
             ))}
           </div>
@@ -207,7 +211,7 @@ export default function AdminCuratorsPage() {
             <Search size={15} />
             <input
               type="text"
-              placeholder="Search name, email, specialty..."
+              placeholder={tr("Search name, email, specialty...", "Поиск по имени, email, специализации...")}
               value={search}
               onChange={(e) => setSearch(e.target.value)}
             />
@@ -217,22 +221,22 @@ export default function AdminCuratorsPage() {
         {filteredCurators.length === 0 ? (
           <div className={styles.emptyState}>
             <UserCheck size={30} />
-            <h3>No curators match your filters</h3>
-            <p>Adjust your search query or status filter.</p>
+            <h3>{tr("No curators match your filters", "Нет кураторов по фильтрам")}</h3>
+            <p>{tr("Adjust your search query or status filter.", "Измените поисковый запрос или фильтр статуса.")}</p>
           </div>
         ) : (
           <div className={styles.tableWrap}>
             <table className={styles.table}>
               <thead>
                 <tr>
-                  <th>Name</th>
-                  <th>Email</th>
-                  <th>Assigned Students</th>
-                  <th>Workload</th>
-                  <th>Pending Reviews</th>
-                  <th>Overdue Students</th>
-                  <th>Status</th>
-                  <th style={{ textAlign: "right" }}>Actions</th>
+                  <th>{tr("Name", "Имя")}</th>
+                  <th>{tr("Email", "Email")}</th>
+                  <th>{tr("Assigned Students", "Студентов")}</th>
+                  <th>{tr("Workload", "Нагрузка")}</th>
+                  <th>{tr("Pending Reviews", "На проверке")}</th>
+                  <th>{tr("Overdue Students", "С просрочкой")}</th>
+                  <th>{tr("Status", "Статус")}</th>
+                  <th style={{ textAlign: "right" }}>{tr("Actions", "Действия")}</th>
                 </tr>
               </thead>
               <tbody>
@@ -303,8 +307,8 @@ export default function AdminCuratorsPage() {
                           <button
                             type="button"
                             className={styles.iconActionBtn}
-                            title="View curator profile"
-                            aria-label={`View ${curator.name}`}
+                            title={tr("View curator profile", "Просмотр профиля куратора")}
+                            aria-label={tr(`View ${curator.name}`, `Просмотр ${curator.name}`)}
                             onClick={() => setViewTarget(curator)}
                           >
                             <Eye size={14} />
@@ -312,8 +316,8 @@ export default function AdminCuratorsPage() {
                           <button
                             type="button"
                             className={styles.iconActionBtn}
-                            title="Edit curator"
-                            aria-label={`Edit ${curator.name}`}
+                            title={tr("Edit curator", "Редактировать куратора")}
+                            aria-label={tr(`Edit ${curator.name}`, `Редактировать ${curator.name}`)}
                             onClick={() => openEdit(curator)}
                           >
                             <Pencil size={14} />
@@ -324,7 +328,7 @@ export default function AdminCuratorsPage() {
                             onClick={() => openAssignStudents(curator)}
                           >
                             <UserPlus size={13} />
-                            Assign
+                            {tr("Assign", "Назначить")}
                           </button>
                           <button
                             type="button"
@@ -335,10 +339,10 @@ export default function AdminCuratorsPage() {
                             }`}
                             title={
                               curator.status === "Active"
-                                ? "Deactivate curator"
-                                : "Reactivate curator"
+                                ? tr("Deactivate curator", "Деактивировать куратора")
+                                : tr("Reactivate curator", "Активировать куратора")
                             }
-                            aria-label={`Toggle ${curator.name}`}
+                            aria-label={tr(`Toggle ${curator.name}`, `Переключить ${curator.name}`)}
                             onClick={() => setConfirmDeactivate(curator)}
                           >
                             <Power size={14} />
@@ -346,8 +350,8 @@ export default function AdminCuratorsPage() {
                           <button
                             type="button"
                             className={`${styles.iconActionBtn} ${styles.iconActionDanger}`}
-                            title="Delete curator account"
-                            aria-label={`Delete ${curator.name}`}
+                            title={tr("Delete curator account", "Удалить аккаунт куратора")}
+                            aria-label={tr(`Delete ${curator.name}`, `Удалить ${curator.name}`)}
                             onClick={() => setConfirmDelete(curator)}
                           >
                             <Trash2 size={14} />
@@ -366,8 +370,15 @@ export default function AdminCuratorsPage() {
       {/* Add / Edit Curator Modal */}
       {(showAddModal || editTarget) && (
         <Modal
-          title={editTarget ? `Edit Curator — ${editTarget.name}` : "Add Curator"}
-          subtitle="Manage mentor profile, specialization, and capacity."
+          title={
+            editTarget
+              ? tr(`Edit Curator — ${editTarget.name}`, `Редактировать куратора — ${editTarget.name}`)
+              : tr("Add Curator", "Добавить куратора")
+          }
+          subtitle={tr(
+            "Manage mentor profile, specialization, and capacity.",
+            "Настройка профиля ментора, специализации и лимита студентов.",
+          )}
           onClose={() => {
             setShowAddModal(false);
             setEditTarget(null);
@@ -388,18 +399,18 @@ export default function AdminCuratorsPage() {
           >
             <div className={styles.formGrid}>
               <div className={styles.formField}>
-                <label>Full Name *</label>
+                <label>{tr("Full Name *", "Полное имя *")}</label>
                 <input
                   required
                   value={form.name}
                   onChange={(e) =>
                     setForm((p) => ({ ...p, name: e.target.value }))
                   }
-                  placeholder="e.g. Laura White"
+                  placeholder={tr("e.g. Laura White", "напр. Лаура Уайт")}
                 />
               </div>
               <div className={styles.formField}>
-                <label>Email *</label>
+                <label>{tr("Email *", "Email *")}</label>
                 <input
                   type="email"
                   required
@@ -414,7 +425,7 @@ export default function AdminCuratorsPage() {
 
             <div className={styles.formGrid}>
               <div className={styles.formField}>
-                <label>Phone</label>
+                <label>{tr("Phone", "Телефон")}</label>
                 <input
                   value={form.phone}
                   onChange={(e) =>
@@ -423,7 +434,7 @@ export default function AdminCuratorsPage() {
                 />
               </div>
               <div className={styles.formField}>
-                <label>Capacity (Max Students)</label>
+                <label>{tr("Capacity (Max Students)", "Лимит студентов")}</label>
                 <input
                   type="number"
                   min="1"
@@ -438,17 +449,17 @@ export default function AdminCuratorsPage() {
 
             <div className={styles.formGrid}>
               <div className={styles.formField}>
-                <label>Specialization</label>
+                <label>{tr("Specialization", "Специализация")}</label>
                 <input
                   value={form.specialization}
                   onChange={(e) =>
                     setForm((p) => ({ ...p, specialization: e.target.value }))
                   }
-                  placeholder="e.g. US Liberal Arts & STEM"
+                  placeholder={tr("e.g. US Liberal Arts & STEM", "напр. US Liberal Arts & STEM")}
                 />
               </div>
               <div className={styles.formField}>
-                <label>Target Region</label>
+                <label>{tr("Target Region", "Целевой регион")}</label>
                 <input
                   value={form.region}
                   onChange={(e) =>
@@ -459,11 +470,14 @@ export default function AdminCuratorsPage() {
             </div>
 
             <div className={styles.formField}>
-              <label>Bio</label>
+              <label>{tr("Bio", "О кураторе")}</label>
               <textarea
                 value={form.bio}
                 onChange={(e) => setForm((p) => ({ ...p, bio: e.target.value }))}
-                placeholder="Admissions experience and mentorship focus..."
+                placeholder={tr(
+                  "Admissions experience and mentorship focus...",
+                  "Опыт в поступлении и специализация менторства...",
+                )}
               />
             </div>
 
@@ -476,10 +490,12 @@ export default function AdminCuratorsPage() {
                   setEditTarget(null);
                 }}
               >
-                Cancel
+                {tr("Cancel", "Отмена")}
               </button>
               <button type="submit" className={styles.primaryButton}>
-                {editTarget ? "Save changes" : "Add curator"}
+                {editTarget
+                  ? tr("Save changes", "Сохранить изменения")
+                  : tr("Add curator", "Добавить куратора")}
               </button>
             </div>
           </form>
@@ -513,7 +529,7 @@ export default function AdminCuratorsPage() {
                 <Globe2 size={14} color="#1769ea" /> {viewTarget.region}
               </span>
               <span style={{ display: "flex", alignItems: "center", gap: 6 }}>
-                <Star size={14} color="#e59a24" /> {viewTarget.rating} rating
+                <Star size={14} color="#e59a24" /> {viewTarget.rating} {tr("rating", "рейтинг")}
               </span>
             </div>
 
@@ -529,20 +545,20 @@ export default function AdminCuratorsPage() {
                 lineHeight: 1.55,
               }}
             >
-              {viewTarget.bio || "No curator biography added yet."}
+              {viewTarget.bio || tr("No curator biography added yet.", "Описание куратора пока не добавлено.")}
             </p>
 
             <div>
               <strong
                 style={{ display: "block", fontSize: 13, marginBottom: 8 }}
               >
-                Assigned Active Students (
+                {tr("Assigned Active Students", "Назначенные активные студенты")} (
                 {getCuratorStats(viewTarget).assigned.length})
               </strong>
               <div className={styles.listStack}>
                 {getCuratorStats(viewTarget).assigned.length === 0 ? (
                   <span style={{ fontSize: 12.5, color: "#7d8ba0" }}>
-                    No active students currently assigned.
+                    {tr("No active students currently assigned.", "Активные студенты пока не назначены.")}
                   </span>
                 ) : (
                   getCuratorStats(viewTarget).assigned.map((stu) => (
@@ -554,7 +570,7 @@ export default function AdminCuratorsPage() {
                         {stu.name} ({stu.major})
                       </Link>
                       <span style={{ fontSize: 12, color: "#64748b" }}>
-                        {stu.progress}% progress
+                        {stu.progress}% {tr("progress", "прогресс")}
                       </span>
                     </div>
                   ))
@@ -568,8 +584,11 @@ export default function AdminCuratorsPage() {
       {/* Assign Students Modal */}
       {assignTarget && (
         <Modal
-          title={`Assign Students — ${assignTarget.name}`}
-          subtitle="Select active students managed by this curator."
+          title={tr(`Assign Students — ${assignTarget.name}`, `Назначить студентов — ${assignTarget.name}`)}
+          subtitle={tr(
+            "Select active students managed by this curator.",
+            "Выберите активных студентов для закрепления за этим куратором.",
+          )}
           onClose={() => setAssignTarget(null)}
         >
           <div className={styles.checkListBox}>
@@ -598,7 +617,7 @@ export default function AdminCuratorsPage() {
                     </span>
                     {otherCurator && (
                       <span className={`${styles.badge} ${styles.badgeMuted}`}>
-                        Curator: {otherCurator}
+                        {tr("Curator:", "Куратор:")} {otherCurator}
                       </span>
                     )}
                   </label>
@@ -612,7 +631,7 @@ export default function AdminCuratorsPage() {
               className={styles.secondaryButton}
               onClick={() => setAssignTarget(null)}
             >
-              Cancel
+              {tr("Cancel", "Отмена")}
             </button>
             <button
               type="button"
@@ -622,7 +641,7 @@ export default function AdminCuratorsPage() {
                 setAssignTarget(null);
               }}
             >
-              Save roster ({selectedStudentIds.length})
+              {tr(`Save roster (${selectedStudentIds.length})`, `Сохранить список (${selectedStudentIds.length})`)}
             </button>
           </div>
         </Modal>
@@ -633,16 +652,24 @@ export default function AdminCuratorsPage() {
         <ConfirmDialog
           title={
             confirmDeactivate.status === "Active"
-              ? "Deactivate Curator?"
-              : "Reactivate Curator?"
+              ? tr("Deactivate Curator?", "Деактивировать куратора?")
+              : tr("Reactivate Curator?", "Активировать куратора?")
           }
           message={
             confirmDeactivate.status === "Active"
-              ? `Deactivating ${confirmDeactivate.name} marks them Inactive so no new students are routed to them.`
-              : `Reactivating ${confirmDeactivate.name} restores their Active mentorship status.`
+              ? tr(
+                  `Deactivating ${confirmDeactivate.name} marks them Inactive so no new students are routed to them.`,
+                  `Деактивация ${confirmDeactivate.name} переведёт профиль в статус Неактивен — новые студенты не будут назначаться.`,
+                )
+              : tr(
+                  `Reactivating ${confirmDeactivate.name} restores their Active mentorship status.`,
+                  `Активация ${confirmDeactivate.name} вернёт статус Активен для кураторства.`,
+                )
           }
           confirmLabel={
-            confirmDeactivate.status === "Active" ? "Deactivate" : "Reactivate"
+            confirmDeactivate.status === "Active"
+              ? tr("Deactivate", "Деактивировать")
+              : tr("Reactivate", "Активировать")
           }
           danger={confirmDeactivate.status === "Active"}
           onCancel={() => setConfirmDeactivate(null)}
@@ -657,9 +684,12 @@ export default function AdminCuratorsPage() {
       )}
       {confirmDelete && (
         <ConfirmDialog
-          title="Delete Curator Account?"
-          message={`Permanently delete ${confirmDelete.name}? Their assigned students will become unassigned until reassigned by Admin.`}
-          confirmLabel="Delete Curator"
+          title={tr("Delete Curator Account?", "Удалить аккаунт куратора?")}
+          message={tr(
+            `Permanently delete ${confirmDelete.name}? Their assigned students will become unassigned until reassigned by Admin.`,
+            `Удалить ${confirmDelete.name} навсегда? Назначенные студенты останутся без куратора до нового назначения Администратором.`,
+          )}
+          confirmLabel={tr("Delete Curator", "Удалить куратора")}
           danger
           onCancel={() => setConfirmDelete(null)}
           onConfirm={() => {

@@ -22,6 +22,7 @@ import Sidebar from "../dashboard/components/Sidebar";
 import Header from "../dashboard/components/Header";
 import styles from "./Resources.module.css";
 import { useAdmin } from "../../admin/context/AdminContext";
+import { useLanguage } from "../../../i18n/LanguageContext";
 
 const typeIcons = {
   PDF: { icon: FileText, color: "orange" },
@@ -33,6 +34,7 @@ const typeIcons = {
 
 export default function ResourcesPage() {
   const { resources, students, settings } = useAdmin();
+  const { tr, translateStatus } = useLanguage();
   const student = students.find((s) => s.id === "stu-1") || students[0];
 
   const [sidebarOpen, setSidebarOpen] = useState(false);
@@ -89,21 +91,21 @@ export default function ResourcesPage() {
         <div className={styles.page}>
           <div className={styles.breadcrumb}>
             <Link href="/student/dashboard" style={{ color: "inherit", textDecoration: "none" }}>
-              Dashboard
+              {tr("Dashboard", "Главная")}
             </Link>
             <span className={styles.breadcrumbDivider}>/</span>
-            <span className={styles.currentBreadcrumb}>Resources</span>
+            <span className={styles.currentBreadcrumb}>{tr("Resources", "Материалы")}</span>
           </div>
 
           <section className={styles.pageHeading}>
             <div>
-              <h1>Resources</h1>
-              <p>Guides, PDFs, videos, articles, and links shared with you.</p>
+              <h1>{tr("Resources", "Материалы")}</h1>
+              <p>{tr("Guides, PDFs, videos, articles, and links shared with you.", "Гайды, PDF, видео, статьи и полезные ссылки для вас.")}</p>
             </div>
 
             <div className={styles.resourceCount}>
               <BookOpen size={17} />
-              <span>{visibleResources.length} resources available</span>
+              <span>{visibleResources.length} {tr("resources available", "доступно материалов")}</span>
             </div>
           </section>
 
@@ -112,7 +114,7 @@ export default function ResourcesPage() {
               <div className={styles.featuredContent}>
                 <div className={styles.featuredLabel}>
                   <span className={styles.featuredDot} />
-                  FEATURED RESOURCE
+                  {tr("FEATURED RESOURCE", "РЕКОМЕНДУЕМЫЙ МАТЕРИАЛ")}
                 </div>
 
                 <h2>{featuredResource.title}</h2>
@@ -124,7 +126,7 @@ export default function ResourcesPage() {
                   rel="noopener noreferrer"
                   className={styles.featuredButton}
                 >
-                  Explore resource
+                  {tr("Explore resource", "Открыть материал")}
                   <ArrowUpRight size={17} />
                 </a>
               </div>
@@ -149,12 +151,12 @@ export default function ResourcesPage() {
           <section className={styles.librarySection}>
             <div className={styles.sectionHeader}>
               <div>
-                <h2>Resource library</h2>
-                <p>Filter by category, resource format, or search keywords.</p>
+                <h2>{tr("Resource library", "Библиотека материалов")}</h2>
+                <p>{tr("Filter by category, resource format, or search keywords.", "Фильтруйте по категории, формату или ключевым словам.")}</p>
               </div>
 
               <span className={styles.resultCount}>
-                {filteredResources.length} results
+                {filteredResources.length} {tr("results", "результатов")}
               </span>
             </div>
 
@@ -163,30 +165,22 @@ export default function ResourcesPage() {
                 <Search size={18} />
                 <input
                   type="search"
-                  placeholder="Search resources..."
+                  placeholder={tr("Search resources...", "Поиск материалов...")}
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
                 />
               </div>
 
               <select
-                aria-label="Filter by resource type"
+                aria-label={tr("Filter by resource type", "Фильтр по типу материала")}
                 value={activeType}
                 onChange={(e) => setActiveType(e.target.value)}
-                style={{
-                  height: 40,
-                  padding: "0 12px",
-                  borderRadius: 10,
-                  border: "1px solid #e2e8f0",
-                  fontSize: 13,
-                  background: "#fff",
-                  color: "#27364b",
-                }}
+                className={styles.typeSelect}
               >
-                <option value="All">All Types</option>
+                <option value="All">{tr("All Types", "Все типы")}</option>
                 {["PDF", "Video", "Article", "Link", "Guide"].map((t) => (
                   <option key={t} value={t}>
-                    {t}
+                    {translateStatus(t)}
                   </option>
                 ))}
               </select>
@@ -202,7 +196,7 @@ export default function ResourcesPage() {
                   }`}
                   onClick={() => setActiveCategory(category)}
                 >
-                  {category}
+                  {category === "All" ? translateStatus("All") : category}
                 </button>
               ))}
             </div>
@@ -235,9 +229,15 @@ export default function ResourcesPage() {
                           }`}
                           onClick={() => toggleSaved(resource.id)}
                           aria-label={
-                            isSaved ? "Remove bookmark" : "Save resource"
+                            isSaved
+                              ? tr("Remove bookmark", "Удалить закладку")
+                              : tr("Save resource", "Сохранить материал")
                           }
-                          title={isSaved ? "Remove bookmark" : "Save resource"}
+                          title={
+                            isSaved
+                              ? tr("Remove bookmark", "Удалить закладку")
+                              : tr("Save resource", "Сохранить материал")
+                          }
                         >
                           {isSaved ? (
                             <BookmarkCheck size={19} />
@@ -249,7 +249,7 @@ export default function ResourcesPage() {
 
                       <div className={styles.cardContent}>
                         <span className={styles.resourceType}>
-                          {resource.type} · {resource.category}
+                          {translateStatus(resource.type)} · {resource.category}
                         </span>
 
                         <h3>{resource.title}</h3>
@@ -267,9 +267,9 @@ export default function ResourcesPage() {
                           target="_blank"
                           rel="noopener noreferrer"
                           className={styles.openLink}
-                          aria-label={`Open ${resource.title}`}
+                          aria-label={tr(`Open ${resource.title}`, `Открыть ${resource.title}`)}
                         >
-                          <span>Open</span>
+                          <span>{tr("Open", "Открыть")}</span>
                           <ExternalLink size={15} />
                         </a>
                       </div>
@@ -281,8 +281,8 @@ export default function ResourcesPage() {
                   <div className={styles.emptyIcon}>
                     <Search size={27} />
                   </div>
-                  <h3>No resources found</h3>
-                  <p>Try changing your search, type, or category filter.</p>
+                  <h3>{tr("No resources found", "Материалы не найдены")}</h3>
+                  <p>{tr("Try changing your search, type, or category filter.", "Попробуйте изменить поиск, тип или категорию.")}</p>
                   <button
                     type="button"
                     onClick={() => {
@@ -291,7 +291,7 @@ export default function ResourcesPage() {
                       setActiveType("All");
                     }}
                   >
-                    Clear filters
+                    {tr("Clear filters", "Сбросить фильтры")}
                   </button>
                 </div>
               )}
@@ -303,10 +303,12 @@ export default function ResourcesPage() {
               <Lightbulb size={22} />
             </div>
             <div>
-              <h3>Need help with your application?</h3>
+              <h3>{tr("Need help with your application?", "Нужна помощь с поступлением?")}</h3>
               <p>
-                Your curator shares personalized guides and links tailored to your
-                target universities.
+                {tr(
+                  "Your curator shares personalized guides and links tailored to your target universities.",
+                  "Ваш куратор делится персональными гайдами и ссылками под ваши целевые университеты.",
+                )}
               </p>
             </div>
           </section>

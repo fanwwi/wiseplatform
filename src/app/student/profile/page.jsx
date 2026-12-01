@@ -28,18 +28,20 @@ import Sidebar from "../dashboard/components/Sidebar";
 import Header from "../dashboard/components/Header";
 import styles from "./Profile.module.css";
 import { useAdmin } from "../../admin/context/AdminContext";
+import { useLanguage } from "../../../i18n/LanguageContext";
 
 const tabs = [
-  { id: "overview", label: "Overview", icon: UserRound },
-  { id: "goals", label: "Goals & Plan", icon: Target },
-  { id: "assignments", label: "Assignments", icon: ClipboardList },
-  { id: "deadlines", label: "Deadlines", icon: CalendarDays },
-  { id: "resources", label: "Resources", icon: BookOpen },
-  { id: "history", label: "Activity History", icon: History },
-  { id: "feedback", label: "Issues & Feedback", icon: MessageSquareWarning },
+  { id: "overview", en: "Overview", ru: "Обзор", icon: UserRound },
+  { id: "goals", en: "Goals & Plan", ru: "Цели и план", icon: Target },
+  { id: "assignments", en: "Assignments", ru: "Задания", icon: ClipboardList },
+  { id: "deadlines", en: "Deadlines", ru: "Дедлайны", icon: CalendarDays },
+  { id: "resources", en: "Resources", ru: "Материалы", icon: BookOpen },
+  { id: "history", en: "Activity History", ru: "История активности", icon: History },
+  { id: "feedback", en: "Issues & Feedback", ru: "Обратная связь", icon: MessageSquareWarning },
 ];
 
 function StatusBadge({ status }) {
+  const { translateStatus } = useLanguage();
   const className =
     status === "Completed" || status === "Approved" || status === "Verified"
       ? styles.statusSuccess
@@ -56,11 +58,12 @@ function StatusBadge({ status }) {
           ? styles.statusMuted
           : styles.statusDefault;
 
-  return <span className={`${styles.statusBadge} ${className}`}>{status}</span>;
+  return <span className={`${styles.statusBadge} ${className}`}>{translateStatus(status)}</span>;
 }
 
 export default function StudentProfilePage() {
   const router = useRouter();
+  const { tr } = useLanguage();
   const {
     students,
     curators,
@@ -145,8 +148,8 @@ export default function StudentProfilePage() {
 
   if (!student) return null;
 
-  const activeLabel =
-    tabs.find((tab) => tab.id === activeTab)?.label || "Overview";
+  const activeTabObj = tabs.find((tab) => tab.id === activeTab) || tabs[0];
+  const activeLabel = tr(activeTabObj.en, activeTabObj.ru);
 
   return (
     <div className={styles.dashboardLayout}>
@@ -158,11 +161,13 @@ export default function StudentProfilePage() {
         <main className={styles.profilePage}>
           <div className={styles.pageHeading}>
             <div>
-              <span className={styles.eyebrow}>STUDENT WORKSPACE</span>
-              <h1>My Profile</h1>
+              <span className={styles.eyebrow}>{tr("STUDENT WORKSPACE", "КАБИНЕТ СТУДЕНТА")}</span>
+              <h1>{tr("My Profile", "Мой профиль")}</h1>
               <p>
-                Track your admission roadmap, deadlines, assignments, and
-                resources.
+                {tr(
+                  "Track your admission roadmap, deadlines, assignments, and resources.",
+                  "Отслеживайте план поступления, дедлайны, задания и учебные материалы.",
+                )}
               </p>
             </div>
           </div>
@@ -176,7 +181,7 @@ export default function StudentProfilePage() {
                   <h1>{student.name}</h1>
                   <span className={styles.verifiedBadge}>
                     <ShieldCheck size={14} />
-                    WISE Student · {student.progress}% Progress
+                    {tr(`WISE Student · ${student.progress}% Progress`, `Студент WISE · ${student.progress}%`)}
                   </span>
                 </div>
 
@@ -207,7 +212,7 @@ export default function StudentProfilePage() {
                 style={{ textDecoration: "none" }}
               >
                 <Pencil size={15} />
-                Full My Profile
+                {tr("Full My Profile", "Открыть полный профиль")}
               </Link>
             </div>
           </section>
@@ -228,7 +233,7 @@ export default function StudentProfilePage() {
                       }`}
                     >
                       <Icon size={16} />
-                      {tab.label}
+                      {tr(tab.en, tab.ru)}
                     </button>
                   );
                 })}
@@ -239,8 +244,8 @@ export default function StudentProfilePage() {
                   <div className={styles.tabContent}>
                     <div className={styles.sectionHeading}>
                       <div>
-                        <h2>Personal information</h2>
-                        <p>Your basic account and academic information</p>
+                        <h2>{tr("Personal information", "Личная информация")}</h2>
+                        <p>{tr("Your basic account and academic information", "Основные данные аккаунта и профиля обучения")}</p>
                       </div>
                       <Link
                         href="/student"
@@ -248,48 +253,48 @@ export default function StudentProfilePage() {
                         style={{ textDecoration: "none" }}
                       >
                         <Pencil size={14} />
-                        Edit in My Profile
+                        {tr("Edit in My Profile", "Изменить в профиле")}
                       </Link>
                     </div>
 
                     <div className={styles.infoGrid}>
-                      <InfoItem label="Full name" value={student.name} />
-                      <InfoItem label="Email address" value={student.email} />
+                      <InfoItem label={tr("Full name", "Полное имя")} value={student.name} />
+                      <InfoItem label={tr("Email address", "Электронная почта")} value={student.email} />
                       <InfoItem
-                        label="Country of residence"
+                        label={tr("Country of residence", "Страна проживания")}
                         value={student.country}
                       />
                       <InfoItem
-                        label="Target admission country"
+                        label={tr("Target admission country", "Целевая страна поступления")}
                         value={student.targetCountry}
                       />
-                      <InfoItem label="Current education" value={student.grade} />
+                      <InfoItem label={tr("Current education", "Текущий класс")} value={student.grade} />
                       <InfoItem
-                        label="Graduation year"
+                        label={tr("Graduation year", "Год выпуска")}
                         value={student.graduationYear || "2027"}
                       />
-                      <InfoItem label="Intended major" value={student.major} />
-                      <InfoItem label="Admission cycle" value={student.cycle} />
+                      <InfoItem label={tr("Intended major", "Специальность")} value={student.major} />
+                      <InfoItem label={tr("Admission cycle", "Цикл поступления")} value={student.cycle} />
                       <InfoItem
-                        label="WISE start date"
+                        label={tr("WISE start date", "Дата старта в WISE")}
                         value={student.programStartDate || student.joinedDate}
                       />
-                      <InfoItem label="Account status" value={student.status} />
+                      <InfoItem label={tr("Account status", "Статус аккаунта")} value={student.status} />
                     </div>
 
                     <div className={styles.sectionDivider} />
 
                     <div className={styles.sectionHeading}>
                       <div>
-                        <h2>Academic profile</h2>
-                        <p>Your current academic and testing information</p>
+                        <h2>{tr("Academic profile", "Академический профиль")}</h2>
+                        <p>{tr("Your current academic and testing information", "Текущие академические показатели и тесты")}</p>
                       </div>
                     </div>
 
                     <div className={styles.academicGrid}>
                       <div className={styles.academicCard}>
                         <span className={styles.academicLabel}>
-                          Intended major
+                          {tr("Intended major", "Целевая специальность")}
                         </span>
                         <div className={styles.academicValue}>
                           <GraduationCap size={19} />
@@ -307,7 +312,7 @@ export default function StudentProfilePage() {
 
                       <div className={styles.academicCard}>
                         <span className={styles.academicLabel}>
-                          Admission destination
+                          {tr("Admission destination", "Целевая страна")}
                         </span>
                         <div className={styles.academicValue}>
                           <Globe size={19} />
@@ -320,8 +325,8 @@ export default function StudentProfilePage() {
 
                     <div className={styles.sectionHeading}>
                       <div>
-                        <h2>Test scores</h2>
-                        <p>Exam results added to your student profile</p>
+                        <h2>{tr("Test scores", "Результаты тестов")}</h2>
+                        <p>{tr("Exam results added to your student profile", "Результаты экзаменов в вашем профиле")}</p>
                       </div>
                       <Link
                         href="/student"
@@ -329,7 +334,7 @@ export default function StudentProfilePage() {
                         style={{ textDecoration: "none" }}
                       >
                         <Pencil size={14} />
-                        Update
+                        {tr("Update", "Обновить")}
                       </Link>
                     </div>
 
@@ -337,7 +342,7 @@ export default function StudentProfilePage() {
                       <TestCard
                         name="IELTS"
                         score={student.ieltsScore || "—"}
-                        detail="Academic English"
+                        detail={tr("Academic English", "Академический английский")}
                       />
                       <TestCard
                         name="SAT"
@@ -357,10 +362,12 @@ export default function StudentProfilePage() {
                   <div className={styles.tabContent}>
                     <div className={styles.sectionHeading}>
                       <div>
-                        <h2>Academic goals &amp; admission plan</h2>
+                        <h2>{tr("Academic goals & admission plan", "Цели и план поступления")}</h2>
                         <p>
-                          Overall progress ({student.progress}%) is weighted by
-                          curator-confirmed goals
+                          {tr(
+                            `Overall progress (${student.progress}%) is weighted by curator-confirmed goals`,
+                            `Общий прогресс (${student.progress}%) рассчитывается по подтверждённым куратором целям`,
+                          )}
                         </p>
                       </div>
                     </div>
@@ -368,8 +375,10 @@ export default function StudentProfilePage() {
                     <div className={styles.notice}>
                       <Target size={19} />
                       <p>
-                        You cannot self-confirm completion of major goals. Once
-                        milestones are ready, request review from your curator.
+                        {tr(
+                          "You cannot self-confirm completion of major goals. Once milestones are ready, request review from your curator.",
+                          "Студент не может самостоятельно закрыть ключевую цель. Когда этапы готовы, отправьте запрос куратору.",
+                        )}
                       </p>
                     </div>
 
@@ -386,13 +395,13 @@ export default function StudentProfilePage() {
                                 <h3>
                                   {goal.title}{" "}
                                   <small style={{ color: "#1769ea", fontWeight: 700 }}>
-                                    ({goal.weight ?? 20}% weight)
+                                    ({goal.weight ?? 20}% {tr("weight", "вес")})
                                   </small>
                                 </h3>
                                 <p>{goal.description || goal.notes}</p>
                                 {goal.completionCriteria && (
                                   <p style={{ fontSize: 12, color: "#64748b", marginTop: 4 }}>
-                                    Criteria: {goal.completionCriteria}
+                                    {tr("Criteria:", "Критерии:")} {goal.completionCriteria}
                                   </p>
                                 )}
                               </div>
@@ -406,7 +415,7 @@ export default function StudentProfilePage() {
                                       requestGoalReview(goal.id, student.name)
                                     }
                                   >
-                                    Request Review
+                                    {tr("Request Review", "Запросить проверку")}
                                   </button>
                                 )}
                               </div>
@@ -419,9 +428,9 @@ export default function StudentProfilePage() {
                               />
                             </div>
                             <span className={styles.goalProgressLabel}>
-                              {goal.progress}% · Target: {goal.targetDate}
+                              {goal.progress}% · {tr("Target:", "Срок:")} {goal.targetDate}
                               {goal.confirmedBy
-                                ? ` · Confirmed by ${goal.confirmedBy}`
+                                ? ` · ${tr("Confirmed by", "Подтвердил")} ${goal.confirmedBy}`
                                 : ""}
                             </span>
                           </div>
@@ -431,8 +440,10 @@ export default function StudentProfilePage() {
 
                     <div className={styles.readOnlyNote}>
                       <ShieldCheck size={17} />
-                      Major goals and their completion status are confirmed by
-                      your curator or administrator.
+                      {tr(
+                        "Major goals and their completion status are confirmed by your curator or administrator.",
+                        "Статус завершения целей подтверждается вашим куратором или администратором.",
+                      )}
                     </div>
                   </div>
                 )}
@@ -441,15 +452,15 @@ export default function StudentProfilePage() {
                   <div className={styles.tabContent}>
                     <div className={styles.sectionHeading}>
                       <div>
-                        <h2>My assignments</h2>
-                        <p>Tasks assigned to you by your curator</p>
+                        <h2>{tr("My assignments", "Мои задания")}</h2>
+                        <p>{tr("Tasks assigned to you by your curator", "Задания, выданные вашим куратором")}</p>
                       </div>
                       <Link
                         href="/student/assignments"
                         className={styles.primaryButton}
                         style={{ textDecoration: "none" }}
                       >
-                        Open Assignments Workspace
+                        {tr("Open Assignments Workspace", "Перейти к заданиям")}
                         <ArrowUpRight size={15} />
                       </Link>
                     </div>
@@ -463,8 +474,8 @@ export default function StudentProfilePage() {
                           <div className={styles.documentInfo}>
                             <strong>{asg.title}</strong>
                             <span>
-                              {asg.category} · Due {asg.deadline} ·{" "}
-                              {(asg.submissions || []).length} attempts
+                              {asg.category} · {tr("Due", "Срок")} {asg.deadline} ·{" "}
+                              {(asg.submissions || []).length} {tr("attempts", "поп.")}
                             </span>
                           </div>
                           <StatusBadge status={asg.status} />
@@ -473,7 +484,7 @@ export default function StudentProfilePage() {
                             className={styles.textButton}
                             style={{ textDecoration: "none" }}
                           >
-                            Open
+                            {tr("Open", "Открыть")}
                           </Link>
                         </div>
                       ))}
@@ -485,8 +496,8 @@ export default function StudentProfilePage() {
                   <div className={styles.tabContent}>
                     <div className={styles.sectionHeading}>
                       <div>
-                        <h2>Upcoming &amp; past deadlines</h2>
-                        <p>Important dates from your individual admission plan</p>
+                        <h2>{tr("Upcoming & past deadlines", "Предстоящие и прошедшие дедлайны")}</h2>
+                        <p>{tr("Important dates from your individual admission plan", "Важные даты вашего индивидуального плана")}</p>
                       </div>
                     </div>
 
@@ -494,7 +505,8 @@ export default function StudentProfilePage() {
                       {studentDeadlines.map((item) => {
                         const d = new Date(`${item.date}T12:00:00`);
                         const label = `${String(d.getDate()).padStart(2, "0")} ${d
-                          .toLocaleDateString("en-US", { month: "short" })
+                          .toLocaleDateString(tr("en-US", "ru-RU"), { month: "short" })
+                          .replace(".", "")
                           .toUpperCase()}`;
                         return (
                           <div className={styles.deadlineRow} key={item.id}>
@@ -504,7 +516,7 @@ export default function StudentProfilePage() {
                               <span>
                                 {item.category}
                                 {item.initialDate && item.initialDate !== item.date
-                                  ? ` · Initial: ${item.initialDate}`
+                                  ? ` · ${tr("Initial:", "Исходно:")} ${item.initialDate}`
                                   : ""}
                               </span>
                             </div>
@@ -524,8 +536,10 @@ export default function StudentProfilePage() {
 
                     <div className={styles.readOnlyNote}>
                       <ShieldCheck size={17} />
-                      Deadlines are set by your curator. Contact them if you
-                      need a change.
+                      {tr(
+                        "Deadlines are set by your curator. Contact them if you need a change.",
+                        "Дедлайны устанавливает куратор. Свяжитесь с ним, если требуется перенос.",
+                      )}
                     </div>
                   </div>
                 )}
@@ -534,15 +548,15 @@ export default function StudentProfilePage() {
                   <div className={styles.tabContent}>
                     <div className={styles.sectionHeading}>
                       <div>
-                        <h2>Learning resources</h2>
-                        <p>Materials shared with your cohort and profile</p>
+                        <h2>{tr("Learning resources", "Учебные материалы")}</h2>
+                        <p>{tr("Materials shared with your cohort and profile", "Материалы, открытые для вашей группы и профиля")}</p>
                       </div>
                       <Link
                         href="/student/resources"
                         className={styles.textButton}
                         style={{ textDecoration: "none" }}
                       >
-                        Browse All Resources
+                        {tr("Browse All Resources", "Все материалы")}
                         <ArrowUpRight size={14} />
                       </Link>
                     </div>
@@ -566,7 +580,7 @@ export default function StudentProfilePage() {
                             className={styles.textButton}
                             style={{ textDecoration: "none" }}
                           >
-                            Open
+                            {tr("Open", "Открыть")}
                             <ExternalLink size={13} />
                           </a>
                         </div>
@@ -579,10 +593,12 @@ export default function StudentProfilePage() {
                   <div className={styles.tabContent}>
                     <div className={styles.sectionHeading}>
                       <div>
-                        <h2>Activity history</h2>
+                        <h2>{tr("Activity history", "История активности")}</h2>
                         <p>
-                          A record of important actions and updates in your
-                          account
+                          {tr(
+                            "A record of important actions and updates in your account",
+                            "Журнал ключевых событий и обновлений в вашем аккаунте",
+                          )}
                         </p>
                       </div>
                     </div>
@@ -610,8 +626,10 @@ export default function StudentProfilePage() {
                     </div>
                     <div className={styles.readOnlyNote}>
                       <ShieldCheck size={17} />
-                      Activity history is read-only and cannot be edited or
-                      deleted.
+                      {tr(
+                        "Activity history is read-only and cannot be edited or deleted.",
+                        "История активности доступна только для чтения и не подлежит удалению.",
+                      )}
                     </div>
                   </div>
                 )}
@@ -620,15 +638,15 @@ export default function StudentProfilePage() {
                   <div className={styles.tabContent}>
                     <div className={styles.sectionHeading}>
                       <div>
-                        <h2>Feedback &amp; updates</h2>
-                        <p>Recent curator review notes and revision feedback</p>
+                        <h2>{tr("Feedback & updates", "Обратная связь и отзывы")}</h2>
+                        <p>{tr("Recent curator review notes and revision feedback", "Комментарии куратора по проверенным работам")}</p>
                       </div>
                       <Link
                         href="/student/messages"
                         className={styles.primaryButton}
                         style={{ textDecoration: "none" }}
                       >
-                        Open Notifications
+                        {tr("Open Notifications", "Открыть уведомления")}
                         <ArrowUpRight size={15} />
                       </Link>
                     </div>
@@ -658,8 +676,8 @@ export default function StudentProfilePage() {
               <aside className={styles.curatorCard}>
                 <div className={styles.curatorHeading}>
                   <div>
-                    <h3>Your curator</h3>
-                    <p>Your admissions guide</p>
+                    <h3>{tr("Your curator", "Ваш куратор")}</h3>
+                    <p>{tr("Your admissions guide", "Ваш наставник по поступлению")}</p>
                   </div>
                   <span className={styles.onlineIndicator} />
                 </div>
@@ -684,7 +702,7 @@ export default function StudentProfilePage() {
                   className={styles.curatorButton}
                   style={{ textDecoration: "none", justifyContent: "center" }}
                 >
-                  View Notifications
+                  {tr("View Notifications", "Смотреть уведомления")}
                   <ArrowUpRight size={15} />
                 </Link>
               </aside>
@@ -693,10 +711,12 @@ export default function StudentProfilePage() {
                 <div className={styles.helpIcon}>
                   <AlertCircle size={18} />
                 </div>
-                <h3>Personal Details</h3>
+                <h3>{tr("Personal Details", "Личный профиль")}</h3>
                 <p>
-                  Manage your schools, test scores, activities, and university
-                  shortlist on your full profile page.
+                  {tr(
+                    "Manage your schools, test scores, activities, and university shortlist on your full profile page.",
+                    "Редактируйте школы, баллы экзаменов, активности и список вузов на полной странице профиля.",
+                  )}
                 </p>
                 <Link
                   href="/student"
@@ -710,14 +730,14 @@ export default function StudentProfilePage() {
                     textDecoration: "none",
                   }}
                 >
-                  Open My Profile <ArrowUpRight size={14} />
+                  {tr("Open My Profile", "Открыть Мой профиль")} <ArrowUpRight size={14} />
                 </Link>
               </div>
             </div>
           </div>
 
           <footer className={styles.pageFooter}>
-            <span>© 2026 WISE. All rights reserved.</span>
+            <span>{tr("© 2026 WISE. All rights reserved.", "© 2026 WISE. Все права защищены.")}</span>
             <span>{activeLabel}</span>
           </footer>
         </main>
@@ -727,10 +747,11 @@ export default function StudentProfilePage() {
 }
 
 function InfoItem({ label, value }) {
+  const { tr } = useLanguage();
   return (
     <div className={styles.infoItem}>
       <span>{label}</span>
-      <strong>{value || "Not provided"}</strong>
+      <strong>{value || tr("Not provided", "Не указано")}</strong>
     </div>
   );
 }

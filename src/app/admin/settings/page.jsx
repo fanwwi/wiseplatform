@@ -16,18 +16,20 @@ import {
 import styles from "../Admin.module.css";
 import { useAdmin } from "../context/AdminContext";
 import { StatusBadge } from "../components/AdminUI";
+import { useLanguage } from "../../../i18n/LanguageContext";
 
 const settingsTabs = [
-  { id: "profile", label: "Admin Profile", icon: UserRound },
-  { id: "cycles", label: "Admission Cycles", icon: CalendarDays },
-  { id: "groups", label: "Groups", icon: Users },
-  { id: "assignmentCategories", label: "Assignment Categories", icon: ClipboardList },
-  { id: "resourceCategories", label: "Resource Categories", icon: BookOpen },
-  { id: "notifications", label: "Notification Preferences", icon: Bell },
+  { id: "profile", en: "Admin Profile", ru: "Профиль администратора", icon: UserRound },
+  { id: "cycles", en: "Admission Cycles", ru: "Циклы поступления", icon: CalendarDays },
+  { id: "groups", en: "Groups", ru: "Группы", icon: Users },
+  { id: "assignmentCategories", en: "Assignment Categories", ru: "Категории заданий", icon: ClipboardList },
+  { id: "resourceCategories", en: "Resource Categories", ru: "Категории материалов", icon: BookOpen },
+  { id: "notifications", en: "Notification Preferences", ru: "Уведомления", icon: Bell },
 ];
 
 export default function AdminSettingsPage() {
   const { settings, updateSettings, showToast } = useAdmin();
+  const { tr } = useLanguage();
 
   const [activeTab, setActiveTab] = useState("profile");
   const [profileForm, setProfileForm] = useState({
@@ -109,7 +111,7 @@ export default function AdminSettingsPage() {
     const clean = value.trim();
     if (!clean) return;
     if (settings[field].includes(clean)) {
-      showToast("Category already exists", "warning");
+      showToast(tr("Category already exists", "Категория уже существует"), "warning");
       return;
     }
     updateSettings({ [field]: [...settings[field], clean] });
@@ -128,17 +130,19 @@ export default function AdminSettingsPage() {
         <div>
           <div className={styles.eyebrow}>
             <span className={styles.eyebrowDot} />
-            PLATFORM CONFIGURATION
+            {tr("PLATFORM CONFIGURATION", "НАСТРОЙКИ ПЛАТФОРМЫ")}
           </div>
-          <h1>Settings</h1>
+          <h1>{tr("Settings", "Настройки")}</h1>
           <p>
-            Configure admin profile, admission cycles, student groups,
-            categories, and notification preferences.
+            {tr(
+              "Configure admin profile, admission cycles, student groups, categories, and notification preferences.",
+              "Настройка профиля администратора, циклов поступления, групп студентов, категорий и уведомлений.",
+            )}
           </p>
         </div>
       </section>
 
-      <div className={styles.tabsBar} role="tablist" aria-label="Settings tabs">
+      <div className={styles.tabsBar} role="tablist" aria-label={tr("Settings tabs", "Разделы настроек")}>
         {settingsTabs.map((tab) => {
           const Icon = tab.icon;
           const active = activeTab === tab.id;
@@ -154,7 +158,7 @@ export default function AdminSettingsPage() {
               onClick={() => setActiveTab(tab.id)}
             >
               <Icon size={15} />
-              {tab.label}
+              {tr(tab.en, tab.ru)}
             </button>
           );
         })}
@@ -164,16 +168,19 @@ export default function AdminSettingsPage() {
         <form className={styles.panel} onSubmit={handleSaveProfile}>
           <div className={styles.panelHeader}>
             <div>
-              <h2>Admin Profile</h2>
+              <h2>{tr("Admin Profile", "Профиль администратора")}</h2>
               <p>
-                Updates reflect immediately in the Admin Sidebar and Header.
+                {tr(
+                  "Updates reflect immediately in the Admin Sidebar and Header.",
+                  "Изменения сразу отображаются в шапке и боковой панели администратора.",
+                )}
               </p>
             </div>
           </div>
 
           <div className={styles.formGrid}>
             <div className={styles.formField}>
-              <label>Full Name</label>
+              <label>{tr("Full Name", "Полное имя")}</label>
               <input
                 required
                 value={profileForm.adminName}
@@ -183,7 +190,7 @@ export default function AdminSettingsPage() {
               />
             </div>
             <div className={styles.formField}>
-              <label>Email</label>
+              <label>{tr("Email", "Email")}</label>
               <input
                 type="email"
                 required
@@ -197,7 +204,7 @@ export default function AdminSettingsPage() {
 
           <div className={styles.formGrid}>
             <div className={styles.formField}>
-              <label>Role Title</label>
+              <label>{tr("Role Title", "Должность")}</label>
               <input
                 value={profileForm.adminRole}
                 onChange={(e) =>
@@ -206,7 +213,7 @@ export default function AdminSettingsPage() {
               />
             </div>
             <div className={styles.formField}>
-              <label>Platform Display Name</label>
+              <label>{tr("Platform Display Name", "Название платформы")}</label>
               <input
                 value={profileForm.platformName}
                 onChange={(e) =>
@@ -219,7 +226,7 @@ export default function AdminSettingsPage() {
           <div className={styles.modalActions}>
             <button type="submit" className={styles.primaryButton}>
               <Save size={15} />
-              Save profile
+              {tr("Save profile", "Сохранить профиль")}
             </button>
           </div>
         </form>
@@ -230,18 +237,18 @@ export default function AdminSettingsPage() {
           <section className={styles.panelFlush}>
             <div className={styles.panelHeader} style={{ padding: "20px 22px 0" }}>
               <div>
-                <h2>Admission Cycles</h2>
-                <p>Manage active and closed application terms</p>
+                <h2>{tr("Admission Cycles", "Циклы поступления")}</h2>
+                <p>{tr("Manage active and closed application terms", "Управление активными и закрытыми циклами подачи")}</p>
               </div>
             </div>
             <div className={styles.tableWrap}>
               <table className={styles.table}>
                 <thead>
                   <tr>
-                    <th>Cycle</th>
-                    <th>Deadline</th>
-                    <th>Status</th>
-                    <th style={{ textAlign: "right" }}>Action</th>
+                    <th>{tr("Cycle", "Цикл")}</th>
+                    <th>{tr("Deadline", "Дедлайн")}</th>
+                    <th>{tr("Status", "Статус")}</th>
+                    <th style={{ textAlign: "right" }}>{tr("Action", "Действие")}</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -260,7 +267,7 @@ export default function AdminSettingsPage() {
                           className={styles.smallButton}
                           onClick={() => handleToggleCycle(cyc.id)}
                         >
-                          {cyc.status === "Active" ? "Close" : "Reopen"}
+                          {cyc.status === "Active" ? tr("Close", "Закрыть") : tr("Reopen", "Открыть")}
                         </button>
                       </td>
                     </tr>
@@ -273,21 +280,21 @@ export default function AdminSettingsPage() {
           <form className={styles.panel} onSubmit={handleAddCycle}>
             <div className={styles.panelHeader}>
               <div>
-                <h2>Add Admission Cycle</h2>
-                <p>Open a new admissions cohort</p>
+                <h2>{tr("Add Admission Cycle", "Добавить цикл поступления")}</h2>
+                <p>{tr("Open a new admissions cohort", "Создать новую волну поступления")}</p>
               </div>
             </div>
             <div className={styles.formField}>
-              <label>Cycle Name</label>
+              <label>{tr("Cycle Name", "Название цикла")}</label>
               <input
                 required
                 value={newCycleName}
                 onChange={(e) => setNewCycleName(e.target.value)}
-                placeholder="e.g. Fall 2028"
+                placeholder={tr("e.g. Fall 2028", "напр. Fall 2028")}
               />
             </div>
             <div className={styles.formField}>
-              <label>Primary Cutoff Date</label>
+              <label>{tr("Primary Cutoff Date", "Основной дедлайн")}</label>
               <input
                 type="date"
                 value={newCycleDeadline}
@@ -297,7 +304,7 @@ export default function AdminSettingsPage() {
             <div className={styles.modalActions}>
               <button type="submit" className={styles.primaryButton}>
                 <Plus size={15} />
-                Create cycle
+                {tr("Create cycle", "Создать цикл")}
               </button>
             </div>
           </form>
@@ -309,17 +316,17 @@ export default function AdminSettingsPage() {
           <section className={styles.panelFlush}>
             <div className={styles.panelHeader} style={{ padding: "20px 22px 0" }}>
               <div>
-                <h2>Student Groups</h2>
-                <p>Cohorts used for targeted resources and notifications</p>
+                <h2>{tr("Student Groups", "Группы студентов")}</h2>
+                <p>{tr("Cohorts used for targeted resources and notifications", "Когорты для адресных материалов и уведомлений")}</p>
               </div>
             </div>
             <div className={styles.tableWrap}>
               <table className={styles.table}>
                 <thead>
                   <tr>
-                    <th>Group Name</th>
-                    <th>Description</th>
-                    <th style={{ textAlign: "right" }}>Remove</th>
+                    <th>{tr("Group Name", "Название группы")}</th>
+                    <th>{tr("Description", "Описание")}</th>
+                    <th style={{ textAlign: "right" }}>{tr("Remove", "Удалить")}</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -334,7 +341,7 @@ export default function AdminSettingsPage() {
                           type="button"
                           className={`${styles.iconActionBtn} ${styles.iconActionDanger}`}
                           onClick={() => handleRemoveGroup(grp.id)}
-                          aria-label={`Remove ${grp.name}`}
+                          aria-label={tr(`Remove ${grp.name}`, `Удалить ${grp.name}`)}
                         >
                           <Trash2 size={14} />
                         </button>
@@ -349,31 +356,31 @@ export default function AdminSettingsPage() {
           <form className={styles.panel} onSubmit={handleAddGroup}>
             <div className={styles.panelHeader}>
               <div>
-                <h2>Create Student Group</h2>
-                <p>Organize students by track or preparation focus</p>
+                <h2>{tr("Create Student Group", "Создать группу студентов")}</h2>
+                <p>{tr("Organize students by track or preparation focus", "Объединяйте студентов по треку или профилю подготовки")}</p>
               </div>
             </div>
             <div className={styles.formField}>
-              <label>Group Name *</label>
+              <label>{tr("Group Name *", "Название группы *")}</label>
               <input
                 required
                 value={newGroupName}
                 onChange={(e) => setNewGroupName(e.target.value)}
-                placeholder="e.g. Ivy League Early Action"
+                placeholder={tr("e.g. Ivy League Early Action", "напр. Ivy League Early Action")}
               />
             </div>
             <div className={styles.formField}>
-              <label>Description</label>
+              <label>{tr("Description", "Описание")}</label>
               <input
                 value={newGroupDesc}
                 onChange={(e) => setNewGroupDesc(e.target.value)}
-                placeholder="Short summary..."
+                placeholder={tr("Short summary...", "Краткое описание...")}
               />
             </div>
             <div className={styles.modalActions}>
               <button type="submit" className={styles.primaryButton}>
                 <Plus size={15} />
-                Add group
+                {tr("Add group", "Добавить группу")}
               </button>
             </div>
           </form>
@@ -384,8 +391,8 @@ export default function AdminSettingsPage() {
         <section className={styles.panel}>
           <div className={styles.panelHeader}>
             <div>
-              <h2>Assignment Categories</h2>
-              <p>Categories available when creating or filtering assignments</p>
+              <h2>{tr("Assignment Categories", "Категории заданий")}</h2>
+              <p>{tr("Categories available when creating or filtering assignments", "Категории для создания и фильтрации заданий")}</p>
             </div>
           </div>
 
@@ -398,24 +405,25 @@ export default function AdminSettingsPage() {
                 setNewAssignCat,
               );
             }}
-            style={{ display: "flex", gap: 10, marginBottom: 18 }}
+            style={{ display: "flex", gap: 10, marginBottom: 18, flexWrap: "wrap" }}
           >
             <input
               style={{
                 flex: 1,
+                minWidth: 180,
                 height: 40,
                 padding: "0 12px",
                 border: "1px solid #e8edf5",
                 borderRadius: 9,
                 fontSize: 13,
               }}
-              placeholder="New assignment category..."
+              placeholder={tr("New assignment category...", "Новая категория заданий...")}
               value={newAssignCat}
               onChange={(e) => setNewAssignCat(e.target.value)}
             />
             <button type="submit" className={styles.primaryButton}>
               <Plus size={15} />
-              Add category
+              {tr("Add category", "Добавить категорию")}
             </button>
           </form>
 
@@ -463,8 +471,8 @@ export default function AdminSettingsPage() {
         <section className={styles.panel}>
           <div className={styles.panelHeader}>
             <div>
-              <h2>Resource Categories</h2>
-              <p>Categories available in the Resources library</p>
+              <h2>{tr("Resource Categories", "Категории материалов")}</h2>
+              <p>{tr("Categories available in the Resources library", "Категории, доступные в библиотеке материалов")}</p>
             </div>
           </div>
 
@@ -477,24 +485,25 @@ export default function AdminSettingsPage() {
                 setNewResourceCat,
               );
             }}
-            style={{ display: "flex", gap: 10, marginBottom: 18 }}
+            style={{ display: "flex", gap: 10, marginBottom: 18, flexWrap: "wrap" }}
           >
             <input
               style={{
                 flex: 1,
+                minWidth: 180,
                 height: 40,
                 padding: "0 12px",
                 border: "1px solid #e8edf5",
                 borderRadius: 9,
                 fontSize: 13,
               }}
-              placeholder="New resource category..."
+              placeholder={tr("New resource category...", "Новая категория материалов...")}
               value={newResourceCat}
               onChange={(e) => setNewResourceCat(e.target.value)}
             />
             <button type="submit" className={styles.primaryButton}>
               <Plus size={15} />
-              Add category
+              {tr("Add category", "Добавить категорию")}
             </button>
           </form>
 
@@ -542,18 +551,20 @@ export default function AdminSettingsPage() {
         <section className={styles.panel}>
           <div className={styles.panelHeader}>
             <div>
-              <h2>Notification Preferences</h2>
-              <p>Control automated reminders, escalations, and digest cadence</p>
+              <h2>{tr("Notification Preferences", "Настройки уведомлений")}</h2>
+              <p>{tr("Control automated reminders, escalations, and digest cadence", "Управление автонапоминаниями, эскалациями и частотой сводок")}</p>
             </div>
           </div>
 
           <div className={styles.listStack}>
             <div className={styles.listRow}>
               <div className={styles.personMeta}>
-                <strong>Automatic 3-Day Deadline Reminders</strong>
+                <strong>{tr("Automatic 3-Day Deadline Reminders", "Автонапоминания за 3 дня до дедлайна")}</strong>
                 <span>
-                  Send reminder alerts automatically when deadlines enter the
-                  next 3 days.
+                  {tr(
+                    "Send reminder alerts automatically when deadlines enter the next 3 days.",
+                    "Автоматически отправлять уведомления, когда до срока остаётся 3 дня.",
+                  )}
                 </span>
               </div>
               <button
@@ -571,10 +582,12 @@ export default function AdminSettingsPage() {
 
             <div className={styles.listRow}>
               <div className={styles.personMeta}>
-                <strong>Escalate Overdue Assignments to Admin</strong>
+                <strong>{tr("Escalate Overdue Assignments to Admin", "Эскалация просрочек администратору")}</strong>
                 <span>
-                  Flag overdue student submissions in the Admin notification
-                  center.
+                  {tr(
+                    "Flag overdue student submissions in the Admin notification center.",
+                    "Отмечать просроченные задания студентов в центре уведомлений администратора.",
+                  )}
                 </span>
               </div>
               <button
@@ -592,10 +605,12 @@ export default function AdminSettingsPage() {
 
             <div className={styles.listRow}>
               <div className={styles.personMeta}>
-                <strong>Notify Curators on New Submissions</strong>
+                <strong>{tr("Notify Curators on New Submissions", "Уведомлять кураторов о новых сдачах")}</strong>
                 <span>
-                  Trigger curator notification whenever a student submits an
-                  assignment.
+                  {tr(
+                    "Trigger curator notification whenever a student submits an assignment.",
+                    "Отправлять уведомление куратору при каждой новой загрузке работы студентом.",
+                  )}
                 </span>
               </div>
               <button
@@ -613,20 +628,20 @@ export default function AdminSettingsPage() {
 
             <div className={styles.listRow}>
               <div className={styles.personMeta}>
-                <strong>Admin Digest Frequency</strong>
-                <span>Summary cadence for cohort readiness reports.</span>
+                <strong>{tr("Admin Digest Frequency", "Частота сводок администратора")}</strong>
+                <span>{tr("Summary cadence for cohort readiness reports.", "Периодичность отчётов о готовности когорт.")}</span>
               </div>
               <select
-                aria-label="Digest frequency"
+                aria-label={tr("Digest frequency", "Частота сводок")}
                 className={styles.selectInput}
                 value={settings.digestFrequency}
                 onChange={(e) =>
                   updateSettings({ digestFrequency: e.target.value })
                 }
               >
-                <option value="Daily">Daily</option>
-                <option value="Weekly">Weekly</option>
-                <option value="Real-time">Real-time</option>
+                <option value="Daily">{tr("Daily", "Ежедневно")}</option>
+                <option value="Weekly">{tr("Weekly", "Еженедельно")}</option>
+                <option value="Real-time">{tr("Real-time", "В реальном времени")}</option>
               </select>
             </div>
           </div>

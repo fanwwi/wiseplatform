@@ -23,6 +23,7 @@ import Header from "../dashboard/components/Header";
 import styles from "./Messages.module.css";
 import { useAdmin } from "../../admin/context/AdminContext";
 import { notificationEventTypes } from "../../admin/data/mockAdminData";
+import { useLanguage } from "../../../i18n/LanguageContext";
 
 const typeConfig = {
   "New Feedback": { label: "New Feedback", icon: ClipboardList, className: "feedback" },
@@ -43,6 +44,7 @@ export default function MessagesPage() {
     markNotificationRead,
     markAllNotificationsRead,
   } = useAdmin();
+  const { tr, translateStatus } = useLanguage();
 
   const student = students.find((s) => s.id === "stu-1") || students[0];
   const [sidebarOpen, setSidebarOpen] = useState(false);
@@ -93,23 +95,25 @@ export default function MessagesPage() {
         <div className={styles.page}>
           <div className={styles.breadcrumb}>
             <Link href="/student/dashboard" style={{ color: "inherit", textDecoration: "none" }}>
-              Dashboard
+              {tr("Dashboard", "Главная")}
             </Link>
             <span className={styles.breadcrumbDivider}>/</span>
-            <span className={styles.currentBreadcrumb}>Notifications</span>
+            <span className={styles.currentBreadcrumb}>{tr("Notifications", "Уведомления")}</span>
           </div>
 
           <section className={styles.pageHeading}>
             <div>
               <div className={styles.titleRow}>
-                <h1>Notifications &amp; Updates</h1>
+                <h1>{tr("Notifications & Updates", "Уведомления и обновления")}</h1>
                 {unreadCount > 0 && (
                   <span className={styles.unreadBadge}>{unreadCount}</span>
                 )}
               </div>
               <p>
-                One-way updates about new assignments, goals, deadlines, and
-                curator feedback.
+                {tr(
+                  "One-way updates about new assignments, goals, deadlines, and curator feedback.",
+                  "Лента обновлений по новым заданиям, целям, дедлайнам и комментариям куратора.",
+                )}
               </p>
             </div>
 
@@ -124,7 +128,7 @@ export default function MessagesPage() {
                 }
               >
                 <CheckCheck size={17} />
-                Mark all as read
+                {tr("Mark all as read", "Прочитать все")}
               </button>
             )}
           </section>
@@ -135,7 +139,7 @@ export default function MessagesPage() {
                 <MessageSquare size={21} />
               </div>
               <div>
-                <span>Total notifications</span>
+                <span>{tr("Total notifications", "Всего уведомлений")}</span>
                 <strong>{studentNotifications.length}</strong>
               </div>
             </div>
@@ -145,7 +149,7 @@ export default function MessagesPage() {
                 <Bell size={21} />
               </div>
               <div>
-                <span>Unread</span>
+                <span>{tr("Unread", "Непрочитано")}</span>
                 <strong>{unreadCount}</strong>
               </div>
             </div>
@@ -155,7 +159,7 @@ export default function MessagesPage() {
                 <CheckCircle2 size={21} />
               </div>
               <div>
-                <span>Read</span>
+                <span>{tr("Read", "Прочитано")}</span>
                 <strong>{readCount}</strong>
               </div>
             </div>
@@ -164,11 +168,11 @@ export default function MessagesPage() {
           <section className={styles.messagesSection}>
             <div className={styles.sectionHeader}>
               <div>
-                <h2>Your notifications</h2>
-                <p>Click any notification action to open the related task, goal, or deadline.</p>
+                <h2>{tr("Your notifications", "Ваши уведомления")}</h2>
+                <p>{tr("Click any notification action to open the related task, goal, or deadline.", "Нажмите на уведомление, чтобы перейти к нужному заданию, цели или дедлайну.")}</p>
               </div>
               <span className={styles.resultCount}>
-                {filteredMessages.length} notifications
+                {filteredMessages.length} {tr("notifications", "уведомлений")}
               </span>
             </div>
 
@@ -177,30 +181,22 @@ export default function MessagesPage() {
                 <Search size={18} />
                 <input
                   type="search"
-                  placeholder="Search notifications..."
+                  placeholder={tr("Search notifications...", "Поиск уведомлений...")}
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
                 />
               </div>
 
               <select
-                aria-label="Filter by event type"
+                aria-label={tr("Filter by event type", "Фильтр по типу события")}
                 value={eventFilter}
                 onChange={(e) => setEventFilter(e.target.value)}
-                style={{
-                  height: 40,
-                  padding: "0 12px",
-                  borderRadius: 10,
-                  border: "1px solid #e2e8f0",
-                  fontSize: 13,
-                  background: "#fff",
-                  color: "#27364b",
-                }}
+                className={styles.eventSelect}
               >
-                <option value="All">All Event Types</option>
+                <option value="All">{tr("All Event Types", "Все типы событий")}</option>
                 {notificationEventTypes.map((ev) => (
                   <option key={ev} value={ev}>
-                    {ev}
+                    {translateStatus(ev)}
                   </option>
                 ))}
               </select>
@@ -208,9 +204,9 @@ export default function MessagesPage() {
 
             <div className={styles.filterList}>
               {[
-                { id: "all", label: "All notifications" },
-                { id: "unread", label: "Unread" },
-                { id: "read", label: "Read" },
+                { id: "all", label: tr("All notifications", "Все уведомления") },
+                { id: "unread", label: tr("Unread", "Непрочитанные") },
+                { id: "read", label: tr("Read", "Прочитанные") },
               ].map((filter) => (
                 <button
                   key={filter.id}
@@ -271,11 +267,11 @@ export default function MessagesPage() {
                                 styles[config.className]
                               }`}
                             >
-                              {config.label}
+                              {translateStatus(config.label)}
                             </span>
 
                             {!message.read && (
-                              <span className={styles.newBadge}>Unread</span>
+                              <span className={styles.newBadge}>{tr("Unread", "Новое")}</span>
                             )}
                           </div>
 
@@ -285,7 +281,7 @@ export default function MessagesPage() {
                           <div className={styles.messageFooter}>
                             <span className={styles.curator}>
                               <span className={styles.curatorAvatar}>W</span>
-                              WISE Platform
+                              {tr("WISE Platform", "Платформа WISE")}
                             </span>
 
                             <span className={styles.messageDate}>
@@ -306,14 +302,14 @@ export default function MessagesPage() {
                           style={{ textDecoration: "none" }}
                           onClick={() => markNotificationRead(message.id, true)}
                         >
-                          Open
+                          {tr("Open", "Открыть")}
                           <ArrowUpRight size={14} />
                         </Link>
 
                         {message.read ? (
                           <span className={styles.readStatus}>
                             <CheckCircle2 size={16} />
-                            Read
+                            {tr("Read", "Прочитано")}
                           </span>
                         ) : (
                           <button
@@ -322,7 +318,7 @@ export default function MessagesPage() {
                             onClick={() => markNotificationRead(message.id, true)}
                           >
                             <Check size={16} />
-                            Mark as read
+                            {tr("Mark as read", "Прочитано")}
                           </button>
                         )}
                       </div>
@@ -334,10 +330,12 @@ export default function MessagesPage() {
                   <div className={styles.emptyIcon}>
                     <Inbox size={28} />
                   </div>
-                  <h3>No notifications found</h3>
+                  <h3>{tr("No notifications found", "Уведомления не найдены")}</h3>
                   <p>
-                    There are no notifications matching your search or selected
-                    filter.
+                    {tr(
+                      "There are no notifications matching your search or selected filter.",
+                      "По вашему запросу и фильтрам уведомлений не найдено.",
+                    )}
                   </p>
                   <button
                     type="button"
@@ -347,7 +345,7 @@ export default function MessagesPage() {
                       setEventFilter("All");
                     }}
                   >
-                    Clear filters
+                    {tr("Clear filters", "Сбросить фильтры")}
                   </button>
                 </div>
               )}
@@ -359,11 +357,12 @@ export default function MessagesPage() {
               <Info size={21} />
             </div>
             <div>
-              <h3>Read-only notifications</h3>
+              <h3>{tr("Read-only notifications", "Уведомления только для чтения")}</h3>
               <p>
-                Notifications provide real-time updates from your curator and
-                administrators. Students can read and mark notifications as read,
-                without replying directly here.
+                {tr(
+                  "Notifications provide real-time updates from your curator and administrators. Students can read and mark notifications as read, without replying directly here.",
+                  "Уведомления информируют вас о событиях от куратора и администрации. Вы можете читать их и отмечать как прочитанные.",
+                )}
               </p>
             </div>
           </section>

@@ -417,10 +417,17 @@
     grid-template-columns: 1fr;
   }
   .topbar {
-    padding: 0 18px;
+    height: auto;
+    min-height: 68px;
+    padding: 10px 16px;
+    flex-wrap: wrap;
+  }
+  .topbarDivider,
+  .breadcrumb {
+    display: none;
   }
   .container {
-    padding: 20px 18px 36px;
+    padding: 20px 16px 36px;
   }
 }
 
@@ -429,9 +436,42 @@
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
   .topbarRight {
-    gap: 6px;
+    width: 100%;
+    justify-content: space-between;
+    gap: 8px;
+    flex-wrap: wrap;
   }
-  .breadcrumb {
-    display: none;
+  .curatorSelect {
+    flex: 1;
+    min-width: 150px;
+  }
+  .heroCard {
+    padding: 18px 16px;
+    gap: 16px;
+  }
+  .heroIdentity {
+    gap: 14px;
+    align-items: flex-start;
+  }
+  .avatarWrap {
+    width: 62px;
+    height: 62px;
+    border-radius: 16px;
+    font-size: 20px;
+  }
+  .heroInfo h1 {
+    font-size: 20px;
+  }
+  .tabsBar {
+    -webkit-overflow-scrolling: touch;
+  }
+}
+
+@media (max-width: 420px) {
+  .overviewGrid {
+    grid-template-columns: 1fr;
+  }
+  .container {
+    padding: 16px 12px 28px;
   }
 }

@@ -35,6 +35,7 @@ import styles from "./StudentProfile.module.css";
 import adminStyles from "../admin/Admin.module.css";
 import { useAdmin } from "../admin/context/AdminContext";
 import { Modal, StatusBadge } from "../admin/components/AdminUI";
+import { useLanguage } from "../../i18n/LanguageContext";
 
 const ACTIVITY_CATEGORIES = [
   "All",
@@ -86,6 +87,7 @@ export default function StudentMyProfilePage() {
     updateStudentUniversity,
     deleteStudentUniversity,
   } = useAdmin();
+  const { tr, translateStatus } = useLanguage();
 
   const student = students.find((s) => s.id === "stu-1") || students[0];
   const curator = curators.find((c) => c.id === student?.curatorId);
@@ -303,34 +305,36 @@ export default function StudentMyProfilePage() {
             <div>
               <span className={styles.eyebrow}>
                 <UserRound size={13} />
-                MY STUDENT PROFILE
+                {tr("MY STUDENT PROFILE", "МОЙ ПРОФИЛЬ СТУДЕНТА")}
               </span>
-              <h1>My Profile</h1>
+              <h1>{tr("My Profile", "Мой профиль")}</h1>
               <p>
-                Manage your personal details, academic background, activities, and
-                university shortlist.
+                {tr(
+                  "Manage your personal details, academic background, activities, and university shortlist.",
+                  "Управляйте личными данными, академическим профилем, активностями и списком университетов.",
+                )}
               </p>
             </div>
 
             <div className={styles.quickLinks}>
               <Link href="/student/assignments" className={styles.quickLink}>
                 <ClipboardList size={14} />
-                Assignments ({studentAssignments.length})
+                {tr("Assignments", "Задания")} ({studentAssignments.length})
               </Link>
               <Link href="/student/profile?tab=goals" className={styles.quickLink}>
                 <Target size={14} />
-                Goals ({studentGoals.length})
+                {tr("Goals", "Цели")} ({studentGoals.length})
               </Link>
               <Link
                 href="/student/profile?tab=deadlines"
                 className={styles.quickLink}
               >
                 <CalendarDays size={14} />
-                Deadlines ({studentDeadlines.length})
+                {tr("Deadlines", "Дедлайны")} ({studentDeadlines.length})
               </Link>
               <Link href="/student/messages" className={styles.quickLink}>
                 <Bell size={14} />
-                Notifications ({unreadNotifications})
+                {tr("Notifications", "Уведомления")} ({unreadNotifications})
               </Link>
             </div>
           </div>
@@ -340,7 +344,7 @@ export default function StudentMyProfilePage() {
             <div className={styles.heroLeft}>
               <label
                 className={styles.avatarBox}
-                title="Upload profile photo"
+                title={tr("Upload profile photo", "Загрузить фото профиля")}
               >
                 {student.photoUrl ? (
                   <img src={student.photoUrl} alt={student.name} />
@@ -391,11 +395,11 @@ export default function StudentMyProfilePage() {
                     {student.country}
                   </span>
                   <span>
-                    <GraduationCap size={13} /> {student.grade} · Class of{" "}
+                    <GraduationCap size={13} /> {student.grade} · {tr("Class of", "Выпуск")}{" "}
                     {student.graduationYear || "2027"}
                   </span>
                   <span>
-                    <Calendar size={13} /> Started{" "}
+                    <Calendar size={13} /> {tr("Started", "Старт")}{" "}
                     {student.programStartDate || student.joinedDate}
                   </span>
                 </div>
@@ -405,7 +409,7 @@ export default function StudentMyProfilePage() {
             <div className={styles.heroRight}>
               <div className={styles.progressBox}>
                 <div className={styles.progressBoxTop}>
-                  <span>Weighted Goals Progress</span>
+                  <span>{tr("Weighted Goals Progress", "Прогресс по целям")}</span>
                   <strong>{student.progress}%</strong>
                 </div>
                 <div className={styles.progressTrack}>
@@ -422,7 +426,7 @@ export default function StudentMyProfilePage() {
                 onClick={openPersonalEdit}
               >
                 <Pencil size={15} />
-                Edit Personal Info
+                {tr("Edit Personal Info", "Редактировать данные")}
               </button>
             </div>
           </section>
@@ -432,10 +436,12 @@ export default function StudentMyProfilePage() {
             <section className={`${styles.card} ${styles.col7}`}>
               <div className={styles.cardHeader}>
                 <div>
-                  <h2>Personal Information</h2>
+                  <h2>{tr("Personal Information", "Личная информация")}</h2>
                   <p>
-                    Allowed personal details can be updated; program cycle &amp;
-                    curator are managed by WISE
+                    {tr(
+                      "Allowed personal details can be updated; program cycle & curator are managed by WISE",
+                      "Разрешённые данные можно редактировать; цикл и куратор назначаются WISE",
+                    )}
                   </p>
                 </div>
                 <div style={{ display: "flex", gap: 8 }}>
@@ -444,7 +450,7 @@ export default function StudentMyProfilePage() {
                     style={{ cursor: "pointer" }}
                   >
                     <Camera size={13} />
-                    Photo
+                    {tr("Photo", "Фото")}
                     <input
                       type="file"
                       accept="image/*"
@@ -458,29 +464,29 @@ export default function StudentMyProfilePage() {
                     onClick={openPersonalEdit}
                   >
                     <Pencil size={13} />
-                    Edit
+                    {tr("Edit", "Изменить")}
                   </button>
                 </div>
               </div>
 
               <div className={styles.infoGrid}>
                 <div className={styles.infoField}>
-                  <span>Full Name</span>
+                  <span>{tr("Full Name", "Полное имя")}</span>
                   <strong>{student.name}</strong>
                 </div>
                 <div className={styles.infoField}>
-                  <span>Email (Read-Only)</span>
+                  <span>{tr("Email (Read-Only)", "Email (только чтение)")}</span>
                   <strong>{student.email}</strong>
                 </div>
                 <div className={styles.infoField}>
-                  <span>Country of Residence</span>
+                  <span>{tr("Country of Residence", "Страна проживания")}</span>
                   <strong>
                     {student.city ? `${student.city}, ` : ""}
                     {student.country}
                   </strong>
                 </div>
                 <div className={styles.infoField}>
-                  <span>Target Countries</span>
+                  <span>{tr("Target Countries", "Целевые страны")}</span>
                   <div className={styles.tagList}>
                     {targetCountries.map((c) => (
                       <span className={styles.tag} key={c}>
@@ -490,28 +496,28 @@ export default function StudentMyProfilePage() {
                   </div>
                 </div>
                 <div className={styles.infoField}>
-                  <span>Intended Major</span>
+                  <span>{tr("Intended Major", "Целевая специальность")}</span>
                   <strong>{student.major}</strong>
                 </div>
                 <div className={styles.infoField}>
-                  <span>Current Grade &amp; Graduation Year</span>
+                  <span>{tr("Current Grade & Graduation Year", "Класс и год выпуска")}</span>
                   <strong>
                     {student.grade} · {student.graduationYear || "2027"}
                   </strong>
                 </div>
                 <div className={styles.infoField}>
-                  <span>Admission Cycle</span>
+                  <span>{tr("Admission Cycle", "Цикл поступления")}</span>
                   <strong>{student.cycle}</strong>
                 </div>
                 <div className={styles.infoField}>
-                  <span>Program Start Date</span>
+                  <span>{tr("Program Start Date", "Дата начала программы")}</span>
                   <strong>{student.programStartDate || student.joinedDate}</strong>
                 </div>
               </div>
 
               <div className={styles.subSection}>
                 <div className={styles.subHeader}>
-                  <h3>Assigned Curator</h3>
+                  <h3>{tr("Assigned Curator", "Назначенный куратор")}</h3>
                   <span
                     style={{
                       display: "inline-flex",
@@ -522,7 +528,7 @@ export default function StudentMyProfilePage() {
                     }}
                   >
                     <ShieldCheck size={13} color="#1769ea" />
-                    Managed by Administration
+                    {tr("Managed by Administration", "Назначается администрацией")}
                   </span>
                 </div>
 
@@ -543,13 +549,13 @@ export default function StudentMyProfilePage() {
                       href="/student/messages"
                       className={adminStyles.smallButton}
                     >
-                      Notifications
+                      {tr("Notifications", "Уведомления")}
                       <ArrowUpRight size={13} />
                     </Link>
                   </div>
                 ) : (
                   <p style={{ margin: 0, fontSize: 13, color: "#7d8ba0" }}>
-                    A curator will be assigned shortly.
+                    {tr("A curator will be assigned shortly.", "Куратор будет назначен в ближайшее время.")}
                   </p>
                 )}
               </div>
@@ -559,8 +565,8 @@ export default function StudentMyProfilePage() {
             <section className={`${styles.card} ${styles.col5}`}>
               <div className={styles.cardHeader}>
                 <div>
-                  <h2>Academic Background</h2>
-                  <p>Schools, GPA, grading scale, and standardized test scores</p>
+                  <h2>{tr("Academic Background", "Академическая подготовка")}</h2>
+                  <p>{tr("Schools, GPA, grading scale, and standardized test scores", "Школы, GPA, система оценивания и результаты экзаменов")}</p>
                 </div>
                 <button
                   type="button"
@@ -568,17 +574,17 @@ export default function StudentMyProfilePage() {
                   onClick={openAcademicEdit}
                 >
                   <Pencil size={13} />
-                  Update Scores
+                  {tr("Update Scores", "Обновить баллы")}
                 </button>
               </div>
 
               <div className={styles.infoGrid} style={{ marginBottom: 14 }}>
                 <div className={styles.infoField}>
-                  <span>Cumulative GPA</span>
+                  <span>{tr("Cumulative GPA", "Средний балл (GPA)")}</span>
                   <strong>{student.gpa || "—"}</strong>
                 </div>
                 <div className={styles.infoField}>
-                  <span>Grading Scale</span>
+                  <span>{tr("Grading Scale", "Шкала оценивания")}</span>
                   <strong>{student.gradingScale || "4.0 Scale"}</strong>
                 </div>
               </div>
@@ -601,19 +607,19 @@ export default function StudentMyProfilePage() {
               {/* Schools */}
               <div className={styles.subSection}>
                 <div className={styles.subHeader}>
-                  <h3>Schools</h3>
+                  <h3>{tr("Schools", "Учебные заведения")}</h3>
                   <button
                     type="button"
                     className={adminStyles.smallButton}
                     onClick={() => setShowSchoolModal(true)}
                   >
                     <Plus size={13} />
-                    Add School
+                    {tr("Add School", "Добавить школу")}
                   </button>
                 </div>
                 {(student.schools || []).length === 0 ? (
                   <p style={{ margin: 0, fontSize: 12.5, color: "#7d8ba0" }}>
-                    No schools added yet.
+                    {tr("No schools added yet.", "Школы пока не добавлены.")}
                   </p>
                 ) : (
                   <div className={styles.itemStack}>
@@ -629,7 +635,7 @@ export default function StudentMyProfilePage() {
                         <button
                           type="button"
                           className={`${adminStyles.iconActionBtn} ${adminStyles.iconActionDanger}`}
-                          aria-label={`Delete ${sch.name}`}
+                          aria-label={tr(`Delete ${sch.name}`, `Удалить ${sch.name}`)}
                           onClick={() => deleteStudentSchool(student.id, sch.id)}
                         >
                           <Trash2 size={13} />
@@ -643,19 +649,19 @@ export default function StudentMyProfilePage() {
               {/* Academic Records */}
               <div className={styles.subSection}>
                 <div className={styles.subHeader}>
-                  <h3>Academic Records</h3>
+                  <h3>{tr("Academic Records", "Академические выписки")}</h3>
                   <button
                     type="button"
                     className={adminStyles.smallButton}
                     onClick={() => setShowRecordModal(true)}
                   >
                     <Plus size={13} />
-                    Add Record
+                    {tr("Add Record", "Добавить запись")}
                   </button>
                 </div>
                 {(student.academicRecords || []).length === 0 ? (
                   <p style={{ margin: 0, fontSize: 12.5, color: "#7d8ba0" }}>
-                    No term records added yet.
+                    {tr("No term records added yet.", "Записи по семестрам пока не добавлены.")}
                   </p>
                 ) : (
                   <div className={styles.itemStack}>
@@ -664,7 +670,7 @@ export default function StudentMyProfilePage() {
                         <div className={styles.itemBody}>
                           <strong>{rec.term}</strong>
                           <p>
-                            GPA: {rec.gpa} {rec.rank ? `· Rank: ${rec.rank}` : ""}
+                            GPA: {rec.gpa} {rec.rank ? `· ${tr("Rank", "Рейтинг")}: ${rec.rank}` : ""}
                           </p>
                         </div>
                         <StatusBadge value={rec.status || "Pending"} />
@@ -677,19 +683,19 @@ export default function StudentMyProfilePage() {
               {/* Other Test Scores */}
               <div className={styles.subSection}>
                 <div className={styles.subHeader}>
-                  <h3>Other Test Scores (AP / IB / Olympiads)</h3>
+                  <h3>{tr("Other Test Scores (AP / IB / Olympiads)", "Другие тесты (AP / IB / Олимпиады)")}</h3>
                   <button
                     type="button"
                     className={adminStyles.smallButton}
                     onClick={() => setShowTestModal(true)}
                   >
                     <Plus size={13} />
-                    Add Test
+                    {tr("Add Test", "Добавить тест")}
                   </button>
                 </div>
                 {(student.otherTests || []).length === 0 ? (
                   <p style={{ margin: 0, fontSize: 12.5, color: "#7d8ba0" }}>
-                    No additional exam scores added.
+                    {tr("No additional exam scores added.", "Дополнительные экзамены пока не добавлены.")}
                   </p>
                 ) : (
                   <div className={styles.itemStack}>
@@ -720,10 +726,12 @@ export default function StudentMyProfilePage() {
             <section className={`${styles.card} ${styles.col12}`}>
               <div className={styles.cardHeader}>
                 <div>
-                  <h2>Activities &amp; Achievements</h2>
+                  <h2>{tr("Activities & Achievements", "Активности и достижения")}</h2>
                   <p>
-                    Extracurriculars, projects, research, work experience, awards,
-                    and external portfolio links
+                    {tr(
+                      "Extracurriculars, projects, research, work experience, awards, and external portfolio links",
+                      "Внеучебная деятельность, проекты, исследования, опыт работы, награды и ссылки на портфолио",
+                    )}
                   </p>
                 </div>
                 <button
@@ -732,7 +740,7 @@ export default function StudentMyProfilePage() {
                   onClick={openAddActivity}
                 >
                   <Plus size={15} />
-                  Add Activity / Achievement
+                  {tr("Add Activity / Achievement", "Добавить активность")}
                 </button>
               </div>
 
@@ -749,7 +757,7 @@ export default function StudentMyProfilePage() {
                     }`}
                     onClick={() => setActivityFilter(cat)}
                   >
-                    {cat}
+                    {translateStatus(cat)}
                   </button>
                 ))}
               </div>
@@ -757,8 +765,8 @@ export default function StudentMyProfilePage() {
               {filteredActivities.length === 0 ? (
                 <div className={adminStyles.emptyState}>
                   <Award size={28} />
-                  <h3>No entries in this category</h3>
-                  <p>Add projects, research, awards, or external links.</p>
+                  <h3>{tr("No entries in this category", "В этой категории пока нет записей")}</h3>
+                  <p>{tr("Add projects, research, awards, or external links.", "Добавьте проекты, исследования, награды или ссылки.")}</p>
                 </div>
               ) : (
                 <div className={styles.activityCards}>
@@ -777,7 +785,7 @@ export default function StudentMyProfilePage() {
                           <span
                             className={`${adminStyles.badge} ${adminStyles.badgeBlue}`}
                           >
-                            {item.category}
+                            {translateStatus(item.category)}
                           </span>
                           {item.period && <small style={{ margin: 0 }}>{item.period}</small>}
                         </div>
@@ -805,7 +813,7 @@ export default function StudentMyProfilePage() {
                             }}
                           >
                             <ExternalLink size={12} />
-                            Open Link
+                            {tr("Open Link", "Открыть ссылку")}
                           </a>
                         )}
                       </div>
@@ -814,7 +822,7 @@ export default function StudentMyProfilePage() {
                         <button
                           type="button"
                           className={adminStyles.iconActionBtn}
-                          aria-label={`Edit ${item.title}`}
+                          aria-label={tr(`Edit ${item.title}`, `Редактировать ${item.title}`)}
                           onClick={() => openEditActivity(item)}
                         >
                           <Pencil size={13} />
@@ -822,7 +830,7 @@ export default function StudentMyProfilePage() {
                         <button
                           type="button"
                           className={`${adminStyles.iconActionBtn} ${adminStyles.iconActionDanger}`}
-                          aria-label={`Delete ${item.title}`}
+                          aria-label={tr(`Delete ${item.title}`, `Удалить ${item.title}`)}
                           onClick={() =>
                             deleteStudentActivityItem(student.id, item.id)
                           }
@@ -840,19 +848,21 @@ export default function StudentMyProfilePage() {
             <section className={`${styles.card} ${styles.col12}`}>
               <div className={styles.cardHeader}>
                 <div>
-                  <h2>My Universities</h2>
+                  <h2>{tr("My Universities", "Мои университеты")}</h2>
                   <p>
-                    Target institutions, intended programs, application types, and
-                    deadlines
+                    {tr(
+                      "Target institutions, intended programs, application types, and deadlines",
+                      "Целевые вузы, выбранные программы, типы подачи и дедлайны",
+                    )}
                   </p>
                 </div>
-                <div style={{ display: "flex", gap: 8 }}>
+                <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
                   <Link
                     href="/student/universities"
                     className={adminStyles.secondaryButton}
                   >
                     <Building2 size={14} />
-                    Explore Universities
+                    {tr("Explore Universities", "Каталог вузов")}
                   </Link>
                   <button
                     type="button"
@@ -860,7 +870,7 @@ export default function StudentMyProfilePage() {
                     onClick={openAddUni}
                   >
                     <Plus size={15} />
-                    Add University
+                    {tr("Add University", "Добавить вуз")}
                   </button>
                 </div>
               </div>
@@ -868,8 +878,8 @@ export default function StudentMyProfilePage() {
               {(student.universities || []).length === 0 ? (
                 <div className={adminStyles.emptyState}>
                   <GraduationCap size={28} />
-                  <h3>No universities added yet</h3>
-                  <p>Build your target university list to track deadlines.</p>
+                  <h3>{tr("No universities added yet", "Университеты пока не добавлены")}</h3>
+                  <p>{tr("Build your target university list to track deadlines.", "Соберите список целевых вузов для контроля дедлайнов.")}</p>
                 </div>
               ) : (
                 <div className={styles.uniGrid}>
@@ -881,15 +891,15 @@ export default function StudentMyProfilePage() {
                       </div>
 
                       <div className={styles.uniMeta}>
-                        <span>Country: {uni.country}</span>
+                        <span>{tr("Country:", "Страна:")} {uni.country}</span>
                         <span>
-                          Intended Program:{" "}
+                          {tr("Intended Program:", "Программа:")}{" "}
                           {uni.intendedProgram || uni.major || "—"}
                         </span>
                         <span>
-                          Application Type: {uni.applicationType || "Regular Decision"}
+                          {tr("Application Type:", "Тип подачи:")} {translateStatus(uni.applicationType || "Regular Decision")}
                         </span>
-                        <span>Deadline: {uni.deadline}</span>
+                        <span>{tr("Deadline:", "Дедлайн:")} {uni.deadline}</span>
                       </div>
 
                       <div
@@ -906,7 +916,7 @@ export default function StudentMyProfilePage() {
                           onClick={() => openEditUni(uni)}
                         >
                           <Pencil size={12} />
-                          Edit
+                          {tr("Edit", "Изменить")}
                         </button>
                         <button
                           type="button"
@@ -931,8 +941,11 @@ export default function StudentMyProfilePage() {
       {/* Modal: Edit Personal Info */}
       {showPersonalModal && (
         <Modal
-          title="Edit Personal Information"
-          subtitle="Update your allowed profile details. Cycle and curator are managed by WISE."
+          title={tr("Edit Personal Information", "Редактировать личные данные")}
+          subtitle={tr(
+            "Update your allowed profile details. Cycle and curator are managed by WISE.",
+            "Обновите разрешённые поля профиля. Цикл и куратор управляются WISE.",
+          )}
           onClose={() => setShowPersonalModal(false)}
           maxWidth={560}
         >
@@ -959,7 +972,7 @@ export default function StudentMyProfilePage() {
           >
             <div className={adminStyles.formGrid}>
               <div className={adminStyles.formField}>
-                <label>Full Name *</label>
+                <label>{tr("Full Name *", "Полное имя *")}</label>
                 <input
                   required
                   value={personalForm.name}
@@ -969,7 +982,7 @@ export default function StudentMyProfilePage() {
                 />
               </div>
               <div className={adminStyles.formField}>
-                <label>Phone</label>
+                <label>{tr("Phone", "Телефон")}</label>
                 <input
                   value={personalForm.phone}
                   onChange={(e) =>
@@ -981,7 +994,7 @@ export default function StudentMyProfilePage() {
 
             <div className={adminStyles.formGrid}>
               <div className={adminStyles.formField}>
-                <label>Country of Residence</label>
+                <label>{tr("Country of Residence", "Страна проживания")}</label>
                 <input
                   value={personalForm.country}
                   onChange={(e) =>
@@ -990,7 +1003,7 @@ export default function StudentMyProfilePage() {
                 />
               </div>
               <div className={adminStyles.formField}>
-                <label>City</label>
+                <label>{tr("City", "Город")}</label>
                 <input
                   value={personalForm.city}
                   onChange={(e) =>
@@ -1001,7 +1014,7 @@ export default function StudentMyProfilePage() {
             </div>
 
             <div className={adminStyles.formField}>
-              <label>Target Countries (comma-separated)</label>
+              <label>{tr("Target Countries (comma-separated)", "Целевые страны (через запятую)")}</label>
               <input
                 value={personalForm.targetCountriesText}
                 onChange={(e) =>
@@ -1016,7 +1029,7 @@ export default function StudentMyProfilePage() {
 
             <div className={adminStyles.formGrid}>
               <div className={adminStyles.formField}>
-                <label>Intended Major</label>
+                <label>{tr("Intended Major", "Целевая специальность")}</label>
                 <input
                   value={personalForm.major}
                   onChange={(e) =>
@@ -1025,7 +1038,7 @@ export default function StudentMyProfilePage() {
                 />
               </div>
               <div className={adminStyles.formField}>
-                <label>Current Grade &amp; Grad Year</label>
+                <label>{tr("Current Grade & Grad Year", "Класс и год выпуска")}</label>
                 <div style={{ display: "flex", gap: 8 }}>
                   <input
                     value={personalForm.grade}
@@ -1054,10 +1067,10 @@ export default function StudentMyProfilePage() {
                 className={adminStyles.secondaryButton}
                 onClick={() => setShowPersonalModal(false)}
               >
-                Cancel
+                {tr("Cancel", "Отмена")}
               </button>
               <button type="submit" className={adminStyles.primaryButton}>
-                Save Changes
+                {tr("Save Changes", "Сохранить изменения")}
               </button>
             </div>
           </form>
@@ -1067,8 +1080,11 @@ export default function StudentMyProfilePage() {
       {/* Modal: Update Academic GPA & Main Scores */}
       {showAcademicModal && (
         <Modal
-          title="Update Academic Scores"
-          subtitle="Update your GPA, grading scale, SAT, IELTS, or TOEFL scores."
+          title={tr("Update Academic Scores", "Обновить академические баллы")}
+          subtitle={tr(
+            "Update your GPA, grading scale, SAT, IELTS, or TOEFL scores.",
+            "Обновите свой GPA, систему оценивания и баллы SAT, IELTS или TOEFL.",
+          )}
           onClose={() => setShowAcademicModal(false)}
           maxWidth={480}
         >
@@ -1091,7 +1107,7 @@ export default function StudentMyProfilePage() {
                 />
               </div>
               <div className={adminStyles.formField}>
-                <label>Grading Scale</label>
+                <label>{tr("Grading Scale", "Шкала оценивания")}</label>
                 <select
                   value={academicForm.gradingScale}
                   onChange={(e) =>
@@ -1111,17 +1127,17 @@ export default function StudentMyProfilePage() {
 
             <div className={adminStyles.formGrid}>
               <div className={adminStyles.formField}>
-                <label>SAT Score</label>
+                <label>{tr("SAT Score", "Балл SAT")}</label>
                 <input
                   value={academicForm.satScore}
                   onChange={(e) =>
                     setAcademicForm((p) => ({ ...p, satScore: e.target.value }))
                   }
-                  placeholder="e.g. 1490"
+                  placeholder={tr("e.g. 1490", "напр. 1490")}
                 />
               </div>
               <div className={adminStyles.formField}>
-                <label>IELTS Score</label>
+                <label>{tr("IELTS Score", "Балл IELTS")}</label>
                 <input
                   value={academicForm.ieltsScore}
                   onChange={(e) =>
@@ -1130,19 +1146,19 @@ export default function StudentMyProfilePage() {
                       ieltsScore: e.target.value,
                     }))
                   }
-                  placeholder="e.g. 7.5"
+                  placeholder={tr("e.g. 7.5", "напр. 7.5")}
                 />
               </div>
             </div>
 
             <div className={adminStyles.formField}>
-              <label>TOEFL iBT Score</label>
+              <label>{tr("TOEFL iBT Score", "Балл TOEFL iBT")}</label>
               <input
                 value={academicForm.toeflScore}
                 onChange={(e) =>
                   setAcademicForm((p) => ({ ...p, toeflScore: e.target.value }))
                 }
-                placeholder="e.g. 108"
+                placeholder={tr("e.g. 108", "напр. 108")}
               />
             </div>
 
@@ -1152,10 +1168,10 @@ export default function StudentMyProfilePage() {
                 className={adminStyles.secondaryButton}
                 onClick={() => setShowAcademicModal(false)}
               >
-                Cancel
+                {tr("Cancel", "Отмена")}
               </button>
               <button type="submit" className={adminStyles.primaryButton}>
-                Save Scores
+                {tr("Save Scores", "Сохранить баллы")}
               </button>
             </div>
           </form>
@@ -1165,7 +1181,7 @@ export default function StudentMyProfilePage() {
       {/* Modal: Add School */}
       {showSchoolModal && (
         <Modal
-          title="Add School"
+          title={tr("Add School", "Добавить учебное заведение")}
           onClose={() => setShowSchoolModal(false)}
           maxWidth={460}
         >
@@ -1179,7 +1195,7 @@ export default function StudentMyProfilePage() {
             }}
           >
             <div className={adminStyles.formField}>
-              <label>School Name *</label>
+              <label>{tr("School Name *", "Название школы *")}</label>
               <input
                 required
                 value={schoolForm.name}
@@ -1190,7 +1206,7 @@ export default function StudentMyProfilePage() {
             </div>
             <div className={adminStyles.formGrid}>
               <div className={adminStyles.formField}>
-                <label>Location</label>
+                <label>{tr("Location", "Город / Страна")}</label>
                 <input
                   value={schoolForm.location}
                   onChange={(e) =>
@@ -1199,7 +1215,7 @@ export default function StudentMyProfilePage() {
                 />
               </div>
               <div className={adminStyles.formField}>
-                <label>Years Attended</label>
+                <label>{tr("Years Attended", "Годы обучения")}</label>
                 <input
                   value={schoolForm.years}
                   onChange={(e) =>
@@ -1210,13 +1226,13 @@ export default function StudentMyProfilePage() {
               </div>
             </div>
             <div className={adminStyles.formField}>
-              <label>Curriculum / Diploma</label>
+              <label>{tr("Curriculum / Diploma", "Программа / Аттестат")}</label>
               <input
                 value={schoolForm.curriculum}
                 onChange={(e) =>
                   setSchoolForm((p) => ({ ...p, curriculum: e.target.value }))
                 }
-                placeholder="e.g. IB Diploma / National Honors"
+                placeholder={tr("e.g. IB Diploma / National Honors", "напр. IB Diploma / Аттестат с отличием")}
               />
             </div>
             <div className={adminStyles.modalActions}>
@@ -1225,10 +1241,10 @@ export default function StudentMyProfilePage() {
                 className={adminStyles.secondaryButton}
                 onClick={() => setShowSchoolModal(false)}
               >
-                Cancel
+                {tr("Cancel", "Отмена")}
               </button>
               <button type="submit" className={adminStyles.primaryButton}>
-                Add School
+                {tr("Add School", "Добавить школу")}
               </button>
             </div>
           </form>
@@ -1238,7 +1254,7 @@ export default function StudentMyProfilePage() {
       {/* Modal: Add Academic Record */}
       {showRecordModal && (
         <Modal
-          title="Add Academic Record"
+          title={tr("Add Academic Record", "Добавить академическую запись")}
           onClose={() => setShowRecordModal(false)}
           maxWidth={440}
         >
@@ -1252,19 +1268,19 @@ export default function StudentMyProfilePage() {
             }}
           >
             <div className={adminStyles.formField}>
-              <label>Term / Year *</label>
+              <label>{tr("Term / Year *", "Семестр / Год *")}</label>
               <input
                 required
                 value={recordForm.term}
                 onChange={(e) =>
                   setRecordForm((p) => ({ ...p, term: e.target.value }))
                 }
-                placeholder="e.g. Grade 11 Spring Semester"
+                placeholder={tr("e.g. Grade 11 Spring Semester", "напр. 11 класс, весна")}
               />
             </div>
             <div className={adminStyles.formGrid}>
               <div className={adminStyles.formField}>
-                <label>Term GPA *</label>
+                <label>{tr("Term GPA *", "GPA за период *")}</label>
                 <input
                   required
                   value={recordForm.gpa}
@@ -1275,7 +1291,7 @@ export default function StudentMyProfilePage() {
                 />
               </div>
               <div className={adminStyles.formField}>
-                <label>Class Rank</label>
+                <label>{tr("Class Rank", "Рейтинг в классе")}</label>
                 <input
                   value={recordForm.rank}
                   onChange={(e) =>
@@ -1291,10 +1307,10 @@ export default function StudentMyProfilePage() {
                 className={adminStyles.secondaryButton}
                 onClick={() => setShowRecordModal(false)}
               >
-                Cancel
+                {tr("Cancel", "Отмена")}
               </button>
               <button type="submit" className={adminStyles.primaryButton}>
-                Save Record
+                {tr("Save Record", "Сохранить запись")}
               </button>
             </div>
           </form>
@@ -1304,7 +1320,7 @@ export default function StudentMyProfilePage() {
       {/* Modal: Add Other Test */}
       {showTestModal && (
         <Modal
-          title="Add Standardized / Subject Test"
+          title={tr("Add Standardized / Subject Test", "Добавить предметный / доп. экзамен")}
           onClose={() => setShowTestModal(false)}
           maxWidth={440}
         >
@@ -1318,7 +1334,7 @@ export default function StudentMyProfilePage() {
             }}
           >
             <div className={adminStyles.formField}>
-              <label>Exam Name *</label>
+              <label>{tr("Exam Name *", "Название экзамена *")}</label>
               <input
                 required
                 value={testForm.name}
@@ -1330,7 +1346,7 @@ export default function StudentMyProfilePage() {
             </div>
             <div className={adminStyles.formGrid}>
               <div className={adminStyles.formField}>
-                <label>Score *</label>
+                <label>{tr("Score *", "Результат *")}</label>
                 <input
                   required
                   value={testForm.score}
@@ -1341,7 +1357,7 @@ export default function StudentMyProfilePage() {
                 />
               </div>
               <div className={adminStyles.formField}>
-                <label>Test Date</label>
+                <label>{tr("Test Date", "Дата экзамена")}</label>
                 <input
                   type="date"
                   value={testForm.date}
@@ -1357,10 +1373,10 @@ export default function StudentMyProfilePage() {
                 className={adminStyles.secondaryButton}
                 onClick={() => setShowTestModal(false)}
               >
-                Cancel
+                {tr("Cancel", "Отмена")}
               </button>
               <button type="submit" className={adminStyles.primaryButton}>
-                Add Test Score
+                {tr("Add Test Score", "Добавить балл")}
               </button>
             </div>
           </form>
@@ -1372,8 +1388,8 @@ export default function StudentMyProfilePage() {
         <Modal
           title={
             editingActivity
-              ? "Edit Activity / Achievement"
-              : "Add Activity / Achievement"
+              ? tr("Edit Activity / Achievement", "Редактировать активность / достижение")
+              : tr("Add Activity / Achievement", "Добавить активность / достижение")
           }
           onClose={() => setShowActivityModal(false)}
           maxWidth={520}
@@ -1396,7 +1412,7 @@ export default function StudentMyProfilePage() {
           >
             <div className={adminStyles.formGrid}>
               <div className={adminStyles.formField}>
-                <label>Category</label>
+                <label>{tr("Category", "Категория")}</label>
                 <select
                   value={activityForm.category}
                   onChange={(e) =>
@@ -1405,26 +1421,26 @@ export default function StudentMyProfilePage() {
                 >
                   {ACTIVITY_CATEGORIES.filter((c) => c !== "All").map((cat) => (
                     <option key={cat} value={cat}>
-                      {cat}
+                      {translateStatus(cat)}
                     </option>
                   ))}
                 </select>
               </div>
               <div className={adminStyles.formField}>
-                <label>Period / Year</label>
+                <label>{tr("Period / Year", "Период / Год")}</label>
                 <input
                   value={activityForm.period}
                   onChange={(e) =>
                     setActivityForm((p) => ({ ...p, period: e.target.value }))
                   }
-                  placeholder="e.g. 2025 – Present"
+                  placeholder={tr("e.g. 2025 – Present", "напр. 2025 – н.в.")}
                 />
               </div>
             </div>
 
             <div className={adminStyles.formGrid}>
               <div className={adminStyles.formField}>
-                <label>Title *</label>
+                <label>{tr("Title *", "Название *")}</label>
                 <input
                   required
                   value={activityForm.title}
@@ -1434,7 +1450,7 @@ export default function StudentMyProfilePage() {
                 />
               </div>
               <div className={adminStyles.formField}>
-                <label>Role / Position</label>
+                <label>{tr("Role / Position", "Роль / Позиция")}</label>
                 <input
                   value={activityForm.role}
                   onChange={(e) =>
@@ -1445,18 +1461,18 @@ export default function StudentMyProfilePage() {
             </div>
 
             <div className={adminStyles.formField}>
-              <label>Description &amp; Impact</label>
+              <label>{tr("Description & Impact", "Описание и результат")}</label>
               <textarea
                 value={activityForm.impact}
                 onChange={(e) =>
                   setActivityForm((p) => ({ ...p, impact: e.target.value }))
                 }
-                placeholder="Quantify achievements, leadership, or outcomes..."
+                placeholder={tr("Quantify achievements, leadership, or outcomes...", "Опишите достижения, лидерство или измеримый вклад...")}
               />
             </div>
 
             <div className={adminStyles.formField}>
-              <label>External Link (optional)</label>
+              <label>{tr("External Link (optional)", "Внешняя ссылка (опционально)")}</label>
               <input
                 type="url"
                 value={activityForm.link}
@@ -1473,10 +1489,10 @@ export default function StudentMyProfilePage() {
                 className={adminStyles.secondaryButton}
                 onClick={() => setShowActivityModal(false)}
               >
-                Cancel
+                {tr("Cancel", "Отмена")}
               </button>
               <button type="submit" className={adminStyles.primaryButton}>
-                {editingActivity ? "Save Changes" : "Add Entry"}
+                {editingActivity ? tr("Save Changes", "Сохранить изменения") : tr("Add Entry", "Добавить")}
               </button>
             </div>
           </form>
@@ -1486,7 +1502,7 @@ export default function StudentMyProfilePage() {
       {/* Modal: Add / Edit University */}
       {showUniModal && (
         <Modal
-          title={editingUni ? "Edit Target University" : "Add Target University"}
+          title={editingUni ? tr("Edit Target University", "Редактировать целевой вуз") : tr("Add Target University", "Добавить целевой вуз")}
           onClose={() => setShowUniModal(false)}
           maxWidth={500}
         >
@@ -1507,7 +1523,7 @@ export default function StudentMyProfilePage() {
             }}
           >
             <div className={adminStyles.formField}>
-              <label>University Name *</label>
+              <label>{tr("University Name *", "Название университета *")}</label>
               <input
                 required
                 value={uniForm.name}
@@ -1520,7 +1536,7 @@ export default function StudentMyProfilePage() {
 
             <div className={adminStyles.formGrid}>
               <div className={adminStyles.formField}>
-                <label>Country</label>
+                <label>{tr("Country", "Страна")}</label>
                 <input
                   value={uniForm.country}
                   onChange={(e) =>
@@ -1529,7 +1545,7 @@ export default function StudentMyProfilePage() {
                 />
               </div>
               <div className={adminStyles.formField}>
-                <label>Intended Program</label>
+                <label>{tr("Intended Program", "Выбранная программа")}</label>
                 <input
                   value={uniForm.intendedProgram}
                   onChange={(e) =>
@@ -1545,7 +1561,7 @@ export default function StudentMyProfilePage() {
 
             <div className={adminStyles.formGrid}>
               <div className={adminStyles.formField}>
-                <label>Application Type</label>
+                <label>{tr("Application Type", "Тип подачи")}</label>
                 <select
                   value={uniForm.applicationType}
                   onChange={(e) =>
@@ -1557,13 +1573,13 @@ export default function StudentMyProfilePage() {
                 >
                   {APP_TYPES.map((t) => (
                     <option key={t} value={t}>
-                      {t}
+                      {translateStatus(t)}
                     </option>
                   ))}
                 </select>
               </div>
               <div className={adminStyles.formField}>
-                <label>Application Status</label>
+                <label>{tr("Application Status", "Статус заявки")}</label>
                 <select
                   value={uniForm.status}
                   onChange={(e) =>
@@ -1572,7 +1588,7 @@ export default function StudentMyProfilePage() {
                 >
                   {APP_STATUSES.map((s) => (
                     <option key={s} value={s}>
-                      {s}
+                      {translateStatus(s)}
                     </option>
                   ))}
                 </select>
@@ -1580,7 +1596,7 @@ export default function StudentMyProfilePage() {
             </div>
 
             <div className={adminStyles.formField}>
-              <label>Application Deadline</label>
+              <label>{tr("Application Deadline", "Дедлайн подачи")}</label>
               <input
                 type="date"
                 value={uniForm.deadline}
@@ -1596,10 +1612,10 @@ export default function StudentMyProfilePage() {
                 className={adminStyles.secondaryButton}
                 onClick={() => setShowUniModal(false)}
               >
-                Cancel
+                {tr("Cancel", "Отмена")}
               </button>
               <button type="submit" className={adminStyles.primaryButton}>
-                {editingUni ? "Save Changes" : "Add University"}
+                {editingUni ? tr("Save Changes", "Сохранить изменения") : tr("Add University", "Добавить вуз")}
               </button>
             </div>
           </form>

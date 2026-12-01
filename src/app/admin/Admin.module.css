@@ -1579,6 +1579,12 @@
   border-radius: 8px;
 }
 
+.calendarScrollWrap {
+  width: 100%;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
 .calendarGrid {
   display: grid;
   grid-template-columns: repeat(7, minmax(0, 1fr));
@@ -1759,25 +1765,63 @@
   .menuButton {
     display: flex;
   }
+
+  .calendarGrid {
+    min-width: 680px;
+  }
 }
 
 @media (max-width: 650px) {
   .header {
     height: 66px;
-    padding: 0 16px;
+    padding: 0 14px;
+    gap: 10px;
   }
 
+  .headerLeft {
+    gap: 10px;
+    min-width: 0;
+  }
+
+  .headerRight {
+    gap: 8px;
+    flex-shrink: 0;
+  }
+
+  .breadcrumb {
+    font-size: 12px;
+    min-width: 0;
+    overflow: hidden;
+    white-space: nowrap;
+  }
+
+  .breadcrumb span:first-child,
+  .breadcrumbDivider,
   .headerProfileInfo,
   .headerDivider {
     display: none;
   }
 
   .pageContent {
-    padding: 22px 16px 20px;
+    padding: 20px 14px 20px;
+  }
+
+  .pageHeader {
+    gap: 12px;
+    margin-bottom: 18px;
   }
 
   .pageHeader h1 {
     font-size: 22px;
+  }
+
+  .headerActions,
+  .controlsRight {
+    width: 100%;
+  }
+
+  .toolbar {
+    padding: 14px 16px;
   }
 
   .statsGrid4,
@@ -1787,11 +1831,30 @@
     grid-template-columns: 1fr;
   }
 
-  .searchInputWrap {
+  .searchInputWrap,
+  .controlsRight > select {
+    width: 100%;
+  }
+
+  .modalOverlay {
+    padding: 12px;
+  }
+
+  .modal {
+    padding: 18px;
+    border-radius: 14px;
+  }
+
+  .modalActions {
+    flex-direction: column-reverse;
+  }
+
+  .modalActions button {
     width: 100%;
   }
 
   .adminFooter {
     flex-direction: column;
+    padding: 18px 16px;
   }
 }

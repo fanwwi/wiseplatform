@@ -1,64 +1,66 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import {
   LayoutDashboard,
   UserRound,
-  Target,
   ClipboardList,
-  CalendarDays,
   GraduationCap,
   BookOpen,
   MessageCircle,
-  Bell,
   LogOut,
   X,
   ChevronRight,
 } from "lucide-react";
 
 import styles from "../Dashboard.module.css";
-
-const navigation = [
-  {
-    title: "WORKSPACE",
-    items: [
-      { label: "Dashboard", href: "/student/dashboard", icon: LayoutDashboard },
-      { label: "My Profile", href: "/student/profile", icon: UserRound },
-      {
-        label: "Assignments",
-        href: "/student/assignments",
-        icon: ClipboardList,
-        badge: 3,
-      },
-      {
-        label: "Universities",
-        href: "/student/universities",
-        icon: GraduationCap,
-      },
-    ],
-  },
-  {
-    title: "STUDY MATERIALS",
-    items: [{ label: "Resources", href: "/student/resources", icon: BookOpen }],
-  },
-  {
-    title: "COMMUNICATION",
-    items: [
-      {
-        label: "Messages & notifications",
-        href: "/student/messages",
-        icon: MessageCircle,
-        badge: 2,
-      },
-    ],
-  },
-];
+import { useLanguage } from "../../../../i18n/LanguageContext";
+import { useAdmin } from "../../../admin/context/AdminContext";
 
 export default function Sidebar({ isOpen, onClose }) {
   const pathname = usePathname();
+  const router = useRouter();
+  const { t } = useLanguage();
+  const { logout } = useAdmin();
   const [currentTab, setCurrentTab] = useState("");
+
+  const navigation = [
+    {
+      title: t("nav.workspaceSection"),
+      items: [
+        { label: t("nav.dashboard"), href: "/student/dashboard", icon: LayoutDashboard },
+        { label: t("nav.myProfile"), href: "/student", icon: UserRound },
+        {
+          label: t("nav.assignments"),
+          href: "/student/assignments",
+          icon: ClipboardList,
+          badge: 3,
+        },
+        {
+          label: t("nav.universities"),
+          href: "/student/universities",
+          icon: GraduationCap,
+        },
+      ],
+    },
+    {
+      title: t("nav.studyMaterials"),
+      items: [{ label: t("nav.resources"), href: "/student/resources", icon: BookOpen }],
+    },
+    {
+      title: t("nav.communication"),
+      items: [
+        {
+          label: t("nav.messagesNotifications"),
+          href: "/student/messages",
+          icon: MessageCircle,
+          badge: 2,
+        },
+      ],
+    },
+  ];
 
   useEffect(() => {
     const updateTab = () => {
@@ -68,12 +70,8 @@ export default function Sidebar({ isOpen, onClose }) {
     };
 
     updateTab();
-
     window.addEventListener("popstate", updateTab);
-
-    return () => {
-      window.removeEventListener("popstate", updateTab);
-    };
+    return () => window.removeEventListener("popstate", updateTab);
   }, [pathname]);
 
   const isActive = (href) => {
@@ -81,18 +79,19 @@ export default function Sidebar({ isOpen, onClose }) {
     const tab = query ? new URLSearchParams(query).get("tab") : null;
 
     if (pathname !== path) {
-      if (path === "/student/dashboard") return false;
+      if (path === "/student/dashboard" || path === "/student") return false;
       return pathname.startsWith(`${path}/`);
     }
 
     if (tab) return currentTab === tab;
-
-    if (path === "/student/profile") {
-      return currentTab === "";
-    }
-
+    if (path === "/student/profile") return currentTab === "";
     return true;
   };
+
+  function handleLogout() {
+    logout();
+    router.push("/login");
+  }
 
   return (
     <>
@@ -135,7 +134,7 @@ export default function Sidebar({ isOpen, onClose }) {
                   return (
                     <Link
                       href={item.href}
-                      key={item.label}
+                      key={item.href}
                       onClick={onClose}
                       className={`${styles.navItem} ${
                         active ? styles.navItemActive : ""
@@ -165,18 +164,19 @@ export default function Sidebar({ isOpen, onClose }) {
           <div className={styles.sidebarDivider} />
 
           <div className={styles.sidebarUser}>
-            <div className={styles.userAvatar}>S</div>
+            <div className={styles.userAvatar}>AM</div>
 
             <div className={styles.userInfo}>
-              <span className={styles.userName}>Student Name</span>
-              <span className={styles.userRole}>Student account</span>
+              <span className={styles.userName}>Alex Morgan</span>
+              <span className={styles.userRole}>{t("nav.studentAccount")}</span>
             </div>
 
             <button
               type="button"
               className={styles.logoutButton}
-              aria-label="Log out"
-              title="Log out"
+              onClick={handleLogout}
+              aria-label={t("common.logout")}
+              title={t("common.logout")}
             >
               <LogOut size={18} />
             </button>

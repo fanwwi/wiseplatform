@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { Plus, X } from "lucide-react";
+import { useLanguage } from "../../../../i18n/LanguageContext";
 import styles from "./AddUniversityModal.module.css";
 
 const initialForm = {
@@ -14,6 +15,7 @@ const initialForm = {
 };
 
 export default function AddUniversityModal({ onClose, onAdd }) {
+  const { tr } = useLanguage();
   const [form, setForm] = useState(initialForm);
 
   function handleChange(e) {
@@ -56,64 +58,64 @@ export default function AddUniversityModal({ onClose, onAdd }) {
       <form className={styles.modal} onSubmit={handleSubmit}>
         <div className={styles.header}>
           <div>
-            <h2>Add university</h2>
-            <p>Add a university to your application list.</p>
+            <h2>{tr("Add university", "Добавить университет")}</h2>
+            <p>{tr("Add a university to your application list.", "Добавьте университет в свой список поступлений.")}</p>
           </div>
 
           <button
             type="button"
             className={styles.closeButton}
             onClick={onClose}
-            aria-label="Close"
+            aria-label={tr("Close", "Закрыть")}
           >
             <X size={20} />
           </button>
         </div>
 
         <label>
-          University name *
+          {tr("University name *", "Название университета *")}
           <input
             name="name"
             required
             value={form.name}
             onChange={handleChange}
-            placeholder="e.g. Harvard University"
+            placeholder={tr("e.g. Harvard University", "например, Harvard University")}
           />
         </label>
 
         <label>
-          Location
+          {tr("Location", "Локация")}
           <input
             name="location"
             value={form.location}
             onChange={handleChange}
-            placeholder="City, state, country"
+            placeholder={tr("City, state, country", "Город, штат, страна")}
           />
         </label>
 
         <label>
-          Country
+          {tr("Country", "Страна")}
           <select name="country" value={form.country} onChange={handleChange}>
-            <option value="USA">United States</option>
-            <option value="UK">United Kingdom</option>
-            <option value="Canada">Canada</option>
-            <option value="Singapore">Singapore</option>
-            <option value="Other">Other</option>
+            <option value="USA">{tr("United States", "США")}</option>
+            <option value="UK">{tr("United Kingdom", "Великобритания")}</option>
+            <option value="Canada">{tr("Canada", "Канада")}</option>
+            <option value="Singapore">{tr("Singapore", "Сингапур")}</option>
+            <option value="Other">{tr("Other", "Другая")}</option>
           </select>
         </label>
 
         <label>
-          Intended major
+          {tr("Intended major", "Выбранная специальность")}
           <input
             name="major"
             value={form.major}
             onChange={handleChange}
-            placeholder="e.g. Computer Science"
+            placeholder={tr("e.g. Computer Science", "например, Computer Science")}
           />
         </label>
 
         <label>
-          Application deadline
+          {tr("Application deadline", "Дедлайн подачи")}
           <input
             type="date"
             name="deadline"
@@ -123,7 +125,7 @@ export default function AddUniversityModal({ onClose, onAdd }) {
         </label>
 
         <label>
-          University website
+          {tr("University website", "Сайт университета")}
           <input
             type="url"
             name="website"
@@ -139,12 +141,12 @@ export default function AddUniversityModal({ onClose, onAdd }) {
             className={styles.cancelButton}
             onClick={onClose}
           >
-            Cancel
+            {tr("Cancel", "Отмена")}
           </button>
 
           <button type="submit" className={styles.submitButton}>
             <Plus size={17} />
-            Add university
+            {tr("Add university", "Добавить университет")}
           </button>
         </div>
       </form>

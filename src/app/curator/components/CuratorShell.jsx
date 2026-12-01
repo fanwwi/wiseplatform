@@ -23,15 +23,17 @@ import {
 import styles from "../../admin/Admin.module.css";
 import { getInitials, useAdmin } from "../../admin/context/AdminContext";
 import { getHomeDashboardForRole, ROLES } from "../../admin/context/permissions";
+import LanguageSwitcher from "../../../components/common/LanguageSwitcher";
+import { useLanguage } from "../../../i18n/LanguageContext";
 
-const routeTitles = {
-  "/curator/dashboard": "Dashboard",
-  "/curator/students": "My Students",
-  "/curator/assignments": "Assignments & Reviews",
-  "/curator/goals": "Goals & Plans",
-  "/curator/deadlines": "Deadlines",
-  "/curator/notifications": "Notifications",
-  "/profile/curator": "My Profile & Settings",
+const routeTitleKeys = {
+  "/curator/dashboard": "nav.dashboard",
+  "/curator/students": "nav.myStudents",
+  "/curator/assignments": "nav.assignmentsReviews",
+  "/curator/goals": "nav.goalsPlans",
+  "/curator/deadlines": "nav.deadlines",
+  "/curator/notifications": "nav.notifications",
+  "/profile/curator": "nav.myProfileSettings",
 };
 
 export default function CuratorShell({ children }) {
@@ -58,6 +60,7 @@ function CuratorShellContent({ children }) {
     ensureWorkspaceSession,
     logout,
   } = useAdmin();
+  const { t } = useLanguage();
 
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [showLogoutModal, setShowLogoutModal] = useState(false);
@@ -129,33 +132,33 @@ function CuratorShellContent({ children }) {
 
   const navGroups = [
     {
-      title: "MENTORSHIP WORKSPACE",
+      title: t("nav.mentorshipWorkspace"),
       items: [
         {
-          label: "Dashboard",
+          label: t("nav.dashboard"),
           href: "/curator/dashboard",
           icon: LayoutDashboard,
         },
         {
-          label: "My Students",
+          label: t("nav.myStudents"),
           href: "/curator/students",
           icon: Users,
           badge: myStudents.filter((s) => s.status === "Active").length || null,
         },
         {
-          label: "Assignments & Reviews",
+          label: t("nav.assignmentsReviews"),
           href: "/curator/assignments",
           icon: ClipboardList,
           badge: myPendingReviewsCount + myOverdueCount || null,
           urgent: myOverdueCount > 0,
         },
         {
-          label: "Goals & Plans",
+          label: t("nav.goalsPlans"),
           href: "/curator/goals",
           icon: Target,
         },
         {
-          label: "Deadlines",
+          label: t("nav.deadlines"),
           href: "/curator/deadlines",
           icon: CalendarClock,
           badge: myUpcomingDeadlinesCount || null,
@@ -163,17 +166,17 @@ function CuratorShellContent({ children }) {
       ],
     },
     {
-      title: "ACCOUNT",
+      title: t("nav.account"),
       items: [
         {
-          label: "Notifications",
+          label: t("nav.notifications"),
           href: "/curator/notifications",
           icon: Bell,
           badge: myUnreadNotificationsCount || null,
           urgent: myUnreadNotificationsCount > 0,
         },
         {
-          label: "My Profile & Settings",
+          label: t("nav.myProfileSettings"),
           href: "/profile/curator",
           icon: UserRound,
         },
@@ -181,11 +184,11 @@ function CuratorShellContent({ children }) {
     },
   ];
 
-  const currentTitle =
-    routeTitles[pathname] ||
-    (pathname.startsWith("/curator/students/")
-      ? "Assigned Student Profile"
-      : "Dashboard");
+  const currentTitle = routeTitleKeys[pathname]
+    ? t(routeTitleKeys[pathname])
+    : pathname.startsWith("/curator/students/")
+      ? t("nav.assignedStudentProfile")
+      : t("nav.dashboard");
 
   const initials = currentCurator.initials || getInitials(currentCurator.name);
 
@@ -320,18 +323,20 @@ function CuratorShellContent({ children }) {
             </button>
 
             <div className={styles.breadcrumb}>
-              <span>Curator Workspace</span>
+              <span>{t("nav.curatorWorkspace")}</span>
               <span className={styles.breadcrumbDivider}>/</span>
               <strong>{currentTitle}</strong>
             </div>
           </div>
 
           <div className={styles.headerRight}>
+            <LanguageSwitcher compact />
+
             <Link
               href="/curator/notifications"
               className={styles.headerIconButton}
-              aria-label="Notifications"
-              title="Notifications"
+              aria-label={t("nav.notifications")}
+              title={t("nav.notifications")}
             >
               <Bell size={19} />
               {myUnreadNotificationsCount > 0 && (
@@ -346,7 +351,7 @@ function CuratorShellContent({ children }) {
 
               <div className={styles.headerProfileInfo}>
                 <span>{currentCurator.name}</span>
-                <small>Curator</small>
+                <small>{t("common.curator")}</small>
               </div>
             </Link>
           </div>
@@ -356,8 +361,8 @@ function CuratorShellContent({ children }) {
           <div className={styles.pageInner}>{children}</div>
 
           <footer className={styles.adminFooter}>
-            <span>© 2026 WISE Curator Workspace. All rights reserved.</span>
-            <span>Mentorship &amp; Admissions Guidance</span>
+            <span>{t("curatorShell.footerLeft")}</span>
+            <span>{t("curatorShell.footerRight")}</span>
           </footer>
         </div>
       </main>
@@ -372,8 +377,8 @@ function CuratorShellContent({ children }) {
           <div className={styles.modal} style={{ maxWidth: 420 }}>
             <div className={styles.modalHeader}>
               <div>
-                <h2>Log out of Curator Workspace?</h2>
-                <p>You will be redirected to the WISE login page.</p>
+                <h2>{t("curatorShell.logoutTitle")}</h2>
+                <p>{t("curatorShell.logoutSub")}</p>
               </div>
               <button
                 type="button"
@@ -398,7 +403,9 @@ function CuratorShellContent({ children }) {
               }}
             >
               <ShieldCheck size={18} color="#1769ea" />
-              <span>Signed in as {currentCurator.email}</span>
+              <span>
+                {t("curatorShell.signedInAs")} {currentCurator.email}
+              </span>
             </div>
 
             <div className={styles.modalActions}>
@@ -407,7 +414,7 @@ function CuratorShellContent({ children }) {
                 className={styles.secondaryButton}
                 onClick={() => setShowLogoutModal(false)}
               >
-                Stay signed in
+                {t("common.staySignedIn")}
               </button>
               <button
                 type="button"
@@ -416,7 +423,7 @@ function CuratorShellContent({ children }) {
                 onClick={handleConfirmLogout}
               >
                 <LogOut size={16} />
-                Log out
+                {t("common.logout")}
               </button>
             </div>
           </div>

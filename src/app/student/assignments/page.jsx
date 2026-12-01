@@ -26,6 +26,7 @@ import styles from "./Assignments.module.css";
 import adminStyles from "../../admin/Admin.module.css";
 import { useAdmin } from "../../admin/context/AdminContext";
 import { Modal, StatusBadge } from "../../admin/components/AdminUI";
+import { useLanguage } from "../../../i18n/LanguageContext";
 
 const filters = [
   "All",
@@ -38,13 +39,16 @@ const filters = [
   "Overdue",
 ];
 
-function formatDate(date) {
-  if (!date) return "No deadline";
-  return new Date(`${date}T12:00:00`).toLocaleDateString("en-US", {
-    month: "short",
-    day: "numeric",
-    year: "numeric",
-  });
+function formatDate(date, tr) {
+  if (!date) return tr ? tr("No deadline", "Без срока") : "No deadline";
+  return new Date(`${date}T12:00:00`).toLocaleDateString(
+    tr ? tr("en-US", "ru-RU") : "en-US",
+    {
+      month: "short",
+      day: "numeric",
+      year: "numeric",
+    },
+  );
 }
 
 export default function StudentAssignmentsPage() {
@@ -57,6 +61,7 @@ export default function StudentAssignmentsPage() {
     startAssignment,
     submitAssignmentAttempt,
   } = useAdmin();
+  const { tr, translateStatus } = useLanguage();
 
   const student = students.find((s) => s.id === "stu-1") || students[0];
   const [activeFilter, setActiveFilter] = useState("All");
@@ -166,17 +171,19 @@ export default function StudentAssignmentsPage() {
           <div className={styles.pageHeading}>
             <div>
               <div className={styles.breadcrumb}>
-                <Link href="/student/dashboard">Dashboard</Link>
+                <Link href="/student/dashboard">{tr("Dashboard", "Главная")}</Link>
                 <ChevronRight size={14} />
-                <Link href="/student">My Profile</Link>
+                <Link href="/student">{tr("My Profile", "Мой профиль")}</Link>
                 <ChevronRight size={14} />
-                <span>Assignments</span>
+                <span>{tr("Assignments", "Задания")}</span>
               </div>
 
-              <h1>Assignments</h1>
+              <h1>{tr("Assignments", "Задания")}</h1>
               <p>
-                Track deadlines, submit multiple attachments or links, and review
-                curator feedback.
+                {tr(
+                  "Track deadlines, submit multiple attachments or links, and review curator feedback.",
+                  "Отслеживайте дедлайны, прикрепляйте файлы или ссылки и просматривайте отзывы куратора.",
+                )}
               </p>
             </div>
           </div>
@@ -184,25 +191,25 @@ export default function StudentAssignmentsPage() {
           <section className={styles.statsGrid}>
             <StatCard
               icon={<ClipboardList size={20} />}
-              label="Total assignments"
+              label={tr("Total assignments", "Всего заданий")}
               value={counts.all}
               color="blue"
             />
             <StatCard
               icon={<Clock3 size={20} />}
-              label="Assigned / In Progress"
+              label={tr("Assigned / In Progress", "Назначено / В работе")}
               value={counts.active}
               color="orange"
             />
             <StatCard
               icon={<CheckCircle2 size={20} />}
-              label="Approved"
+              label={tr("Approved", "Одобрено")}
               value={counts.approved}
               color="green"
             />
             <StatCard
               icon={<AlertCircle size={20} />}
-              label="Revision / Overdue"
+              label={tr("Revision / Overdue", "Доработка / Просрочено")}
               value={counts.revisionOrOverdue}
               color="red"
             />
@@ -211,14 +218,16 @@ export default function StudentAssignmentsPage() {
           <section className={styles.contentCard}>
             <div className={styles.sectionHeader}>
               <div>
-                <h2>Your assignments</h2>
+                <h2>{tr("Your assignments", "Ваши задания")}</h2>
                 <p>
-                  All submission attempts are saved in history and never
-                  overwritten
+                  {tr(
+                    "All submission attempts are saved in history and never overwritten",
+                    "Все попытки сдачи сохраняются в истории и никогда не перезаписываются",
+                  )}
                 </p>
               </div>
               <span className={styles.totalCount}>
-                {filteredAssignments.length} assignments
+                {filteredAssignments.length} {tr("assignments", "заданий")}
               </span>
             </div>
 
@@ -233,7 +242,7 @@ export default function StudentAssignmentsPage() {
                     }`}
                     onClick={() => setActiveFilter(filter)}
                   >
-                    {filter}
+                    {translateStatus(filter)}
                     {filter === "All" && <span>{counts.all}</span>}
                   </button>
                 ))}
@@ -243,7 +252,7 @@ export default function StudentAssignmentsPage() {
                 <Search size={17} />
                 <input
                   type="text"
-                  placeholder="Search assignments..."
+                  placeholder={tr("Search assignments...", "Поиск заданий...")}
                   value={search}
                   onChange={(e) => setSearch(e.target.value)}
                 />
@@ -305,7 +314,7 @@ export default function StudentAssignmentsPage() {
                               }}
                             >
                               <AlertCircle size={12} />
-                              Action Needed
+                              {tr("Action Needed", "Требуется действие")}
                             </span>
                           )}
                         </div>
@@ -327,7 +336,7 @@ export default function StudentAssignmentsPage() {
                               color: "#9f2323",
                             }}
                           >
-                            <strong>Curator Revision Comment:</strong>{" "}
+                            <strong>{tr("Curator Revision Comment:", "Замечание куратора:")}</strong>{" "}
                             {assignment.feedback}
                           </div>
                         )}
@@ -346,7 +355,7 @@ export default function StudentAssignmentsPage() {
                                 color: "#177049",
                               }}
                             >
-                              <strong>Curator Feedback:</strong>{" "}
+                              <strong>{tr("Curator Feedback:", "Комментарий куратора:")}</strong>{" "}
                               {assignment.feedback}
                             </div>
                           )}
@@ -355,10 +364,10 @@ export default function StudentAssignmentsPage() {
                           <span>{assignment.category}</span>
                           <span className={styles.metaDot}>•</span>
                           <span>
-                            Curator: {curator ? curator.name : "WISE Team"}
+                            {tr("Curator:", "Куратор:")} {curator ? curator.name : "WISE Team"}
                           </span>
                           <span className={styles.metaDot}>•</span>
-                          <span>{attemptsCount} submission attempts</span>
+                          <span>{attemptsCount} {tr("submission attempts", "попыток сдачи")}</span>
                           {linkedGoal && (
                             <>
                               <span className={styles.metaDot}>•</span>
@@ -384,17 +393,17 @@ export default function StudentAssignmentsPage() {
                       <div className={styles.assignmentRight}>
                         <div className={styles.deadline}>
                           <CalendarDays size={15} />
-                          <span>{formatDate(assignment.deadline)}</span>
+                          <span>{formatDate(assignment.deadline, tr)}</span>
                         </div>
 
-                        <div style={{ display: "flex", gap: 8, marginTop: 8 }}>
+                        <div style={{ display: "flex", gap: 8, marginTop: 8, flexWrap: "wrap" }}>
                           {assignment.status === "Assigned" && (
                             <button
                               type="button"
                               className={adminStyles.smallButton}
                               onClick={() => startAssignment(assignment.id)}
                             >
-                              Start Task
+                              {tr("Start Task", "Начать задание")}
                             </button>
                           )}
 
@@ -412,17 +421,17 @@ export default function StudentAssignmentsPage() {
                             {isRevision ? (
                               <>
                                 <RefreshCw size={14} />
-                                Resubmit
+                                {tr("Resubmit", "Отправить доработку")}
                               </>
                             ) : attemptsCount > 0 ? (
                               <>
                                 <History size={14} />
-                                View / Resubmit
+                                {tr("View / Resubmit", "История / Сдать ещё")}
                               </>
                             ) : (
                               <>
                                 <UploadCloud size={14} />
-                                Submit Work
+                                {tr("Submit Work", "Сдать работу")}
                               </>
                             )}
                           </button>
@@ -434,8 +443,8 @@ export default function StudentAssignmentsPage() {
               ) : (
                 <div className={styles.emptyState}>
                   <ClipboardList size={32} />
-                  <h3>No assignments found</h3>
-                  <p>Try changing your search or selected filter.</p>
+                  <h3>{tr("No assignments found", "Задания не найдены")}</h3>
+                  <p>{tr("Try changing your search or selected filter.", "Попробуйте изменить поиск или выбранный фильтр.")}</p>
                   <button
                     type="button"
                     onClick={() => {
@@ -443,7 +452,7 @@ export default function StudentAssignmentsPage() {
                       setActiveFilter("All");
                     }}
                   >
-                    Clear filters
+                    {tr("Clear filters", "Сбросить фильтры")}
                   </button>
                 </div>
               )}
@@ -455,17 +464,32 @@ export default function StudentAssignmentsPage() {
               <AlertCircle size={19} />
             </div>
             <div>
-              <strong>Need help with an assignment?</strong>
+              <strong>{tr("Need help with an assignment?", "Нужна помощь с заданием?")}</strong>
               <p>
-                Check your{" "}
-                <Link href="/student/messages" style={{ color: "#1769ea" }}>
-                  Notifications
-                </Link>{" "}
-                for curator updates or review your{" "}
-                <Link href="/student" style={{ color: "#1769ea" }}>
-                  My Profile
-                </Link>{" "}
-                roadmap.
+                {tr(
+                  <>
+                    Check your{" "}
+                    <Link href="/student/messages" style={{ color: "#1769ea" }}>
+                      Notifications
+                    </Link>{" "}
+                    for curator updates or review your{" "}
+                    <Link href="/student" style={{ color: "#1769ea" }}>
+                      My Profile
+                    </Link>{" "}
+                    roadmap.
+                  </>,
+                  <>
+                    Проверьте{" "}
+                    <Link href="/student/messages" style={{ color: "#1769ea" }}>
+                      Уведомления
+                    </Link>{" "}
+                    на наличие комментариев куратора или откройте{" "}
+                    <Link href="/student" style={{ color: "#1769ea" }}>
+                      Мой профиль
+                    </Link>
+                    .
+                  </>,
+                )}
               </p>
             </div>
           </div>
@@ -477,10 +501,10 @@ export default function StudentAssignmentsPage() {
         <Modal
           title={
             submitTarget.status === "Revision Required"
-              ? `Resubmit: ${submitTarget.title}`
-              : `Submit Work: ${submitTarget.title}`
+              ? tr(`Resubmit: ${submitTarget.title}`, `Доработка: ${submitTarget.title}`)
+              : tr(`Submit Work: ${submitTarget.title}`, `Сдача работы: ${submitTarget.title}`)
           }
-          subtitle={`Deadline: ${submitTarget.deadline} · Previous attempts: ${
+          subtitle={`${tr("Deadline:", "Дедлайн:")} ${submitTarget.deadline} · ${tr("Previous attempts:", "Предыдущих попыток:")} ${
             (submitTarget.submissions || []).length
           }`}
           onClose={() => setSubmitTarget(null)}
@@ -499,23 +523,23 @@ export default function StudentAssignmentsPage() {
                     color: "#9f2323",
                   }}
                 >
-                  <strong>Curator requested revision:</strong>{" "}
+                  <strong>{tr("Curator requested revision:", "Куратор запросил доработку:")}</strong>{" "}
                   {submitTarget.feedback}
                 </div>
               )}
 
             <form onSubmit={handleSubmitWork}>
               <div className={adminStyles.formField}>
-                <label>Text Response</label>
+                <label>{tr("Text Response", "Текстовый ответ")}</label>
                 <textarea
                   value={submissionText}
                   onChange={(e) => setSubmissionText(e.target.value)}
-                  placeholder="Write your response, reflection, or summary of changes..."
+                  placeholder={tr("Write your response, reflection, or summary of changes...", "Напишите ответ, пояснения или описание внесённых изменений...")}
                 />
               </div>
 
               <div className={adminStyles.formField}>
-                <label>External Link (Google Docs, GitHub, Drive, etc.)</label>
+                <label>{tr("External Link (Google Docs, GitHub, Drive, etc.)", "Внешняя ссылка (Google Docs, GitHub, Drive и др.)")}</label>
                 <input
                   type="url"
                   value={externalLink}
@@ -525,7 +549,7 @@ export default function StudentAssignmentsPage() {
               </div>
 
               <div className={adminStyles.formField}>
-                <label>Attachments (Multiple Files Supported)</label>
+                <label>{tr("Attachments (Multiple Files Supported)", "Вложения (можно прикрепить несколько файлов)")}</label>
                 <div
                   style={{
                     padding: 14,
@@ -544,7 +568,7 @@ export default function StudentAssignmentsPage() {
                     style={{ cursor: "pointer" }}
                   >
                     <UploadCloud size={15} />
-                    Choose Files
+                    {tr("Choose Files", "Выбрать файлы")}
                     <input
                       type="file"
                       multiple
@@ -558,7 +582,7 @@ export default function StudentAssignmentsPage() {
                     onClick={addDemoAttachment}
                   >
                     <Paperclip size={13} />
-                    + Attach Sample File
+                    {tr("+ Attach Sample File", "+ Прикрепить демо-файл")}
                   </button>
                 </div>
 
@@ -600,7 +624,7 @@ export default function StudentAssignmentsPage() {
                               prev.filter((x) => x.id !== att.id),
                             )
                           }
-                          aria-label={`Remove ${att.name}`}
+                          aria-label={tr(`Remove ${att.name}`, `Удалить ${att.name}`)}
                         >
                           <Trash2 size={13} />
                         </button>
@@ -616,7 +640,7 @@ export default function StudentAssignmentsPage() {
                   className={adminStyles.secondaryButton}
                   onClick={() => setSubmitTarget(null)}
                 >
-                  Cancel
+                  {tr("Cancel", "Отмена")}
                 </button>
                 <button
                   type="submit"
@@ -629,8 +653,8 @@ export default function StudentAssignmentsPage() {
                 >
                   {submitTarget.status === "Revision Required" ||
                   (submitTarget.submissions || []).length > 0
-                    ? "Resubmit Work"
-                    : "Submit Assignment"}
+                    ? tr("Resubmit Work", "Отправить повторно")
+                    : tr("Submit Assignment", "Сдать задание")}
                 </button>
               </div>
             </form>
@@ -651,8 +675,10 @@ export default function StudentAssignmentsPage() {
                     marginBottom: 8,
                   }}
                 >
-                  Submission History ({submitTarget.submissions.length} saved
-                  versions)
+                  {tr(
+                    `Submission History (${submitTarget.submissions.length} saved versions)`,
+                    `История попыток (сохранено версий: ${submitTarget.submissions.length})`,
+                  )}
                 </strong>
                 <div
                   style={{
@@ -682,7 +708,7 @@ export default function StudentAssignmentsPage() {
                           marginBottom: 4,
                         }}
                       >
-                        <strong>Attempt #{sub.attemptNumber}</strong>
+                        <strong>{tr("Attempt", "Попытка")} #{sub.attemptNumber}</strong>
                         <span>{sub.submittedAt}</span>
                       </div>
                       {sub.text && (

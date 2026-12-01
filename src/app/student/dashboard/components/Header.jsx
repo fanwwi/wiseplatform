@@ -1,11 +1,28 @@
 "use client";
 
 import Link from "next/link";
-import { Menu, Search, Bell, ChevronDown } from "lucide-react";
+import { usePathname } from "next/navigation";
+import { Menu, Bell } from "lucide-react";
 
 import styles from "../Dashboard.module.css";
+import LanguageSwitcher from "../../../../components/common/LanguageSwitcher";
+import { useLanguage } from "../../../../i18n/LanguageContext";
+
+const pathTitleKeys = {
+  "/student": "nav.myProfile",
+  "/student/dashboard": "nav.dashboard",
+  "/student/profile": "nav.myProfile",
+  "/student/assignments": "nav.assignments",
+  "/student/universities": "nav.universities",
+  "/student/resources": "nav.resources",
+  "/student/messages": "nav.notifications",
+};
 
 export default function Header({ onMenuClick }) {
+  const pathname = usePathname();
+  const { t } = useLanguage();
+  const currentTitle = t(pathTitleKeys[pathname] || "nav.dashboard");
+
   return (
     <header className={styles.header}>
       <div className={styles.headerLeft}>
@@ -19,17 +36,19 @@ export default function Header({ onMenuClick }) {
         </button>
 
         <div className={styles.breadcrumb}>
-          <span>Workspace</span>
+          <span>{t("common.workspace")}</span>
           <span className={styles.breadcrumbDivider}>/</span>
-          <strong>Dashboard</strong>
+          <strong>{currentTitle}</strong>
         </div>
       </div>
 
       <div className={styles.headerRight}>
+        <LanguageSwitcher compact />
+
         <Link
           href="/student/messages"
           className={styles.headerIconButton}
-          aria-label="Notifications"
+          aria-label={t("nav.notifications")}
         >
           <Bell size={20} />
           <span className={styles.notificationDot} />
@@ -37,12 +56,12 @@ export default function Header({ onMenuClick }) {
 
         <div className={styles.headerDivider} />
 
-        <Link href="/student/profile" className={styles.headerProfile}>
-          <div className={styles.headerAvatar}>S</div>
+        <Link href="/student" className={styles.headerProfile}>
+          <div className={styles.headerAvatar}>AM</div>
 
           <div className={styles.headerProfileInfo}>
-            <span>Student Name</span>
-            <small>Student</small>
+            <span>Alex Morgan</span>
+            <small>{t("common.student")}</small>
           </div>
         </Link>
       </div>

@@ -18,6 +18,7 @@ import Sidebar from "../dashboard/components/Sidebar";
 import Header from "../dashboard/components/Header";
 import styles from "./Universities.module.css";
 import AddUniversityModal from "./AddUniversityModal/AddUniversityModal";
+import { useLanguage } from "../../../i18n/LanguageContext";
 
 const initialUniversities = [
   {
@@ -94,14 +95,17 @@ const initialUniversities = [
   },
 ];
 
-function formatDate(date) {
-  if (!date) return "Not set";
+function formatDate(date, tr) {
+  if (!date) return tr ? tr("Not set", "Не указано") : "Not set";
 
-  return new Date(`${date}T12:00:00`).toLocaleDateString("en-US", {
-    month: "short",
-    day: "numeric",
-    year: "numeric",
-  });
+  return new Date(`${date}T12:00:00`).toLocaleDateString(
+    tr ? tr("en-US", "ru-RU") : "en-US",
+    {
+      month: "short",
+      day: "numeric",
+      year: "numeric",
+    },
+  );
 }
 
 export default function UniversitiesPage() {
@@ -110,6 +114,7 @@ export default function UniversitiesPage() {
   const [country, setCountry] = useState("All countries");
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [showAddModal, setShowAddModal] = useState(false);
+  const { tr } = useLanguage();
 
   const filteredUniversities = useMemo(() => {
     const query = search.trim().toLowerCase();
@@ -148,16 +153,16 @@ export default function UniversitiesPage() {
         <div className={styles.page}>
           {/* Breadcrumb */}
           <div className={styles.breadcrumb}>
-            <Link href="/student/dashboard">Dashboard</Link>
+            <Link href="/student/dashboard">{tr("Dashboard", "Главная")}</Link>
             <ChevronRight size={14} />
-            <span>Universities</span>
+            <span>{tr("Universities", "Университеты")}</span>
           </div>
 
           {/* Page heading */}
           <div className={styles.pageHeading}>
             <div>
-              <h1>My Universities</h1>
-              <p>Explore, organize and track your university applications.</p>
+              <h1>{tr("My Universities", "Мои университеты")}</h1>
+              <p>{tr("Explore, organize and track your university applications.", "Изучайте, планируйте и отслеживайте заявки в университеты.")}</p>
             </div>
 
             <button
@@ -166,7 +171,7 @@ export default function UniversitiesPage() {
               onClick={() => setShowAddModal(true)}
             >
               <Plus size={18} />
-              Add university
+              {tr("Add university", "Добавить вуз")}
             </button>
           </div>
 
@@ -174,7 +179,7 @@ export default function UniversitiesPage() {
           <section className={styles.statsGrid}>
             <StatCard
               icon={<GraduationCap size={21} />}
-              label="Total universities"
+              label={tr("Total universities", "Всего университетов")}
               value={universities.length}
               color="blue"
             />
@@ -184,15 +189,16 @@ export default function UniversitiesPage() {
           <section className={styles.contentCard}>
             <div className={styles.sectionHeader}>
               <div>
-                <h2>University list</h2>
-                <p>Keep track of your university shortlist and applications.</p>
+                <h2>{tr("University list", "Список университетов")}</h2>
+                <p>{tr("Keep track of your university shortlist and applications.", "Отслеживайте свой шортлист университетов и подачу заявок.")}</p>
               </div>
 
               <span className={styles.resultCount}>
                 {filteredUniversities.length}{" "}
-                {filteredUniversities.length === 1
-                  ? "university"
-                  : "universities"}
+                {tr(
+                  filteredUniversities.length === 1 ? "university" : "universities",
+                  "унив.",
+                )}
               </span>
             </div>
 
@@ -206,8 +212,8 @@ export default function UniversitiesPage() {
                     type="search"
                     value={search}
                     onChange={(e) => setSearch(e.target.value)}
-                    placeholder="Search universities..."
-                    aria-label="Search universities"
+                    placeholder={tr("Search universities...", "Поиск университетов...")}
+                    aria-label={tr("Search universities", "Поиск университетов")}
                   />
                 </div>
 
@@ -215,17 +221,17 @@ export default function UniversitiesPage() {
                   className={styles.countrySelect}
                   value={country}
                   onChange={(e) => setCountry(e.target.value)}
-                  aria-label="Filter by country"
+                  aria-label={tr("Filter by country", "Фильтр по стране")}
                 >
-                  <option value="All countries">All countries</option>
-                  <option value="USA">United States</option>
-                  <option value="UK">United Kingdom</option>
-                  <option value="Canada">Canada</option>
-                  <option value="Korea">Korea</option>
-                  <option value="Hungary">Hungary</option>
-                  <option value="Italy">Intaly</option>
-                  <option value="Singapore">Singapore</option>
-                  <option value="Other">Other</option>
+                  <option value="All countries">{tr("All countries", "Все страны")}</option>
+                  <option value="USA">{tr("United States", "США")}</option>
+                  <option value="UK">{tr("United Kingdom", "Великобритания")}</option>
+                  <option value="Canada">{tr("Canada", "Канада")}</option>
+                  <option value="Korea">{tr("Korea", "Корея")}</option>
+                  <option value="Hungary">{tr("Hungary", "Венгрия")}</option>
+                  <option value="Italy">{tr("Italy", "Италия")}</option>
+                  <option value="Singapore">{tr("Singapore", "Сингапур")}</option>
+                  <option value="Other">{tr("Other", "Другое")}</option>
                 </select>
               </div>
             </div>
@@ -240,12 +246,12 @@ export default function UniversitiesPage() {
                 <div className={styles.emptyState}>
                   <Building2 size={36} />
 
-                  <h3>No universities found</h3>
+                  <h3>{tr("No universities found", "Университеты не найдены")}</h3>
 
-                  <p>Try changing your search or country filter.</p>
+                  <p>{tr("Try changing your search or country filter.", "Попробуйте изменить поиск или фильтр страны.")}</p>
 
                   <button type="button" onClick={clearFilters}>
-                    Clear filters
+                    {tr("Clear filters", "Сбросить фильтры")}
                   </button>
                 </div>
               )}
@@ -259,11 +265,13 @@ export default function UniversitiesPage() {
             </div>
 
             <div>
-              <strong>Your university journey, organized.</strong>
+              <strong>{tr("Your university journey, organized.", "Ваше поступление под контролем.")}</strong>
 
               <p>
-                Your mentor can help you review your shortlist, compare
-                requirements and plan application deadlines.
+                {tr(
+                  "Your mentor can help you review your shortlist, compare requirements and plan application deadlines.",
+                  "Ваш куратор поможет оценить список вузов, сравнить требования и распланировать дедлайны.",
+                )}
               </p>
             </div>
           </div>
@@ -295,6 +303,7 @@ function StatCard({ icon, label, value, color }) {
 }
 
 function UniversityCard({ university }) {
+  const { tr } = useLanguage();
   return (
     <article className={styles.universityCard}>
       <div className={styles.cardTop}>
@@ -319,13 +328,13 @@ function UniversityCard({ university }) {
         <div className={styles.cardDivider} />
 
         <div className={styles.detailRow}>
-          <span>Intended major</span>
-          <strong>{university.major || "Not specified"}</strong>
+          <span>{tr("Intended major", "Специальность")}</span>
+          <strong>{university.major || tr("Not specified", "Не указано")}</strong>
         </div>
 
         <div className={styles.detailRow}>
-          <span>Application deadline</span>
-          <strong>{formatDate(university.deadline)}</strong>
+          <span>{tr("Application deadline", "Дедлайн подачи")}</span>
+          <strong>{formatDate(university.deadline, tr)}</strong>
         </div>
       </div>
 
@@ -337,11 +346,11 @@ function UniversityCard({ university }) {
             rel="noopener noreferrer"
             className={styles.websiteLink}
           >
-            University website
+            {tr("University website", "Сайт университета")}
             <ExternalLink size={15} />
           </a>
         ) : (
-          <span className={styles.websiteLink}>Website not added</span>
+          <span className={styles.websiteLink}>{tr("Website not added", "Сайт не указан")}</span>
         )}
 
         <button

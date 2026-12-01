@@ -26,18 +26,20 @@ import {
 import styles from "../Admin.module.css";
 import { getInitials, useAdmin } from "../context/AdminContext";
 import { getHomeDashboardForRole, ROLES } from "../context/permissions";
+import LanguageSwitcher from "../../../components/common/LanguageSwitcher";
+import { useLanguage } from "../../../i18n/LanguageContext";
 
-const routeTitles = {
-  "/admin/dashboard": "Dashboard",
-  "/admin/students": "Students",
-  "/admin/curators": "Curators",
-  "/admin/assignments": "Assignments",
-  "/admin/goals": "Goals & Plans",
-  "/admin/resources": "Resources",
-  "/admin/deadlines": "Deadlines",
-  "/admin/notifications": "Notifications",
-  "/admin/reports": "Reports",
-  "/admin/settings": "Settings",
+const routeTitleKeys = {
+  "/admin/dashboard": "nav.dashboard",
+  "/admin/students": "nav.students",
+  "/admin/curators": "nav.curators",
+  "/admin/assignments": "nav.assignments",
+  "/admin/goals": "nav.goalsPlans",
+  "/admin/resources": "nav.resources",
+  "/admin/deadlines": "nav.deadlines",
+  "/admin/notifications": "nav.notifications",
+  "/admin/reports": "nav.reports",
+  "/admin/settings": "nav.settings",
 };
 
 export default function AdminShell({ children }) {
@@ -61,6 +63,7 @@ function AdminShellContent({ children }) {
     ensureWorkspaceSession,
     logout,
   } = useAdmin();
+  const { t } = useLanguage();
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [showLogoutModal, setShowLogoutModal] = useState(false);
 
@@ -78,15 +81,15 @@ function AdminShellContent({ children }) {
 
   const navGroups = [
     {
-      title: "OVERVIEW",
+      title: t("nav.overview"),
       items: [
         {
-          label: "Dashboard",
+          label: t("nav.dashboard"),
           href: "/admin/dashboard",
           icon: LayoutDashboard,
         },
         {
-          label: "Students",
+          label: t("nav.students"),
           href: "/admin/students",
           icon: Users,
           badge:
@@ -96,17 +99,17 @@ function AdminShellContent({ children }) {
           urgent: metrics.studentsWithoutCuratorCount > 0,
         },
         {
-          label: "Curators",
+          label: t("nav.curators"),
           href: "/admin/curators",
           icon: UserCheck,
         },
       ],
     },
     {
-      title: "ACADEMIC OPERATIONS",
+      title: t("nav.academicOps"),
       items: [
         {
-          label: "Assignments",
+          label: t("nav.assignments"),
           href: "/admin/assignments",
           icon: ClipboardList,
           badge:
@@ -115,17 +118,17 @@ function AdminShellContent({ children }) {
           urgent: metrics.overdueAssignmentsCount > 0,
         },
         {
-          label: "Goals & Plans",
+          label: t("nav.goalsPlans"),
           href: "/admin/goals",
           icon: Target,
         },
         {
-          label: "Resources",
+          label: t("nav.resources"),
           href: "/admin/resources",
           icon: BookOpen,
         },
         {
-          label: "Deadlines",
+          label: t("nav.deadlines"),
           href: "/admin/deadlines",
           icon: CalendarClock,
           badge: metrics.upcomingDeadlinesCount || null,
@@ -133,22 +136,22 @@ function AdminShellContent({ children }) {
       ],
     },
     {
-      title: "SYSTEM & INSIGHTS",
+      title: t("nav.systemInsights"),
       items: [
         {
-          label: "Notifications",
+          label: t("nav.notifications"),
           href: "/admin/notifications",
           icon: Bell,
           badge: metrics.unreadNotificationsCount || null,
           urgent: metrics.unreadNotificationsCount > 0,
         },
         {
-          label: "Reports",
+          label: t("nav.reports"),
           href: "/admin/reports",
           icon: BarChart3,
         },
         {
-          label: "Settings",
+          label: t("nav.settings"),
           href: "/admin/settings",
           icon: Settings,
         },
@@ -156,9 +159,11 @@ function AdminShellContent({ children }) {
     },
   ];
 
-  const currentTitle =
-    routeTitles[pathname] ||
-    (pathname.startsWith("/admin/students/") ? "Student Profile" : "Dashboard");
+  const currentTitle = routeTitleKeys[pathname]
+    ? t(routeTitleKeys[pathname])
+    : pathname.startsWith("/admin/students/")
+      ? t("nav.studentProfile")
+      : t("nav.dashboard");
   const adminInitials = getInitials(settings.adminName) || "AD";
 
   function handleConfirmLogout() {
@@ -290,18 +295,20 @@ function AdminShellContent({ children }) {
             </button>
 
             <div className={styles.breadcrumb}>
-              <span>Admin Panel</span>
+              <span>{t("nav.adminPanel")}</span>
               <span className={styles.breadcrumbDivider}>/</span>
               <strong>{currentTitle}</strong>
             </div>
           </div>
 
           <div className={styles.headerRight}>
+            <LanguageSwitcher compact />
+
             <Link
               href="/admin/notifications"
               className={styles.headerIconButton}
-              aria-label="Notifications"
-              title="Notifications"
+              aria-label={t("nav.notifications")}
+              title={t("nav.notifications")}
             >
               <Bell size={19} />
               {metrics.unreadNotificationsCount > 0 && (
@@ -326,8 +333,8 @@ function AdminShellContent({ children }) {
           <div className={styles.pageInner}>{children}</div>
 
           <footer className={styles.adminFooter}>
-            <span>© 2026 WISE Admin Panel. All rights reserved.</span>
-            <span>Operations &amp; Admissions Control Center</span>
+            <span>{t("adminShell.footerLeft")}</span>
+            <span>{t("adminShell.footerRight")}</span>
           </footer>
         </div>
       </main>
@@ -342,8 +349,8 @@ function AdminShellContent({ children }) {
           <div className={styles.modal} style={{ maxWidth: 420 }}>
             <div className={styles.modalHeader}>
               <div>
-                <h2>Log out of Admin Panel?</h2>
-                <p>You will be redirected to the WISE login page.</p>
+                <h2>{t("adminShell.logoutTitle")}</h2>
+                <p>{t("adminShell.logoutSub")}</p>
               </div>
               <button
                 type="button"
@@ -368,7 +375,9 @@ function AdminShellContent({ children }) {
               }}
             >
               <ShieldCheck size={18} color="#1769ea" />
-              <span>Signed in as {settings.adminEmail}</span>
+              <span>
+                {t("adminShell.signedInAs")} {settings.adminEmail}
+              </span>
             </div>
 
             <div className={styles.modalActions}>
@@ -377,7 +386,7 @@ function AdminShellContent({ children }) {
                 className={styles.secondaryButton}
                 onClick={() => setShowLogoutModal(false)}
               >
-                Stay signed in
+                {t("common.staySignedIn")}
               </button>
               <button
                 type="button"
@@ -386,7 +395,7 @@ function AdminShellContent({ children }) {
                 onClick={handleConfirmLogout}
               >
                 <LogOut size={16} />
-                Log out
+                {t("common.logout")}
               </button>
             </div>
           </div>

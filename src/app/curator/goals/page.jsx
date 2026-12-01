@@ -7,6 +7,7 @@ import { Target, CheckCircle2, Clock3, Plus, Search, Pencil } from "lucide-react
 import styles from "../../admin/Admin.module.css";
 import { useAdmin } from "../../admin/context/AdminContext";
 import { Modal, StatusBadge } from "../../admin/components/AdminUI";
+import { useLanguage } from "../../../i18n/LanguageContext";
 
 const stages = [
   "Discovery",
@@ -34,6 +35,7 @@ export default function CuratorGoalsPage() {
     updateGoal,
     confirmGoalCompletion,
   } = useAdmin();
+  const { tr, translateStatus } = useLanguage();
 
   const [statusFilter, setStatusFilter] = useState("All");
   const [search, setSearch] = useState("");
@@ -121,12 +123,14 @@ export default function CuratorGoalsPage() {
         <div>
           <div className={styles.eyebrow}>
             <span className={styles.eyebrowDot} />
-            INDIVIDUAL ADMISSION PLANS
+            {tr("INDIVIDUAL ADMISSION PLANS", "ИНДИВИДУАЛЬНЫЕ ПЛАНЫ ПОСТУПЛЕНИЯ")}
           </div>
-          <h1>Goals &amp; Plans</h1>
+          <h1>{tr("Goals & Plans", "Цели и планы")}</h1>
           <p>
-            Manage weighted goals and confirm completions for your assigned
-            students.
+            {tr(
+              "Manage weighted goals and confirm completions for your assigned students.",
+              "Управляйте взвешенными целями и подтверждайте их выполнение для ваших студентов.",
+            )}
           </p>
         </div>
 
@@ -137,7 +141,7 @@ export default function CuratorGoalsPage() {
           disabled={myStudents.length === 0}
         >
           <Plus size={16} />
-          Create Goal
+          {tr("Create Goal", "Создать цель")}
         </button>
       </section>
 
@@ -147,7 +151,7 @@ export default function CuratorGoalsPage() {
             <Target size={20} />
           </div>
           <div className={styles.statInfo}>
-            <span>My Students&apos; Goals</span>
+            <span>{tr("My Students' Goals", "Цели моих студентов")}</span>
             <strong>{myGoals.length}</strong>
           </div>
         </div>
@@ -156,7 +160,7 @@ export default function CuratorGoalsPage() {
             <Clock3 size={20} />
           </div>
           <div className={styles.statInfo}>
-            <span>Ready for Review</span>
+            <span>{tr("Ready for Review", "На проверке")}</span>
             <strong>
               {myGoals.filter((g) => g.status === "Ready for Review").length}
             </strong>
@@ -167,7 +171,7 @@ export default function CuratorGoalsPage() {
             <CheckCircle2 size={20} />
           </div>
           <div className={styles.statInfo}>
-            <span>Confirmed Completed</span>
+            <span>{tr("Confirmed Completed", "Подтверждено")}</span>
             <strong>
               {myGoals.filter((g) => g.status === "Completed").length}
             </strong>
@@ -187,7 +191,7 @@ export default function CuratorGoalsPage() {
                 }`}
                 onClick={() => setStatusFilter(st)}
               >
-                {st}
+                {translateStatus(st)}
               </button>
             ))}
           </div>
@@ -196,7 +200,7 @@ export default function CuratorGoalsPage() {
             <Search size={15} />
             <input
               type="text"
-              placeholder="Search goal or student..."
+              placeholder={tr("Search goal or student...", "Поиск цели или студента...")}
               value={search}
               onChange={(e) => setSearch(e.target.value)}
             />
@@ -206,20 +210,20 @@ export default function CuratorGoalsPage() {
         {filtered.length === 0 ? (
           <div className={styles.emptyState}>
             <Target size={28} />
-            <h3>No goals found</h3>
+            <h3>{tr("No goals found", "Цели не найдены")}</h3>
           </div>
         ) : (
           <div className={styles.tableWrap}>
             <table className={styles.table}>
               <thead>
                 <tr>
-                  <th>Goal Title</th>
-                  <th>Student</th>
-                  <th>Stage</th>
-                  <th>Weight</th>
-                  <th>Target Date</th>
-                  <th>Status</th>
-                  <th style={{ textAlign: "right" }}>Actions</th>
+                  <th>{tr("Goal Title", "Название цели")}</th>
+                  <th>{tr("Student", "Студент")}</th>
+                  <th>{tr("Stage", "Этап")}</th>
+                  <th>{tr("Weight", "Вес")}</th>
+                  <th>{tr("Target Date", "Срок")}</th>
+                  <th>{tr("Status", "Статус")}</th>
+                  <th style={{ textAlign: "right" }}>{tr("Actions", "Действия")}</th>
                 </tr>
               </thead>
               <tbody>
@@ -242,7 +246,7 @@ export default function CuratorGoalsPage() {
                           "—"
                         )}
                       </td>
-                      <td>{g.stage}</td>
+                      <td>{translateStatus(g.stage)}</td>
                       <td>{g.weight ?? 20}%</td>
                       <td>{g.targetDate}</td>
                       <td>
@@ -260,14 +264,14 @@ export default function CuratorGoalsPage() {
                               }
                             >
                               <CheckCircle2 size={13} />
-                              Confirm
+                              {tr("Confirm", "Подтвердить")}
                             </button>
                           )}
                           <button
                             type="button"
                             className={styles.iconActionBtn}
                             onClick={() => openEdit(g)}
-                            title="Edit goal"
+                            title={tr("Edit goal", "Редактировать цель")}
                           >
                             <Pencil size={14} />
                           </button>
@@ -284,7 +288,7 @@ export default function CuratorGoalsPage() {
 
       {showModal && (
         <Modal
-          title={editingGoal ? "Edit Student Goal" : "Create Student Goal"}
+          title={editingGoal ? tr("Edit Student Goal", "Редактировать цель студента") : tr("Create Student Goal", "Создать цель студента")}
           onClose={() => setShowModal(false)}
           maxWidth={540}
         >
@@ -312,7 +316,7 @@ export default function CuratorGoalsPage() {
             }}
           >
             <div className={styles.formField}>
-              <label>Goal Title *</label>
+              <label>{tr("Goal Title *", "Название цели *")}</label>
               <input
                 required
                 value={form.title}
@@ -323,7 +327,7 @@ export default function CuratorGoalsPage() {
             </div>
             <div className={styles.formGrid}>
               <div className={styles.formField}>
-                <label>Assigned Student</label>
+                <label>{tr("Assigned Student", "Студент")}</label>
                 <select
                   value={form.studentId}
                   onChange={(e) =>
@@ -338,7 +342,7 @@ export default function CuratorGoalsPage() {
                 </select>
               </div>
               <div className={styles.formField}>
-                <label>Stage</label>
+                <label>{tr("Stage", "Этап")}</label>
                 <select
                   value={form.stage}
                   onChange={(e) =>
@@ -347,7 +351,7 @@ export default function CuratorGoalsPage() {
                 >
                   {stages.map((st) => (
                     <option key={st} value={st}>
-                      {st}
+                      {translateStatus(st)}
                     </option>
                   ))}
                 </select>
@@ -355,7 +359,7 @@ export default function CuratorGoalsPage() {
             </div>
             <div className={styles.formGrid}>
               <div className={styles.formField}>
-                <label>Weight (%)</label>
+                <label>{tr("Weight (%)", "Вес (%)")}</label>
                 <input
                   type="number"
                   min="5"
@@ -367,7 +371,7 @@ export default function CuratorGoalsPage() {
                 />
               </div>
               <div className={styles.formField}>
-                <label>Target Date</label>
+                <label>{tr("Target Date", "Целевая дата")}</label>
                 <input
                   type="date"
                   value={form.targetDate}
@@ -378,7 +382,7 @@ export default function CuratorGoalsPage() {
               </div>
             </div>
             <div className={styles.formField}>
-              <label>Completion Criteria</label>
+              <label>{tr("Completion Criteria", "Критерии выполнения")}</label>
               <input
                 value={form.completionCriteria}
                 onChange={(e) =>
@@ -392,10 +396,10 @@ export default function CuratorGoalsPage() {
                 className={styles.secondaryButton}
                 onClick={() => setShowModal(false)}
               >
-                Cancel
+                {tr("Cancel", "Отмена")}
               </button>
               <button type="submit" className={styles.primaryButton}>
-                {editingGoal ? "Save Changes" : "Create Goal"}
+                {editingGoal ? tr("Save Changes", "Сохранить изменения") : tr("Create Goal", "Создать цель")}
               </button>
             </div>
           </form>
