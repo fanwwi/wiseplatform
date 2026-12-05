@@ -23,6 +23,7 @@ import {
 import styles from "../../admin/Admin.module.css";
 import { getInitials, useAdmin } from "../../admin/context/AdminContext";
 import { getHomeDashboardForRole, ROLES } from "../../admin/context/permissions";
+import { useAuth } from "../../providers/AuthProvider";
 import LanguageSwitcher from "../../../components/common/LanguageSwitcher";
 import { useLanguage } from "../../../i18n/LanguageContext";
 
@@ -54,24 +55,24 @@ function CuratorShellContent({ children }) {
     notifications,
     toast,
     showToast,
-    authSession,
-    authReady,
     currentCurator,
-    ensureWorkspaceSession,
-    logout,
   } = useAdmin();
+  const { user, isAuthenticated, isLoading, logout } = useAuth();
   const { t } = useLanguage();
 
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [showLogoutModal, setShowLogoutModal] = useState(false);
 
   useEffect(() => {
-    if (!authReady) return;
-    const session = authSession || ensureWorkspaceSession(ROLES.CURATOR, "cur-1");
-    if (session && session.role !== ROLES.CURATOR) {
-      router.replace(getHomeDashboardForRole(session.role));
+    if (isLoading) return;
+    if (!isAuthenticated || !user) {
+      router.replace("/login");
+      return;
     }
-  }, [authReady, authSession, ensureWorkspaceSession, router]);
+    if (user.role !== ROLES.CURATOR) {
+      router.replace(getHomeDashboardForRole(user.role));
+    }
+  }, [isLoading, isAuthenticated, user, router]);
 
   const myStudents = useMemo(() => {
     if (!currentCurator) return [];
@@ -126,7 +127,13 @@ function CuratorShellContent({ children }) {
     [notifications, currentCurator, myStudentIds],
   );
 
-  if (!authReady || !authSession || authSession.role !== ROLES.CURATOR || !currentCurator) {
+  if (
+    isLoading ||
+    !isAuthenticated ||
+    !user ||
+    user.role !== ROLES.CURATOR ||
+    !currentCurator
+  ) {
     return null;
   }
 
@@ -192,11 +199,11 @@ function CuratorShellContent({ children }) {
 
   const initials = currentCurator.initials || getInitials(currentCurator.name);
 
-  function handleConfirmLogout() {
+  async function handleConfirmLogout() {
     setShowLogoutModal(false);
-    logout();
+    await logout();
     showToast("Signed out of Curator workspace");
-    router.push("/login");
+    router.replace("/login");
   }
 
   return (

@@ -7,6 +7,8 @@ import { Menu, Bell } from "lucide-react";
 import styles from "../Dashboard.module.css";
 import LanguageSwitcher from "../../../../components/common/LanguageSwitcher";
 import { useLanguage } from "../../../../i18n/LanguageContext";
+import { useAuth } from "../../../providers/AuthProvider";
+import { getInitials } from "../../../admin/context/AdminContext";
 
 const pathTitleKeys = {
   "/student": "nav.myProfile",
@@ -21,7 +23,10 @@ const pathTitleKeys = {
 export default function Header({ onMenuClick }) {
   const pathname = usePathname();
   const { t } = useLanguage();
+  const { user } = useAuth();
   const currentTitle = t(pathTitleKeys[pathname] || "nav.dashboard");
+  const displayName = user?.fullName || user?.email || t("common.student");
+  const displayInitials = user?.initials || getInitials(displayName) || "ST";
 
   return (
     <header className={styles.header}>
@@ -57,10 +62,10 @@ export default function Header({ onMenuClick }) {
         <div className={styles.headerDivider} />
 
         <Link href="/student" className={styles.headerProfile}>
-          <div className={styles.headerAvatar}>AM</div>
+          <div className={styles.headerAvatar}>{displayInitials}</div>
 
           <div className={styles.headerProfileInfo}>
-            <span>Alex Morgan</span>
+            <span>{displayName}</span>
             <small>{t("common.student")}</small>
           </div>
         </Link>

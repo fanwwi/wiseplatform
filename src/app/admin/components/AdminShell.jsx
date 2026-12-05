@@ -26,6 +26,7 @@ import {
 import styles from "../Admin.module.css";
 import { getInitials, useAdmin } from "../context/AdminContext";
 import { getHomeDashboardForRole, ROLES } from "../context/permissions";
+import { useAuth } from "../../providers/AuthProvider";
 import LanguageSwitcher from "../../../components/common/LanguageSwitcher";
 import { useLanguage } from "../../../i18n/LanguageContext";
 
@@ -58,24 +59,24 @@ function AdminShellContent({ children }) {
     settings,
     toast,
     showToast,
-    authSession,
-    authReady,
-    ensureWorkspaceSession,
-    logout,
   } = useAdmin();
+  const { user, isAuthenticated, isLoading, logout } = useAuth();
   const { t } = useLanguage();
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [showLogoutModal, setShowLogoutModal] = useState(false);
 
   useEffect(() => {
-    if (!authReady) return;
-    const session = authSession || ensureWorkspaceSession(ROLES.ADMIN);
-    if (session && session.role !== ROLES.ADMIN) {
-      router.replace(getHomeDashboardForRole(session.role));
+    if (isLoading) return;
+    if (!isAuthenticated || !user) {
+      router.replace("/login");
+      return;
     }
-  }, [authReady, authSession, ensureWorkspaceSession, router]);
+    if (user.role !== ROLES.ADMIN) {
+      router.replace(getHomeDashboardForRole(user.role));
+    }
+  }, [isLoading, isAuthenticated, user, router]);
 
-  if (!authReady || (authSession && authSession.role !== ROLES.ADMIN)) {
+  if (isLoading || !isAuthenticated || !user || user.role !== ROLES.ADMIN) {
     return null;
   }
 
@@ -164,13 +165,15 @@ function AdminShellContent({ children }) {
     : pathname.startsWith("/admin/students/")
       ? t("nav.studentProfile")
       : t("nav.dashboard");
-  const adminInitials = getInitials(settings.adminName) || "AD";
+  const adminName = user.fullName || settings.adminName;
+  const adminEmail = user.email || settings.adminEmail;
+  const adminInitials = user.initials || getInitials(adminName) || "AD";
 
-  function handleConfirmLogout() {
+  async function handleConfirmLogout() {
     setShowLogoutModal(false);
-    logout();
+    await logout();
     showToast("Signed out of Admin workspace");
-    router.push("/login");
+    router.replace("/login");
   }
 
   return (
@@ -265,7 +268,7 @@ function AdminShellContent({ children }) {
             <div className={styles.userAvatar}>{adminInitials}</div>
 
             <div className={styles.userInfo}>
-              <span className={styles.userName}>{settings.adminName}</span>
+              <span className={styles.userName}>{adminName}</span>
               <span className={styles.userRole}>{settings.adminRole}</span>
             </div>
 
@@ -322,7 +325,7 @@ function AdminShellContent({ children }) {
               <div className={styles.headerAvatar}>{adminInitials}</div>
 
               <div className={styles.headerProfileInfo}>
-                <span>{settings.adminName}</span>
+                <span>{adminName}</span>
                 <small>{settings.adminRole}</small>
               </div>
             </Link>
@@ -376,7 +379,7 @@ function AdminShellContent({ children }) {
             >
               <ShieldCheck size={18} color="#1769ea" />
               <span>
-                {t("adminShell.signedInAs")} {settings.adminEmail}
+                {t("adminShell.signedInAs")} {adminEmail}
               </span>
             </div>
 

@@ -17,14 +17,17 @@ import {
 
 import styles from "../Dashboard.module.css";
 import { useLanguage } from "../../../../i18n/LanguageContext";
-import { useAdmin } from "../../../admin/context/AdminContext";
+import { useAuth } from "../../../providers/AuthProvider";
+import { getInitials } from "../../../admin/context/AdminContext";
 
 export default function Sidebar({ isOpen, onClose }) {
   const pathname = usePathname();
   const router = useRouter();
   const { t } = useLanguage();
-  const { logout } = useAdmin();
+  const { user, logout } = useAuth();
   const [currentTab, setCurrentTab] = useState("");
+  const displayName = user?.fullName || user?.email || t("common.student");
+  const displayInitials = user?.initials || getInitials(displayName) || "ST";
 
   const navigation = [
     {
@@ -88,9 +91,9 @@ export default function Sidebar({ isOpen, onClose }) {
     return true;
   };
 
-  function handleLogout() {
-    logout();
-    router.push("/login");
+  async function handleLogout() {
+    await logout();
+    router.replace("/login");
   }
 
   return (
@@ -164,10 +167,10 @@ export default function Sidebar({ isOpen, onClose }) {
           <div className={styles.sidebarDivider} />
 
           <div className={styles.sidebarUser}>
-            <div className={styles.userAvatar}>AM</div>
+            <div className={styles.userAvatar}>{displayInitials}</div>
 
             <div className={styles.userInfo}>
-              <span className={styles.userName}>Alex Morgan</span>
+              <span className={styles.userName}>{displayName}</span>
               <span className={styles.userRole}>{t("nav.studentAccount")}</span>
             </div>
 

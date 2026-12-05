@@ -180,6 +180,10 @@ export class EnvironmentVariables {
   @IsEnum(MailProviderType)
   MAIL_PROVIDER: MailProviderType = MailProviderType.Console;
 
+  @Transform(toBoolean)
+  @IsBoolean()
+  DEV_MAILBOX_ENABLED = false;
+
   @IsOptional()
   @IsString()
   MAIL_FROM = 'WISE Admissions Platform <no-reply@wise.edu>';
@@ -225,6 +229,23 @@ export function validateEnvironment(config: Record<string, unknown>): Environmen
       .join('\n');
 
     throw new Error(`Invalid environment configuration:\n${details}`);
+  }
+
+  if (validated.NODE_ENV === NodeEnvironment.Production) {
+    const prodErrors: string[] = [];
+    if (validated.MAIL_PROVIDER === MailProviderType.Memory) {
+      prodErrors.push(
+        '  - MAIL_PROVIDER: memory mail provider is strictly disabled in production',
+      );
+    }
+    if (validated.DEV_MAILBOX_ENABLED) {
+      prodErrors.push(
+        '  - DEV_MAILBOX_ENABLED: development mailbox inspection is strictly disabled in production',
+      );
+    }
+    if (prodErrors.length > 0) {
+      throw new Error(`Invalid environment configuration:\n${prodErrors.join('\n')}`);
+    }
   }
 
   return validated;

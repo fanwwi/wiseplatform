@@ -5,8 +5,8 @@ import {
   useContext,
   useMemo,
   useState,
-  useSyncExternalStore,
 } from "react";
+import { useAuth } from "../../providers/AuthProvider";
 import {
   initialActivities,
   initialAssignmentHistory,
@@ -26,20 +26,6 @@ import {
   PERMISSIONS,
   ROLES,
 } from "./permissions";
-
-const SESSION_STORAGE_KEY = "wise_auth_session";
-
-const emptySubscribe = () => () => {};
-
-function readStoredSession() {
-  if (typeof window === "undefined") return null;
-  try {
-    const saved = window.localStorage.getItem(SESSION_STORAGE_KEY);
-    return saved ? JSON.parse(saved) : null;
-  } catch {
-    return null;
-  }
-}
 
 const AdminContext = createContext(null);
 
@@ -103,117 +89,61 @@ export function WiseStateRoot({ children }) {
   const [activities, setActivities] = useState(initialActivities);
   const [settings, setSettings] = useState(initialSettings);
   const [toast, setToast] = useState(null);
-  const [authSession, setAuthSession] = useState(readStoredSession);
-  const authReady = useSyncExternalStore(
-    emptySubscribe,
-    () => true,
-    () => false,
-  );
+  const { user: authUser, isLoading: authLoading, logout: authLogout } = useAuth();
+  const authReady = !authLoading;
 
-  function persistSession(nextSession) {
-    setAuthSession(nextSession);
-    try {
-      if (nextSession) {
-        window.localStorage.setItem(
-          SESSION_STORAGE_KEY,
-          JSON.stringify(nextSession),
-        );
-      } else {
-        window.localStorage.removeItem(SESSION_STORAGE_KEY);
-      }
-    } catch {
-      // Ignore storage errors
-    }
-  }
-
-  function loginWithRole(role, id = "") {
-    if (role === ROLES.ADMIN) {
-      const next = { role: ROLES.ADMIN, email: settings.adminEmail };
-      persistSession(next);
-      return next;
-    }
-    if (role === ROLES.CURATOR) {
-      const cur =
-        curators.find((c) => c.id === id) ||
-        curators.find((c) => c.status === "Active") ||
-        curators[0];
-      if (!cur) return null;
-      const next = {
-        role: ROLES.CURATOR,
-        curatorId: cur.id,
-        email: cur.email,
-      };
-      persistSession(next);
-      return next;
-    }
-    if (role === ROLES.STUDENT) {
-      const stu =
-        rawStudents.find((s) => s.id === id) ||
-        rawStudents.find((s) => s.id === "stu-1") ||
-        rawStudents[0];
-      const next = {
-        role: ROLES.STUDENT,
-        studentId: stu?.id || "stu-1",
-        email: stu?.email || "",
-      };
-      persistSession(next);
-      return next;
-    }
-    return null;
-  }
-
-  function loginWithEmail(emailInput) {
-    const clean = (emailInput || "").trim().toLowerCase();
-    if (!clean) return { ok: false, error: "Please enter your email address." };
-
-    if (clean === settings.adminEmail.toLowerCase()) {
-      const session = loginWithRole(ROLES.ADMIN);
-      return { ok: true, session };
-    }
-
-    const matchedCurator = curators.find(
-      (c) => c.email.toLowerCase() === clean,
-    );
-    if (matchedCurator) {
-      if (matchedCurator.status === "Inactive") {
-        return {
-          ok: false,
-          error: "This curator account is deactivated. Contact the WISE Admin.",
-        };
-      }
-      const session = loginWithRole(ROLES.CURATOR, matchedCurator.id);
-      return { ok: true, session };
-    }
-
-    const matchedStudent = rawStudents.find(
-      (s) => s.email.toLowerCase() === clean,
-    );
-    if (matchedStudent) {
-      const session = loginWithRole(ROLES.STUDENT, matchedStudent.id);
-      return { ok: true, session };
-    }
-
+  const authSession = useMemo(() => {
+    if (!authUser) return null;
     return {
-      ok: false,
-      error:
-        "Account not found. Try admin@wise.edu, sarah.johnson@wise.edu, or alex.morgan@student.wise.edu.",
+      id: authUser.id,
+      role: authUser.role,
+      email: authUser.email,
+      fullName: authUser.fullName,
+      curatorId: authUser.curatorProfile?.id || authUser.curatorProfileId || null,
+      studentId: authUser.studentProfile?.id || authUser.studentProfileId || null,
     };
-  }
+  }, [authUser]);
 
-  function ensureWorkspaceSession(defaultRole, defaultId = "") {
-    if (!authReady) return null;
-    if (authSession) return authSession;
-    return loginWithRole(defaultRole, defaultId);
-  }
-
-  function logout() {
-    persistSession(null);
-  }
+  const logout = authLogout;
 
   const currentCurator = useMemo(() => {
-    if (authSession?.role !== ROLES.CURATOR) return null;
-    return curators.find((c) => c.id === authSession.curatorId) || null;
-  }, [authSession, curators]);
+    if (!authUser || authUser.role !== ROLES.CURATOR) return null;
+    const profileId =
+      authUser.curatorProfile?.id || authUser.curatorProfileId || null;
+
+    const matched =
+      curators.find(
+        (c) =>
+          (profileId && c.id === profileId) ||
+          c.email.toLowerCase() === (authUser.email || "").toLowerCase(),
+      ) || null;
+
+    if (matched) return matched;
+
+    return {
+      id: profileId || authUser.id,
+      name: authUser.fullName || authUser.email,
+      initials: authUser.initials || getInitials(authUser.fullName || authUser.email),
+      photoUrl: authUser.photoUrl || "",
+      email: authUser.email,
+      phone: authUser.phone || "",
+      specialization: authUser.curatorProfile?.specialization || "",
+      region: authUser.curatorProfile?.region || "",
+      capacity: authUser.curatorProfile?.capacity ?? 8,
+      status: authUser.curatorProfile?.status || "Active",
+      joined: "",
+      rating: 0,
+      language: authUser.locale === "RU" ? "Русский" : "English",
+      notificationPrefs: authUser.notificationPreference || {
+        newSubmissions: true,
+        overdueAlerts: true,
+        deadlineReminders: true,
+        goalReviewRequests: true,
+        digestFrequency: "Daily",
+      },
+      bio: "",
+    };
+  }, [authUser, curators]);
 
   function requireAdmin(actionLabel = "perform this action") {
     if (authSession && !hasPermission(authSession, PERMISSIONS.ACCESS_ADMIN_PANEL)) {
@@ -1858,9 +1788,6 @@ export function WiseStateRoot({ children }) {
     authSession,
     authReady,
     currentCurator,
-    loginWithRole,
-    loginWithEmail,
-    ensureWorkspaceSession,
     logout,
     addStudent,
     updateStudent,

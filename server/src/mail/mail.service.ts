@@ -65,6 +65,7 @@ export class MailService {
       text,
       html,
       templateName: 'student-invitation',
+      activationUrl: payload.activationUrl,
     });
   }
 

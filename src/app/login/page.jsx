@@ -1,11 +1,11 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import styles from "./Login.module.css";
-import { useAdmin } from "../admin/context/AdminContext";
-import { getHomeDashboardForRole, ROLES } from "../admin/context/permissions";
+import { useAuth } from "../providers/AuthProvider";
+import { getHomeDashboardForRole } from "../admin/context/permissions";
 import LanguageSwitcher from "../../components/common/LanguageSwitcher";
 import { useLanguage } from "../../i18n/LanguageContext";
 
@@ -125,33 +125,42 @@ function CheckIcon() {
 
 export default function LoginPage() {
   const router = useRouter();
-  const { loginWithEmail, loginWithRole } = useAdmin();
+  const { login, user, isAuthenticated, isLoading } = useAuth();
   const { t, translateStatus } = useLanguage();
   const [showPassword, setShowPassword] = useState(false);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
+  const [isSubmitting, setIsSubmitting] = useState(false);
 
-  function handleSubmit(e) {
+  useEffect(() => {
+    if (!isLoading && isAuthenticated && user?.role) {
+      router.replace(getHomeDashboardForRole(user.role));
+    }
+  }, [isLoading, isAuthenticated, user, router]);
+
+  async function handleSubmit(e) {
     e.preventDefault();
 
-    if (!email.trim() || !password) {
+    const trimmedEmail = email.trim();
+    if (!trimmedEmail || !password) {
       setError(t("login.errMissing"));
       return;
     }
 
-    const result = loginWithEmail(email);
-    if (!result.ok) {
-      setError(result.error);
-      return;
-    }
-    router.push(getHomeDashboardForRole(result.session.role));
-  }
+    setError("");
+    setIsSubmitting(true);
 
-  function handleDemoSignIn(role, id = "") {
-    const session = loginWithRole(role, id);
-    if (session) {
-      router.push(getHomeDashboardForRole(session.role));
+    try {
+      const result = await login(trimmedEmail, password);
+      if (!result.ok || !result.user) {
+        setError(result.error || "Invalid email or password.");
+        return;
+      }
+
+      router.replace(getHomeDashboardForRole(result.user.role));
+    } finally {
+      setIsSubmitting(false);
     }
   }
 
@@ -245,8 +254,14 @@ export default function LoginPage() {
               </p>
             )}
 
-            <button type="submit" className={styles.submit}>
-              <span>{t("login.submit")}</span>
+            <button
+              type="submit"
+              className={styles.submit}
+              disabled={isSubmitting || isLoading}
+            >
+              <span>
+                {isSubmitting ? `${t("login.submit")}...` : t("login.submit")}
+              </span>
               <ArrowIcon />
             </button>
           </form>
@@ -258,79 +273,6 @@ export default function LoginPage() {
 
             <div>
               <p>{t("login.accessNote")}</p>
-              <div
-                style={{
-                  display: "flex",
-                  flexWrap: "wrap",
-                  gap: 6,
-                  marginTop: 10,
-                }}
-              >
-                <button
-                  type="button"
-                  onClick={() => handleDemoSignIn(ROLES.ADMIN)}
-                  style={{
-                    padding: "5px 9px",
-                    borderRadius: 6,
-                    border: "1px solid #d7e3f7",
-                    background: "#ffffff",
-                    color: "#172b4d",
-                    fontSize: 11.5,
-                    fontWeight: 600,
-                    cursor: "pointer",
-                  }}
-                >
-                  {t("login.demoAdmin")}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => handleDemoSignIn(ROLES.CURATOR, "cur-1")}
-                  style={{
-                    padding: "5px 9px",
-                    borderRadius: 6,
-                    border: "1px solid #d7e3f7",
-                    background: "#ffffff",
-                    color: "#1769ea",
-                    fontSize: 11.5,
-                    fontWeight: 600,
-                    cursor: "pointer",
-                  }}
-                >
-                  {t("login.demoCurator1")}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => handleDemoSignIn(ROLES.CURATOR, "cur-2")}
-                  style={{
-                    padding: "5px 9px",
-                    borderRadius: 6,
-                    border: "1px solid #d7e3f7",
-                    background: "#ffffff",
-                    color: "#1769ea",
-                    fontSize: 11.5,
-                    fontWeight: 600,
-                    cursor: "pointer",
-                  }}
-                >
-                  {t("login.demoCurator2")}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => handleDemoSignIn(ROLES.STUDENT, "stu-1")}
-                  style={{
-                    padding: "5px 9px",
-                    borderRadius: 6,
-                    border: "1px solid #d7e3f7",
-                    background: "#ffffff",
-                    color: "#199565",
-                    fontSize: 11.5,
-                    fontWeight: 600,
-                    cursor: "pointer",
-                  }}
-                >
-                  {t("login.demoStudent")}
-                </button>
-              </div>
             </div>
           </div>
         </div>

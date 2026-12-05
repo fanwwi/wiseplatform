@@ -4,6 +4,7 @@ export interface SendMailOptions {
   text: string;
   html: string;
   templateName?: string;
+  activationUrl?: string;
 }
 
 export interface SendMailResult {
