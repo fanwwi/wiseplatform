@@ -1,0 +1,231 @@
+import { plainToInstance, Transform } from 'class-transformer';
+import {
+  IsBoolean,
+  IsEnum,
+  IsInt,
+  IsNotEmpty,
+  IsOptional,
+  IsString,
+  Max,
+  Min,
+  MinLength,
+  validateSync,
+} from 'class-validator';
+
+export enum NodeEnvironment {
+  Development = 'development',
+  Test = 'test',
+  Production = 'production',
+}
+
+export enum CookieSameSite {
+  Lax = 'lax',
+  Strict = 'strict',
+  None = 'none',
+}
+
+export enum StorageProviderType {
+  S3 = 's3',
+}
+
+export enum MailProviderType {
+  Console = 'console',
+  Smtp = 'smtp',
+  Memory = 'memory',
+}
+
+function toBoolean({ value }: { value: unknown }): boolean | unknown {
+  if (typeof value === 'boolean') return value;
+  if (typeof value === 'string') {
+    const normalized = value.trim().toLowerCase();
+    if (normalized === 'true' || normalized === '1') return true;
+    if (normalized === 'false' || normalized === '0' || normalized === '') return false;
+  }
+  return value;
+}
+
+function toOptionalNumber(defaultValue: number) {
+  return ({ value }: { value: unknown }) =>
+    value === undefined || value === '' ? defaultValue : Number(value);
+}
+
+export class EnvironmentVariables {
+  @IsEnum(NodeEnvironment)
+  NODE_ENV: NodeEnvironment = NodeEnvironment.Development;
+
+  @Transform(toOptionalNumber(4000))
+  @IsInt()
+  @Min(1)
+  @Max(65535)
+  PORT = 4000;
+
+  @IsString()
+  @IsNotEmpty()
+  API_PREFIX = 'api/v1';
+
+  @IsString()
+  @IsNotEmpty()
+  APP_TIMEZONE = 'UTC';
+
+  @IsString()
+  @IsNotEmpty()
+  FRONTEND_ORIGIN = 'http://localhost:3000';
+
+  @IsString()
+  @IsNotEmpty()
+  DATABASE_URL!: string;
+
+  @Transform(toBoolean)
+  @IsBoolean()
+  REDIS_ENABLED = false;
+
+  @IsString()
+  @IsNotEmpty()
+  REDIS_HOST = 'localhost';
+
+  @Transform(toOptionalNumber(6379))
+  @IsInt()
+  @Min(1)
+  @Max(65535)
+  REDIS_PORT = 6379;
+
+  @IsOptional()
+  @IsString()
+  REDIS_PASSWORD?: string;
+
+  @Transform(toOptionalNumber(0))
+  @IsInt()
+  @Min(0)
+  REDIS_DB = 0;
+
+  @IsString()
+  @MinLength(32)
+  JWT_ACCESS_SECRET!: string;
+
+  @IsString()
+  @IsNotEmpty()
+  JWT_ACCESS_EXPIRES_IN = '15m';
+
+  @IsString()
+  @MinLength(32)
+  JWT_REFRESH_SECRET!: string;
+
+  @IsString()
+  @IsNotEmpty()
+  JWT_REFRESH_EXPIRES_IN = '7d';
+
+  @Transform(toBoolean)
+  @IsBoolean()
+  COOKIE_SECURE = false;
+
+  @IsEnum(CookieSameSite)
+  COOKIE_SAME_SITE: CookieSameSite = CookieSameSite.Lax;
+
+  @IsOptional()
+  @IsString()
+  COOKIE_DOMAIN?: string;
+
+  @Transform(toBoolean)
+  @IsBoolean()
+  SWAGGER_ENABLED = true;
+
+  // Student Invitation Lifecycle
+  @Transform(toOptionalNumber(72))
+  @IsInt()
+  @Min(1)
+  @Max(720)
+  INVITATION_EXPIRES_IN_HOURS = 72;
+
+  @IsString()
+  @IsNotEmpty()
+  INVITATION_ACTIVATION_URL_BASE = 'http://localhost:3000/activate';
+
+  // Private S3-Compatible Storage (MinIO / Cloudflare R2 / AWS S3)
+  @IsOptional()
+  @IsEnum(StorageProviderType)
+  STORAGE_PROVIDER: StorageProviderType = StorageProviderType.S3;
+
+  @IsOptional()
+  @IsString()
+  STORAGE_ENDPOINT?: string;
+
+  @IsOptional()
+  @IsString()
+  STORAGE_REGION = 'us-east-1';
+
+  @IsOptional()
+  @IsString()
+  STORAGE_BUCKET = 'wise-private-files';
+
+  @IsOptional()
+  @IsString()
+  STORAGE_ACCESS_KEY?: string;
+
+  @IsOptional()
+  @IsString()
+  STORAGE_SECRET_KEY?: string;
+
+  @Transform(toBoolean)
+  @IsBoolean()
+  STORAGE_FORCE_PATH_STYLE = true;
+
+  @Transform(toOptionalNumber(300))
+  @IsInt()
+  @Min(30)
+  @Max(3600)
+  STORAGE_PRESIGNED_URL_TTL_SECONDS = 300;
+
+  // Email Delivery Provider Abstraction
+  @IsOptional()
+  @IsEnum(MailProviderType)
+  MAIL_PROVIDER: MailProviderType = MailProviderType.Console;
+
+  @IsOptional()
+  @IsString()
+  MAIL_FROM = 'WISE Admissions Platform <no-reply@wise.edu>';
+
+  @IsOptional()
+  @IsString()
+  SMTP_HOST?: string;
+
+  @Transform(toOptionalNumber(587))
+  @IsInt()
+  @Min(1)
+  @Max(65535)
+  SMTP_PORT = 587;
+
+  @Transform(toBoolean)
+  @IsBoolean()
+  SMTP_SECURE = false;
+
+  @IsOptional()
+  @IsString()
+  SMTP_USER?: string;
+
+  @IsOptional()
+  @IsString()
+  SMTP_PASS?: string;
+}
+
+export function validateEnvironment(config: Record<string, unknown>): EnvironmentVariables {
+  const validated = plainToInstance(EnvironmentVariables, config, {
+    enableImplicitConversion: false,
+  });
+
+  const errors = validateSync(validated, {
+    skipMissingProperties: false,
+  });
+
+  if (errors.length > 0) {
+    const details = errors
+      .map((err) => {
+        const constraints = err.constraints ? Object.values(err.constraints).join(', ') : 'invalid';
+        return `  - ${err.property}: ${constraints}`;
+      })
+      .join('\n');
+
+    throw new Error(`Invalid environment configuration:\n${details}`);
+  }
+
+  return validated;
+}

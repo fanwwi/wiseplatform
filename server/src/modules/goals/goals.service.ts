@@ -1,0 +1,684 @@
+import {
+  BadRequestException,
+  ConflictException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
+import {
+  GoalHistoryAction,
+  GoalStage,
+  GoalStatus,
+  PriorityLevel,
+  Prisma,
+} from '@prisma/client';
+import { AuthenticatedUser } from '../../common/interfaces/authenticated-user.interface';
+import { OwnershipService } from '../../common/services/ownership.service';
+import { calculateWeightedGoalProgress } from '../../common/utils/goal-progress.util';
+import { PrismaService } from '../../prisma/prisma.service';
+import {
+  CreateGoalDto,
+  CreateMilestoneDto,
+  GoalReviewDecision,
+  ReviewGoalDto,
+  SubmitGoalForReviewDto,
+  UpdateGoalDto,
+  UpdateMilestoneDto,
+  UpdateStudentGoalProgressDto,
+} from './dto/goals.dto';
+
+@Injectable()
+export class GoalsService {
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly ownershipService: OwnershipService,
+  ) {}
+
+  private async recalculateStudentProgress(
+    tx: Prisma.TransactionClient,
+    studentId: string,
+  ): Promise<number> {
+    const activeGoals = await tx.goal.findMany({
+      where: { studentId, archivedAt: null },
+      select: { id: true, weight: true, status: true, archivedAt: true },
+    });
+
+    const weightedProgressPercent = calculateWeightedGoalProgress(activeGoals);
+
+    await tx.studentProfile.update({
+      where: { id: studentId },
+      data: { cachedProgressPercent: weightedProgressPercent },
+    });
+
+    return weightedProgressPercent;
+  }
+
+  private async findGoalOrThrow(goalId: string) {
+    const goal = await this.prisma.goal.findUnique({
+      where: { id: goalId },
+      include: {
+        milestones: {
+          where: { archivedAt: null },
+          orderBy: { sortOrder: 'asc' },
+        },
+        confirmedBy: {
+          select: { id: true, fullName: true, role: true },
+        },
+      },
+    });
+    if (!goal) {
+      throw new NotFoundException(`Goal "${goalId}" not found.`);
+    }
+    return goal;
+  }
+
+  async findStudentGoalsWithProgress(
+    actor: AuthenticatedUser,
+    studentId: string,
+    includeArchived = false,
+  ) {
+    await this.ownershipService.assertCanReadStudent(actor, studentId);
+
+    const goals = await this.prisma.goal.findMany({
+      where: {
+        studentId,
+        ...(includeArchived ? {} : { archivedAt: null }),
+      },
+      include: {
+        milestones: {
+          where: { archivedAt: null },
+          orderBy: { sortOrder: 'asc' },
+        },
+        confirmedBy: {
+          select: { id: true, fullName: true, role: true },
+        },
+      },
+      orderBy: { createdAt: 'desc' },
+    });
+
+    const weightedProgressPercent = calculateWeightedGoalProgress(goals);
+    return { weightedProgressPercent, goals };
+  }
+
+  async findOneGoal(actor: AuthenticatedUser, goalId: string) {
+    const goal = await this.findGoalOrThrow(goalId);
+    await this.ownershipService.assertCanReadStudent(actor, goal.studentId);
+    return goal;
+  }
+
+  async createGoal(
+    actor: AuthenticatedUser,
+    studentId: string,
+    dto: CreateGoalDto,
+  ) {
+    await this.ownershipService.assertCanWriteStudent(actor, studentId, false);
+
+    return this.prisma.$transaction(async (tx) => {
+      const student = await tx.studentProfile.findUnique({
+        where: { id: studentId },
+        select: { id: true, archivedAt: true },
+      });
+      if (!student || student.archivedAt) {
+        throw new NotFoundException(`Active student "${studentId}" not found.`);
+      }
+
+      const goal = await tx.goal.create({
+        data: {
+          studentId,
+          curatorId: actor.curatorProfileId,
+          createdById: actor.id,
+          title: dto.title.trim(),
+          description: dto.description ?? null,
+          category: dto.category ?? null,
+          stage: dto.stage ?? GoalStage.DISCOVERY,
+          priority: dto.priority ?? PriorityLevel.MEDIUM,
+          weight: dto.weight,
+          targetDate: dto.targetDate ? new Date(dto.targetDate) : null,
+          completionCriteria: dto.completionCriteria ?? null,
+          notes: dto.notes ?? null,
+          status: GoalStatus.NOT_STARTED,
+          progressPercent: 0,
+          planVersion: 1,
+          ...(dto.milestones && dto.milestones.length > 0
+            ? {
+                milestones: {
+                  create: dto.milestones.map((m, idx) => ({
+                    title: m.title.trim(),
+                    dueAt: m.dueAt ? new Date(m.dueAt) : null,
+                    sortOrder: m.sortOrder ?? idx,
+                  })),
+                },
+              }
+            : {}),
+        },
+        include: {
+          milestones: {
+            where: { archivedAt: null },
+            orderBy: { sortOrder: 'asc' },
+          },
+        },
+      });
+
+      await tx.goalHistory.create({
+        data: {
+          goalId: goal.id,
+          planVersion: goal.planVersion,
+          changedById: actor.id,
+          actionType: GoalHistoryAction.CREATED,
+          previousStatus: null,
+          newStatus: goal.status,
+          previousWeight: null,
+          newWeight: goal.weight,
+          snapshot: {
+            title: goal.title,
+            category: goal.category,
+            stage: goal.stage,
+            priority: goal.priority,
+            weight: Number(goal.weight),
+            targetDate: goal.targetDate,
+          },
+        },
+      });
+
+      const weightedProgressPercent = await this.recalculateStudentProgress(
+        tx,
+        studentId,
+      );
+
+      await tx.activityLog.create({
+        data: {
+          actorUserId: actor.id,
+          studentId,
+          curatorId: actor.curatorProfileId,
+          category: 'goal',
+          actionType: 'GOAL_CREATED',
+          actionDescription: `${actor.fullName} created goal "${goal.title}" (${Number(goal.weight)}% weight)`,
+          entityType: 'goal',
+          entityId: goal.id,
+        },
+      });
+
+      return { goal, weightedProgressPercent };
+    });
+  }
+
+  async updateGoal(
+    actor: AuthenticatedUser,
+    goalId: string,
+    dto: UpdateGoalDto,
+  ) {
+    const existing = await this.findGoalOrThrow(goalId);
+    await this.ownershipService.assertCanWriteStudent(
+      actor,
+      existing.studentId,
+      false,
+    );
+
+    if (existing.archivedAt) {
+      throw new BadRequestException('Cannot edit an archived goal.');
+    }
+
+    if (dto.status === GoalStatus.COMPLETED) {
+      throw new BadRequestException(
+        'Use POST /goals/:goalId/review with decision=APPROVED to approve and complete a goal.',
+      );
+    }
+
+    return this.prisma.$transaction(async (tx) => {
+      const nextVersion = existing.planVersion + 1;
+
+      const updated = await tx.goal.update({
+        where: { id: goalId },
+        data: {
+          ...(dto.title !== undefined ? { title: dto.title.trim() } : {}),
+          ...(dto.description !== undefined
+            ? { description: dto.description }
+            : {}),
+          ...(dto.category !== undefined ? { category: dto.category } : {}),
+          ...(dto.stage !== undefined ? { stage: dto.stage } : {}),
+          ...(dto.priority !== undefined ? { priority: dto.priority } : {}),
+          ...(dto.weight !== undefined ? { weight: dto.weight } : {}),
+          ...(dto.targetDate !== undefined
+            ? { targetDate: new Date(dto.targetDate) }
+            : {}),
+          ...(dto.completionCriteria !== undefined
+            ? { completionCriteria: dto.completionCriteria }
+            : {}),
+          ...(dto.notes !== undefined ? { notes: dto.notes } : {}),
+          ...(dto.status !== undefined
+            ? {
+                status: dto.status,
+                confirmedById: null,
+                confirmedAt: null,
+              }
+            : {}),
+          planVersion: nextVersion,
+        },
+        include: {
+          milestones: {
+            where: { archivedAt: null },
+            orderBy: { sortOrder: 'asc' },
+          },
+        },
+      });
+
+      await tx.goalHistory.create({
+        data: {
+          goalId: updated.id,
+          planVersion: nextVersion,
+          changedById: actor.id,
+          actionType: GoalHistoryAction.UPDATED,
+          previousStatus: existing.status,
+          newStatus: updated.status,
+          previousWeight: existing.weight,
+          newWeight: updated.weight,
+          snapshot: {
+            title: updated.title,
+            category: updated.category,
+            stage: updated.stage,
+            priority: updated.priority,
+            weight: Number(updated.weight),
+            targetDate: updated.targetDate,
+          },
+        },
+      });
+
+      const weightedProgressPercent = await this.recalculateStudentProgress(
+        tx,
+        existing.studentId,
+      );
+
+      await tx.activityLog.create({
+        data: {
+          actorUserId: actor.id,
+          studentId: existing.studentId,
+          curatorId: actor.curatorProfileId,
+          category: 'goal',
+          actionType: 'GOAL_UPDATED',
+          actionDescription: `${actor.fullName} updated goal "${updated.title}" (plan v${nextVersion})`,
+          entityType: 'goal',
+          entityId: updated.id,
+        },
+      });
+
+      return { goal: updated, weightedProgressPercent };
+    });
+  }
+
+  async archiveGoal(actor: AuthenticatedUser, goalId: string) {
+    const existing = await this.findGoalOrThrow(goalId);
+    await this.ownershipService.assertCanWriteStudent(
+      actor,
+      existing.studentId,
+      false,
+    );
+
+    if (existing.archivedAt) {
+      throw new ConflictException('Goal is already archived.');
+    }
+
+    return this.prisma.$transaction(async (tx) => {
+      const archived = await tx.goal.update({
+        where: { id: goalId },
+        data: { archivedAt: new Date() },
+      });
+
+      await tx.goalHistory.create({
+        data: {
+          goalId: archived.id,
+          planVersion: archived.planVersion,
+          changedById: actor.id,
+          actionType: GoalHistoryAction.ARCHIVED,
+          previousStatus: existing.status,
+          newStatus: archived.status,
+          previousWeight: existing.weight,
+          newWeight: archived.weight,
+        },
+      });
+
+      const weightedProgressPercent = await this.recalculateStudentProgress(
+        tx,
+        existing.studentId,
+      );
+
+      await tx.activityLog.create({
+        data: {
+          actorUserId: actor.id,
+          studentId: existing.studentId,
+          curatorId: actor.curatorProfileId,
+          category: 'goal',
+          actionType: 'GOAL_ARCHIVED',
+          actionDescription: `${actor.fullName} archived goal "${archived.title}"`,
+          entityType: 'goal',
+          entityId: archived.id,
+        },
+      });
+
+      return { goal: archived, weightedProgressPercent };
+    });
+  }
+
+  async updateStudentProgress(
+    actor: AuthenticatedUser,
+    goalId: string,
+    dto: UpdateStudentGoalProgressDto,
+  ) {
+    const existing = await this.findGoalOrThrow(goalId);
+    await this.ownershipService.assertCanWriteStudent(
+      actor,
+      existing.studentId,
+      true,
+    );
+
+    if (existing.archivedAt) {
+      throw new BadRequestException('Cannot update an archived goal.');
+    }
+
+    if (existing.status === GoalStatus.COMPLETED) {
+      throw new BadRequestException(
+        'Completed and approved goals cannot be modified by student progress updates.',
+      );
+    }
+
+    const nextStatus =
+      existing.status === GoalStatus.NOT_STARTED &&
+      (dto.progressPercent ?? 0) > 0
+        ? GoalStatus.IN_PROGRESS
+        : existing.status;
+
+    return this.prisma.goal.update({
+      where: { id: goalId },
+      data: {
+        ...(dto.progressPercent !== undefined
+          ? { progressPercent: dto.progressPercent }
+          : {}),
+        ...(dto.studentProgressNote !== undefined
+          ? { studentProgressNote: dto.studentProgressNote }
+          : {}),
+        status: nextStatus,
+      },
+      include: {
+        milestones: {
+          where: { archivedAt: null },
+          orderBy: { sortOrder: 'asc' },
+        },
+      },
+    });
+  }
+
+  async submitForReview(
+    actor: AuthenticatedUser,
+    goalId: string,
+    dto: SubmitGoalForReviewDto,
+  ) {
+    const existing = await this.findGoalOrThrow(goalId);
+    await this.ownershipService.assertCanWriteStudent(
+      actor,
+      existing.studentId,
+      true,
+    );
+
+    if (existing.archivedAt) {
+      throw new BadRequestException('Cannot submit an archived goal.');
+    }
+
+    if (existing.status === GoalStatus.COMPLETED) {
+      throw new ConflictException('Goal is already completed and approved.');
+    }
+
+    return this.prisma.$transaction(async (tx) => {
+      const updated = await tx.goal.update({
+        where: { id: goalId },
+        data: {
+          status: GoalStatus.READY_FOR_REVIEW,
+          submittedForReviewAt: new Date(),
+          ...(dto.studentProgressNote !== undefined
+            ? { studentProgressNote: dto.studentProgressNote }
+            : {}),
+        },
+        include: {
+          milestones: {
+            where: { archivedAt: null },
+            orderBy: { sortOrder: 'asc' },
+          },
+        },
+      });
+
+      await tx.goalHistory.create({
+        data: {
+          goalId: updated.id,
+          planVersion: updated.planVersion,
+          changedById: actor.id,
+          actionType: GoalHistoryAction.SUBMITTED_FOR_REVIEW,
+          previousStatus: existing.status,
+          newStatus: updated.status,
+          previousWeight: existing.weight,
+          newWeight: updated.weight,
+          feedback: dto.studentProgressNote ?? null,
+        },
+      });
+
+      await tx.activityLog.create({
+        data: {
+          actorUserId: actor.id,
+          studentId: existing.studentId,
+          curatorId: existing.curatorId,
+          category: 'goal',
+          actionType: 'GOAL_SUBMITTED_FOR_REVIEW',
+          actionDescription: `${actor.fullName} submitted goal "${updated.title}" for review`,
+          entityType: 'goal',
+          entityId: updated.id,
+        },
+      });
+
+      return updated;
+    });
+  }
+
+  async reviewGoal(
+    actor: AuthenticatedUser,
+    goalId: string,
+    dto: ReviewGoalDto,
+  ) {
+    const existing = await this.findGoalOrThrow(goalId);
+    await this.ownershipService.assertCanWriteStudent(
+      actor,
+      existing.studentId,
+      false,
+    );
+
+    if (existing.archivedAt) {
+      throw new BadRequestException('Cannot review an archived goal.');
+    }
+
+    const isApproved = dto.decision === GoalReviewDecision.APPROVED;
+    const now = new Date();
+
+    return this.prisma.$transaction(async (tx) => {
+      const updated = await tx.goal.update({
+        where: { id: goalId },
+        data: {
+          status: isApproved ? GoalStatus.COMPLETED : GoalStatus.IN_PROGRESS,
+          progressPercent: isApproved ? 100 : existing.progressPercent,
+          curatorFeedback: dto.feedback ?? null,
+          confirmedById: isApproved ? actor.id : null,
+          confirmedAt: isApproved ? now : null,
+        },
+        include: {
+          milestones: {
+            where: { archivedAt: null },
+            orderBy: { sortOrder: 'asc' },
+          },
+          confirmedBy: {
+            select: { id: true, fullName: true, role: true },
+          },
+        },
+      });
+
+      await tx.goalHistory.create({
+        data: {
+          goalId: updated.id,
+          planVersion: updated.planVersion,
+          changedById: actor.id,
+          actionType: isApproved
+            ? GoalHistoryAction.APPROVED
+            : GoalHistoryAction.REVISION_REQUESTED,
+          previousStatus: existing.status,
+          newStatus: updated.status,
+          previousWeight: existing.weight,
+          newWeight: updated.weight,
+          feedback: dto.feedback ?? null,
+        },
+      });
+
+      const weightedProgressPercent = await this.recalculateStudentProgress(
+        tx,
+        existing.studentId,
+      );
+
+      await tx.activityLog.create({
+        data: {
+          actorUserId: actor.id,
+          studentId: existing.studentId,
+          curatorId: actor.curatorProfileId,
+          category: 'goal',
+          actionType: isApproved ? 'GOAL_APPROVED' : 'GOAL_REVISION_REQUESTED',
+          actionDescription: `${actor.fullName} ${isApproved ? 'approved completion of' : 'requested revision on'} goal "${updated.title}"`,
+          entityType: 'goal',
+          entityId: updated.id,
+        },
+      });
+
+      return { goal: updated, weightedProgressPercent };
+    });
+  }
+
+  async getGoalHistory(actor: AuthenticatedUser, goalId: string) {
+    const existing = await this.findGoalOrThrow(goalId);
+    await this.ownershipService.assertCanReadStudent(actor, existing.studentId);
+
+    return this.prisma.goalHistory.findMany({
+      where: { goalId },
+      include: {
+        changedBy: { select: { id: true, fullName: true, role: true } },
+      },
+      orderBy: { createdAt: 'desc' },
+    });
+  }
+
+  // --- Milestones ---
+
+  async addMilestone(
+    actor: AuthenticatedUser,
+    goalId: string,
+    dto: CreateMilestoneDto,
+  ) {
+    const existing = await this.findGoalOrThrow(goalId);
+    await this.ownershipService.assertCanWriteStudent(
+      actor,
+      existing.studentId,
+      false,
+    );
+
+    if (existing.archivedAt) {
+      throw new BadRequestException('Cannot add milestones to an archived goal.');
+    }
+
+    return this.prisma.goalMilestone.create({
+      data: {
+        goalId,
+        title: dto.title.trim(),
+        dueAt: dto.dueAt ? new Date(dto.dueAt) : null,
+        sortOrder: dto.sortOrder ?? existing.milestones.length,
+      },
+    });
+  }
+
+  async updateMilestone(
+    actor: AuthenticatedUser,
+    goalId: string,
+    milestoneId: string,
+    dto: UpdateMilestoneDto,
+  ) {
+    const existingGoal = await this.findGoalOrThrow(goalId);
+    await this.ownershipService.assertCanWriteStudent(
+      actor,
+      existingGoal.studentId,
+      false,
+    );
+
+    return this.prisma.$transaction(async (tx) => {
+      const existingMilestone = await tx.goalMilestone.findFirst({
+        where: { id: milestoneId, goalId, archivedAt: null },
+      });
+      if (!existingMilestone) {
+        throw new NotFoundException(`Milestone "${milestoneId}" not found.`);
+      }
+
+      const updated = await tx.goalMilestone.update({
+        where: { id: milestoneId },
+        data: {
+          ...(dto.title !== undefined ? { title: dto.title.trim() } : {}),
+          ...(dto.dueAt !== undefined ? { dueAt: new Date(dto.dueAt) } : {}),
+          ...(dto.sortOrder !== undefined ? { sortOrder: dto.sortOrder } : {}),
+          ...(dto.isCompleted !== undefined
+            ? {
+                isCompleted: dto.isCompleted,
+                completedAt: dto.isCompleted ? new Date() : null,
+              }
+            : {}),
+        },
+      });
+
+      // Recompute draft milestone progress percent on goal (never auto-approves goal)
+      if (existingGoal.status !== GoalStatus.COMPLETED) {
+        const allActive = await tx.goalMilestone.findMany({
+          where: { goalId, archivedAt: null },
+          select: { isCompleted: true },
+        });
+        if (allActive.length > 0) {
+          const completedCount = allActive.filter((m) => m.isCompleted).length;
+          const draftPercent = Math.round(
+            (completedCount / allActive.length) * 100,
+          );
+          await tx.goal.update({
+            where: { id: goalId },
+            data: {
+              progressPercent: draftPercent,
+              ...(existingGoal.status === GoalStatus.NOT_STARTED &&
+              completedCount > 0
+                ? { status: GoalStatus.IN_PROGRESS }
+                : {}),
+            },
+          });
+        }
+      }
+
+      return updated;
+    });
+  }
+
+  async archiveMilestone(
+    actor: AuthenticatedUser,
+    goalId: string,
+    milestoneId: string,
+  ) {
+    const existingGoal = await this.findGoalOrThrow(goalId);
+    await this.ownershipService.assertCanWriteStudent(
+      actor,
+      existingGoal.studentId,
+      false,
+    );
+
+    const existing = await this.prisma.goalMilestone.findFirst({
+      where: { id: milestoneId, goalId, archivedAt: null },
+    });
+    if (!existing) {
+      throw new NotFoundException(`Milestone "${milestoneId}" not found.`);
+    }
+
+    return this.prisma.goalMilestone.update({
+      where: { id: milestoneId },
+      data: { archivedAt: new Date() },
+    });
+  }
+}

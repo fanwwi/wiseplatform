@@ -1,0 +1,1137 @@
+import {
+  BadRequestException,
+  ConflictException,
+  ForbiddenException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
+import {
+  CuratorAssignmentRole,
+  CuratorStatus,
+  DigestFrequency,
+  InvitationStatus,
+  Prisma,
+  StudentStatus,
+  SupportedLocale,
+  UserRole,
+} from '@prisma/client';
+import { AuthenticatedUser } from '../../common/interfaces/authenticated-user.interface';
+import { OwnershipService } from '../../common/services/ownership.service';
+import { isValidIanaTimezone } from '../../common/utils/date-time.util';
+import { calculateWeightedGoalProgress } from '../../common/utils/goal-progress.util';
+import {
+  buildPaginatedResponse,
+  deriveInitials,
+} from '../../common/utils/pagination.util';
+import { PrismaService } from '../../prisma/prisma.service';
+import { InvitationsService } from '../invitations/invitations.service';
+import {
+  AssignPrimaryCuratorDto,
+  AssignSecondaryCuratorDto,
+} from './dto/assign-curator.dto';
+import { CreateStudentDto } from './dto/create-student.dto';
+import {
+  ListStudentsQueryDto,
+  StudentSortField,
+} from './dto/list-students-query.dto';
+import { UpdateStudentDto } from './dto/update-student.dto';
+
+const SAFE_USER_SELECT = {
+  id: true,
+  email: true,
+  role: true,
+  fullName: true,
+  initials: true,
+  photoUrl: true,
+  phone: true,
+  locale: true,
+  timezone: true,
+  isActive: true,
+  lastLoginAt: true,
+  archivedAt: true,
+  createdAt: true,
+} as const;
+
+@Injectable()
+export class StudentsService {
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly ownershipService: OwnershipService,
+    private readonly invitationsService: InvitationsService,
+  ) {}
+
+  async createStudent(actor: AuthenticatedUser, dto: CreateStudentDto) {
+    if (actor.role !== UserRole.ADMIN) {
+      throw new ForbiddenException('Only Admin can create student accounts.');
+    }
+
+    const timezone = dto.timezone || 'UTC';
+    if (!isValidIanaTimezone(timezone)) {
+      throw new BadRequestException(`Invalid IANA timezone "${timezone}".`);
+    }
+
+    if (dto.sendInvitation && !dto.primaryCuratorId) {
+      throw new BadRequestException(
+        'primaryCuratorId is required when sendInvitation is true.',
+      );
+    }
+
+    const normalizedTargets =
+      dto.targetCountries && dto.targetCountries.length > 0
+        ? dto.targetCountries
+        : dto.targetCountry
+          ? [dto.targetCountry]
+          : [];
+    const primaryTargetCountry =
+      dto.targetCountry ?? normalizedTargets[0] ?? null;
+
+    const student = await this.prisma.$transaction(async (tx) => {
+      const existingEmail = await tx.user.findUnique({
+        where: { email: dto.email },
+        select: { id: true },
+      });
+      if (existingEmail) {
+        throw new ConflictException(
+          `A user account with email "${dto.email}" already exists.`,
+        );
+      }
+
+      if (dto.admissionCycleId) {
+        const cycle = await tx.admissionCycle.findFirst({
+          where: { id: dto.admissionCycleId, archivedAt: null },
+          select: { id: true },
+        });
+        if (!cycle) {
+          throw new NotFoundException(
+            `Admission cycle "${dto.admissionCycleId}" not found.`,
+          );
+        }
+      }
+
+      if (dto.groupId) {
+        const group = await tx.studentGroup.findFirst({
+          where: { id: dto.groupId, archivedAt: null },
+          select: { id: true },
+        });
+        if (!group) {
+          throw new NotFoundException(`Student group "${dto.groupId}" not found.`);
+        }
+      }
+
+      if (dto.primaryCuratorId) {
+        await this.validateCuratorAvailableForPrimary(tx, dto.primaryCuratorId);
+      }
+
+      const createdUser = await tx.user.create({
+        data: {
+          email: dto.email,
+          passwordHash: null,
+          role: UserRole.STUDENT,
+          fullName: dto.fullName.trim(),
+          initials: deriveInitials(dto.fullName),
+          phone: dto.phone,
+          locale: dto.locale ?? SupportedLocale.EN,
+          timezone,
+          isActive: false,
+          notificationPreference: {
+            create: {
+              newSubmissions: false,
+              overdueAlerts: true,
+              deadlineReminders: true,
+              goalReviewRequests: false,
+              assignmentUpdates: true,
+              feedbackAlerts: true,
+              digestFrequency: DigestFrequency.DAILY,
+              emailEnabled: true,
+              inAppEnabled: true,
+            },
+          },
+        },
+        select: SAFE_USER_SELECT,
+      });
+
+      const createdStudent = await tx.studentProfile.create({
+        data: {
+          userId: createdUser.id,
+          admissionCycleId: dto.admissionCycleId ?? null,
+          country: dto.country ?? null,
+          city: dto.city ?? null,
+          targetCountry: primaryTargetCountry,
+          targetCountries: normalizedTargets,
+          major: dto.major ?? null,
+          grade: dto.grade ?? null,
+          graduationYear: dto.graduationYear ?? null,
+          programStartDate: dto.programStartDate
+            ? new Date(dto.programStartDate)
+            : null,
+          status: StudentStatus.ACTIVE,
+          attentionReason:
+            dto.attentionReason ??
+            (dto.primaryCuratorId ? null : 'No curator assigned'),
+          academicProfile: {
+            create: {
+              gpa: dto.gpa ?? null,
+              gradingScale: dto.gradingScale ?? null,
+              satScore: dto.satScore ?? null,
+              ieltsScore: dto.ieltsScore ?? null,
+              toeflScore: dto.toeflScore ?? null,
+            },
+          },
+          ...(dto.groupId
+            ? {
+                groupMemberships: {
+                  create: {
+                    groupId: dto.groupId,
+                    isPrimary: true,
+                  },
+                },
+              }
+            : {}),
+          ...(dto.primaryCuratorId
+            ? {
+                curatorAssignments: {
+                  create: {
+                    curatorId: dto.primaryCuratorId,
+                    assignmentRole: CuratorAssignmentRole.PRIMARY,
+                    isActive: true,
+                    assignedById: actor.id,
+                  },
+                },
+              }
+            : {}),
+        },
+        include: {
+          user: { select: SAFE_USER_SELECT },
+          admissionCycle: true,
+          academicProfile: true,
+          groupMemberships: {
+            where: { leftAt: null },
+            include: { group: true },
+          },
+          curatorAssignments: {
+            where: { isActive: true },
+            include: {
+              curator: {
+                include: {
+                  user: { select: { id: true, fullName: true, email: true } },
+                },
+              },
+            },
+          },
+        },
+      });
+
+      await tx.activityLog.create({
+        data: {
+          actorUserId: actor.id,
+          studentId: createdStudent.id,
+          curatorId: dto.primaryCuratorId ?? null,
+          category: 'student',
+          actionType: 'STUDENT_CREATED',
+          actionDescription: `${actor.fullName} created student ${createdUser.fullName}`,
+          entityType: 'student_profile',
+          entityId: createdStudent.id,
+        },
+      });
+
+      return createdStudent;
+    });
+
+    if (dto.sendInvitation && dto.primaryCuratorId) {
+      const invitation = await this.invitationsService.createAndSendInvitation(
+        actor,
+        student.id,
+      );
+      return { student, invitation };
+    }
+
+    return { student, invitation: null };
+  }
+
+  async findVisibleStudents(
+    actor: AuthenticatedUser,
+    query: ListStudentsQueryDto,
+  ) {
+    const page = query.page ?? 1;
+    const limit = query.limit ?? 20;
+    const skip = (page - 1) * limit;
+
+    const where: Prisma.StudentProfileWhereInput = {};
+
+    // Non-admins can NEVER inspect archived students
+    const includeArchived =
+      actor.role === UserRole.ADMIN ? Boolean(query.includeArchived) : false;
+
+    if (!includeArchived) {
+      where.archivedAt = null;
+    }
+
+    if (query.status) {
+      where.status = query.status;
+    }
+
+    if (query.admissionCycleId) {
+      where.admissionCycleId = query.admissionCycleId;
+    }
+
+    if (query.groupId) {
+      where.groupMemberships = {
+        some: {
+          groupId: query.groupId,
+          leftAt: null,
+        },
+      };
+    }
+
+    if (query.targetCountry) {
+      where.OR = [
+        {
+          targetCountry: {
+            contains: query.targetCountry,
+            mode: 'insensitive',
+          },
+        },
+        {
+          targetCountries: { has: query.targetCountry },
+        },
+      ];
+    }
+
+    if (query.search && query.search.trim().length > 0) {
+      const term = query.search.trim();
+      where.AND = [
+        ...(Array.isArray(where.AND) ? where.AND : []),
+        {
+          OR: [
+            { user: { fullName: { contains: term, mode: 'insensitive' } } },
+            { user: { email: { contains: term, mode: 'insensitive' } } },
+            { major: { contains: term, mode: 'insensitive' } },
+            { country: { contains: term, mode: 'insensitive' } },
+            { city: { contains: term, mode: 'insensitive' } },
+          ],
+        },
+      ];
+    }
+
+    // Strict role scoping
+    if (actor.role === UserRole.ADMIN) {
+      if (query.curatorId) {
+        where.curatorAssignments = {
+          some: { curatorId: query.curatorId, isActive: true },
+        };
+      } else if (query.unassignedOnly) {
+        where.curatorAssignments = {
+          none: {
+            isActive: true,
+            assignmentRole: CuratorAssignmentRole.PRIMARY,
+          },
+        };
+      }
+    } else if (actor.role === UserRole.CURATOR) {
+      if (!actor.curatorProfileId) {
+        return buildPaginatedResponse([], 0, page, limit);
+      }
+      where.curatorAssignments = {
+        some: {
+          curatorId: actor.curatorProfileId,
+          isActive: true,
+        },
+      };
+    } else if (actor.role === UserRole.STUDENT) {
+      if (!actor.studentProfileId) {
+        return buildPaginatedResponse([], 0, page, limit);
+      }
+      where.id = actor.studentProfileId;
+    } else {
+      return buildPaginatedResponse([], 0, page, limit);
+    }
+
+    const orderBy: Prisma.StudentProfileOrderByWithRelationInput =
+      query.sortBy === StudentSortField.FullName
+        ? { user: { fullName: query.sortOrder } }
+        : { [query.sortBy]: query.sortOrder };
+
+    const [total, items] = await Promise.all([
+      this.prisma.studentProfile.count({ where }),
+      this.prisma.studentProfile.findMany({
+        where,
+        skip,
+        take: limit,
+        orderBy,
+        include: {
+          user: { select: SAFE_USER_SELECT },
+          admissionCycle: true,
+          academicProfile: true,
+          groupMemberships: {
+            where: { leftAt: null },
+            include: { group: true },
+          },
+          curatorAssignments: {
+            where: { isActive: true },
+            include: {
+              curator: {
+                include: {
+                  user: { select: { id: true, fullName: true, email: true } },
+                },
+              },
+            },
+          },
+          goals: {
+            where: { archivedAt: null },
+            select: { weight: true, status: true, archivedAt: true },
+          },
+        },
+      }),
+    ]);
+
+    const enriched = items.map(({ goals, ...student }) => ({
+      ...student,
+      weightedProgressPercent: calculateWeightedGoalProgress(goals),
+    }));
+
+    return buildPaginatedResponse(enriched, total, page, limit);
+  }
+
+  async findOneById(actor: AuthenticatedUser, studentId: string) {
+    await this.ownershipService.assertCanReadStudent(actor, studentId);
+
+    const isStaff =
+      actor.role === UserRole.ADMIN || actor.role === UserRole.CURATOR;
+
+    const student = await this.prisma.studentProfile.findUnique({
+      where: { id: studentId },
+      include: {
+        user: { select: SAFE_USER_SELECT },
+        admissionCycle: true,
+        academicProfile: true,
+        schools: { where: { archivedAt: null }, orderBy: { createdAt: 'desc' } },
+        academicRecords: {
+          where: { archivedAt: null },
+          orderBy: { createdAt: 'desc' },
+        },
+        testScores: {
+          where: { archivedAt: null },
+          orderBy: { createdAt: 'desc' },
+        },
+        activities: {
+          where: { archivedAt: null },
+          orderBy: { createdAt: 'desc' },
+        },
+        groupMemberships: {
+          where: { leftAt: null },
+          include: { group: true },
+        },
+        curatorAssignments: {
+          where: { isActive: true },
+          include: {
+            curator: {
+              include: {
+                user: { select: { id: true, fullName: true, email: true } },
+              },
+            },
+          },
+          orderBy: { assignedAt: 'desc' },
+        },
+        goals: {
+          where: { archivedAt: null },
+          include: {
+            milestones: {
+              where: { archivedAt: null },
+              orderBy: { sortOrder: 'asc' },
+            },
+          },
+          orderBy: { createdAt: 'desc' },
+        },
+        universityApplications: {
+          where: { archivedAt: null },
+          include: {
+            university: true,
+            program: true,
+            requirements: { where: { archivedAt: null } },
+          },
+          orderBy: { deadlineAt: 'asc' },
+        },
+        assignments: {
+          where: { archivedAt: null },
+          include: {
+            category: true,
+            submissions: {
+              include: { attachments: true },
+              orderBy: { attemptNumber: 'desc' },
+            },
+            reviews: { orderBy: { reviewedAt: 'desc' } },
+          },
+          orderBy: { currentDeadlineAt: 'asc' },
+        },
+        deadlines: {
+          where: { archivedAt: null },
+          include: {
+            history: { orderBy: { changedAt: 'desc' } },
+          },
+          orderBy: { currentDueAt: 'asc' },
+        },
+        documents: {
+          where: { archivedAt: null },
+          orderBy: { uploadedAt: 'desc' },
+        },
+        ...(isStaff
+          ? {
+              issues: {
+                where: { archivedAt: null },
+                include: { history: { orderBy: { createdAt: 'desc' } } },
+                orderBy: { createdAt: 'desc' },
+              },
+              curatorNotes: {
+                where: {
+                  archivedAt: null,
+                  ...(actor.role === UserRole.ADMIN ? {} : { adminOnly: false }),
+                },
+                include: {
+                  author: { select: { id: true, fullName: true, role: true } },
+                },
+                orderBy: { createdAt: 'desc' },
+              },
+            }
+          : {}),
+      },
+    });
+
+    if (!student) {
+      throw new NotFoundException(`Student profile "${studentId}" not found.`);
+    }
+
+    const weightedProgressPercent = calculateWeightedGoalProgress(student.goals);
+
+    return {
+      ...student,
+      weightedProgressPercent,
+    };
+  }
+
+  async findAcademicProfile(actor: AuthenticatedUser, studentId: string) {
+    await this.ownershipService.assertCanReadStudent(actor, studentId);
+
+    const student = await this.prisma.studentProfile.findUnique({
+      where: { id: studentId },
+      select: {
+        id: true,
+        grade: true,
+        graduationYear: true,
+        major: true,
+        academicProfile: true,
+        schools: { where: { archivedAt: null }, orderBy: { createdAt: 'desc' } },
+        academicRecords: {
+          where: { archivedAt: null },
+          orderBy: { createdAt: 'desc' },
+        },
+        testScores: {
+          where: { archivedAt: null },
+          orderBy: { createdAt: 'desc' },
+        },
+        activities: {
+          where: { archivedAt: null },
+          orderBy: { createdAt: 'desc' },
+        },
+      },
+    });
+
+    if (!student) {
+      throw new NotFoundException(`Student profile "${studentId}" not found.`);
+    }
+
+    return student;
+  }
+
+  async updateStudent(
+    actor: AuthenticatedUser,
+    studentId: string,
+    dto: UpdateStudentDto,
+  ) {
+    await this.ownershipService.assertCanWriteStudent(actor, studentId, true);
+
+    if (dto.timezone && !isValidIanaTimezone(dto.timezone)) {
+      throw new BadRequestException(`Invalid IANA timezone "${dto.timezone}".`);
+    }
+
+    if (actor.role !== UserRole.ADMIN) {
+      if (
+        dto.status !== undefined ||
+        dto.admissionCycleId !== undefined ||
+        dto.groupId !== undefined
+      ) {
+        throw new ForbiddenException(
+          'Only Admin can change student status, admission cycle, or group membership.',
+        );
+      }
+      if (actor.role === UserRole.STUDENT && dto.attentionReason !== undefined) {
+        throw new ForbiddenException(
+          'Students cannot modify internal attention reasons.',
+        );
+      }
+    }
+
+    return this.prisma.$transaction(async (tx) => {
+      const existing = await tx.studentProfile.findUnique({
+        where: { id: studentId },
+        include: { user: { select: { id: true, fullName: true } } },
+      });
+
+      if (!existing) {
+        throw new NotFoundException(`Student profile "${studentId}" not found.`);
+      }
+
+      if (dto.admissionCycleId) {
+        const cycle = await tx.admissionCycle.findFirst({
+          where: { id: dto.admissionCycleId, archivedAt: null },
+          select: { id: true },
+        });
+        if (!cycle) {
+          throw new NotFoundException(
+            `Admission cycle "${dto.admissionCycleId}" not found.`,
+          );
+        }
+      }
+
+      if (dto.groupId) {
+        const group = await tx.studentGroup.findFirst({
+          where: { id: dto.groupId, archivedAt: null },
+          select: { id: true },
+        });
+        if (!group) {
+          throw new NotFoundException(`Student group "${dto.groupId}" not found.`);
+        }
+
+        await tx.studentGroupMembership.updateMany({
+          where: { studentId, leftAt: null, isPrimary: true },
+          data: { leftAt: new Date() },
+        });
+        await tx.studentGroupMembership.create({
+          data: { studentId, groupId: dto.groupId, isPrimary: true },
+        });
+      }
+
+      const userUpdate: Prisma.UserUpdateInput = {
+        ...(dto.fullName !== undefined
+          ? {
+              fullName: dto.fullName.trim(),
+              initials: deriveInitials(dto.fullName),
+            }
+          : {}),
+        ...(dto.phone !== undefined ? { phone: dto.phone } : {}),
+        ...(dto.photoUrl !== undefined ? { photoUrl: dto.photoUrl } : {}),
+        ...(dto.locale !== undefined ? { locale: dto.locale } : {}),
+        ...(dto.timezone !== undefined ? { timezone: dto.timezone } : {}),
+      };
+
+      if (Object.keys(userUpdate).length > 0) {
+        await tx.user.update({
+          where: { id: existing.userId },
+          data: userUpdate,
+        });
+      }
+
+      const academicUpdate: Prisma.AcademicProfileUpdateInput = {
+        ...(dto.gpa !== undefined ? { gpa: dto.gpa } : {}),
+        ...(dto.gradingScale !== undefined
+          ? { gradingScale: dto.gradingScale }
+          : {}),
+        ...(dto.satScore !== undefined ? { satScore: dto.satScore } : {}),
+        ...(dto.ieltsScore !== undefined ? { ieltsScore: dto.ieltsScore } : {}),
+        ...(dto.toeflScore !== undefined ? { toeflScore: dto.toeflScore } : {}),
+      };
+
+      if (Object.keys(academicUpdate).length > 0) {
+        await tx.academicProfile.upsert({
+          where: { studentId },
+          update: academicUpdate,
+          create: {
+            studentId,
+            gpa: dto.gpa ?? null,
+            gradingScale: dto.gradingScale ?? null,
+            satScore: dto.satScore ?? null,
+            ieltsScore: dto.ieltsScore ?? null,
+            toeflScore: dto.toeflScore ?? null,
+          },
+        });
+      }
+
+      const targetCountryDerived =
+        dto.targetCountry !== undefined
+          ? dto.targetCountry
+          : dto.targetCountries && dto.targetCountries.length > 0
+            ? dto.targetCountries[0]
+            : undefined;
+
+      const updated = await tx.studentProfile.update({
+        where: { id: studentId },
+        data: {
+          ...(dto.country !== undefined ? { country: dto.country } : {}),
+          ...(dto.city !== undefined ? { city: dto.city } : {}),
+          ...(targetCountryDerived !== undefined
+            ? { targetCountry: targetCountryDerived }
+            : {}),
+          ...(dto.targetCountries !== undefined
+            ? { targetCountries: dto.targetCountries }
+            : {}),
+          ...(dto.major !== undefined ? { major: dto.major } : {}),
+          ...(dto.grade !== undefined ? { grade: dto.grade } : {}),
+          ...(dto.graduationYear !== undefined
+            ? { graduationYear: dto.graduationYear }
+            : {}),
+          ...(dto.programStartDate !== undefined
+            ? { programStartDate: new Date(dto.programStartDate) }
+            : {}),
+          ...(dto.admissionCycleId !== undefined
+            ? { admissionCycleId: dto.admissionCycleId }
+            : {}),
+          ...(dto.status !== undefined ? { status: dto.status } : {}),
+          ...(dto.attentionReason !== undefined
+            ? { attentionReason: dto.attentionReason }
+            : {}),
+        },
+        include: {
+          user: { select: SAFE_USER_SELECT },
+          admissionCycle: true,
+          academicProfile: true,
+          groupMemberships: {
+            where: { leftAt: null },
+            include: { group: true },
+          },
+        },
+      });
+
+      await tx.activityLog.create({
+        data: {
+          actorUserId: actor.id,
+          studentId,
+          curatorId: actor.curatorProfileId,
+          category: 'student',
+          actionType: 'STUDENT_UPDATED',
+          actionDescription: `${actor.fullName} updated student profile for ${updated.user.fullName}`,
+          entityType: 'student_profile',
+          entityId: studentId,
+        },
+      });
+
+      return updated;
+    });
+  }
+
+  async archiveStudent(actor: AuthenticatedUser, studentId: string) {
+    if (actor.role !== UserRole.ADMIN) {
+      throw new ForbiddenException('Only Admin can archive students.');
+    }
+
+    const now = new Date();
+    return this.prisma.$transaction(async (tx) => {
+      const existing = await tx.studentProfile.findUnique({
+        where: { id: studentId },
+        include: { user: { select: { id: true, fullName: true } } },
+      });
+
+      if (!existing) {
+        throw new NotFoundException(`Student profile "${studentId}" not found.`);
+      }
+
+      if (existing.archivedAt) {
+        throw new ConflictException('Student is already archived.');
+      }
+
+      await tx.user.update({
+        where: { id: existing.userId },
+        data: {
+          isActive: false,
+          archivedAt: now,
+        },
+      });
+
+      await tx.refreshToken.updateMany({
+        where: { userId: existing.userId, revokedAt: null },
+        data: {
+          revokedAt: now,
+          revokedReason: 'STUDENT_ARCHIVED',
+        },
+      });
+
+      await tx.studentInvitation.updateMany({
+        where: { studentId, status: InvitationStatus.PENDING },
+        data: {
+          status: InvitationStatus.REVOKED,
+          revokedAt: now,
+          revokedReason: 'STUDENT_ARCHIVED',
+        },
+      });
+
+      const archived = await tx.studentProfile.update({
+        where: { id: studentId },
+        data: {
+          status: StudentStatus.ARCHIVED,
+          archivedAt: now,
+        },
+        include: {
+          user: { select: SAFE_USER_SELECT },
+        },
+      });
+
+      await tx.activityLog.create({
+        data: {
+          actorUserId: actor.id,
+          studentId,
+          category: 'student',
+          actionType: 'STUDENT_ARCHIVED',
+          actionDescription: `${actor.fullName} archived student ${existing.user.fullName}`,
+          entityType: 'student_profile',
+          entityId: studentId,
+        },
+      });
+
+      return archived;
+    });
+  }
+
+  async assignPrimaryCurator(
+    actor: AuthenticatedUser,
+    studentId: string,
+    dto: AssignPrimaryCuratorDto,
+  ) {
+    if (actor.role !== UserRole.ADMIN) {
+      throw new ForbiddenException('Only Admin can assign a Primary Curator.');
+    }
+
+    const now = new Date();
+    const { assignment, shouldInvite } = await this.prisma.$transaction(
+      async (tx) => {
+        const student = await tx.studentProfile.findUnique({
+          where: { id: studentId },
+          include: {
+            user: {
+              select: {
+                id: true,
+                fullName: true,
+                isActive: true,
+                passwordHash: true,
+              },
+            },
+          },
+        });
+
+        if (!student || student.archivedAt) {
+          throw new NotFoundException(`Active student "${studentId}" not found.`);
+        }
+
+        const curator = await this.validateCuratorAvailableForPrimary(
+          tx,
+          dto.curatorId,
+        );
+
+        const existingSameActive =
+          await tx.curatorStudentAssignment.findFirst({
+            where: {
+              studentId,
+              curatorId: dto.curatorId,
+              isActive: true,
+            },
+          });
+
+        if (
+          existingSameActive &&
+          existingSameActive.assignmentRole === CuratorAssignmentRole.PRIMARY
+        ) {
+          throw new ConflictException(
+            'This curator is already the active Primary Curator for this student.',
+          );
+        }
+
+        // If this curator was an active Secondary Curator, close that row first (preserving history)
+        if (
+          existingSameActive &&
+          existingSameActive.assignmentRole === CuratorAssignmentRole.SECONDARY
+        ) {
+          await tx.curatorStudentAssignment.update({
+            where: { id: existingSameActive.id },
+            data: {
+              isActive: false,
+              unassignedAt: now,
+              unassignReason: dto.reason || 'Promoted to Primary Curator',
+            },
+          });
+        }
+
+        // Deactivate any previous active Primary Curator (preserving full history)
+        await tx.curatorStudentAssignment.updateMany({
+          where: {
+            studentId,
+            assignmentRole: CuratorAssignmentRole.PRIMARY,
+            isActive: true,
+          },
+          data: {
+            isActive: false,
+            unassignedAt: now,
+            unassignReason: dto.reason || 'Primary curator changed',
+          },
+        });
+
+        const created = await tx.curatorStudentAssignment.create({
+          data: {
+            studentId,
+            curatorId: dto.curatorId,
+            assignmentRole: CuratorAssignmentRole.PRIMARY,
+            isActive: true,
+            assignedAt: now,
+            assignedById: actor.id,
+          },
+          include: {
+            curator: {
+              include: {
+                user: { select: { id: true, fullName: true, email: true } },
+              },
+            },
+          },
+        });
+
+        if (student.attentionReason === 'No curator assigned') {
+          await tx.studentProfile.update({
+            where: { id: studentId },
+            data: { attentionReason: null },
+          });
+        }
+
+        await tx.activityLog.create({
+          data: {
+            actorUserId: actor.id,
+            studentId,
+            curatorId: dto.curatorId,
+            category: 'student',
+            actionType: 'PRIMARY_CURATOR_ASSIGNED',
+            actionDescription: `${actor.fullName} assigned ${curator.user.fullName} as Primary Curator for ${student.user.fullName}`,
+            entityType: 'curator_student_assignment',
+            entityId: created.id,
+          },
+        });
+
+        const isPendingActivation =
+          !student.user.isActive && !student.user.passwordHash;
+
+        return {
+          assignment: created,
+          shouldInvite: Boolean(
+            dto.sendInvitationIfPending && isPendingActivation,
+          ),
+        };
+      },
+    );
+
+    if (shouldInvite) {
+      const invitation = await this.invitationsService.createAndSendInvitation(
+        actor,
+        studentId,
+      );
+      return { assignment, invitation };
+    }
+
+    return { assignment, invitation: null };
+  }
+
+  async assignSecondaryCurator(
+    actor: AuthenticatedUser,
+    studentId: string,
+    dto: AssignSecondaryCuratorDto,
+  ) {
+    if (actor.role !== UserRole.ADMIN) {
+      throw new ForbiddenException(
+        'Only Admin can assign a Secondary Curator.',
+      );
+    }
+
+    return this.prisma.$transaction(async (tx) => {
+      const student = await tx.studentProfile.findUnique({
+        where: { id: studentId },
+        include: { user: { select: { fullName: true } } },
+      });
+      if (!student || student.archivedAt) {
+        throw new NotFoundException(`Active student "${studentId}" not found.`);
+      }
+
+      const curator = await tx.curatorProfile.findUnique({
+        where: { id: dto.curatorId },
+        include: { user: { select: { fullName: true, isActive: true } } },
+      });
+      if (
+        !curator ||
+        curator.archivedAt ||
+        curator.status === CuratorStatus.INACTIVE ||
+        !curator.user.isActive
+      ) {
+        throw new NotFoundException(
+          `Active curator "${dto.curatorId}" not found.`,
+        );
+      }
+
+      const duplicate = await tx.curatorStudentAssignment.findFirst({
+        where: {
+          studentId,
+          curatorId: dto.curatorId,
+          isActive: true,
+        },
+        select: { id: true, assignmentRole: true },
+      });
+
+      if (duplicate) {
+        throw new ConflictException(
+          `Curator is already actively assigned to this student as ${duplicate.assignmentRole}.`,
+        );
+      }
+
+      const created = await tx.curatorStudentAssignment.create({
+        data: {
+          studentId,
+          curatorId: dto.curatorId,
+          assignmentRole: CuratorAssignmentRole.SECONDARY,
+          isActive: true,
+          assignedById: actor.id,
+        },
+        include: {
+          curator: {
+            include: {
+              user: { select: { id: true, fullName: true, email: true } },
+            },
+          },
+        },
+      });
+
+      await tx.activityLog.create({
+        data: {
+          actorUserId: actor.id,
+          studentId,
+          curatorId: dto.curatorId,
+          category: 'student',
+          actionType: 'SECONDARY_CURATOR_ASSIGNED',
+          actionDescription: `${actor.fullName} assigned ${curator.user.fullName} as Secondary Curator for ${student.user.fullName}`,
+          entityType: 'curator_student_assignment',
+          entityId: created.id,
+        },
+      });
+
+      return created;
+    });
+  }
+
+  async removeSecondaryCurator(
+    actor: AuthenticatedUser,
+    studentId: string,
+    curatorId: string,
+    reason?: string,
+  ) {
+    if (actor.role !== UserRole.ADMIN) {
+      throw new ForbiddenException(
+        'Only Admin can remove a Secondary Curator.',
+      );
+    }
+
+    const now = new Date();
+    return this.prisma.$transaction(async (tx) => {
+      const existing = await tx.curatorStudentAssignment.findFirst({
+        where: {
+          studentId,
+          curatorId,
+          assignmentRole: CuratorAssignmentRole.SECONDARY,
+          isActive: true,
+        },
+      });
+
+      if (!existing) {
+        throw new NotFoundException(
+          'Active Secondary Curator assignment not found for this student.',
+        );
+      }
+
+      const updated = await tx.curatorStudentAssignment.update({
+        where: { id: existing.id },
+        data: {
+          isActive: false,
+          unassignedAt: now,
+          unassignReason: reason || 'Secondary curator removed by Admin',
+        },
+      });
+
+      await tx.activityLog.create({
+        data: {
+          actorUserId: actor.id,
+          studentId,
+          curatorId,
+          category: 'student',
+          actionType: 'SECONDARY_CURATOR_REMOVED',
+          actionDescription: `${actor.fullName} removed Secondary Curator assignment`,
+          entityType: 'curator_student_assignment',
+          entityId: updated.id,
+        },
+      });
+
+      return updated;
+    });
+  }
+
+  async getCuratorAssignmentHistory(
+    actor: AuthenticatedUser,
+    studentId: string,
+  ) {
+    await this.ownershipService.assertCanAccessStaffOnlyStudentData(
+      actor,
+      studentId,
+      false,
+    );
+
+    return this.prisma.curatorStudentAssignment.findMany({
+      where: { studentId },
+      include: {
+        curator: {
+          include: {
+            user: { select: { id: true, fullName: true, email: true } },
+          },
+        },
+        assignedBy: {
+          select: { id: true, fullName: true, email: true },
+        },
+      },
+      orderBy: [{ isActive: 'desc' }, { assignedAt: 'desc' }],
+    });
+  }
+
+  private async validateCuratorAvailableForPrimary(
+    tx: Prisma.TransactionClient,
+    curatorId: string,
+  ) {
+    const curator = await tx.curatorProfile.findUnique({
+      where: { id: curatorId },
+      include: {
+        user: { select: { id: true, fullName: true, isActive: true } },
+      },
+    });
+
+    if (
+      !curator ||
+      curator.archivedAt ||
+      curator.status === CuratorStatus.INACTIVE ||
+      !curator.user.isActive
+    ) {
+      throw new NotFoundException(`Active curator "${curatorId}" not found.`);
+    }
+
+    const activePrimaryCount = await tx.curatorStudentAssignment.count({
+      where: {
+        curatorId,
+        assignmentRole: CuratorAssignmentRole.PRIMARY,
+        isActive: true,
+        student: { archivedAt: null },
+      },
+    });
+
+    if (activePrimaryCount >= curator.capacity) {
+      throw new ConflictException(
+        `Curator "${curator.user.fullName}" has reached maximum primary capacity (${curator.capacity}).`,
+      );
+    }
+
+    return curator;
+  }
+}
