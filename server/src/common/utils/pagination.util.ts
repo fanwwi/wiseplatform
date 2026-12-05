@@ -3,6 +3,8 @@ export interface PaginatedResponseMeta {
   limit: number;
   total: number;
   totalPages: number;
+  hasNextPage: boolean;
+  hasPreviousPage: boolean;
 }
 
 export interface PaginatedResponse<T> {
@@ -16,13 +18,19 @@ export function buildPaginatedResponse<T>(
   page: number,
   limit: number,
 ): PaginatedResponse<T> {
+  const safeLimit = Math.max(1, limit);
+  const safePage = Math.max(1, page);
+  const totalPages = Math.max(1, Math.ceil(total / safeLimit));
+
   return {
     data,
     meta: {
-      page,
-      limit,
+      page: safePage,
+      limit: safeLimit,
       total,
-      totalPages: Math.max(1, Math.ceil(total / limit)),
+      totalPages,
+      hasNextPage: safePage < totalPages,
+      hasPreviousPage: safePage > 1,
     },
   };
 }

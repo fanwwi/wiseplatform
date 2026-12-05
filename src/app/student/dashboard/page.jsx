@@ -1,86 +1,114 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import {
   ArrowUpRight,
+  BookOpen,
   CheckCircle2,
   Clock3,
-  AlertCircle,
+  GraduationCap,
+  History,
   RefreshCw,
   Target,
-  FileText,
-  GraduationCap,
-  MessageCircle,
-  UploadCloud,
-  ChevronRight,
+  UserCheck,
 } from "lucide-react";
 
 import Sidebar from "./components/Sidebar";
-import styles from "./Dashboard.module.css";
 import Header from "./components/Header";
+import styles from "./Dashboard.module.css";
+import { useAuth } from "../../providers/AuthProvider";
 import { useLanguage } from "../../../i18n/LanguageContext";
+import { studentsApi } from "../../../lib/services/studentsApi";
+import { goalsApi } from "../../../lib/services/goalsApi";
+import { applicationsApi } from "../../../lib/services/applicationsApi";
+import { reportsApi } from "../../../lib/services/reportsApi";
 
 export default function StudentDashboard() {
+  const { user, isLoading: authLoading } = useAuth();
   const { tr } = useLanguage();
+  const studentId = user?.studentProfileId || null;
+
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [student, setStudent] = useState(null);
+  const [goalsData, setGoalsData] = useState({ weightedProgressPercent: 0, goals: [] });
+  const [applications, setApplications] = useState([]);
+  const [activities, setActivities] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  const [reloadTick, setReloadTick] = useState(0);
+
+  useEffect(() => {
+    if (authLoading || !studentId) return;
+    let active = true;
+
+    async function load() {
+      try {
+        const [detail, goalsRes, appsRes, logsRes] = await Promise.all([
+          studentsApi.getById(studentId),
+          goalsApi.listByStudent(studentId),
+          applicationsApi.listByStudent(studentId),
+          reportsApi.listActivityLogs({ limit: 8 }),
+        ]);
+        if (!active) return;
+        setStudent(detail);
+        setGoalsData(goalsRes);
+        setApplications(appsRes);
+        setActivities(logsRes);
+        setError("");
+      } catch (err) {
+        if (!active) return;
+        setError(
+          err instanceof Error
+            ? err.message
+            : tr("Failed to load dashboard.", "Не удалось загрузить дашборд."),
+        );
+      } finally {
+        if (active) setLoading(false);
+      }
+    }
+
+    void load();
+    return () => {
+      active = false;
+    };
+  }, [authLoading, studentId, reloadTick, tr]);
+
+  const completedGoalsCount = goalsData.goals.filter(
+    (g) => g.rawStatus === "COMPLETED",
+  ).length;
+  const readyForReviewCount = goalsData.goals.filter(
+    (g) => g.rawStatus === "READY_FOR_REVIEW",
+  ).length;
 
   const stats = [
-    { label: tr("Completed tasks", "Выполненные задания"), value: 18, icon: CheckCircle2, type: "success" },
-    { label: tr("Pending review", "На проверке"), value: 4, icon: Clock3, type: "primary" },
-    { label: tr("Needs revision", "Нужна доработка"), value: 2, icon: RefreshCw, type: "warning" },
-    { label: tr("Overdue tasks", "Просрочено"), value: 3, icon: AlertCircle, type: "danger" },
-  ];
-
-  const goals = [
-    { title: tr("Define academic direction", "Определить академическое направление"), status: tr("Completed", "Завершено"), progress: 100 },
-    { title: tr("Build achievements profile", "Сформировать профиль достижений"), status: tr("Completed", "Завершено"), progress: 100 },
-    { title: tr("Develop personal project", "Развить личный проект"), status: tr("In progress", "В работе"), progress: 65 },
-    { title: tr("Reach target test scores", "Достичь целевых баллов тестов"), status: tr("In progress", "В работе"), progress: 40 },
     {
-      title: tr("Prepare university applications", "Подготовить заявки в университеты"),
-      status: tr("Not started", "Не начато"),
-      progress: 0,
-    },
-  ];
-
-  const deadlines = [
-    {
-      day: "18",
-      month: tr("NOV", "НОЯ"),
-      title: tr("Personal Statement Draft", "Черновик Personal Statement"),
-      category: tr("Essay writing", "Написание эссе"),
-      remaining: tr("2 days left", "Осталось 2 дня"),
-      urgent: true,
+      label: tr("Approved Goals", "Утверждённые цели"),
+      value: `${completedGoalsCount} / ${goalsData.goals.length}`,
+      icon: CheckCircle2,
+      type: "success",
+      href: "/student/profile?tab=goals",
     },
     {
-      day: "24",
-      month: tr("NOV", "НОЯ"),
-      title: tr("University Research", "Исследование университетов"),
-      category: tr("Research", "Исследование"),
-      remaining: tr("8 days left", "Осталось 8 дней"),
+      label: tr("In Review", "На проверке"),
+      value: readyForReviewCount,
+      icon: Clock3,
+      type: "primary",
+      href: "/student/profile?tab=goals",
     },
     {
-      day: "28",
-      month: tr("NOV", "НОЯ"),
-      title: tr("Activity List", "Список активностей"),
-      category: tr("Documents", "Документы"),
-      remaining: tr("12 days left", "Осталось 12 дней"),
-    },
-  ];
-
-  const actions = [
-    {
-      title: tr("Universities", "Университеты"),
-      description: tr("Explore your shortlist", "Изучите ваш шорт-лист"),
+      label: tr("University Applications", "Заявки в вузы"),
+      value: applications.length,
       icon: GraduationCap,
+      type: "warning",
       href: "/student/universities",
     },
     {
-      title: tr("Contact curator", "Связаться с куратором"),
-      description: tr("Get help with your plan", "Получите помощь по плану"),
-      icon: MessageCircle,
-      href: "/student/messages",
+      label: tr("Academic GPA", "Текущий GPA"),
+      value: student?.gpa || "—",
+      icon: BookOpen,
+      type: "primary",
+      href: "/student",
     },
   ];
 
@@ -92,7 +120,6 @@ export default function StudentDashboard() {
         <Header onMenuClick={() => setSidebarOpen(true)} />
 
         <div className={styles.dashboardContent}>
-          {/* Welcome */}
           <section className={styles.welcomeSection}>
             <div>
               <div className={styles.welcomeEyebrow}>
@@ -100,239 +127,274 @@ export default function StudentDashboard() {
                 {tr("STUDENT WORKSPACE", "КАБИНЕТ СТУДЕНТА")}
               </div>
 
-              <h1>{tr("Good afternoon, Student!", "Добрый день, Студент!")}</h1>
+              <h1>
+                {tr(
+                  `Welcome, ${student?.name || user?.fullName || "Student"}`,
+                  `Добро пожаловать, ${student?.name || user?.fullName || "Студент"}`,
+                )}
+              </h1>
               <p>
                 {tr(
-                  "Keep moving forward. Here is what is happening with your university applications.",
-                  "Продолжайте двигаться вперёд. Вот что сейчас происходит с вашими поступлениями."
+                  "Live progress based on your curator-approved admission goals and active university applications.",
+                  "Актуальный прогресс по утверждённым куратором целям и заявкам в университеты.",
                 )}
               </p>
             </div>
 
             <div className={styles.welcomeMeta}>
-              <span className={styles.statusBadge}>{tr("Active student", "Активный студент")}</span>
-              <span className={styles.cycleLabel}>
-                <GraduationCap size={16} />
-                {tr("Fall 2027 admissions", "Поступление Fall 2027")}
+              <span className={styles.statusBadge}>
+                {student?.status || tr("Active", "Активный")}
               </span>
+              {student?.cycle && (
+                <span className={styles.cycleLabel}>
+                  <GraduationCap size={16} />
+                  {student.cycle}
+                </span>
+              )}
             </div>
           </section>
 
-          {/* Main progress */}
+          {error && (
+            <div style={{ padding: 14, borderRadius: 12, background: "#fef2f2", color: "#991b1b", display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+              <span>{error}</span>
+              <button
+                type="button"
+                onClick={() => {
+                  setLoading(true);
+                  setReloadTick((n) => n + 1);
+                }}
+                style={{ background: "none", border: "1px solid #fca5a5", borderRadius: 8, padding: "5px 10px", cursor: "pointer", color: "inherit" }}
+              >
+                <RefreshCw size={13} /> {tr("Retry", "Повторить")}
+              </button>
+            </div>
+          )}
+
+          {/* Weighted Goal Progress */}
           <section className={styles.progressCard}>
             <div className={styles.progressCardTop}>
               <div>
                 <span className={styles.progressEyebrow}>
                   {tr("YOUR ADMISSIONS JOURNEY", "ВАШ ПУТЬ ПОСТУПЛЕНИЯ")}
                 </span>
-                <h2>{tr("Overall progress", "Общий прогресс")}</h2>
-                <p>{tr("Your progress is based on curator-approved goals.", "Прогресс рассчитывается по утверждённым куратором целям.")}</p>
+                <h2>{tr("Overall weighted progress", "Общий взвешенный прогресс")}</h2>
+                <p>
+                  {tr(
+                    "Calculated strictly from curator-approved goal weights.",
+                    "Рассчитывается строго по весам утверждённых куратором целей.",
+                  )}
+                </p>
               </div>
 
-              <div className={styles.progressPercentage}>62%</div>
+              <div className={styles.progressPercentage}>
+                {loading ? "…" : `${goalsData.weightedProgressPercent}%`}
+              </div>
             </div>
 
             <div className={styles.progressTrack}>
-              <div className={styles.progressFill} style={{ width: "62%" }} />
+              <div
+                className={styles.progressFill}
+                style={{ width: `${goalsData.weightedProgressPercent}%` }}
+              />
             </div>
 
             <div className={styles.progressCardBottom}>
               <span>
                 <CheckCircle2 size={16} />
-                {tr("3 of 5 major goals completed", "Выполнено 3 из 5 ключевых целей")}
+                {tr(
+                  `${completedGoalsCount} of ${goalsData.goals.length} goals approved`,
+                  `Утверждено ${completedGoalsCount} из ${goalsData.goals.length} целей`,
+                )}
               </span>
               <Link href="/student/profile?tab=goals">
-                {tr("View your plan", "Открыть план")} <ArrowUpRight size={16} />
+                {tr("Manage your goals", "Открыть цели")} <ArrowUpRight size={16} />
               </Link>
             </div>
           </section>
 
-          {/* Statistics */}
+          {/* Live Statistics */}
           <section className={styles.statsGrid}>
             {stats.map((item) => {
               const Icon = item.icon;
-
               return (
-                <div className={styles.statCard} key={item.label}>
+                <Link href={item.href} className={styles.statCard} key={item.label}>
                   <div className={`${styles.statIcon} ${styles[item.type]}`}>
                     <Icon size={20} />
                   </div>
-
                   <div className={styles.statInfo}>
                     <span>{item.label}</span>
-                    <strong>{item.value}</strong>
+                    <strong>{loading ? "…" : item.value}</strong>
                   </div>
-
                   <ArrowUpRight size={17} className={styles.statArrow} />
-                </div>
+                </Link>
               );
             })}
           </section>
 
-          {/* Main content grid */}
           <div className={styles.dashboardGrid}>
             <div className={styles.dashboardColumn}>
-              {/* Goals */}
+              {/* Live Goals */}
               <section className={styles.panel}>
                 <div className={styles.panelHeader}>
                   <div>
                     <h2>{tr("Goals & Plan", "Цели и план")}</h2>
-                    <p>{tr("Your major admissions milestones", "Ваши ключевые этапы поступления")}</p>
+                    <p>{tr("Your active admission goals", "Ваши активные цели поступления")}</p>
                   </div>
-
-                  <Link
-                    href="/student/profile?tab=goals"
-                    className={styles.viewAll}
-                  >
-                    {tr("View all", "Смотреть все")} <ChevronRight size={16} />
+                  <Link href="/student/profile?tab=goals" style={{ fontSize: 13, color: "#1769ea", fontWeight: 600 }}>
+                    {tr("Open all", "Все цели")}
                   </Link>
                 </div>
 
-                <div className={styles.goalsList}>
-                  {goals.map((goal, index) => (
-                    <div className={styles.goalItem} key={goal.title}>
-                      <div className={styles.goalNumber}>
-                        {goal.progress === 100 ? (
-                          <CheckCircle2 size={19} />
-                        ) : (
-                          String(index + 1).padStart(2, "0")
-                        )}
-                      </div>
-
-                      <div className={styles.goalContent}>
-                        <div className={styles.goalTop}>
-                          <strong>{goal.title}</strong>
-                          <span
-                            className={`${styles.goalStatus} ${
-                              goal.progress === 100
-                                ? styles.goalCompleted
-                                : goal.progress > 0
-                                  ? styles.goalInProgress
-                                  : styles.goalNotStarted
-                            }`}
-                          >
-                            {goal.status}
+                {goalsData.goals.length === 0 ? (
+                  <p style={{ color: "#64748b", fontSize: 13.5, margin: 0 }}>
+                    {tr("No goals assigned yet.", "Цели пока не назначены.")}
+                  </p>
+                ) : (
+                  <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+                    {goalsData.goals.slice(0, 5).map((g) => (
+                      <div
+                        key={g.id}
+                        style={{
+                          padding: "12px 14px",
+                          borderRadius: 11,
+                          border: "1px solid #e9eef5",
+                          background: "#fbfdff",
+                        }}
+                      >
+                        <div style={{ display: "flex", justifyContent: "space-between", gap: 10 }}>
+                          <strong style={{ fontSize: 14, color: "#142c4c" }}>
+                            <Target size={13} style={{ marginRight: 6, verticalAlign: "middle", color: "#1769ea" }} />
+                            {g.title}
+                          </strong>
+                          <span style={{ fontSize: 12, fontWeight: 600, color: "#1769ea" }}>
+                            {g.status} · {g.progress}%
                           </span>
                         </div>
-
-                        <div className={styles.goalTrack}>
-                          <div
-                            className={styles.goalFill}
-                            style={{ width: `${goal.progress}%` }}
-                          />
+                        <div style={{ fontSize: 12, color: "#64748b", marginTop: 4 }}>
+                          {g.stage} · {tr("Weight", "Вес")}: {g.weight}
+                          {g.targetDate ? ` · ${g.targetDate}` : ""}
                         </div>
                       </div>
-                    </div>
-                  ))}
-                </div>
+                    ))}
+                  </div>
+                )}
               </section>
 
-              {/* Assignments */}
+              {/* Live Applications */}
               <section className={styles.panel}>
                 <div className={styles.panelHeader}>
                   <div>
-                    <h2>{tr("Recent assignments", "Недавние задания")}</h2>
-                    <p>{tr("Keep track of your latest tasks", "Следите за последними задачами")}</p>
+                    <h2>{tr("University Applications", "Заявки в университеты")}</h2>
+                    <p>{tr("Tracked universities and checklist readiness", "Ваши заявки и готовность чек-листов")}</p>
                   </div>
-
-                  <Link href="/student/assignments" className={styles.viewAll}>
-                    {tr("View all", "Смотреть все")} <ChevronRight size={16} />
+                  <Link href="/student/universities" style={{ fontSize: 13, color: "#1769ea", fontWeight: 600 }}>
+                    {tr("Open all", "Открыть все")}
                   </Link>
                 </div>
 
-                <div className={styles.assignmentEmpty}>
-                  <div className={styles.assignmentEmptyIcon}>
-                    <Target size={23} />
+                {applications.length === 0 ? (
+                  <p style={{ color: "#64748b", fontSize: 13.5, margin: 0 }}>
+                    {tr("No university applications tracked yet.", "Заявок в вузы пока нет.")}
+                  </p>
+                ) : (
+                  <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+                    {applications.slice(0, 5).map((app) => (
+                      <div
+                        key={app.id}
+                        style={{
+                          padding: "12px 14px",
+                          borderRadius: 11,
+                          border: "1px solid #e9eef5",
+                          display: "flex",
+                          justifyContent: "space-between",
+                          alignItems: "center",
+                          gap: 10,
+                        }}
+                      >
+                        <div>
+                          <strong style={{ fontSize: 14, color: "#142c4c" }}>{app.name}</strong>
+                          <div style={{ fontSize: 12, color: "#64748b" }}>
+                            {[app.country, app.intendedProgram || app.major, app.deadline]
+                              .filter(Boolean)
+                              .join(" · ")}
+                          </div>
+                        </div>
+                        <span style={{ fontSize: 12, fontWeight: 600, color: "#1769ea" }}>
+                          {app.status} ({app.requirementProgress.completionPercent}%)
+                        </span>
+                      </div>
+                    ))}
                   </div>
-                  <strong>{tr("Your assignment workspace", "Раздел ваших заданий")}</strong>
-                  <p>{tr("Your latest assigned tasks will appear here.", "Здесь появятся ваши последние назначенные задания.")}</p>
-                  <Link href="/student/assignments">
-                    {tr("Open assignments", "Открыть задания")} <ArrowUpRight size={15} />
-                  </Link>
-                </div>
+                )}
               </section>
             </div>
 
             <div className={styles.dashboardColumn}>
-              {/* Deadlines */}
+              {/* Primary Curator Card */}
               <section className={styles.panel}>
                 <div className={styles.panelHeader}>
                   <div>
-                    <h2>{tr("Upcoming deadlines", "Ближайшие дедлайны")}</h2>
-                    <p>{tr("What needs your attention", "Что требует вашего внимания")}</p>
+                    <h2>{tr("My Primary Curator", "Мой основной куратор")}</h2>
                   </div>
-
-                  <Link
-                    href="/student/profile?tab=deadlines"
-                    className={styles.viewAll}
-                  >
-                    {tr("View all", "Смотреть все")} <ChevronRight size={16} />
-                  </Link>
                 </div>
-
-                <div className={styles.deadlineList}>
-                  {deadlines.map((deadline) => (
-                    <div className={styles.deadlineItem} key={deadline.title}>
-                      <div className={styles.deadlineDate}>
-                        <strong>{deadline.day}</strong>
-                        <span>{deadline.month}</span>
-                      </div>
-
-                      <div className={styles.deadlineInfo}>
-                        <strong>{deadline.title}</strong>
-                        <span>{deadline.category}</span>
-                        <small
-                          className={deadline.urgent ? styles.urgentText : ""}
-                        >
-                          {deadline.remaining}
-                        </small>
+                {student?.primaryCurator ? (
+                  <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+                    <div
+                      style={{
+                        width: 44,
+                        height: 44,
+                        borderRadius: 12,
+                        background: "#edf4ff",
+                        color: "#1769ea",
+                        display: "grid",
+                        placeItems: "center",
+                      }}
+                    >
+                      <UserCheck size={20} />
+                    </div>
+                    <div>
+                      <strong style={{ fontSize: 15, color: "#142c4c" }}>
+                        {student.primaryCurator.curatorName}
+                      </strong>
+                      <div style={{ fontSize: 12.5, color: "#64748b" }}>
+                        {student.primaryCurator.curatorEmail}
                       </div>
                     </div>
-                  ))}
-                </div>
+                  </div>
+                ) : (
+                  <p style={{ color: "#64748b", fontSize: 13.5, margin: 0 }}>
+                    {tr("Primary curator not assigned yet.", "Основной куратор ещё не назначен.")}
+                  </p>
+                )}
               </section>
 
-              {/* Quick actions */}
+              {/* Live Activity */}
               <section className={styles.panel}>
                 <div className={styles.panelHeader}>
                   <div>
-                    <h2>{tr("Quick actions", "Быстрые действия")}</h2>
-                    <p>{tr("Jump straight into your workspace", "Перейдите сразу в нужный раздел")}</p>
+                    <h2>{tr("Recent Activity", "Последняя активность")}</h2>
                   </div>
                 </div>
-
-                <div className={styles.quickActionsGrid}>
-                  {actions.map((action) => {
-                    const Icon = action.icon;
-
-                    return (
-                      <Link
-                        href={action.href}
-                        className={styles.quickAction}
-                        key={action.title}
-                      >
-                        <div className={styles.quickActionIcon}>
-                          <Icon size={20} />
-                        </div>
-
+                {activities.length === 0 ? (
+                  <p style={{ color: "#64748b", fontSize: 13.5, margin: 0 }}>
+                    {tr("No recent activity.", "Недавней активности пока нет.")}
+                  </p>
+                ) : (
+                  <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+                    {activities.map((act) => (
+                      <div key={act.id} style={{ fontSize: 13, color: "#334155", display: "flex", gap: 8 }}>
+                        <History size={14} style={{ flexShrink: 0, marginTop: 2, color: "#94a3b8" }} />
                         <div>
-                          <strong>{action.title}</strong>
-                          <span>{action.description}</span>
+                          <div>{act.description}</div>
+                          <div style={{ fontSize: 11.5, color: "#94a3b8" }}>{act.date}</div>
                         </div>
-
-                        <ArrowUpRight size={16} className={styles.quickArrow} />
-                      </Link>
-                    );
-                  })}
-                </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
               </section>
             </div>
           </div>
-
-          <footer className={styles.dashboardFooter}>
-            <span>{tr("© 2026 WISE. All rights reserved.", "© 2026 WISE. Все права защищены.")}</span>
-            <span>{tr("Your journey. Your future.", "Ваш путь. Ваше будущее.")}</span>
-          </footer>
         </div>
       </main>
     </div>

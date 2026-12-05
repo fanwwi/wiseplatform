@@ -27,7 +27,40 @@ import { curatorsApi } from "../../../lib/services/curatorsApi";
 import { invitationsApi } from "../../../lib/services/invitationsApi";
 import { mapUiStatusToStudentEnum } from "../../../lib/apiMappers";
 
-const PAGE_LIMIT = 15;
+const DEFAULT_PAGE_LIMIT = 20;
+const PAGE_SIZE_OPTIONS = [10, 20, 50];
+
+function getVisiblePageNumbers(currentPage, totalPages) {
+  if (totalPages <= 7) {
+    return Array.from({ length: totalPages }, (_, i) => i + 1);
+  }
+  const pages = new Set([1, totalPages, currentPage]);
+  if (currentPage - 1 >= 1) pages.add(currentPage - 1);
+  if (currentPage + 1 <= totalPages) pages.add(currentPage + 1);
+  if (currentPage <= 3) {
+    pages.add(2);
+    pages.add(3);
+    pages.add(4);
+  }
+  if (currentPage >= totalPages - 2) {
+    pages.add(totalPages - 3);
+    pages.add(totalPages - 2);
+    pages.add(totalPages - 1);
+  }
+
+  const sorted = Array.from(pages)
+    .filter((p) => p >= 1 && p <= totalPages)
+    .sort((a, b) => a - b);
+
+  const result = [];
+  for (let i = 0; i < sorted.length; i += 1) {
+    if (i > 0 && sorted[i] - sorted[i - 1] > 1) {
+      result.push("ellipsis");
+    }
+    result.push(sorted[i]);
+  }
+  return result;
+}
 
 const emptyStudentForm = {
   fullName: "",
@@ -57,6 +90,8 @@ function AdminStudentsContent() {
   const searchParams = useSearchParams();
   const statusParam = searchParams.get("status");
   const curatorParam = searchParams.get("curator");
+  const pageParam = Number(searchParams.get("page"));
+  const initialPage = Number.isInteger(pageParam) && pageParam >= 1 ? pageParam : 1;
   const { tr, translateStatus } = useLanguage();
 
   // Query state
@@ -72,17 +107,26 @@ function AdminStudentsContent() {
   const [sortOrder, setSortOrder] = useState("desc");
   const [searchInput, setSearchInput] = useState("");
   const [debouncedSearch, setDebouncedSearch] = useState("");
-  const [page, setPage] = useState(1);
+  const [page, setPage] = useState(initialPage);
+  const [limit, setLimit] = useState(DEFAULT_PAGE_LIMIT);
 
   // Live API data state
   const [students, setStudents] = useState([]);
-  const [meta, setMeta] = useState({ page: 1, limit: PAGE_LIMIT, total: 0, totalPages: 1 });
+  const [meta, setMeta] = useState({
+    page: initialPage,
+    limit: DEFAULT_PAGE_LIMIT,
+    total: 0,
+    totalPages: 1,
+    hasNextPage: false,
+    hasPreviousPage: false,
+  });
   const [counts, setCounts] = useState({ total: 0, active: 0, archived: 0, unassigned: 0 });
   const [curators, setCurators] = useState([]);
   const [cycles, setCycles] = useState([]);
   const [groups, setGroups] = useState([]);
 
   const [loading, setLoading] = useState(true);
+  const [hasLoadedOnce, setHasLoadedOnce] = useState(false);
   const [error, setError] = useState("");
   const [feedback, setFeedback] = useState(null); // { type: 'success'|'warning'|'error', text }
   const [reloadTick, setReloadTick] = useState(0);
@@ -104,14 +148,17 @@ function AdminStudentsContent() {
   const [archiveConfirm, setArchiveConfirm] = useState(null);
   const [invitingId, setInvitingId] = useState(null);
 
-  // Debounce search input
+  // Debounce search input without resetting page on initial mount
   useEffect(() => {
+    const trimmed = searchInput.trim();
+    if (trimmed === debouncedSearch) return;
     const timer = setTimeout(() => {
-      setDebouncedSearch(searchInput.trim());
+      setLoading(true);
+      setDebouncedSearch(trimmed);
       setPage(1);
     }, 280);
     return () => clearTimeout(timer);
-  }, [searchInput]);
+  }, [searchInput, debouncedSearch]);
 
   // Auto-dismiss transient feedback banner
   useEffect(() => {
@@ -162,44 +209,70 @@ function AdminStudentsContent() {
 
   useEffect(() => {
     let active = true;
+    const controller = new AbortController();
+
     async function fetchStudents() {
       const includeArchived = statusFilter === "All" || statusFilter === "Archived";
       const statusEnum = mapUiStatusToStudentEnum(statusFilter);
       try {
-        const res = await studentsApi.list({
-          page,
-          limit: PAGE_LIMIT,
-          includeArchived,
-          status: statusEnum,
-          search: debouncedSearch || undefined,
-          curatorId:
-            curatorFilter !== "all" && curatorFilter !== "unassigned"
-              ? curatorFilter
-              : undefined,
-          unassignedOnly: curatorFilter === "unassigned" ? true : undefined,
-          sortBy,
-          sortOrder,
-        });
-        if (!active) return;
+        const res = await studentsApi.list(
+          {
+            page,
+            limit,
+            includeArchived,
+            status: statusEnum,
+            search: debouncedSearch || undefined,
+            curatorId:
+              curatorFilter !== "all" && curatorFilter !== "unassigned"
+                ? curatorFilter
+                : undefined,
+            unassignedOnly: curatorFilter === "unassigned" ? true : undefined,
+            sortBy,
+            sortOrder,
+          },
+          { signal: controller.signal },
+        );
+        if (!active || controller.signal.aborted) return;
+
+        // Recover gracefully if requested page exceeds backend totalPages
+        // (e.g. after archiving the last record on the final page or visiting an out-of-range page).
+        if (res.meta.total > 0 && res.data.length === 0 && page > res.meta.totalPages) {
+          setPage(res.meta.totalPages);
+          return;
+        }
+
         setStudents(res.data);
         setMeta(res.meta);
         setError("");
+        setHasLoadedOnce(true);
+        setLoading(false);
       } catch (err) {
-        if (!active) return;
+        if (!active || controller.signal.aborted) return;
         setError(
           err instanceof Error
             ? err.message
             : tr("Failed to load students.", "Не удалось загрузить список студентов."),
         );
-      } finally {
-        if (active) setLoading(false);
+        setHasLoadedOnce(true);
+        setLoading(false);
       }
     }
     void fetchStudents();
     return () => {
       active = false;
+      controller.abort();
     };
-  }, [page, statusFilter, debouncedSearch, curatorFilter, sortBy, sortOrder, reloadTick, tr]);
+  }, [page, limit, statusFilter, debouncedSearch, curatorFilter, sortBy, sortOrder, reloadTick, tr]);
+
+  const goToPage = useCallback(
+    (nextPage) => {
+      const clamped = Math.max(1, Math.min(meta.totalPages, nextPage));
+      if (clamped === page) return;
+      setLoading(true);
+      setPage(clamped);
+    },
+    [meta.totalPages, page],
+  );
 
   const loadStudents = useCallback(() => {
     setLoading(true);
@@ -266,7 +339,10 @@ function AdminStudentsContent() {
           ),
         });
       }
-      await refreshAll();
+      if (sortBy === "createdAt" && sortOrder === "desc" && page !== 1) {
+        setPage(1);
+      }
+      refreshAll();
     } catch (err) {
       setModalError(
         err instanceof Error
@@ -318,7 +394,7 @@ function AdminStudentsContent() {
         });
       }
       setAssignModalStudent(null);
-      await refreshAll();
+      refreshAll();
     } catch (err) {
       setModalError(
         err instanceof Error
@@ -355,7 +431,7 @@ function AdminStudentsContent() {
           "Второй куратор (только чтение) назначен.",
         ),
       });
-      await refreshAll();
+      refreshAll();
     } catch (err) {
       setModalError(
         err instanceof Error
@@ -390,7 +466,7 @@ function AdminStudentsContent() {
           "Второй куратор снят (история сохранена).",
         ),
       });
-      await refreshAll();
+      refreshAll();
     } catch (err) {
       setModalError(
         err instanceof Error
@@ -432,7 +508,7 @@ function AdminStudentsContent() {
         ),
       });
       setArchiveConfirm(null);
-      await refreshAll();
+      refreshAll();
     } catch (err) {
       setFeedback({
         type: "error",
@@ -589,6 +665,9 @@ function AdminStudentsContent() {
                   statusFilter === tab.key ? styles.filterPillActive : ""
                 }`}
                 onClick={() => {
+                  if (statusFilter !== tab.key || page !== 1) {
+                    setLoading(true);
+                  }
                   setStatusFilter(tab.key);
                   setPage(1);
                 }}
@@ -605,6 +684,7 @@ function AdminStudentsContent() {
               className={styles.selectInput}
               value={curatorFilter}
               onChange={(e) => {
+                setLoading(true);
                 setCuratorFilter(e.target.value);
                 setPage(1);
               }}
@@ -624,6 +704,7 @@ function AdminStudentsContent() {
               value={`${sortBy}:${sortOrder}`}
               onChange={(e) => {
                 const [field, order] = e.target.value.split(":");
+                setLoading(true);
                 setSortBy(field);
                 setSortOrder(order);
                 setPage(1);
@@ -660,12 +741,12 @@ function AdminStudentsContent() {
               {tr("Try again", "Повторить")}
             </button>
           </div>
-        ) : loading ? (
+        ) : loading && !hasLoadedOnce ? (
           <div className={styles.emptyState}>
             <Users size={30} />
             <h3>{tr("Loading students...", "Загрузка студентов...")}</h3>
           </div>
-        ) : students.length === 0 ? (
+        ) : students.length === 0 && !loading ? (
           <div className={styles.emptyState}>
             <Users size={30} />
             <h3>{tr("No students match your filters", "Нет студентов по выбранным фильтрам")}</h3>
@@ -679,6 +760,7 @@ function AdminStudentsContent() {
                 type="button"
                 className={styles.secondaryButton}
                 onClick={() => {
+                  setLoading(true);
                   setStatusFilter("All");
                   setCuratorFilter("all");
                   setSearchInput("");
@@ -701,7 +783,12 @@ function AdminStudentsContent() {
           </div>
         ) : (
           <>
-            <div className={styles.tableWrap}>
+            <div
+              className={`${styles.tableWrap} ${
+                loading ? styles.tableLoadingOverlay : ""
+              }`}
+              aria-busy={loading}
+            >
               <table className={styles.table}>
                 <thead>
                   <tr>
@@ -853,44 +940,95 @@ function AdminStudentsContent() {
               </table>
             </div>
 
-            <div
-              style={{
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "space-between",
-                padding: "14px 20px",
-                borderTop: "1px solid #eef2f7",
-                fontSize: 13,
-                color: "#64748b",
-              }}
+            <nav
+              className={styles.paginationBar}
+              aria-label={tr("Students pagination", "Пагинация студентов")}
             >
-              <span>
-                {tr(
-                  `Showing page ${meta.page} of ${meta.totalPages} (${meta.total} total)`,
-                  `Страница ${meta.page} из ${meta.totalPages} (всего: ${meta.total})`,
-                )}
-              </span>
-              <div style={{ display: "flex", gap: 8 }}>
+              <div className={styles.paginationSummary}>
+                <span className={styles.paginationRange}>
+                  {(() => {
+                    const startItem =
+                      meta.total === 0 ? 0 : (meta.page - 1) * meta.limit + 1;
+                    const endItem =
+                      meta.total === 0
+                        ? 0
+                        : Math.min(meta.total, (meta.page - 1) * meta.limit + students.length);
+                    return tr(
+                      `Showing ${startItem}–${endItem} of ${meta.total} students (Page ${meta.page} of ${meta.totalPages})`,
+                      `Показано ${startItem}–${endItem} из ${meta.total} студентов (Стр. ${meta.page} из ${meta.totalPages})`,
+                    );
+                  })()}
+                </span>
+
+                <label className={styles.pageSizeWrap}>
+                  <span>{tr("Per page:", "На странице:")}</span>
+                  <select
+                    aria-label={tr("Students per page", "Студентов на странице")}
+                    className={styles.pageSizeSelect}
+                    value={limit}
+                    disabled={loading}
+                    onChange={(e) => {
+                      const nextLimit = Number(e.target.value);
+                      setLoading(true);
+                      setLimit(nextLimit);
+                      setPage(1);
+                    }}
+                  >
+                    {PAGE_SIZE_OPTIONS.map((opt) => (
+                      <option key={opt} value={opt}>
+                        {opt}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              </div>
+
+              <div className={styles.paginationControls}>
                 <button
                   type="button"
                   className={styles.smallButton}
-                  disabled={meta.page <= 1}
-                  onClick={() => setPage((p) => Math.max(1, p - 1))}
+                  disabled={loading || page <= 1 || !meta.hasPreviousPage}
+                  onClick={() => goToPage(page - 1)}
                 >
                   <ChevronLeft size={14} />
                   {tr("Previous", "Назад")}
                 </button>
+
+                <div className={styles.paginationPages}>
+                  {getVisiblePageNumbers(meta.page, meta.totalPages).map(
+                    (entry, idx) =>
+                      entry === "ellipsis" ? (
+                        <span key={`ellipsis-${idx}`} className={styles.pageEllipsis}>
+                          …
+                        </span>
+                      ) : (
+                        <button
+                          key={entry}
+                          type="button"
+                          className={`${styles.pageNumberBtn} ${
+                            entry === meta.page ? styles.pageNumberBtnActive : ""
+                          }`}
+                          aria-current={entry === meta.page ? "page" : undefined}
+                          disabled={loading || entry === meta.page}
+                          onClick={() => goToPage(entry)}
+                        >
+                          {entry}
+                        </button>
+                      ),
+                  )}
+                </div>
+
                 <button
                   type="button"
                   className={styles.smallButton}
-                  disabled={meta.page >= meta.totalPages}
-                  onClick={() => setPage((p) => Math.min(meta.totalPages, p + 1))}
+                  disabled={loading || page >= meta.totalPages || !meta.hasNextPage}
+                  onClick={() => goToPage(page + 1)}
                 >
                   {tr("Next", "Далее")}
                   <ChevronRight size={14} />
                 </button>
               </div>
-            </div>
+            </nav>
           </>
         )}
       </section>

@@ -93,6 +93,116 @@ const INVITATION_STATUS_TO_UI = {
   EXPIRED: "Expired",
 };
 
+const VERIFICATION_STATUS_TO_UI = {
+  PENDING: "Pending",
+  UNDER_REVIEW: "Under Review",
+  VERIFIED: "Verified",
+  REJECTED: "Rejected",
+};
+
+const ACTIVITY_CATEGORY_TO_UI = {
+  EXTRACURRICULAR: "Extracurricular",
+  PROJECT: "Project",
+  RESEARCH: "Research",
+  WORK_EXPERIENCE: "Work Experience",
+  AWARD_HONOR: "Award / Honor",
+  EXTERNAL_LINK: "External Link",
+};
+
+const REQUIREMENT_TYPE_TO_UI = {
+  ESSAY: "Essay",
+  TRANSCRIPT: "Transcript",
+  TEST_SCORE: "Test Score",
+  ENGLISH_TEST: "English Test",
+  STANDARDIZED_TEST: "Standardized Test",
+  RECOMMENDATION: "Recommendation",
+  PORTFOLIO: "Portfolio",
+  FINANCIAL_AID: "Financial Aid",
+  APPLICATION_FORM: "Application Form",
+  INTERVIEW: "Interview",
+  OTHER: "Other",
+};
+
+const REQUIREMENT_STATUS_TO_UI = {
+  PENDING: "Pending",
+  IN_PROGRESS: "In Progress",
+  SUBMITTED: "Submitted",
+  COMPLETED: "Completed",
+  WAIVED: "Waived",
+};
+
+const REQUIREMENT_REVIEW_STATUS_TO_UI = {
+  NOT_SUBMITTED: "Not Submitted",
+  PENDING_REVIEW: "Pending Review",
+  APPROVED: "Approved",
+  REVISION_REQUIRED: "Revision Required",
+};
+
+const READINESS_STATUS_TO_UI = {
+  NOT_READY: "Not Ready",
+  IN_PROGRESS: "In Progress",
+  READY_FOR_REVIEW: "Ready for Review",
+  READY_TO_SUBMIT: "Ready to Submit",
+};
+
+export const GOAL_STAGE_OPTIONS = Object.entries(GOAL_STAGE_TO_UI).map(
+  ([value, label]) => ({ value, label }),
+);
+
+export const GOAL_STATUS_OPTIONS = Object.entries(GOAL_STATUS_TO_UI).map(
+  ([value, label]) => ({ value, label }),
+);
+
+export const PRIORITY_OPTIONS = [
+  { value: "LOW", label: "Low" },
+  { value: "MEDIUM", label: "Medium" },
+  { value: "HIGH", label: "High" },
+];
+
+export const TEST_TYPE_OPTIONS = [
+  "SAT",
+  "ACT",
+  "IELTS",
+  "TOEFL",
+  "DUOLINGO",
+  "AP",
+  "IB",
+  "TMUA",
+  "TESTDAF",
+  "OTHER",
+];
+
+export const ACTIVITY_CATEGORY_OPTIONS = Object.entries(ACTIVITY_CATEGORY_TO_UI).map(
+  ([value, label]) => ({ value, label }),
+);
+
+export const VERIFICATION_STATUS_OPTIONS = Object.entries(VERIFICATION_STATUS_TO_UI).map(
+  ([value, label]) => ({ value, label }),
+);
+
+export const APPLICATION_TYPE_OPTIONS = Object.entries(APPLICATION_TYPE_TO_UI).map(
+  ([value, label]) => ({ value, label }),
+);
+
+export const APPLICATION_STATUS_OPTIONS = Object.entries(APPLICATION_STATUS_TO_UI).map(
+  ([value, label]) => ({ value, label }),
+);
+
+export const STUDENT_EDITABLE_APPLICATION_STATUSES = [
+  "RESEARCHING",
+  "SHORTLISTED",
+  "APPLYING",
+  "SUBMITTED",
+];
+
+export const REQUIREMENT_TYPE_OPTIONS = Object.entries(REQUIREMENT_TYPE_TO_UI).map(
+  ([value, label]) => ({ value, label }),
+);
+
+export const READINESS_STATUS_OPTIONS = Object.entries(READINESS_STATUS_TO_UI).map(
+  ([value, label]) => ({ value, label }),
+);
+
 export function formatIsoDate(value) {
   if (!value) return "";
   const str = String(value);
@@ -259,8 +369,367 @@ export function mapStudentListItem(raw) {
     gpa: academic.gpa || "",
     gradingScale: academic.gradingScale || "",
     satScore: academic.satScore || "",
+    actScore: academic.actScore || "",
     ieltsScore: academic.ieltsScore || "",
     toeflScore: academic.toeflScore || "",
+    intendedMajors: Array.isArray(academic.intendedMajors)
+      ? academic.intendedMajors
+      : [],
+    academicSummary: academic.academicSummary || "",
+  };
+}
+
+export function mapSchool(raw) {
+  if (!raw) return null;
+  return {
+    id: raw.id,
+    studentId: raw.studentId,
+    name: raw.name || "",
+    location: raw.location || "",
+    years: raw.years || "",
+    curriculum: raw.curriculum || "",
+    isCurrent: Boolean(raw.isCurrent),
+    startDate: formatIsoDate(raw.startDate),
+    endDate: formatIsoDate(raw.endDate),
+    gpa: raw.gpa || "",
+    notes: raw.notes || "",
+    createdAt: raw.createdAt || null,
+  };
+}
+
+export function mapAcademicRecord(raw) {
+  if (!raw) return null;
+  return {
+    id: raw.id,
+    studentId: raw.studentId,
+    term: raw.term || "",
+    academicYear: raw.academicYear || "",
+    gpa: raw.gpa || "",
+    gradingScale: raw.gradingScale || "",
+    classRank: raw.classRank || "",
+    notes: raw.notes || "",
+    rawVerificationStatus: raw.verificationStatus || "PENDING",
+    verificationStatus:
+      VERIFICATION_STATUS_TO_UI[raw.verificationStatus] ||
+      raw.verificationStatus ||
+      "Pending",
+    verifiedAt: raw.verifiedAt || null,
+    history: Array.isArray(raw.history)
+      ? raw.history.map((h) => ({
+          id: h.id,
+          previousTerm: h.previousTerm || "",
+          previousGpa: h.previousGpa || "",
+          previousClassRank: h.previousClassRank || "",
+          changeReason: h.changeReason || "",
+          changedById: h.changedById || null,
+          changedByName: h.changedBy?.fullName || null,
+          createdAt: h.createdAt || null,
+        }))
+      : [],
+    createdAt: raw.createdAt || null,
+    updatedAt: raw.updatedAt || null,
+  };
+}
+
+export function mapTestScore(raw) {
+  if (!raw) return null;
+  return {
+    id: raw.id,
+    studentId: raw.studentId,
+    testType: raw.testType || "OTHER",
+    name: raw.name || raw.testType || "",
+    score: raw.score || "",
+    maxScore: raw.maxScore || "",
+    sectionScores:
+      raw.sectionScores && typeof raw.sectionScores === "object"
+        ? raw.sectionScores
+        : null,
+    testDate: formatIsoDate(raw.testDate),
+    notes: raw.notes || "",
+    isVerified: Boolean(raw.isVerified),
+    verifiedAt: raw.verifiedAt || null,
+    createdAt: raw.createdAt || null,
+  };
+}
+
+export function mapStudentActivity(raw) {
+  if (!raw) return null;
+  return {
+    id: raw.id,
+    studentId: raw.studentId,
+    rawCategory: raw.category || "EXTRACURRICULAR",
+    category:
+      ACTIVITY_CATEGORY_TO_UI[raw.category] || raw.category || "Extracurricular",
+    title: raw.title || "",
+    organization: raw.organization || "",
+    role: raw.role || "",
+    period: raw.period || "",
+    hoursPerWeek: raw.hoursPerWeek ?? null,
+    weeksPerYear: raw.weeksPerYear ?? null,
+    recognitionLevel: raw.recognitionLevel || "",
+    awardDate: formatIsoDate(raw.awardDate),
+    impact: raw.impact || "",
+    externalUrl: raw.externalUrl || "",
+    createdAt: raw.createdAt || null,
+  };
+}
+
+export function mapFullAcademicProfile(raw) {
+  if (!raw) return null;
+  const ap = raw.academicProfile || {};
+  return {
+    studentId: raw.id,
+    grade: raw.grade || "",
+    graduationYear: raw.graduationYear ?? null,
+    major: raw.major || "",
+    gpa: ap.gpa || "",
+    gradingScale: ap.gradingScale || "",
+    satScore: ap.satScore || "",
+    actScore: ap.actScore || "",
+    ieltsScore: ap.ieltsScore || "",
+    toeflScore: ap.toeflScore || "",
+    intendedMajors: Array.isArray(ap.intendedMajors) ? ap.intendedMajors : [],
+    academicSummary: ap.academicSummary || "",
+    schools: Array.isArray(raw.schools) ? raw.schools.map(mapSchool) : [],
+    academicRecords: Array.isArray(raw.academicRecords)
+      ? raw.academicRecords.map(mapAcademicRecord)
+      : [],
+    testScores: Array.isArray(raw.testScores)
+      ? raw.testScores.map(mapTestScore)
+      : [],
+    activities: Array.isArray(raw.activities)
+      ? raw.activities.map(mapStudentActivity)
+      : [],
+  };
+}
+
+export function mapGoalMilestone(raw) {
+  if (!raw) return null;
+  return {
+    id: raw.id,
+    goalId: raw.goalId,
+    title: raw.title || "",
+    completed: Boolean(raw.isCompleted),
+    isCompleted: Boolean(raw.isCompleted),
+    completedAt: raw.completedAt || null,
+    dueDate: formatIsoDate(raw.dueAt || raw.dueDate),
+    dueAt: raw.dueAt || null,
+    sortOrder: raw.sortOrder ?? 0,
+  };
+}
+
+export function mapGoal(raw) {
+  if (!raw) return null;
+  const milestones = Array.isArray(raw.milestones)
+    ? raw.milestones.map(mapGoalMilestone)
+    : [];
+  return {
+    id: raw.id,
+    studentId: raw.studentId,
+    curatorId: raw.curatorId || null,
+    title: raw.title || "",
+    description: raw.description || "",
+    category: raw.category || "",
+    rawStage: raw.stage || "DISCOVERY",
+    stage: GOAL_STAGE_TO_UI[raw.stage] || raw.stage || "Discovery",
+    rawPriority: raw.priority || "MEDIUM",
+    priority: PRIORITY_TO_UI[raw.priority] || raw.priority || "Medium",
+    weight: Number(raw.weight ?? 20),
+    targetDate: formatIsoDate(raw.targetDate),
+    progress: Number(raw.progressPercent ?? 0),
+    progressPercent: Number(raw.progressPercent ?? 0),
+    rawStatus: raw.status || "NOT_STARTED",
+    status: GOAL_STATUS_TO_UI[raw.status] || raw.status || "Not Started",
+    completionCriteria: raw.completionCriteria || "",
+    notes: raw.notes || "",
+    studentProgressNote: raw.studentProgressNote || "",
+    curatorFeedback: raw.curatorFeedback || "",
+    planVersion: Number(raw.planVersion ?? 1),
+    confirmedById: raw.confirmedById || null,
+    confirmedByName: raw.confirmedBy?.fullName || null,
+    confirmedAt: raw.confirmedAt || null,
+    submittedForReviewAt: raw.submittedForReviewAt || null,
+    archivedAt: raw.archivedAt || null,
+    milestones,
+    createdAt: raw.createdAt || null,
+    updatedAt: raw.updatedAt || null,
+  };
+}
+
+export function mapUniversityProgram(raw) {
+  if (!raw) return null;
+  return {
+    id: raw.id,
+    universityId: raw.universityId,
+    name: raw.name || "",
+    degreeLevel: raw.degreeLevel || "",
+    major: raw.major || "",
+    description: raw.description || "",
+    tuitionInfo: raw.tuitionInfo || "",
+    admissionRequirements: raw.admissionRequirements || "",
+    applicationDeadlineAt: formatIsoDate(raw.applicationDeadlineAt),
+  };
+}
+
+export function mapCatalogUniversity(raw) {
+  if (!raw) return null;
+  return {
+    id: raw.id,
+    name: raw.name || "",
+    country: raw.country || "",
+    city: raw.city || "",
+    location: [raw.city, raw.country].filter(Boolean).join(", "),
+    website: raw.website || "",
+    description: raw.description || "",
+    universityType: raw.universityType || "",
+    applicationFee: raw.applicationFee || "",
+    tuitionInfo: raw.tuitionInfo || "",
+    financialAidAvailable: Boolean(raw.financialAidAvailable),
+    financialAidInfo: raw.financialAidInfo || "",
+    englishProficiencyReq: raw.englishProficiencyReq || "",
+    standardizedTestPolicy: raw.standardizedTestPolicy || "",
+    applicationDeadlines:
+      raw.applicationDeadlines && typeof raw.applicationDeadlines === "object"
+        ? raw.applicationDeadlines
+        : null,
+    admissionRequirements:
+      raw.admissionRequirements && typeof raw.admissionRequirements === "object"
+        ? raw.admissionRequirements
+        : null,
+    programs: Array.isArray(raw.programs)
+      ? raw.programs.map(mapUniversityProgram)
+      : [],
+    applicationsCount: raw._count?.applications ?? 0,
+    archivedAt: raw.archivedAt || null,
+  };
+}
+
+export function mapAdmissionCycle(raw) {
+  if (!raw) return null;
+  return {
+    id: raw.id,
+    name: raw.name || "",
+    status: raw.status || "ACTIVE",
+    deadlineAt: formatIsoDate(raw.deadlineAt),
+    archivedAt: raw.archivedAt || null,
+  };
+}
+
+export function mapApplicationRequirement(raw) {
+  if (!raw) return null;
+  return {
+    id: raw.id,
+    applicationId: raw.applicationId,
+    title: raw.title || "",
+    description: raw.description || "",
+    rawRequirementType: raw.requirementType || "OTHER",
+    requirementType:
+      REQUIREMENT_TYPE_TO_UI[raw.requirementType] ||
+      raw.requirementType ||
+      "Other",
+    rawStatus: raw.status || "PENDING",
+    status:
+      REQUIREMENT_STATUS_TO_UI[raw.status] || raw.status || "Pending",
+    rawReviewStatus: raw.reviewStatus || "NOT_SUBMITTED",
+    reviewStatus:
+      REQUIREMENT_REVIEW_STATUS_TO_UI[raw.reviewStatus] ||
+      raw.reviewStatus ||
+      "Not Submitted",
+    reviewFeedback: raw.reviewFeedback || "",
+    dueAt: formatIsoDate(raw.dueAt),
+    submittedAt: raw.submittedAt || null,
+    reviewedAt: raw.reviewedAt || null,
+    responsibleName: raw.responsibleName || raw.responsibleUser?.fullName || "",
+    reviewerName: raw.reviewer?.fullName || null,
+    document: raw.document || null,
+    notes: raw.notes || "",
+  };
+}
+
+export function mapUniversityApplication(raw) {
+  if (!raw) return null;
+  const requirements = Array.isArray(raw.requirements)
+    ? raw.requirements.map(mapApplicationRequirement)
+    : [];
+  const reqProgress = raw.requirementProgress || {
+    total: requirements.length,
+    completed: requirements.filter(
+      (r) => r.rawStatus === "COMPLETED" || r.rawStatus === "WAIVED",
+    ).length,
+    pendingReview: requirements.filter((r) => r.rawStatus === "SUBMITTED").length,
+    completionPercent:
+      requirements.length > 0
+        ? Math.round(
+            (requirements.filter(
+              (r) => r.rawStatus === "COMPLETED" || r.rawStatus === "WAIVED",
+            ).length /
+              requirements.length) *
+              100,
+          )
+        : 0,
+  };
+
+  return {
+    id: raw.id,
+    studentId: raw.studentId,
+    universityId: raw.universityId,
+    university: raw.university ? mapCatalogUniversity(raw.university) : null,
+    name: raw.university?.name || "University",
+    country: raw.university?.country || "",
+    city: raw.university?.city || "",
+    location: [raw.university?.city, raw.university?.country]
+      .filter(Boolean)
+      .join(", "),
+    website: raw.university?.website || "",
+    programId: raw.programId || null,
+    programName: raw.program?.name || "",
+    intendedProgramName: raw.intendedProgramName || "",
+    intendedProgram:
+      raw.program?.name || raw.intendedProgramName || raw.major || "",
+    major: raw.major || raw.program?.major || "",
+    admissionCycleId: raw.admissionCycleId || null,
+    admissionCycleName: raw.admissionCycle?.name || "",
+    rawApplicationType: raw.applicationType || "REGULAR_DECISION",
+    applicationType:
+      APPLICATION_TYPE_TO_UI[raw.applicationType] ||
+      raw.applicationType ||
+      "Regular Decision",
+    deadline: formatIsoDate(raw.deadlineAt),
+    deadlineAt: raw.deadlineAt || null,
+    submittedAt: formatIsoDate(raw.submittedAt),
+    rawStatus: raw.status || "RESEARCHING",
+    status: APPLICATION_STATUS_TO_UI[raw.status] || raw.status || "Researching",
+    rawReadinessStatus: raw.readinessStatus || "NOT_READY",
+    readinessStatus:
+      READINESS_STATUS_TO_UI[raw.readinessStatus] ||
+      raw.readinessStatus ||
+      "Not Ready",
+    readinessReviewedByName: raw.readinessReviewedBy?.fullName || null,
+    readinessReviewedAt: raw.readinessReviewedAt || null,
+    notes: raw.notes || "",
+    internalNotes:
+      raw.internalNotes !== undefined ? raw.internalNotes || "" : undefined,
+    requirements,
+    requirementsCount: requirements.length,
+    requirementProgress: reqProgress,
+    createdAt: raw.createdAt || null,
+  };
+}
+
+export function mapActivityLog(raw) {
+  if (!raw) return null;
+  return {
+    id: raw.id,
+    category: raw.category || "system",
+    actionType: raw.actionType || "",
+    description: raw.actionDescription || "",
+    entityType: raw.entityType || "",
+    entityId: raw.entityId || null,
+    studentId: raw.studentId || null,
+    curatorId: raw.curatorId || null,
+    actorUserId: raw.actorUserId || null,
+    createdAt: raw.createdAt || null,
+    date: formatIsoDate(raw.createdAt),
   };
 }
 
@@ -268,32 +737,7 @@ export function mapStudentDetail(raw) {
   if (!raw) return null;
   const base = mapStudentListItem(raw);
 
-  const goals = Array.isArray(raw.goals)
-    ? raw.goals.map((g) => ({
-        id: g.id,
-        studentId: g.studentId || raw.id,
-        title: g.title,
-        description: g.description || "",
-        stage: GOAL_STAGE_TO_UI[g.stage] || g.stage || "Discovery",
-        rawStage: g.stage,
-        priority: PRIORITY_TO_UI[g.priority] || g.priority || "Medium",
-        weight: g.weight ?? 20,
-        targetDate: formatIsoDate(g.targetDate),
-        progress: g.progressPercent ?? 0,
-        status: GOAL_STATUS_TO_UI[g.status] || g.status || "Not Started",
-        rawStatus: g.status,
-        completionCriteria: g.completionCriteria || "",
-        confirmedBy: g.confirmedById || null,
-        milestones: Array.isArray(g.milestones)
-          ? g.milestones.map((m) => ({
-              id: m.id,
-              title: m.title,
-              completed: Boolean(m.isCompleted),
-              dueDate: formatIsoDate(m.dueDate),
-            }))
-          : [],
-      }))
-    : [];
+  const goals = Array.isArray(raw.goals) ? raw.goals.map(mapGoal) : [];
 
   const assignments = Array.isArray(raw.assignments)
     ? raw.assignments.map((a) => ({
@@ -341,23 +785,7 @@ export function mapStudentDetail(raw) {
     : [];
 
   const universities = Array.isArray(raw.universityApplications)
-    ? raw.universityApplications.map((app) => ({
-        id: app.id,
-        name: app.university?.name || "University",
-        country: app.university?.country || "",
-        intendedProgram: app.program?.name || app.intendedMajor || "",
-        applicationType:
-          APPLICATION_TYPE_TO_UI[app.applicationType] ||
-          app.applicationType ||
-          "Regular Decision",
-        deadline: formatIsoDate(app.deadlineAt),
-        status:
-          APPLICATION_STATUS_TO_UI[app.status] || app.status || "Researching",
-        rawStatus: app.status,
-        requirementsCount: Array.isArray(app.requirements)
-          ? app.requirements.length
-          : 0,
-      }))
+    ? raw.universityApplications.map(mapUniversityApplication)
     : [];
 
   const issues = Array.isArray(raw.issues)
@@ -400,10 +828,16 @@ export function mapStudentDetail(raw) {
     universities,
     issues,
     internalNotes,
-    schools: raw.schools || [],
-    academicRecords: raw.academicRecords || [],
-    testScores: raw.testScores || [],
-    activities: raw.activities || [],
+    schools: Array.isArray(raw.schools) ? raw.schools.map(mapSchool) : [],
+    academicRecords: Array.isArray(raw.academicRecords)
+      ? raw.academicRecords.map(mapAcademicRecord)
+      : [],
+    testScores: Array.isArray(raw.testScores)
+      ? raw.testScores.map(mapTestScore)
+      : [],
+    activities: Array.isArray(raw.activities)
+      ? raw.activities.map(mapStudentActivity)
+      : [],
   };
 }
 
@@ -476,11 +910,31 @@ export function mapCuratorAssignedStudentRow(raw) {
 export function normalizePaginatedResponse(response, mapper) {
   const rawData = Array.isArray(response?.data) ? response.data : [];
   const data = typeof mapper === "function" ? rawData.map(mapper) : rawData;
-  const meta = {
-    page: response?.meta?.page ?? 1,
-    limit: response?.meta?.limit ?? (data.length || 20),
-    total: response?.meta?.total ?? data.length,
-    totalPages: response?.meta?.totalPages ?? 1,
+  const rawMeta = response?.meta || {};
+
+  const parsedPage = Number(rawMeta.page);
+  const parsedLimit = Number(rawMeta.limit);
+  const parsedTotal = Number(rawMeta.total);
+  const parsedTotalPages = Number(rawMeta.totalPages);
+
+  const page = Number.isFinite(parsedPage) && parsedPage >= 1 ? parsedPage : 1;
+  const limit = Number.isFinite(parsedLimit) && parsedLimit >= 1 ? parsedLimit : 20;
+  const total = Number.isFinite(parsedTotal) && parsedTotal >= 0 ? parsedTotal : data.length;
+  const totalPages =
+    Number.isFinite(parsedTotalPages) && parsedTotalPages >= 1
+      ? parsedTotalPages
+      : Math.max(1, Math.ceil(total / limit));
+  const hasNextPage =
+    typeof rawMeta.hasNextPage === "boolean"
+      ? rawMeta.hasNextPage
+      : page < totalPages;
+  const hasPreviousPage =
+    typeof rawMeta.hasPreviousPage === "boolean"
+      ? rawMeta.hasPreviousPage
+      : page > 1;
+
+  return {
+    data,
+    meta: { page, limit, total, totalPages, hasNextPage, hasPreviousPage },
   };
-  return { data, meta };
 }

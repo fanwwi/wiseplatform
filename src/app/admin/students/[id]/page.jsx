@@ -24,6 +24,7 @@ import {
   Lock,
   Archive,
   Send,
+  BookOpen,
   X,
   RefreshCw,
 } from "lucide-react";
@@ -34,9 +35,13 @@ import { useLanguage } from "../../../../i18n/LanguageContext";
 import { studentsApi } from "../../../../lib/services/studentsApi";
 import { curatorsApi } from "../../../../lib/services/curatorsApi";
 import { invitationsApi } from "../../../../lib/services/invitationsApi";
+import AcademicProfilePanel from "../../../../components/phase3/AcademicProfilePanel";
+import StudentGoalsPanel from "../../../../components/phase3/StudentGoalsPanel";
+import StudentApplicationsPanel from "../../../../components/phase3/StudentApplicationsPanel";
 
 const profileTabs = [
   { id: "overview", en: "Overview", ru: "Обзор", icon: UserRound },
+  { id: "academic", en: "Academic Profile", ru: "Академический профиль", icon: BookOpen },
   { id: "curators", en: "Curators & History", ru: "Кураторы и история", icon: UserCheck },
   { id: "invitations", en: "Invitations", ru: "Приглашения", icon: Send },
   { id: "goals", en: "Goals & Plan", ru: "Цели и план", icon: Target },
@@ -986,39 +991,22 @@ export default function AdminStudentProfilePage() {
         </section>
       )}
 
-      {/* TAB: GOALS */}
+      {/* TAB: ACADEMIC PROFILE (LIVE PHASE 3) */}
+      {activeTab === "academic" && (
+        <AcademicProfilePanel
+          studentId={student.id}
+          mode="admin"
+          onUpdated={loadAll}
+        />
+      )}
+
+      {/* TAB: GOALS (LIVE PHASE 3) */}
       {activeTab === "goals" && (
-        <section className={styles.panel}>
-          <div className={styles.panelHeader}>
-            <div>
-              <h2>{tr("Goals & Individual Plan", "Цели и индивидуальный план")}</h2>
-              <p>{tr("Live goals loaded from PostgreSQL (full goal editing connects in Phase 3)", "Актуальные цели из БД (управление целями подключается на Phase 3)")}</p>
-            </div>
-          </div>
-          {student.goals.length === 0 ? (
-            <div className={styles.emptyState}>
-              <Target size={28} />
-              <h3>{tr("No goals recorded yet", "Цели пока не созданы")}</h3>
-            </div>
-          ) : (
-            <div className={styles.listStack}>
-              {student.goals.map((g) => (
-                <div className={styles.listRow} key={g.id}>
-                  <div>
-                    <strong style={{ fontSize: 14 }}>{g.title}</strong>
-                    <div style={{ fontSize: 12.5, color: "#64748b" }}>
-                      {translateStatus(g.stage)} · {tr("Weight:", "Вес:")} {g.weight}% · {tr("Target:", "Срок:")} {g.targetDate || "—"}
-                    </div>
-                  </div>
-                  <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-                    <span style={{ fontWeight: 600, fontSize: 13 }}>{g.progress}%</span>
-                    <StatusBadge value={g.status} />
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
-        </section>
+        <StudentGoalsPanel
+          studentId={student.id}
+          mode="admin"
+          onProgressChanged={loadAll}
+        />
       )}
 
       {/* TAB: ASSIGNMENTS */}
@@ -1117,36 +1105,13 @@ export default function AdminStudentProfilePage() {
         </section>
       )}
 
-      {/* TAB: UNIVERSITIES */}
+      {/* TAB: UNIVERSITIES & APPLICATIONS (LIVE PHASE 3) */}
       {activeTab === "universities" && (
-        <section className={styles.panel}>
-          <div className={styles.panelHeader}>
-            <div>
-              <h2>{tr("University Applications", "Заявки в университеты")}</h2>
-              <p>{tr("Live applications from PostgreSQL (full application management connects in Phase 3)", "Актуальные заявки из БД")}</p>
-            </div>
-          </div>
-          {student.universities.length === 0 ? (
-            <div className={styles.emptyState}>
-              <GraduationCap size={28} />
-              <h3>{tr("No university applications yet", "Заявок в университеты пока нет")}</h3>
-            </div>
-          ) : (
-            <div className={styles.listStack}>
-              {student.universities.map((u) => (
-                <div className={styles.listRow} key={u.id}>
-                  <div>
-                    <strong style={{ fontSize: 14 }}>{u.name}</strong>
-                    <div style={{ fontSize: 12.5, color: "#64748b" }}>
-                      {[u.country, u.intendedProgram, u.applicationType].filter(Boolean).join(" · ")}
-                    </div>
-                  </div>
-                  <StatusBadge value={u.status} />
-                </div>
-              ))}
-            </div>
-          )}
-        </section>
+        <StudentApplicationsPanel
+          studentId={student.id}
+          mode="admin"
+          onUpdated={loadAll}
+        />
       )}
 
       {/* TAB: ISSUES */}

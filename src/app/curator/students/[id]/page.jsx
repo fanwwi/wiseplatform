@@ -21,6 +21,7 @@ import {
   MessageSquareWarning,
   ShieldAlert,
   Lock,
+  BookOpen,
   RefreshCw,
   X,
 } from "lucide-react";
@@ -34,9 +35,13 @@ import { Modal, StatusBadge } from "../../../admin/components/AdminUI";
 import { useAuth } from "../../../providers/AuthProvider";
 import { useLanguage } from "../../../../i18n/LanguageContext";
 import { studentsApi } from "../../../../lib/services/studentsApi";
+import AcademicProfilePanel from "../../../../components/phase3/AcademicProfilePanel";
+import StudentGoalsPanel from "../../../../components/phase3/StudentGoalsPanel";
+import StudentApplicationsPanel from "../../../../components/phase3/StudentApplicationsPanel";
 
 const profileTabs = [
   { id: "overview", en: "Overview", ru: "Обзор", icon: UserRound },
+  { id: "academic", en: "Academic Profile", ru: "Академический профиль", icon: BookOpen },
   { id: "goals", en: "Goals & Plan", ru: "Цели и план", icon: Target },
   { id: "assignments", en: "Assignments", ru: "Задания", icon: ClipboardList },
   { id: "deadlines", en: "Deadlines", ru: "Дедлайны", icon: CalendarClock },
@@ -493,43 +498,22 @@ export default function CuratorStudentProfilePage() {
         </div>
       )}
 
-      {/* GOALS */}
+      {/* ACADEMIC PROFILE (LIVE PHASE 3) */}
+      {activeTab === "academic" && (
+        <AcademicProfilePanel
+          studentId={student.id}
+          mode={isPrimaryCurator ? "primary-curator" : "secondary-curator"}
+          onUpdated={loadProfile}
+        />
+      )}
+
+      {/* GOALS (LIVE PHASE 3) */}
       {activeTab === "goals" && (
-        <section className={styles.panel}>
-          <div className={styles.panelHeader}>
-            <div>
-              <h2>{tr("Goals & Individual Plan", "Цели и индивидуальный план")}</h2>
-              <p>
-                {isSecondaryCurator
-                  ? tr("Read-only view of student goals", "Только просмотр целей студента")
-                  : tr("Live goals from PostgreSQL (goal editing connects in Phase 3)", "Актуальные цели из БД")}
-              </p>
-            </div>
-          </div>
-          {student.goals.length === 0 ? (
-            <div className={styles.emptyState}>
-              <Target size={28} />
-              <h3>{tr("No goals defined", "Цели не заданы")}</h3>
-            </div>
-          ) : (
-            <div className={styles.listStack}>
-              {student.goals.map((g) => (
-                <div className={styles.listRow} key={g.id}>
-                  <div>
-                    <strong style={{ fontSize: 14 }}>{g.title}</strong>
-                    <div style={{ fontSize: 12.5, color: "#64748b" }}>
-                      {translateStatus(g.stage)} · {tr("Weight:", "Вес:")} {g.weight}% · {tr("Target:", "Срок:")} {g.targetDate || "—"}
-                    </div>
-                  </div>
-                  <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-                    <span style={{ fontWeight: 600, fontSize: 13 }}>{g.progress}%</span>
-                    <StatusBadge value={g.status} />
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
-        </section>
+        <StudentGoalsPanel
+          studentId={student.id}
+          mode={isPrimaryCurator ? "primary-curator" : "secondary-curator"}
+          onProgressChanged={loadProfile}
+        />
       )}
 
       {/* ASSIGNMENTS */}
@@ -630,35 +614,13 @@ export default function CuratorStudentProfilePage() {
         </section>
       )}
 
-      {/* UNIVERSITIES */}
+      {/* UNIVERSITIES & APPLICATIONS (LIVE PHASE 3) */}
       {activeTab === "universities" && (
-        <section className={styles.panel}>
-          <div className={styles.panelHeader}>
-            <div>
-              <h2>{tr("Universities", "Университеты")}</h2>
-            </div>
-          </div>
-          {student.universities.length === 0 ? (
-            <div className={styles.emptyState}>
-              <GraduationCap size={28} />
-              <h3>{tr("No university applications", "Заявок в университеты пока нет")}</h3>
-            </div>
-          ) : (
-            <div className={styles.listStack}>
-              {student.universities.map((u) => (
-                <div className={styles.listRow} key={u.id}>
-                  <div>
-                    <strong style={{ fontSize: 14 }}>{u.name}</strong>
-                    <div style={{ fontSize: 12.5, color: "#64748b" }}>
-                      {[u.country, u.intendedProgram, u.applicationType].filter(Boolean).join(" · ")}
-                    </div>
-                  </div>
-                  <StatusBadge value={u.status} />
-                </div>
-              ))}
-            </div>
-          )}
-        </section>
+        <StudentApplicationsPanel
+          studentId={student.id}
+          mode={isPrimaryCurator ? "primary-curator" : "secondary-curator"}
+          onUpdated={loadProfile}
+        />
       )}
 
       {/* ISSUES */}

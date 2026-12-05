@@ -18,18 +18,22 @@ function cleanPayload(obj) {
 }
 
 export const studentsApi = {
-  async list(params = {}) {
+  async list(params = {}, options = {}) {
     const response = await apiClient.get("/students", {
+      signal: options.signal,
       query: {
         page: params.page,
         limit: params.limit,
-        includeArchived: params.includeArchived,
+        includeArchived:
+          params.includeArchived !== undefined
+            ? Boolean(params.includeArchived)
+            : undefined,
         search: params.search?.trim() || undefined,
         status: params.status || undefined,
         admissionCycleId: params.admissionCycleId || undefined,
         groupId: params.groupId || undefined,
         curatorId: params.curatorId || undefined,
-        unassignedOnly: params.unassignedOnly || undefined,
+        unassignedOnly: params.unassignedOnly ? true : undefined,
         targetCountry: params.targetCountry || undefined,
         sortBy: params.sortBy || undefined,
         sortOrder: params.sortOrder || undefined,

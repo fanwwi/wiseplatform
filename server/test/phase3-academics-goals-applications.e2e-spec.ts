@@ -19,7 +19,11 @@ import request from 'supertest';
 import { InMemoryMailProvider } from '../src/mail/memory-mail.provider';
 import { AUTH_COOKIE_NAMES } from '../src/modules/auth/auth.constants';
 import { PrismaService } from '../src/prisma/prisma.service';
-import { createTestApp, loginAndGetCookies } from './test-app.helper';
+import {
+  cleanupTestUsersByTag,
+  createTestApp,
+  loginAndGetCookies,
+} from './test-app.helper';
 
 function extractToken(text: string): string {
   const m = text.match(/[?&]token=([A-Za-z0-9_-]+)/);
@@ -141,6 +145,9 @@ describe('WISE Phase 3 — Academic Profiles, Goals, Universities, Applications 
   });
 
   afterAll(async () => {
+    if (prisma) {
+      await cleanupTestUsersByTag(prisma, tag);
+    }
     if (app) await app.close();
   });
 

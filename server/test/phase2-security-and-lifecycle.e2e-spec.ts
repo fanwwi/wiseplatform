@@ -16,7 +16,11 @@ import { AssignmentsService } from '../src/modules/assignments/assignments.servi
 import { NotesService } from '../src/modules/notes/notes.service';
 import { StudentsService } from '../src/modules/students/students.service';
 import { PrismaService } from '../src/prisma/prisma.service';
-import { createTestApp, loginAndGetCookies } from './test-app.helper';
+import {
+  cleanupTestUsersByTag,
+  createTestApp,
+  loginAndGetCookies,
+} from './test-app.helper';
 
 function extractTokenFromEmailText(text: string): string {
   const match = text.match(/[?&]token=([A-Za-z0-9_-]+)/);
@@ -74,6 +78,9 @@ describe('WISE Phase 2 — Security Audit, Students, Curators & Invitations (E2E
   });
 
   afterAll(async () => {
+    if (prisma) {
+      await cleanupTestUsersByTag(prisma, uniqueSuffix);
+    }
     if (app) {
       await app.close();
     }

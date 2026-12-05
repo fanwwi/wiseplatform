@@ -5,7 +5,11 @@ import { createHash } from 'crypto';
 import request from 'supertest';
 import { MemoryMailProvider } from '../src/mail/memory-mail.provider';
 import { PrismaService } from '../src/prisma/prisma.service';
-import { createTestApp, loginAndGetCookies } from './test-app.helper';
+import {
+  cleanupTestUsersByTag,
+  createTestApp,
+  loginAndGetCookies,
+} from './test-app.helper';
 
 function extractTokenFromActivationUrl(activationUrl: string): string {
   const parsed = new URL(activationUrl);
@@ -62,6 +66,9 @@ describe('Local Development Invitation Activation Workflow (E2E)', () => {
   });
 
   afterAll(async () => {
+    if (prisma) {
+      await cleanupTestUsersByTag(prisma, uniqueSuffix);
+    }
     if (app) {
       await app.close();
     }

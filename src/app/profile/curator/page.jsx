@@ -1,630 +1,502 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import {
+  AlertCircle,
+  ArrowUpRight,
+  Briefcase,
+  Clock3,
+  History,
+  Languages,
+  Lock,
+  Mail,
+  Pencil,
+  Phone,
+  RefreshCw,
+  Search,
+  Settings,
+  TrendingUp,
   UserRound,
   Users,
-  CheckCircle2,
-  Clock3,
-  AlertCircle,
-  TrendingUp,
-  Search,
-  Mail,
-  Phone,
-  Calendar,
-  Briefcase,
-  Pencil,
-  History,
-  Settings,
-  Bell,
-  ClipboardCheck,
-  ExternalLink,
-  FileText,
-  Camera,
-  CheckCheck,
-  Check,
-  ArrowUpRight,
-  Languages,
+  X,
 } from "lucide-react";
 
 import styles from "./CuratorProfile.module.css";
 import adminStyles from "../../admin/Admin.module.css";
-import { useAdmin } from "../../admin/context/AdminContext";
 import { Modal, StatusBadge } from "../../admin/components/AdminUI";
+import { useAuth } from "../../providers/AuthProvider";
 import { useLanguage } from "../../../i18n/LanguageContext";
+import { curatorsApi } from "../../../lib/services/curatorsApi";
+import { reportsApi } from "../../../lib/services/reportsApi";
 
 const curatorTabs = [
-  { id: "overview", en: "Personal & Overview", ru: "Профиль и сводка", icon: UserRound },
+  { id: "overview", en: "Profile & Workload", ru: "Профиль и нагрузка", icon: UserRound },
   { id: "students", en: "My Students", ru: "Мои студенты", icon: Users },
-  { id: "reviews", en: "Submissions & Reviews", ru: "Работы и проверки", icon: ClipboardCheck },
   { id: "activity", en: "My Activity", ru: "Моя активность", icon: History },
-  { id: "notifications", en: "Notifications", ru: "Уведомления", icon: Bell },
   { id: "settings", en: "Settings", ru: "Настройки", icon: Settings },
 ];
 
-const activityFilters = [
-  { id: "all", en: "All Activity", ru: "Все события" },
-  { id: "review", en: "Recently Reviewed", ru: "Недавние проверки" },
-  { id: "assignment", en: "Recently Assigned", ru: "Выданные задания" },
-  { id: "goal", en: "Modified Goals", ru: "Изменённые цели" },
-  { id: "deadline", en: "Rescheduled Deadlines", ru: "Перенесённые дедлайны" },
-  { id: "feedback", en: "Latest Feedback", ru: "Обратная связь" },
-];
-
 export default function CuratorProfilePage() {
-  const {
-    currentCurator,
-    students,
-    assignments,
-    activities,
-    notifications,
-    updateCurator,
-    reviewAssignment,
-    markNotificationRead,
-    markAllNotificationsRead,
-  } = useAdmin();
-  const { lang, setLang, tr, translateStatus } = useLanguage();
+  const { user, isLoading: authLoading } = useAuth();
+  const { lang, setLang, tr } = useLanguage();
+  const curatorId = user?.curatorProfileId || null;
+
+  const [curator, setCurator] = useState(null);
+  const [workload, setWorkload] = useState(null);
+  const [assignedRows, setAssignedRows] = useState([]);
+  const [activities, setActivities] = useState([]);
+
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  const [feedback, setFeedback] = useState(null);
+  const [reloadTick, setReloadTick] = useState(0);
 
   const [activeTab, setActiveTab] = useState("overview");
   const [studentSearch, setStudentSearch] = useState("");
-  const [studentStatusFilter, setStudentStatusFilter] = useState("All");
-  const [studentCycleFilter, setStudentCycleFilter] = useState("All");
-  const [studentIssueFilter, setStudentIssueFilter] = useState("All");
-  const [activityFilter, setActivityFilter] = useState("all");
-  const [notifFilter, setNotifFilter] = useState("All");
+  const [roleFilter, setRoleFilter] = useState("ALL");
 
+  // Permitted self-profile edit modal (NEVER includes capacity or status)
   const [showEditModal, setShowEditModal] = useState(false);
-  const [reviewTarget, setReviewTarget] = useState(null);
-  const [reviewFeedback, setReviewFeedback] = useState("");
-
+  const [saving, setSaving] = useState(false);
+  const [modalError, setModalError] = useState("");
   const [profileForm, setProfileForm] = useState({
-    name: "",
+    fullName: "",
     phone: "",
     specialization: "",
     region: "",
     bio: "",
+    timezone: "UTC",
+    locale: "EN",
   });
 
-  function openEditProfile() {
-    if (!currentCurator) return;
+  useEffect(() => {
+    if (!feedback) return;
+    const t = setTimeout(() => setFeedback(null), 5500);
+    return () => clearTimeout(t);
+  }, [feedback]);
+
+  const reload = useCallback(() => {
+    setLoading(true);
+    setReloadTick((n) => n + 1);
+  }, []);
+
+  useEffect(() => {
+    if (authLoading || !curatorId) return;
+    let active = true;
+
+    async function load() {
+      try {
+        const [profileData, workloadData, studentsRes, logs] = await Promise.all([
+          curatorsApi.getById(curatorId),
+          curatorsApi.getMyWorkload(),
+          curatorsApi.getMyStudents({ page: 1, limit: 100 }),
+          reportsApi.listActivityLogs({ limit: 25 }),
+        ]);
+        if (!active) return;
+        setCurator(profileData);
+        setWorkload(workloadData);
+        setAssignedRows((studentsRes.data || []).filter((r) => r.student));
+        setActivities(logs);
+        setError("");
+      } catch (err) {
+        if (!active) return;
+        setError(
+          err instanceof Error
+            ? err.message
+            : tr("Could not load curator profile.", "Не удалось загрузить профиль куратора."),
+        );
+      } finally {
+        if (active) setLoading(false);
+      }
+    }
+
+    void load();
+    return () => {
+      active = false;
+    };
+  }, [authLoading, curatorId, reloadTick, tr]);
+
+  const filteredStudents = useMemo(() => {
+    const q = studentSearch.trim().toLowerCase();
+    return assignedRows.filter((row) => {
+      if (roleFilter !== "ALL" && row.assignmentRole !== roleFilter) return false;
+      if (q) {
+        const s = row.student;
+        const hay = `${s.name} ${s.email} ${s.major || ""} ${s.targetCountry || ""}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+  }, [assignedRows, studentSearch, roleFilter]);
+
+  function openEditModal() {
+    if (!curator) return;
+    setModalError("");
     setProfileForm({
-      name: currentCurator.name,
-      phone: currentCurator.phone || "",
-      specialization: currentCurator.specialization || "",
-      region: currentCurator.region || "",
-      bio: currentCurator.bio || "",
+      fullName: curator.fullName || curator.name || "",
+      phone: curator.phone || "",
+      specialization: curator.specialization || "",
+      region: curator.region || "",
+      bio: curator.bio || "",
+      timezone: curator.timezone || "UTC",
+      locale: curator.locale || "EN",
     });
     setShowEditModal(true);
   }
 
-  function handlePhotoUpload(e) {
-    const file = e.target.files?.[0];
-    if (!file || !currentCurator) return;
-    const url = URL.createObjectURL(file);
-    updateCurator(currentCurator.id, { photoUrl: url });
-  }
-
-  const assignedStudents = useMemo(
-    () => students.filter((s) => s.curatorId === currentCurator?.id),
-    [students, currentCurator],
-  );
-
-  const activeStudents = useMemo(
-    () => assignedStudents.filter((s) => s.status === "Active"),
-    [assignedStudents],
-  );
-
-  const completedStudents = useMemo(
-    () =>
-      assignedStudents.filter(
-        (s) => s.status === "Archived" || s.progress === 100,
-      ),
-    [assignedStudents],
-  );
-
-  const myStudentIds = useMemo(
-    () => new Set(assignedStudents.map((s) => s.id)),
-    [assignedStudents],
-  );
-
-  const curatorAssignments = useMemo(
-    () =>
-      assignments.filter(
-        (a) =>
-          !a.archived &&
-          (a.curatorId === currentCurator?.id || myStudentIds.has(a.studentId)),
-      ),
-    [assignments, currentCurator, myStudentIds],
-  );
-
-  const pendingReviewsList = useMemo(
-    () =>
-      curatorAssignments.filter((a) =>
-        ["Submitted", "Under Review", "Revision Required"].includes(a.status),
-      ),
-    [curatorAssignments],
-  );
-
-  const overdueAssignmentsList = useMemo(
-    () => curatorAssignments.filter((a) => a.status === "Overdue"),
-    [curatorAssignments],
-  );
-
-  const avgStudentProgress = useMemo(() => {
-    if (activeStudents.length === 0) return 0;
-    return Math.round(
-      activeStudents.reduce((sum, s) => sum + s.progress, 0) /
-        activeStudents.length,
-    );
-  }, [activeStudents]);
-
-  const studentStatsMap = useMemo(() => {
-    const map = {};
-    assignedStudents.forEach((stu) => {
-      const stuAsgs = curatorAssignments.filter(
-        (a) => a.studentId === stu.id || a.assignedStudentIds?.includes(stu.id),
+  async function handleSaveProfile(e) {
+    e.preventDefault();
+    if (!curatorId) return;
+    setSaving(true);
+    setModalError("");
+    try {
+      // Strictly send ONLY curator-editable self fields (NEVER capacity or status).
+      await curatorsApi.update(curatorId, {
+        fullName: profileForm.fullName,
+        phone: profileForm.phone,
+        specialization: profileForm.specialization,
+        region: profileForm.region,
+        bio: profileForm.bio,
+        timezone: profileForm.timezone,
+        locale: profileForm.locale,
+      });
+      setShowEditModal(false);
+      setFeedback({
+        type: "success",
+        text: tr("Profile updated successfully.", "Профиль успешно обновлён."),
+      });
+      reload();
+    } catch (err) {
+      setModalError(
+        err instanceof Error
+          ? err.message
+          : tr("Could not update profile.", "Не удалось обновить профиль."),
       );
-      map[stu.id] = {
-        overdueCount: stuAsgs.filter((a) => a.status === "Overdue").length,
-        pendingReviewCount: stuAsgs.filter((a) =>
-          ["Submitted", "Under Review", "Revision Required"].includes(a.status),
-        ).length,
-      };
-    });
-    return map;
-  }, [assignedStudents, curatorAssignments]);
-
-  const filteredStudents = useMemo(() => {
-    const q = studentSearch.trim().toLowerCase();
-    return assignedStudents.filter((stu) => {
-      const st = studentStatsMap[stu.id] || {
-        overdueCount: 0,
-        pendingReviewCount: 0,
-      };
-      const matchesStatus =
-        studentStatusFilter === "All" || stu.status === studentStatusFilter;
-      const matchesCycle =
-        studentCycleFilter === "All" || stu.cycle === studentCycleFilter;
-      const matchesIssue =
-        studentIssueFilter === "All"
-          ? true
-          : studentIssueFilter === "Overdue"
-            ? st.overdueCount > 0
-            : st.pendingReviewCount > 0;
-      const matchesQuery =
-        !q ||
-        stu.name.toLowerCase().includes(q) ||
-        stu.country.toLowerCase().includes(q) ||
-        stu.major.toLowerCase().includes(q);
-      return matchesStatus && matchesCycle && matchesIssue && matchesQuery;
-    });
-  }, [
-    assignedStudents,
-    studentStatsMap,
-    studentSearch,
-    studentStatusFilter,
-    studentCycleFilter,
-    studentIssueFilter,
-  ]);
-
-  const curatorActivities = useMemo(() => {
-    return activities.filter((act) => {
-      const belongs =
-        act.curatorId === currentCurator?.id ||
-        act.actor === currentCurator?.name ||
-        (act.studentId && myStudentIds.has(act.studentId));
-      if (!belongs) return false;
-      if (activityFilter === "all") return true;
-      return (act.category || act.type) === activityFilter;
-    });
-  }, [activities, currentCurator, myStudentIds, activityFilter]);
-
-  const curatorNotifications = useMemo(() => {
-    return notifications.filter((n) => {
-      const relevant =
-        n.targetRole === "Curator" ||
-        n.curatorId === currentCurator?.id ||
-        (n.studentId && myStudentIds.has(n.studentId));
-      if (!relevant) return false;
-      if (notifFilter === "All") return true;
-      if (notifFilter === "Unread") return !n.read;
-      return n.type === notifFilter;
-    });
-  }, [notifications, currentCurator, myStudentIds, notifFilter]);
-
-  const unreadCuratorCount = useMemo(
-    () => curatorNotifications.filter((n) => !n.read).length,
-    [curatorNotifications],
-  );
-
-  const uniqueCycles = useMemo(
-    () => Array.from(new Set(assignedStudents.map((s) => s.cycle))),
-    [assignedStudents],
-  );
-
-  if (!currentCurator) return null;
-
-  const langPrefs = currentCurator.notificationPrefs || {
-    newSubmissions: true,
-    overdueAlerts: true,
-    deadlineReminders: true,
-    goalReviewRequests: true,
-    digestFrequency: "Daily",
-  };
-
-  function togglePref(key) {
-    updateCurator(currentCurator.id, {
-      notificationPrefs: { ...langPrefs, [key]: !langPrefs[key] },
-    });
+    } finally {
+      setSaving(false);
+    }
   }
+
+  if (loading && !curator) {
+    return (
+      <div className={adminStyles.panel}>
+        <div className={adminStyles.emptyState}>
+          <UserRound size={28} />
+          <h3>{tr("Loading curator profile...", "Загрузка профиля куратора...")}</h3>
+        </div>
+      </div>
+    );
+  }
+
+  if (error && !curator) {
+    return (
+      <div className={adminStyles.panel}>
+        <div className={adminStyles.emptyState}>
+          <h3>{tr("Unable to load curator profile", "Ошибка загрузки профиля")}</h3>
+          <p>{error}</p>
+          <button type="button" className={adminStyles.secondaryButton} onClick={reload}>
+            <RefreshCw size={14} /> {tr("Retry", "Повторить")}
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  if (!curator) return null;
 
   return (
-    <div>
-      {/* Hero Card */}
-      <section className={styles.heroCard}>
-        <div className={styles.heroIdentity}>
-          <label
-            className={styles.avatarWrap}
-            title={tr("Upload profile photo", "Загрузить фото профиля")}
-            style={{ cursor: "pointer" }}
-          >
-            {currentCurator.photoUrl ? (
-              <img
-                src={currentCurator.photoUrl}
-                alt={currentCurator.name}
-                className={styles.avatarImg}
-              />
-            ) : (
-              currentCurator.initials
-            )}
-            <input
-              type="file"
-              accept="image/*"
-              onChange={handlePhotoUpload}
-              style={{ display: "none" }}
-            />
-          </label>
-
-          <div className={styles.heroInfo}>
-            <div className={styles.heroNameRow}>
-              <h1>{currentCurator.name}</h1>
-              <StatusBadge value={currentCurator.status} />
-              <span className={`${adminStyles.badge} ${adminStyles.badgeBlue}`}>
-                {lang === "ru" ? "Русский" : "English"}
-              </span>
-            </div>
-
-            <p className={styles.heroSpecialty}>
-              {currentCurator.specialization} · {currentCurator.region}
-            </p>
-
-            <div className={styles.heroMeta}>
-              <span>
-                <Mail size={14} /> {currentCurator.email}
-              </span>
-              <span>
-                <Phone size={14} /> {currentCurator.phone}
-              </span>
-              <span>
-                <Calendar size={14} /> {tr("Joined", "В команде с")} {currentCurator.joined}
-              </span>
-            </div>
-          </div>
-        </div>
-
-        <div className={styles.heroActions}>
+    <div style={{ display: "flex", flexDirection: "column", gap: 20 }}>
+      {feedback && (
+        <div
+          role="status"
+          style={{
+            padding: "12px 16px",
+            borderRadius: 12,
+            display: "flex",
+            justifyContent: "space-between",
+            alignItems: "center",
+            background: "#ecfdf5",
+            color: "#065f46",
+            border: "1px solid #a7f3d0",
+          }}
+        >
+          <span>{feedback.text}</span>
           <button
             type="button"
-            className={adminStyles.secondaryButton}
-            onClick={() => setActiveTab("reviews")}
+            onClick={() => setFeedback(null)}
+            style={{ background: "none", border: 0, cursor: "pointer", color: "inherit" }}
           >
-            <ClipboardCheck size={15} />
-            {tr(`Review Queue (${pendingReviewsList.length})`, `Очередь проверки (${pendingReviewsList.length})`)}
-          </button>
-          <button
-            type="button"
-            className={adminStyles.primaryButton}
-            onClick={openEditProfile}
-          >
-            <Pencil size={15} />
-            {tr("Edit My Profile", "Редактировать профиль")}
+            <X size={14} />
           </button>
         </div>
-      </section>
+      )}
 
-      {/* Work Overview KPIs */}
-      <section className={styles.overviewGrid} aria-label={tr("Work overview", "Обзор работы")}>
-        <div className={styles.overviewCard}>
-          <div className={styles.overviewTop}>
-            <span>{tr("Assigned Students", "Назначенные студенты")}</span>
-            <div className={`${styles.overviewIcon} ${styles.iconBlue}`}>
-              <Users size={16} />
+      {/* Profile Header */}
+      <section className={adminStyles.panel}>
+        <div
+          style={{
+            display: "flex",
+            alignItems: "flex-start",
+            justifyContent: "space-between",
+            gap: 16,
+            flexWrap: "wrap",
+          }}
+        >
+          <div style={{ display: "flex", alignItems: "center", gap: 16 }}>
+            <div
+              className={adminStyles.avatarSm}
+              style={{ width: 60, height: 60, fontSize: 20 }}
+            >
+              {curator.initials}
+            </div>
+            <div>
+              <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
+                <h1 style={{ margin: 0, fontSize: 23, color: "#142c4c" }}>
+                  {curator.name}
+                </h1>
+                <StatusBadge value={curator.status} />
+              </div>
+              <div
+                style={{
+                  display: "flex",
+                  flexWrap: "wrap",
+                  gap: 14,
+                  marginTop: 6,
+                  fontSize: 13,
+                  color: "#64748b",
+                }}
+              >
+                <span style={{ display: "inline-flex", alignItems: "center", gap: 5 }}>
+                  <Mail size={14} /> {curator.email}
+                </span>
+                {curator.phone && (
+                  <span style={{ display: "inline-flex", alignItems: "center", gap: 5 }}>
+                    <Phone size={14} /> {curator.phone}
+                  </span>
+                )}
+                {(curator.specialization || curator.region) && (
+                  <span style={{ display: "inline-flex", alignItems: "center", gap: 5 }}>
+                    <Briefcase size={14} />{" "}
+                    {[curator.specialization, curator.region].filter(Boolean).join(" · ")}
+                  </span>
+                )}
+              </div>
             </div>
           </div>
-          <strong>{assignedStudents.length}</strong>
-        </div>
 
-        <div className={styles.overviewCard}>
-          <div className={styles.overviewTop}>
-            <span>{tr("Active Students", "Активные студенты")}</span>
-            <div className={`${styles.overviewIcon} ${styles.iconGreen}`}>
-              <CheckCircle2 size={16} />
-            </div>
+          <div className={adminStyles.headerActions}>
+            <button
+              type="button"
+              className={adminStyles.secondaryButton}
+              onClick={reload}
+              disabled={loading}
+            >
+              <RefreshCw size={14} />
+              {tr("Refresh", "Обновить")}
+            </button>
+            <button
+              type="button"
+              className={adminStyles.primaryButton}
+              onClick={openEditModal}
+            >
+              <Pencil size={14} />
+              {tr("Edit Profile", "Редактировать профиль")}
+            </button>
           </div>
-          <strong>{activeStudents.length}</strong>
-        </div>
-
-        <div className={styles.overviewCard}>
-          <div className={styles.overviewTop}>
-            <span>{tr("Completed Students", "Завершили программу")}</span>
-            <div className={`${styles.overviewIcon} ${styles.iconPurple}`}>
-              <Briefcase size={16} />
-            </div>
-          </div>
-          <strong>{completedStudents.length}</strong>
-        </div>
-
-        <div className={styles.overviewCard}>
-          <div className={styles.overviewTop}>
-            <span>{tr("Pending Reviews", "Работ на проверке")}</span>
-            <div className={`${styles.overviewIcon} ${styles.iconOrange}`}>
-              <Clock3 size={16} />
-            </div>
-          </div>
-          <strong>{pendingReviewsList.length}</strong>
-        </div>
-
-        <div className={styles.overviewCard}>
-          <div className={styles.overviewTop}>
-            <span>{tr("Overdue Assignments", "Просроченные задания")}</span>
-            <div className={`${styles.overviewIcon} ${styles.iconRed}`}>
-              <AlertCircle size={16} />
-            </div>
-          </div>
-          <strong>{overdueAssignmentsList.length}</strong>
-        </div>
-
-        <div className={styles.overviewCard}>
-          <div className={styles.overviewTop}>
-            <span>{tr("Avg. Student Progress", "Средний прогресс")}</span>
-            <div className={`${styles.overviewIcon} ${styles.iconBlue}`}>
-              <TrendingUp size={16} />
-            </div>
-          </div>
-          <strong>{avgStudentProgress}%</strong>
         </div>
       </section>
 
       {/* Tabs */}
-      <nav className={styles.tabsBar} role="tablist" aria-label={tr("Curator sections", "Разделы профиля куратора")}>
+      <div className={adminStyles.filterGroup}>
         {curatorTabs.map((tab) => {
           const Icon = tab.icon;
-          const active = activeTab === tab.id;
-          const count =
-            tab.id === "students"
-              ? assignedStudents.length
-              : tab.id === "reviews"
-                ? pendingReviewsList.length
-                : tab.id === "notifications"
-                  ? unreadCuratorCount
-                  : null;
           return (
             <button
               key={tab.id}
               type="button"
-              role="tab"
-              aria-selected={active}
-              className={`${styles.tabBtn} ${active ? styles.tabBtnActive : ""}`}
+              className={`${adminStyles.filterPill} ${
+                activeTab === tab.id ? adminStyles.filterPillActive : ""
+              }`}
               onClick={() => setActiveTab(tab.id)}
             >
-              <Icon size={15} />
+              <Icon size={14} />
               {tr(tab.en, tab.ru)}
-              {count !== null && count > 0 && (
-                <span className={styles.tabCount}>{count}</span>
-              )}
             </button>
           );
         })}
-      </nav>
+      </div>
 
-      {/* TAB 1: Personal Information */}
+      {/* TAB: OVERVIEW & WORKLOAD */}
       {activeTab === "overview" && (
-        <div className={styles.twoCol}>
-          <section className={styles.card}>
-            <div className={styles.cardHeader}>
-              <div>
-                <h2>{tr("Personal Information", "Личная информация")}</h2>
-                <p>{tr("Account status and student capacity are managed by Admin", "Статус аккаунта и лимит студентов управляются Администратором")}</p>
+        <>
+          <section className={adminStyles.statsGrid4}>
+            <div className={adminStyles.statCard}>
+              <div className={`${adminStyles.statIcon} ${adminStyles.primary}`}>
+                <Users size={20} />
               </div>
-              <button
-                type="button"
-                className={adminStyles.smallButton}
-                onClick={openEditProfile}
-              >
-                <Pencil size={13} />
-                {tr("Edit", "Изменить")}
-              </button>
+              <div className={adminStyles.statInfo}>
+                <span>{tr("Assigned Students", "Назначенные студенты")}</span>
+                <strong>{workload?.activeStudentCount ?? 0}</strong>
+                <small style={{ color: "#64748b", fontSize: 11.5 }}>
+                  {tr(
+                    `${workload?.activePrimaryCount ?? 0} Primary · ${workload?.activeSecondaryCount ?? 0} Secondary`,
+                    `${workload?.activePrimaryCount ?? 0} осн. · ${workload?.activeSecondaryCount ?? 0} доп.`,
+                  )}
+                </small>
+              </div>
             </div>
 
-            <div className={styles.infoGrid}>
-              <div className={styles.infoBox}>
-                <span>{tr("Full Name", "Полное имя")}</span>
-                <strong>{currentCurator.name}</strong>
+            <div className={adminStyles.statCard}>
+              <div className={`${adminStyles.statIcon} ${adminStyles.purple}`}>
+                <TrendingUp size={20} />
               </div>
-              <div className={styles.infoBox}>
-                <span>{tr("Email (Read-Only)", "Email (только чтение)")}</span>
-                <strong>{currentCurator.email}</strong>
+              <div className={adminStyles.statInfo}>
+                <span>{tr("Capacity Utilization", "Загрузка квоты")}</span>
+                <strong>{workload?.workloadUtilizationPercent ?? 0}%</strong>
+                <small style={{ color: "#64748b", fontSize: 11.5 }}>
+                  {workload?.activePrimaryCount ?? 0} / {workload?.capacity ?? curator.capacity}
+                </small>
               </div>
-              <div className={styles.infoBox}>
-                <span>{tr("Phone", "Телефон")}</span>
-                <strong>{currentCurator.phone || "—"}</strong>
+            </div>
+
+            <div className={adminStyles.statCard}>
+              <div className={`${adminStyles.statIcon} ${adminStyles.success}`}>
+                <Clock3 size={20} />
               </div>
-              <div className={styles.infoBox}>
-                <span>{tr("Specialization", "Специализация")}</span>
-                <strong>{currentCurator.specialization}</strong>
+              <div className={adminStyles.statInfo}>
+                <span>{tr("Avg. Student Progress", "Средний прогресс")}</span>
+                <strong>{workload?.averageStudentProgressPercent ?? 0}%</strong>
               </div>
-              <div className={styles.infoBox}>
-                <span>{tr("Account Status", "Статус аккаунта")}</span>
-                <div style={{ marginTop: 2 }}>
-                  <StatusBadge value={currentCurator.status} />
-                </div>
+            </div>
+
+            <div className={adminStyles.statCard}>
+              <div className={`${adminStyles.statIcon} ${adminStyles.warning}`}>
+                <AlertCircle size={20} />
               </div>
-              <div className={styles.infoBox}>
-                <span>{tr("Join Date", "Дата присоединения")}</span>
-                <strong>{currentCurator.joined}</strong>
-              </div>
-              <div className={styles.infoBox}>
-                <span>{tr("Target Region", "Регион специализации")}</span>
-                <strong>{currentCurator.region}</strong>
-              </div>
-              <div className={styles.infoBox}>
-                <span>{tr("Assigned Capacity", "Занятость мест")}</span>
+              <div className={adminStyles.statInfo}>
+                <span>{tr("Pending / Overdue Tasks", "Проверка / Просрочено")}</span>
                 <strong>
-                  {activeStudents.length} / {currentCurator.capacity} {tr("slots", "мест")}
+                  {workload?.pendingReviewsCount ?? 0} / {workload?.overdueAssignmentsCount ?? 0}
                 </strong>
               </div>
             </div>
-
-            <div className={styles.bioBox}>
-              <strong style={{ display: "block", marginBottom: 4, color: "#172b4d" }}>
-                {tr("Curator Bio", "О кураторе")}
-              </strong>
-              {currentCurator.bio || tr("No bio added yet.", "Описание пока не добавлено.")}
-            </div>
           </section>
 
-          <section className={styles.card}>
-            <div className={styles.cardHeader}>
-              <div>
-                <h2>{tr("Assigned Students Queue", "Мои назначенные студенты")}</h2>
-                <p>{tr("Students in your mentorship roster", "Студенты в вашем кураторском списке")}</p>
+          <div className={styles.twoColGrid || adminStyles.cardsGrid2}>
+            <section className={adminStyles.panel}>
+              <div className={adminStyles.panelHeader}>
+                <div>
+                  <h2>{tr("Curator Details", "Информация о кураторе")}</h2>
+                </div>
               </div>
-              <button
-                type="button"
-                className={adminStyles.viewAll}
-                onClick={() => setActiveTab("students")}
-              >
-                {tr("All assigned students", "Все мои студенты")}
-              </button>
-            </div>
-
-            {assignedStudents.length === 0 ? (
-              <div className={adminStyles.emptyState}>
-                <Users size={28} />
-                <h3>{tr("No students assigned", "Студенты не назначены")}</h3>
-                <p>{tr("Assigned students will appear here.", "Назначенные вам студенты появятся здесь.")}</p>
-              </div>
-            ) : (
               <div className={adminStyles.listStack}>
-                {assignedStudents.slice(0, 5).map((stu) => {
-                  const st = studentStatsMap[stu.id] || {
-                    overdueCount: 0,
-                    pendingReviewCount: 0,
-                  };
-                  return (
-                    <div className={adminStyles.listRow} key={stu.id}>
-                      <div className={adminStyles.personCell}>
-                        <div className={adminStyles.avatarSm}>{stu.initials}</div>
-                        <div className={adminStyles.personMeta}>
-                          <Link
-                            href={`/curator/students/${stu.id}`}
-                            style={{ color: "#172b4d", textDecoration: "none", fontWeight: 650 }}
-                          >
-                            {stu.name}
-                          </Link>
-                          <span>
-                            {stu.country} · {stu.major} · {stu.progress}% {tr("progress", "прогресс")}
-                          </span>
+                <div className={adminStyles.listRow}>
+                  <span>{tr("Specialization", "Специализация")}</span>
+                  <strong>{curator.specialization || "—"}</strong>
+                </div>
+                <div className={adminStyles.listRow}>
+                  <span>{tr("Region", "Регион")}</span>
+                  <strong>{curator.region || "—"}</strong>
+                </div>
+                <div className={adminStyles.listRow}>
+                  <span>{tr("Timezone / Locale", "Часовой пояс / язык")}</span>
+                  <strong>
+                    {curator.timezone} · {curator.locale}
+                  </strong>
+                </div>
+                <div className={adminStyles.listRow}>
+                  <span style={{ display: "inline-flex", alignItems: "center", gap: 5 }}>
+                    <Lock size={12} /> {tr("Capacity (Admin-managed)", "Квота (управляет Admin)")}
+                  </span>
+                  <strong>{curator.capacity}</strong>
+                </div>
+                <div className={adminStyles.listRow}>
+                  <span style={{ display: "inline-flex", alignItems: "center", gap: 5 }}>
+                    <Lock size={12} /> {tr("Account Status (Admin-managed)", "Статус (управляет Admin)")}
+                  </span>
+                  <StatusBadge value={curator.status} />
+                </div>
+              </div>
+              {curator.bio && (
+                <p style={{ marginTop: 14, fontSize: 13.5, color: "#475569", lineHeight: 1.6 }}>
+                  {curator.bio}
+                </p>
+              )}
+            </section>
+
+            <section className={adminStyles.panel}>
+              <div className={adminStyles.panelHeader}>
+                <div>
+                  <h2>{tr("Student Progress Breakdown", "Прогресс назначенных студентов")}</h2>
+                </div>
+              </div>
+              {(workload?.students || []).length === 0 ? (
+                <p style={{ color: "#64748b", fontSize: 13.5 }}>
+                  {tr("No active students assigned yet.", "Активных назначенных студентов пока нет.")}
+                </p>
+              ) : (
+                <div className={adminStyles.listStack}>
+                  {workload.students.map((s) => (
+                    <div key={s.studentId} className={adminStyles.listRow}>
+                      <div>
+                        <Link
+                          href={`/curator/students/${s.studentId}`}
+                          style={{ fontWeight: 600, color: "#1769ea" }}
+                        >
+                          {s.fullName}
+                        </Link>
+                        <div style={{ fontSize: 12, color: "#64748b" }}>
+                          {s.email} · {s.assignmentRole}
                         </div>
                       </div>
-
-                      <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-                        {st.overdueCount > 0 && (
-                          <span className={`${adminStyles.badge} ${adminStyles.badgeDanger}`}>
-                            {st.overdueCount} {tr("overdue", "просроч.")}
-                          </span>
-                        )}
-                        {st.pendingReviewCount > 0 && (
-                          <span className={`${adminStyles.badge} ${adminStyles.badgeBlue}`}>
-                            {st.pendingReviewCount} {tr("to review", "на проверке")}
-                          </span>
-                        )}
-                        <Link
-                          href={`/curator/students/${stu.id}`}
-                          className={adminStyles.smallButton}
-                        >
-                          {tr("Open", "Открыть")}
-                        </Link>
-                      </div>
+                      <strong style={{ color: "#142c4c" }}>
+                        {s.weightedProgressPercent}%
+                      </strong>
                     </div>
-                  );
-                })}
-              </div>
-            )}
-          </section>
-        </div>
+                  ))}
+                </div>
+              )}
+            </section>
+          </div>
+        </>
       )}
 
-      {/* TAB 2: My Students */}
+      {/* TAB: MY STUDENTS */}
       {activeTab === "students" && (
-        <section className={styles.cardFlush}>
+        <section className={adminStyles.panelFlush}>
           <div className={adminStyles.toolbar}>
             <div className={adminStyles.filterGroup}>
-              {["All", "Active", "Archived"].map((st) => (
+              {["ALL", "PRIMARY", "SECONDARY"].map((role) => (
                 <button
-                  key={st}
+                  key={role}
                   type="button"
                   className={`${adminStyles.filterPill} ${
-                    studentStatusFilter === st ? adminStyles.filterPillActive : ""
+                    roleFilter === role ? adminStyles.filterPillActive : ""
                   }`}
-                  onClick={() => setStudentStatusFilter(st)}
+                  onClick={() => setRoleFilter(role)}
                 >
-                  {translateStatus(st)}
+                  {role === "ALL" ? tr("All", "Все") : role}
                 </button>
               ))}
-
-              <select
-                aria-label={tr("Filter by admission cycle", "Фильтр по циклу")}
-                className={adminStyles.selectInput}
-                value={studentCycleFilter}
-                onChange={(e) => setStudentCycleFilter(e.target.value)}
-              >
-                <option value="All">{tr("All Cycles", "Все циклы")}</option>
-                {uniqueCycles.map((cyc) => (
-                  <option key={cyc} value={cyc}>
-                    {cyc}
-                  </option>
-                ))}
-              </select>
-
-              <select
-                aria-label={tr("Filter by attention needed", "Фильтр по статусу задач")}
-                className={adminStyles.selectInput}
-                value={studentIssueFilter}
-                onChange={(e) => setStudentIssueFilter(e.target.value)}
-              >
-                <option value="All">{tr("All Tasks", "Все задачи")}</option>
-                <option value="Overdue">{tr("Has Overdue", "Есть просрочка")}</option>
-                <option value="PendingReview">{tr("Pending Review", "На проверке")}</option>
-              </select>
             </div>
-
-            <div className={adminStyles.searchInputWrap}>
-              <Search size={15} />
-              <input
-                type="text"
-                placeholder={tr("Search student, country, major...", "Поиск студента, страны, специальности...")}
-                value={studentSearch}
-                onChange={(e) => setStudentSearch(e.target.value)}
-              />
+            <div className={adminStyles.controlsRight}>
+              <div className={adminStyles.searchInputWrap}>
+                <Search size={15} />
+                <input
+                  type="text"
+                  value={studentSearch}
+                  onChange={(e) => setStudentSearch(e.target.value)}
+                  placeholder={tr("Search assigned students...", "Поиск студентов...")}
+                />
+              </div>
             </div>
           </div>
 
           {filteredStudents.length === 0 ? (
             <div className={adminStyles.emptyState}>
-              <Users size={30} />
-              <h3>{tr("No matching students", "Подходящие студенты не найдены")}</h3>
+              <Users size={26} />
+              <h3>{tr("No assigned students found", "Назначенные студенты не найдены")}</h3>
             </div>
           ) : (
             <div className={adminStyles.tableWrap}>
@@ -632,93 +504,40 @@ export default function CuratorProfilePage() {
                 <thead>
                   <tr>
                     <th>{tr("Student", "Студент")}</th>
-                    <th>{tr("Country", "Страна")}</th>
-                    <th>{tr("Major & Cycle", "Специальность и цикл")}</th>
-                    <th>{tr("Overall Progress", "Общий прогресс")}</th>
-                    <th>{tr("Overdue", "Просрочено")}</th>
-                    <th>{tr("Pending Review", "На проверке")}</th>
-                    <th>{tr("Status", "Статус")}</th>
+                    <th>{tr("Assignment Role", "Роль")}</th>
+                    <th>{tr("Target & Major", "Цель и специальность")}</th>
+                    <th>{tr("Progress", "Прогресс")}</th>
                     <th style={{ textAlign: "right" }}>{tr("Profile", "Профиль")}</th>
                   </tr>
                 </thead>
                 <tbody>
-                  {filteredStudents.map((stu) => {
-                    const st = studentStatsMap[stu.id] || {
-                      overdueCount: 0,
-                      pendingReviewCount: 0,
-                    };
+                  {filteredStudents.map((row) => {
+                    const s = row.student;
                     return (
-                      <tr key={stu.id}>
+                      <tr key={row.assignmentId}>
                         <td>
-                          <div className={adminStyles.personCell}>
-                            <div className={adminStyles.avatarSm}>{stu.initials}</div>
-                            <div className={adminStyles.personMeta}>
-                              <Link
-                                href={`/curator/students/${stu.id}`}
-                                style={{
-                                  color: "#172b4d",
-                                  fontWeight: 650,
-                                  textDecoration: "none",
-                                }}
-                              >
-                                {stu.name}
-                              </Link>
-                              <span>{stu.email}</span>
-                            </div>
-                          </div>
-                        </td>
-                        <td>{stu.country}</td>
-                        <td>
-                          <div className={adminStyles.personMeta}>
-                            <strong>{stu.major}</strong>
-                            <span>{stu.cycle}</span>
-                          </div>
-                        </td>
-                        <td>
-                          <div className={adminStyles.progressMiniWrap}>
-                            <div className={adminStyles.progressMiniTrack}>
-                              <div
-                                className={adminStyles.progressMiniFill}
-                                style={{ width: `${stu.progress}%` }}
-                              />
-                            </div>
-                            <span className={adminStyles.progressMiniLabel}>
-                              {stu.progress}%
-                            </span>
-                          </div>
+                          <strong>{s.name}</strong>
+                          <div style={{ fontSize: 12, color: "#64748b" }}>{s.email}</div>
                         </td>
                         <td>
                           <span
                             className={`${adminStyles.badge} ${
-                              st.overdueCount > 0
-                                ? adminStyles.badgeDanger
-                                : adminStyles.badgeSuccess
-                            }`}
-                          >
-                            {st.overdueCount}
-                          </span>
-                        </td>
-                        <td>
-                          <span
-                            className={`${adminStyles.badge} ${
-                              st.pendingReviewCount > 0
+                              row.assignmentRole === "PRIMARY"
                                 ? adminStyles.badgeBlue
-                                : adminStyles.badgeMuted
+                                : adminStyles.badgeGray
                             }`}
                           >
-                            {st.pendingReviewCount}
+                            {row.assignmentRole}
                           </span>
                         </td>
-                        <td>
-                          <StatusBadge value={stu.status} />
-                        </td>
+                        <td>{[s.major, s.targetCountry].filter(Boolean).join(" · ") || "—"}</td>
+                        <td>{s.progress}%</td>
                         <td style={{ textAlign: "right" }}>
                           <Link
-                            href={`/curator/students/${stu.id}`}
+                            href={`/curator/students/${s.id}`}
                             className={adminStyles.smallButton}
                           >
-                            {tr("Open Profile", "Открыть профиль")}
-                            <ArrowUpRight size={13} />
+                            {tr("Open", "Открыть")} <ArrowUpRight size={13} />
                           </Link>
                         </td>
                       </tr>
@@ -731,403 +550,88 @@ export default function CuratorProfilePage() {
         </section>
       )}
 
-      {/* TAB 3: Submissions & Reviews */}
-      {activeTab === "reviews" && (
-        <section className={styles.cardFlush}>
-          <div className={adminStyles.panelHeader} style={{ padding: "20px 22px 0" }}>
-            <div>
-              <h2>{tr("Submissions & Curator Review Queue", "Работы студентов на проверке")}</h2>
-              <p>{tr("Inspect assigned student submissions and approve or request revisions", "Проверяйте загруженные работы и отправляйте на доработку или одобряйте")}</p>
-            </div>
-          </div>
-
-          <div className={adminStyles.tableWrap}>
-            <table className={adminStyles.table}>
-              <thead>
-                <tr>
-                  <th>{tr("Assignment", "Задание")}</th>
-                  <th>{tr("Student", "Студент")}</th>
-                  <th>{tr("Attempts", "Попытки")}</th>
-                  <th>{tr("Deadline", "Дедлайн")}</th>
-                  <th>{tr("Status", "Статус")}</th>
-                  <th style={{ textAlign: "right" }}>{tr("Action", "Действие")}</th>
-                </tr>
-              </thead>
-              <tbody>
-                {curatorAssignments.map((asg) => {
-                  const stuId = asg.studentId || asg.assignedStudentIds?.[0];
-                  const stu = assignedStudents.find((s) => s.id === stuId);
-                  return (
-                    <tr key={asg.id}>
-                      <td>
-                        <div className={adminStyles.personMeta}>
-                          <strong>{asg.title}</strong>
-                          <span>{asg.category}</span>
-                        </div>
-                      </td>
-                      <td>
-                        {stu ? (
-                          <Link
-                            href={`/curator/students/${stu.id}`}
-                            className={adminStyles.viewAll}
-                          >
-                            {stu.name}
-                          </Link>
-                        ) : (
-                          "—"
-                        )}
-                      </td>
-                      <td>{(asg.submissions || []).length} {tr("attempts", "поп.")}</td>
-                      <td>{asg.deadline}</td>
-                      <td>
-                        <StatusBadge value={asg.status} />
-                      </td>
-                      <td style={{ textAlign: "right" }}>
-                        <button
-                          type="button"
-                          className={adminStyles.smallButton}
-                          onClick={() => {
-                            setReviewTarget(asg);
-                            setReviewFeedback(asg.feedback || "");
-                          }}
-                        >
-                          {tr("Review", "Проверить")}
-                        </button>
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-        </section>
-      )}
-
-      {/* TAB 4: My Activity */}
+      {/* TAB: ACTIVITY */}
       {activeTab === "activity" && (
-        <section className={styles.card}>
-          <div className={styles.cardHeader}>
+        <section className={adminStyles.panel}>
+          <div className={adminStyles.panelHeader}>
             <div>
-              <h2>{tr("My Activity", "Моя активность")}</h2>
-              <p>{tr("Recent reviews, assignments, goals, deadlines, and feedback", "Недавние проверки, назначения, цели, дедлайны и отзывы")}</p>
+              <h2>{tr("My Recent Activity", "Моя последняя активность")}</h2>
             </div>
           </div>
-
-          <div className={adminStyles.filterGroup} style={{ marginBottom: 16 }}>
-            {activityFilters.map((f) => (
-              <button
-                key={f.id}
-                type="button"
-                className={`${adminStyles.filterPill} ${
-                  activityFilter === f.id ? adminStyles.filterPillActive : ""
-                }`}
-                onClick={() => setActivityFilter(f.id)}
-              >
-                {tr(f.en, f.ru)}
-              </button>
-            ))}
-          </div>
-
-          {curatorActivities.length === 0 ? (
+          {activities.length === 0 ? (
             <div className={adminStyles.emptyState}>
-              <History size={28} />
-              <h3>{tr("No activity in this category", "Нет событий в этой категории")}</h3>
+              <History size={24} />
+              <p>{tr("No activity recorded yet.", "Событий пока нет.")}</p>
             </div>
           ) : (
             <div className={adminStyles.listStack}>
-              {curatorActivities.map((act) => {
-                const stu = assignedStudents.find((s) => s.id === act.studentId);
-                return (
-                  <div className={adminStyles.listRow} key={act.id}>
-                    <div className={adminStyles.personMeta}>
-                      <strong>
-                        {act.actor}{" "}
-                        <span style={{ fontWeight: 400, color: "#475569" }}>
-                          {act.action}
-                        </span>
-                      </strong>
-                      <span>
-                        {act.time}
-                        {stu && (
-                          <>
-                            {" · "}
-                            <Link
-                              href={`/curator/students/${stu.id}`}
-                              style={{ color: "#1769ea", textDecoration: "none", fontWeight: 600 }}
-                            >
-                              {stu.name}
-                            </Link>
-                          </>
-                        )}
-                      </span>
+              {activities.map((a) => (
+                <div key={a.id} className={adminStyles.listItem}>
+                  <div>
+                    <strong>{a.description}</strong>
+                    <div style={{ fontSize: 12, color: "#64748b", marginTop: 3 }}>
+                      {a.category} · {a.createdAt ? new Date(a.createdAt).toLocaleString() : ""}
                     </div>
-                    <span className={`${adminStyles.badge} ${adminStyles.badgeBlue}`}>
-                      {act.category || act.type}
-                    </span>
                   </div>
-                );
-              })}
-            </div>
-          )}
-        </section>
-      )}
-
-      {/* TAB 5: Notifications */}
-      {activeTab === "notifications" && (
-        <section className={styles.card}>
-          <div className={styles.cardHeader}>
-            <div>
-              <h2>{tr("Curator Notifications", "Уведомления куратора")}</h2>
-              <p>{tr("Submissions, overdue alerts, and deadline changes for your students", "Сдачи работ, просрочки и переносы дедлайнов по вашим студентам")}</p>
-            </div>
-            <button
-              type="button"
-              className={adminStyles.secondaryButton}
-              disabled={unreadCuratorCount === 0}
-              onClick={() =>
-                markAllNotificationsRead((n) =>
-                  curatorNotifications.some((cn) => cn.id === n.id),
-                )
-              }
-            >
-              <CheckCheck size={15} />
-              {tr("Mark All as Read", "Прочитать все")}
-            </button>
-          </div>
-
-          <div className={adminStyles.filterGroup} style={{ marginBottom: 16 }}>
-            {["All", "Unread", "New Feedback", "Overdue", "Deadline Changed"].map(
-              (tab) => (
-                <button
-                  key={tab}
-                  type="button"
-                  className={`${adminStyles.filterPill} ${
-                    notifFilter === tab ? adminStyles.filterPillActive : ""
-                  }`}
-                  onClick={() => setNotifFilter(tab)}
-                >
-                  {translateStatus(tab)}
-                </button>
-              ),
-            )}
-          </div>
-
-          <div className={adminStyles.listStack}>
-            {curatorNotifications.map((n) => (
-              <div
-                className={adminStyles.listRow}
-                key={n.id}
-                style={{
-                  background: n.read ? "#ffffff" : "#f4f8ff",
-                  borderColor: n.read ? "#eef2f8" : "#cfe0ff",
-                }}
-              >
-                <div style={{ flex: 1, minWidth: 0 }}>
-                  <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", marginBottom: 4 }}>
-                    {!n.read && (
-                      <span style={{ width: 8, height: 8, borderRadius: "50%", background: "#1769ea" }} />
-                    )}
-                    <strong style={{ fontSize: 13.5, color: "#172b4d" }}>
-                      {n.title}
-                    </strong>
-                    <StatusBadge value={n.type} />
-                  </div>
-                  <p style={{ margin: "0 0 6px", fontSize: 12.5, color: "#475569" }}>
-                    {n.message}
-                  </p>
-                  <span style={{ fontSize: 11.5, color: "#94a3b8" }}>{n.sentAt}</span>
-                </div>
-
-                <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                  {n.studentId && myStudentIds.has(n.studentId) && (
-                    <Link
-                      href={`/curator/students/${n.studentId}`}
-                      className={adminStyles.smallButton}
-                      onClick={() => markNotificationRead(n.id, true)}
-                    >
-                      {tr("Open", "Открыть")}
-                      <ArrowUpRight size={13} />
-                    </Link>
-                  )}
-                  {!n.read && (
-                    <button
-                      type="button"
-                      className={adminStyles.smallButton}
-                      onClick={() => markNotificationRead(n.id, true)}
-                    >
-                      <Check size={13} />
-                      {tr("Mark Read", "Прочитано")}
-                    </button>
-                  )}
-                </div>
-              </div>
-            ))}
-          </div>
-        </section>
-      )}
-
-      {/* TAB 6: Settings */}
-      {activeTab === "settings" && (
-        <div className={styles.twoCol}>
-          <section className={styles.card}>
-            <div className={styles.cardHeader}>
-              <div>
-                <h2>{tr("Edit My Profile & Language", "Профиль и язык интерфейса")}</h2>
-                <p>{tr("Personal details, photo, and language preferences", "Личные данные, фото и выбор языка")}</p>
-              </div>
-            </div>
-
-            <div className={adminStyles.formField}>
-              <label>{tr("Profile Photo", "Фото профиля")}</label>
-              <div style={{ display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
-                <div
-                  className={styles.avatarWrap}
-                  style={{ width: 56, height: 56, borderRadius: 14, fontSize: 18 }}
-                >
-                  {currentCurator.photoUrl ? (
-                    <img
-                      src={currentCurator.photoUrl}
-                      alt={currentCurator.name}
-                      className={styles.avatarImg}
-                    />
-                  ) : (
-                    currentCurator.initials
-                  )}
-                </div>
-                <label className={adminStyles.secondaryButton} style={{ cursor: "pointer" }}>
-                  <Camera size={15} />
-                  {tr("Upload Photo", "Загрузить фото")}
-                  <input
-                    type="file"
-                    accept="image/*"
-                    onChange={handlePhotoUpload}
-                    style={{ display: "none" }}
-                  />
-                </label>
-                <button
-                  type="button"
-                  className={adminStyles.smallButton}
-                  onClick={openEditProfile}
-                >
-                  <Pencil size={13} />
-                  {tr("Edit Profile", "Редактировать профиль")}
-                </button>
-              </div>
-            </div>
-
-            <div className={adminStyles.formField}>
-              <label>
-                <Languages size={13} style={{ verticalAlign: "-2px", marginRight: 5 }} />
-                {tr("Interface Language", "Язык интерфейса")}
-              </label>
-              <select
-                value={lang}
-                onChange={(e) => {
-                  const nextLang = e.target.value;
-                  setLang(nextLang);
-                  updateCurator(currentCurator.id, {
-                    language: nextLang === "ru" ? "Русский" : "English",
-                  });
-                }}
-              >
-                <option value="en">English (EN)</option>
-                <option value="ru">Русский (RU)</option>
-              </select>
-            </div>
-          </section>
-
-          <section className={styles.card}>
-            <div className={styles.cardHeader}>
-              <div>
-                <h2>{tr("Notification Preferences", "Настройки уведомлений")}</h2>
-                <p>{tr("Manage personal alerts for your assigned students", "Личные оповещения по вашим студентам")}</p>
-              </div>
-            </div>
-
-            <div className={adminStyles.listStack}>
-              {[
-                {
-                  key: "newSubmissions",
-                  title: tr("New Student Submissions", "Новые сдачи студентов"),
-                  desc: tr(
-                    "Alert when an assigned student uploads or resubmits work.",
-                    "Оповещать при загрузке или повторной отправке работы студентом.",
-                  ),
-                },
-                {
-                  key: "overdueAlerts",
-                  title: tr("Overdue Escalations", "Просроченные задания"),
-                  desc: tr(
-                    "Highlight missed deadlines in your curator inbox.",
-                    "Подсвечивать просроченные дедлайны во входящих уведомлениях.",
-                  ),
-                },
-                {
-                  key: "deadlineReminders",
-                  title: tr("Upcoming Deadline Digest", "Напоминания о скорых сроках"),
-                  desc: tr(
-                    "Notify 72 hours before assigned student milestones fall due.",
-                    "Уведомлять за 72 часа до наступления срока сдачи.",
-                  ),
-                },
-                {
-                  key: "goalReviewRequests",
-                  title: tr("Goal Completion Requests", "Запросы подтверждения целей"),
-                  desc: tr(
-                    "Notify when a student requests confirmation of a goal.",
-                    "Оповещать, когда цель готова к проверке куратором.",
-                  ),
-                },
-              ].map((item) => (
-                <div className={adminStyles.listRow} key={item.key}>
-                  <div className={adminStyles.personMeta}>
-                    <strong>{item.title}</strong>
-                    <span>{item.desc}</span>
-                  </div>
-                  <button
-                    type="button"
-                    role="switch"
-                    aria-checked={Boolean(langPrefs[item.key])}
-                    className={`${adminStyles.toggleSwitch} ${
-                      langPrefs[item.key] ? adminStyles.toggleOn : ""
-                    }`}
-                    onClick={() => togglePref(item.key)}
-                  >
-                    <span className={adminStyles.toggleKnob} />
-                  </button>
                 </div>
               ))}
             </div>
-          </section>
-        </div>
+          )}
+        </section>
       )}
 
-      {/* Edit Own Profile Modal (Status & Capacity locked to Admin) */}
+      {/* TAB: SETTINGS */}
+      {activeTab === "settings" && (
+        <section className={adminStyles.panel}>
+          <div className={adminStyles.panelHeader}>
+            <div>
+              <h2>{tr("Workspace Preferences", "Настройки интерфейса")}</h2>
+              <p>
+                {tr(
+                  "Protected administrative fields (capacity, status, email) can only be changed by Admin.",
+                  "Административные поля (квота, статус, email) изменяются только администратором.",
+                )}
+              </p>
+            </div>
+          </div>
+          <div style={{ display: "flex", alignItems: "center", gap: 14, flexWrap: "wrap" }}>
+            <span style={{ display: "inline-flex", alignItems: "center", gap: 6, fontWeight: 600 }}>
+              <Languages size={16} /> {tr("Interface Language:", "Язык интерфейса:")}
+            </span>
+            <button
+              type="button"
+              className={lang === "en" ? adminStyles.primaryButton : adminStyles.secondaryButton}
+              onClick={() => setLang("en")}
+            >
+              English
+            </button>
+            <button
+              type="button"
+              className={lang === "ru" ? adminStyles.primaryButton : adminStyles.secondaryButton}
+              onClick={() => setLang("ru")}
+            >
+              Русский
+            </button>
+          </div>
+        </section>
+      )}
+
+      {/* Edit Permitted Self-Profile Fields Modal */}
       {showEditModal && (
         <Modal
-          title={tr("Edit My Curator Profile", "Редактировать мой профиль куратора")}
-          subtitle={tr(
-            "Email, account status, and capacity are managed by Admin.",
-            "Email, статус аккаунта и лимит студентов управляются Администратором.",
-          )}
+          title={tr("Edit Curator Profile", "Редактировать профиль куратора")}
           onClose={() => setShowEditModal(false)}
-          maxWidth={520}
         >
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              updateCurator(currentCurator.id, profileForm);
-              setShowEditModal(false);
-            }}
-          >
+          <form className={adminStyles.formStack} onSubmit={handleSaveProfile}>
+            {modalError && <div style={{ color: "#b91c1c", fontSize: 13 }}>{modalError}</div>}
             <div className={adminStyles.formGrid}>
               <div className={adminStyles.formField}>
-                <label>{tr("Full Name *", "Полное имя *")}</label>
+                <label>{tr("Full Name", "ФИО")}</label>
                 <input
                   required
-                  value={profileForm.name}
+                  value={profileForm.fullName}
                   onChange={(e) =>
-                    setProfileForm((p) => ({ ...p, name: e.target.value }))
+                    setProfileForm((p) => ({ ...p, fullName: e.target.value }))
                   }
                 />
               </div>
@@ -1140,18 +644,12 @@ export default function CuratorProfilePage() {
                   }
                 />
               </div>
-            </div>
-
-            <div className={adminStyles.formGrid}>
               <div className={adminStyles.formField}>
                 <label>{tr("Specialization", "Специализация")}</label>
                 <input
                   value={profileForm.specialization}
                   onChange={(e) =>
-                    setProfileForm((p) => ({
-                      ...p,
-                      specialization: e.target.value,
-                    }))
+                    setProfileForm((p) => ({ ...p, specialization: e.target.value }))
                   }
                 />
               </div>
@@ -1164,18 +662,38 @@ export default function CuratorProfilePage() {
                   }
                 />
               </div>
+              <div className={adminStyles.formField}>
+                <label>{tr("Timezone (IANA)", "Часовой пояс")}</label>
+                <input
+                  value={profileForm.timezone}
+                  onChange={(e) =>
+                    setProfileForm((p) => ({ ...p, timezone: e.target.value }))
+                  }
+                  placeholder="UTC"
+                />
+              </div>
+              <div className={adminStyles.formField}>
+                <label>{tr("Preferred Locale", "Язык")}</label>
+                <select
+                  value={profileForm.locale}
+                  onChange={(e) =>
+                    setProfileForm((p) => ({ ...p, locale: e.target.value }))
+                  }
+                >
+                  <option value="EN">EN</option>
+                  <option value="RU">RU</option>
+                  <option value="KY">KY</option>
+                </select>
+              </div>
             </div>
-
             <div className={adminStyles.formField}>
               <label>{tr("Bio", "О себе")}</label>
               <textarea
+                rows={3}
                 value={profileForm.bio}
-                onChange={(e) =>
-                  setProfileForm((p) => ({ ...p, bio: e.target.value }))
-                }
+                onChange={(e) => setProfileForm((p) => ({ ...p, bio: e.target.value }))}
               />
             </div>
-
             <div className={adminStyles.modalActions}>
               <button
                 type="button"
@@ -1184,120 +702,15 @@ export default function CuratorProfilePage() {
               >
                 {tr("Cancel", "Отмена")}
               </button>
-              <button type="submit" className={adminStyles.primaryButton}>
-                {tr("Save Changes", "Сохранить изменения")}
+              <button
+                type="submit"
+                className={adminStyles.primaryButton}
+                disabled={saving}
+              >
+                {saving ? tr("Saving...", "Сохранение...") : tr("Save Changes", "Сохранить")}
               </button>
             </div>
           </form>
-        </Modal>
-      )}
-
-      {/* Review Submission Modal */}
-      {reviewTarget && (
-        <Modal
-          title={tr(`Review: ${reviewTarget.title}`, `Проверка: ${reviewTarget.title}`)}
-          subtitle={`${tr("Deadline:", "Дедлайн:")} ${reviewTarget.deadline}`}
-          onClose={() => setReviewTarget(null)}
-          maxWidth={620}
-        >
-          <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
-            {(reviewTarget.submissions || []).length === 0 ? (
-              <p style={{ margin: 0, fontSize: 13, color: "#64748b" }}>
-                {tr("No student submission uploaded yet.", "Студент ещё не загрузил решение.")}
-              </p>
-            ) : (
-              <div style={{ display: "flex", flexDirection: "column", gap: 10, maxHeight: 220, overflowY: "auto" }}>
-                {reviewTarget.submissions.map((sub) => (
-                  <div
-                    key={sub.id}
-                    style={{
-                      padding: 12,
-                      borderRadius: 10,
-                      background: "#f8fafd",
-                      border: "1px solid #e8edf5",
-                    }}
-                  >
-                    <div style={{ display: "flex", justifyContent: "space-between", fontSize: 11.5, color: "#64748b", marginBottom: 6 }}>
-                      <strong>{tr("Attempt", "Попытка")} #{sub.attemptNumber}</strong>
-                      <span>{sub.submittedAt}</span>
-                    </div>
-                    <p style={{ margin: "0 0 6px", fontSize: 13, color: "#1e293b" }}>
-                      {sub.text || tr("No text response.", "Без текстового ответа.")}
-                    </p>
-                    {sub.externalLink && (
-                      <a
-                        href={sub.externalLink}
-                        target="_blank"
-                        rel="noreferrer"
-                        style={{ display: "inline-flex", alignItems: "center", gap: 4, fontSize: 12, color: "#1769ea" }}
-                      >
-                        <ExternalLink size={12} /> {sub.externalLink}
-                      </a>
-                    )}
-                    {(sub.attachments || []).length > 0 && (
-                      <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginTop: 6 }}>
-                        {sub.attachments.map((att) => (
-                          <span key={att.id} className={`${adminStyles.badge} ${adminStyles.badgeBlue}`}>
-                            <FileText size={11} style={{ marginRight: 4 }} />
-                            {att.name}
-                          </span>
-                        ))}
-                      </div>
-                    )}
-                  </div>
-                ))}
-              </div>
-            )}
-
-            <div className={adminStyles.formField} style={{ marginBottom: 0 }}>
-              <label>{tr("Curator Feedback", "Обратная связь куратора")}</label>
-              <textarea
-                value={reviewFeedback}
-                onChange={(e) => setReviewFeedback(e.target.value)}
-                placeholder={tr("Write constructive feedback...", "Напишите развёрнутый отзыв...")}
-              />
-            </div>
-
-            <div className={adminStyles.modalActions}>
-              <button
-                type="button"
-                className={adminStyles.secondaryButton}
-                onClick={() => setReviewTarget(null)}
-              >
-                {tr("Close", "Закрыть")}
-              </button>
-              <button
-                type="button"
-                className={adminStyles.primaryButton}
-                style={{ background: "#dc5252" }}
-                onClick={() => {
-                  reviewAssignment(reviewTarget.id, {
-                    decision: "Revision Required",
-                    feedback: reviewFeedback,
-                    reviewerName: currentCurator.name,
-                  });
-                  setReviewTarget(null);
-                }}
-              >
-                {tr("Request Revision", "На доработку")}
-              </button>
-              <button
-                type="button"
-                className={adminStyles.primaryButton}
-                style={{ background: "#199565" }}
-                onClick={() => {
-                  reviewAssignment(reviewTarget.id, {
-                    decision: "Approved",
-                    feedback: reviewFeedback || "Approved by curator.",
-                    reviewerName: currentCurator.name,
-                  });
-                  setReviewTarget(null);
-                }}
-              >
-                {tr("Approve", "Одобрить")}
-              </button>
-            </div>
-          </div>
         </Modal>
       )}
     </div>

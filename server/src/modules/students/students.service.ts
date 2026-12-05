@@ -258,9 +258,12 @@ export class StudentsService {
 
     const where: Prisma.StudentProfileWhereInput = {};
 
-    // Non-admins can NEVER inspect archived students
+    // Non-admins can NEVER inspect archived students.
+    // For Admins explicitly requesting status=ARCHIVED, allow archived rows automatically.
     const includeArchived =
-      actor.role === UserRole.ADMIN ? Boolean(query.includeArchived) : false;
+      actor.role === UserRole.ADMIN
+        ? Boolean(query.includeArchived) || query.status === StudentStatus.ARCHIVED
+        : false;
 
     if (!includeArchived) {
       where.archivedAt = null;
@@ -284,15 +287,20 @@ export class StudentsService {
     }
 
     if (query.targetCountry) {
-      where.OR = [
+      where.AND = [
+        ...(Array.isArray(where.AND) ? where.AND : []),
         {
-          targetCountry: {
-            contains: query.targetCountry,
-            mode: 'insensitive',
-          },
-        },
-        {
-          targetCountries: { has: query.targetCountry },
+          OR: [
+            {
+              targetCountry: {
+                contains: query.targetCountry,
+                mode: 'insensitive',
+              },
+            },
+            {
+              targetCountries: { has: query.targetCountry },
+            },
+          ],
         },
       ];
     }
@@ -346,10 +354,16 @@ export class StudentsService {
       return buildPaginatedResponse([], 0, page, limit);
     }
 
-    const orderBy: Prisma.StudentProfileOrderByWithRelationInput =
+    // Always append a deterministic tie-breaker ({ id: 'asc' }) so pagination
+    // never duplicates or skips rows when primary sort values tie.
+    const primaryOrder: Prisma.StudentProfileOrderByWithRelationInput =
       query.sortBy === StudentSortField.FullName
         ? { user: { fullName: query.sortOrder } }
         : { [query.sortBy]: query.sortOrder };
+    const orderBy: Prisma.StudentProfileOrderByWithRelationInput[] = [
+      primaryOrder,
+      { id: 'asc' },
+    ];
 
     const [total, items] = await Promise.all([
       this.prisma.studentProfile.count({ where }),

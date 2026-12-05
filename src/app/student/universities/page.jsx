@@ -1,147 +1,127 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import {
-  Search,
-  Plus,
+  Building2,
+  ChevronLeft,
+  ChevronRight,
+  ExternalLink,
+  Globe2,
   GraduationCap,
   MapPin,
-  ExternalLink,
-  ArrowUpRight,
-  ChevronRight,
-  Building2,
-  Globe2,
+  RefreshCw,
+  Search,
 } from "lucide-react";
 
 import Sidebar from "../dashboard/components/Sidebar";
 import Header from "../dashboard/components/Header";
 import styles from "./Universities.module.css";
-import AddUniversityModal from "./AddUniversityModal/AddUniversityModal";
+import adminStyles from "../../admin/Admin.module.css";
+import { useAuth } from "../../providers/AuthProvider";
 import { useLanguage } from "../../../i18n/LanguageContext";
+import { universitiesApi } from "../../../lib/services/universitiesApi";
+import StudentApplicationsPanel from "../../../components/phase3/StudentApplicationsPanel";
 
-const initialUniversities = [
-  {
-    id: 1,
-    name: "Princeton University",
-    location: "Princeton, New Jersey, USA",
-    country: "USA",
-    major: "Computer Science",
-    deadline: "2027-01-01",
-    status: "Applying",
-    website: "https://www.princeton.edu",
-    color: "#e87522",
-    initials: "PU",
-  },
-  {
-    id: 2,
-    name: "Massachusetts Institute of Technology",
-    location: "Cambridge, Massachusetts, USA",
-    country: "USA",
-    major: "Computer Science & AI",
-    deadline: "2027-01-05",
-    status: "Shortlisted",
-    website: "https://www.mit.edu",
-    color: "#a31f34",
-    initials: "MIT",
-  },
-  {
-    id: 3,
-    name: "Stanford University",
-    location: "Stanford, California, USA",
-    country: "USA",
-    major: "Computer Science",
-    deadline: "2027-01-05",
-    status: "Researching",
-    website: "https://www.stanford.edu",
-    color: "#8c1515",
-    initials: "SU",
-  },
-  {
-    id: 4,
-    name: "Carnegie Mellon University",
-    location: "Pittsburgh, Pennsylvania, USA",
-    country: "USA",
-    major: "Artificial Intelligence",
-    deadline: "2027-01-05",
-    status: "Applying",
-    website: "https://www.cmu.edu",
-    color: "#c41230",
-    initials: "CMU",
-  },
-  {
-    id: 5,
-    name: "Columbia University",
-    location: "New York City, New York, USA",
-    country: "USA",
-    major: "Computer Science",
-    deadline: "2027-01-01",
-    status: "Shortlisted",
-    website: "https://www.columbia.edu",
-    color: "#75aadb",
-    initials: "CU",
-  },
-  {
-    id: 6,
-    name: "New York University",
-    location: "New York City, New York, USA",
-    country: "USA",
-    major: "Computer Science",
-    deadline: "2027-01-05",
-    status: "Researching",
-    website: "https://www.nyu.edu",
-    color: "#57068c",
-    initials: "NYU",
-  },
-];
-
-function formatDate(date, tr) {
-  if (!date) return tr ? tr("Not set", "Не указано") : "Not set";
-
-  return new Date(`${date}T12:00:00`).toLocaleDateString(
-    tr ? tr("en-US", "ru-RU") : "en-US",
-    {
-      month: "short",
-      day: "numeric",
-      year: "numeric",
-    },
-  );
-}
+const CATALOG_PAGE_SIZE = 12;
 
 export default function UniversitiesPage() {
-  const [universities, setUniversities] = useState(initialUniversities);
-  const [search, setSearch] = useState("");
-  const [country, setCountry] = useState("All countries");
-  const [sidebarOpen, setSidebarOpen] = useState(false);
-  const [showAddModal, setShowAddModal] = useState(false);
+  const { user, isLoading: authLoading } = useAuth();
   const { tr } = useLanguage();
+  const studentId = user?.studentProfileId || null;
 
-  const filteredUniversities = useMemo(() => {
-    const query = search.trim().toLowerCase();
+  const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [activeTab, setActiveTab] = useState("applications"); // "applications" | "catalog"
 
-    return universities.filter((university) => {
-      const matchesSearch =
-        university.name.toLowerCase().includes(query) ||
-        university.major.toLowerCase().includes(query) ||
-        university.location.toLowerCase().includes(query);
+  // Shared University Catalog state (strictly separate from student applications)
+  const [catalog, setCatalog] = useState([]);
+  const [catalogMeta, setCatalogMeta] = useState({
+    page: 1,
+    limit: CATALOG_PAGE_SIZE,
+    total: 0,
+    totalPages: 1,
+    hasNextPage: false,
+    hasPreviousPage: false,
+  });
+  const [cycles, setCycles] = useState([]);
+  const [catalogPage, setCatalogPage] = useState(1);
+  const [searchInput, setSearchInput] = useState("");
+  const [debouncedSearch, setDebouncedSearch] = useState("");
+  const [countryFilter, setCountryFilter] = useState("");
+  const [aidOnly, setAidOnly] = useState(false);
+  const [catalogLoading, setCatalogLoading] = useState(false);
+  const [catalogError, setCatalogError] = useState("");
+  const [catalogReloadTick, setCatalogReloadTick] = useState(0);
 
-      const matchesCountry =
-        country === "All countries" || university.country === country;
+  useEffect(() => {
+    const trimmed = searchInput.trim();
+    if (trimmed === debouncedSearch) return;
+    const t = setTimeout(() => {
+      setCatalogLoading(true);
+      setDebouncedSearch(trimmed);
+      setCatalogPage(1);
+    }, 280);
+    return () => clearTimeout(t);
+  }, [searchInput, debouncedSearch]);
 
-      return matchesSearch && matchesCountry;
-    });
-  }, [universities, search, country]);
+  const reloadCatalog = useCallback(() => {
+    setCatalogLoading(true);
+    setCatalogReloadTick((n) => n + 1);
+  }, []);
 
-  function addUniversity(university) {
-    setUniversities((prev) => [university, ...prev]);
-    setSearch("");
-    setCountry("All countries");
-  }
+  useEffect(() => {
+    if (activeTab !== "catalog") return;
+    let active = true;
+    const controller = new AbortController();
 
-  function clearFilters() {
-    setSearch("");
-    setCountry("All countries");
-  }
+    async function loadCatalog() {
+      try {
+        const [uniRes, cycleList] = await Promise.all([
+          universitiesApi.list(
+            {
+              page: catalogPage,
+              limit: CATALOG_PAGE_SIZE,
+              search: debouncedSearch || undefined,
+              country: countryFilter || undefined,
+              financialAidAvailable: aidOnly ? true : undefined,
+              sortBy: "name",
+              sortOrder: "asc",
+            },
+            { signal: controller.signal },
+          ),
+          universitiesApi.listCycles(),
+        ]);
+        if (!active || controller.signal.aborted) return;
+        setCatalog(uniRes.data);
+        setCatalogMeta(uniRes.meta);
+        setCycles(cycleList);
+        setCatalogError("");
+      } catch (err) {
+        if (!active || controller.signal.aborted) return;
+        setCatalogError(
+          err instanceof Error
+            ? err.message
+            : tr("Failed to load university catalog.", "Не удалось загрузить каталог университетов."),
+        );
+      } finally {
+        if (active && !controller.signal.aborted) setCatalogLoading(false);
+      }
+    }
+
+    void loadCatalog();
+    return () => {
+      active = false;
+      controller.abort();
+    };
+  }, [
+    activeTab,
+    catalogPage,
+    debouncedSearch,
+    countryFilter,
+    aidOnly,
+    catalogReloadTick,
+    tr,
+  ]);
 
   return (
     <div className={styles.dashboardLayout}>
@@ -151,222 +131,259 @@ export default function UniversitiesPage() {
         <Header onMenuClick={() => setSidebarOpen(true)} />
 
         <div className={styles.page}>
-          {/* Breadcrumb */}
           <div className={styles.breadcrumb}>
             <Link href="/student/dashboard">{tr("Dashboard", "Главная")}</Link>
             <ChevronRight size={14} />
-            <span>{tr("Universities", "Университеты")}</span>
+            <span>{tr("Universities & Applications", "Университеты и заявки")}</span>
           </div>
 
-          {/* Page heading */}
           <div className={styles.pageHeading}>
             <div>
-              <h1>{tr("My Universities", "Мои университеты")}</h1>
-              <p>{tr("Explore, organize and track your university applications.", "Изучайте, планируйте и отслеживайте заявки в университеты.")}</p>
-            </div>
-
-            <button
-              type="button"
-              className={styles.primaryButton}
-              onClick={() => setShowAddModal(true)}
-            >
-              <Plus size={18} />
-              {tr("Add university", "Добавить вуз")}
-            </button>
-          </div>
-
-          {/* Statistics */}
-          <section className={styles.statsGrid}>
-            <StatCard
-              icon={<GraduationCap size={21} />}
-              label={tr("Total universities", "Всего университетов")}
-              value={universities.length}
-              color="blue"
-            />
-          </section>
-
-          {/* University list */}
-          <section className={styles.contentCard}>
-            <div className={styles.sectionHeader}>
-              <div>
-                <h2>{tr("University list", "Список университетов")}</h2>
-                <p>{tr("Keep track of your university shortlist and applications.", "Отслеживайте свой шортлист университетов и подачу заявок.")}</p>
-              </div>
-
-              <span className={styles.resultCount}>
-                {filteredUniversities.length}{" "}
-                {tr(
-                  filteredUniversities.length === 1 ? "university" : "universities",
-                  "унив.",
-                )}
-              </span>
-            </div>
-
-            {/* Search and country filter */}
-            <div className={styles.toolbar}>
-              <div className={styles.controls}>
-                <div className={styles.searchBox}>
-                  <Search size={17} />
-
-                  <input
-                    type="search"
-                    value={search}
-                    onChange={(e) => setSearch(e.target.value)}
-                    placeholder={tr("Search universities...", "Поиск университетов...")}
-                    aria-label={tr("Search universities", "Поиск университетов")}
-                  />
-                </div>
-
-                <select
-                  className={styles.countrySelect}
-                  value={country}
-                  onChange={(e) => setCountry(e.target.value)}
-                  aria-label={tr("Filter by country", "Фильтр по стране")}
-                >
-                  <option value="All countries">{tr("All countries", "Все страны")}</option>
-                  <option value="USA">{tr("United States", "США")}</option>
-                  <option value="UK">{tr("United Kingdom", "Великобритания")}</option>
-                  <option value="Canada">{tr("Canada", "Канада")}</option>
-                  <option value="Korea">{tr("Korea", "Корея")}</option>
-                  <option value="Hungary">{tr("Hungary", "Венгрия")}</option>
-                  <option value="Italy">{tr("Italy", "Италия")}</option>
-                  <option value="Singapore">{tr("Singapore", "Сингапур")}</option>
-                  <option value="Other">{tr("Other", "Другое")}</option>
-                </select>
-              </div>
-            </div>
-
-            {/* Cards */}
-            <div className={styles.universityGrid}>
-              {filteredUniversities.length > 0 ? (
-                filteredUniversities.map((university) => (
-                  <UniversityCard key={university.id} university={university} />
-                ))
-              ) : (
-                <div className={styles.emptyState}>
-                  <Building2 size={36} />
-
-                  <h3>{tr("No universities found", "Университеты не найдены")}</h3>
-
-                  <p>{tr("Try changing your search or country filter.", "Попробуйте изменить поиск или фильтр страны.")}</p>
-
-                  <button type="button" onClick={clearFilters}>
-                    {tr("Clear filters", "Сбросить фильтры")}
-                  </button>
-                </div>
-              )}
-            </div>
-          </section>
-
-          {/* Information banner */}
-          <div className={styles.infoBanner}>
-            <div className={styles.infoIcon}>
-              <Globe2 size={20} />
-            </div>
-
-            <div>
-              <strong>{tr("Your university journey, organized.", "Ваше поступление под контролем.")}</strong>
-
+              <h1>{tr("Universities & Applications", "Университеты и заявки")}</h1>
               <p>
                 {tr(
-                  "Your mentor can help you review your shortlist, compare requirements and plan application deadlines.",
-                  "Ваш куратор поможет оценить список вузов, сравнить требования и распланировать дедлайны.",
+                  "Track your personal university applications and checklists separately from the shared WISE university catalog.",
+                  "Отслеживайте ваши персональные заявки и требования отдельно от общего каталога университетов WISE.",
                 )}
               </p>
             </div>
           </div>
+
+          <div className={adminStyles.filterGroup} style={{ marginBottom: 18 }}>
+            <button
+              type="button"
+              className={`${adminStyles.filterPill} ${
+                activeTab === "applications" ? adminStyles.filterPillActive : ""
+              }`}
+              onClick={() => setActiveTab("applications")}
+            >
+              <GraduationCap size={14} />
+              {tr("My Applications", "Мои заявки")}
+            </button>
+            <button
+              type="button"
+              className={`${adminStyles.filterPill} ${
+                activeTab === "catalog" ? adminStyles.filterPillActive : ""
+              }`}
+              onClick={() => {
+                setCatalogLoading(true);
+                setActiveTab("catalog");
+              }}
+            >
+              <Globe2 size={14} />
+              {tr("University Catalog", "Каталог университетов")}
+            </button>
+          </div>
+
+          {activeTab === "applications" ? (
+            authLoading ? (
+              <div className={adminStyles.panel}>
+                <div className={adminStyles.emptyState}>
+                  <h3>{tr("Loading...", "Загрузка...")}</h3>
+                </div>
+              </div>
+            ) : studentId ? (
+              <StudentApplicationsPanel studentId={studentId} mode="student" />
+            ) : (
+              <div className={adminStyles.panel}>
+                <div className={adminStyles.emptyState}>
+                  <h3>{tr("Student profile not linked.", "Профиль студента не найден.")}</h3>
+                </div>
+              </div>
+            )
+          ) : (
+            <section className={styles.contentCard}>
+              <div className={styles.sectionHeader}>
+                <div>
+                  <h2>{tr("Shared University Catalog", "Общий каталог университетов")}</h2>
+                  <p>
+                    {tr(
+                      "Browse verified catalog institutions, programs, and admission cycles. Coordinate with your Primary Curator to add a university to your application list.",
+                      "Изучайте университеты, программы и циклы поступления. Для добавления вуза в список заявок обратитесь к основному куратору.",
+                    )}
+                  </p>
+                </div>
+                <span className={styles.resultCount}>
+                  {catalogMeta.total} {tr("total", "всего")}
+                </span>
+              </div>
+
+              {cycles.length > 0 && (
+                <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginBottom: 14 }}>
+                  {cycles.map((c) => (
+                    <span key={c.id} className={`${adminStyles.badge} ${adminStyles.badgeBlue}`}>
+                      {c.name} ({c.status})
+                      {c.deadlineAt ? ` · ${c.deadlineAt}` : ""}
+                    </span>
+                  ))}
+                </div>
+              )}
+
+              <div className={styles.toolbar}>
+                <div className={styles.controls}>
+                  <div className={styles.searchBox}>
+                    <Search size={17} />
+                    <input
+                      type="search"
+                      value={searchInput}
+                      onChange={(e) => setSearchInput(e.target.value)}
+                      placeholder={tr("Search catalog universities...", "Поиск в каталоге вузов...")}
+                    />
+                  </div>
+
+                  <input
+                    type="text"
+                    value={countryFilter}
+                    onChange={(e) => {
+                      setCatalogLoading(true);
+                      setCountryFilter(e.target.value);
+                      setCatalogPage(1);
+                    }}
+                    placeholder={tr("Country (e.g. USA, UK)", "Страна (напр. USA, UK)")}
+                    className={styles.countrySelect}
+                  />
+
+                  <label style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 13 }}>
+                    <input
+                      type="checkbox"
+                      checked={aidOnly}
+                      onChange={(e) => {
+                        setCatalogLoading(true);
+                        setAidOnly(e.target.checked);
+                        setCatalogPage(1);
+                      }}
+                    />
+                    {tr("Financial aid only", "Только с финпомощью")}
+                  </label>
+                </div>
+              </div>
+
+              {catalogError ? (
+                <div className={styles.emptyState}>
+                  <h3>{tr("Could not load catalog", "Ошибка загрузки каталога")}</h3>
+                  <p>{catalogError}</p>
+                  <button type="button" onClick={reloadCatalog}>
+                    <RefreshCw size={14} /> {tr("Retry", "Повторить")}
+                  </button>
+                </div>
+              ) : catalogLoading && catalog.length === 0 ? (
+                <div className={styles.emptyState}>
+                  <Building2 size={32} />
+                  <h3>{tr("Loading catalog...", "Загрузка каталога...")}</h3>
+                </div>
+              ) : catalog.length === 0 ? (
+                <div className={styles.emptyState}>
+                  <Building2 size={32} />
+                  <h3>{tr("No catalog universities found", "Университеты в каталоге не найдены")}</h3>
+                  <p>
+                    {tr(
+                      "Try adjusting your search or check back once Admin adds universities to the catalog.",
+                      "Измените фильтры поиска или подождите, пока администратор добавит университеты.",
+                    )}
+                  </p>
+                </div>
+              ) : (
+                <>
+                  <div className={styles.universityGrid}>
+                    {catalog.map((u) => (
+                      <article key={u.id} className={styles.universityCard}>
+                        <div className={styles.universityInfo}>
+                          <div className={styles.nameRow}>
+                            <h3>{u.name}</h3>
+                          </div>
+                          <div className={styles.location}>
+                            <MapPin size={14} />
+                            <span>{u.location || u.country}</span>
+                          </div>
+                          <div className={styles.cardDivider} />
+                          {u.universityType && (
+                            <div className={styles.detailRow}>
+                              <span>{tr("Type", "Тип")}</span>
+                              <strong>{u.universityType}</strong>
+                            </div>
+                          )}
+                          <div className={styles.detailRow}>
+                            <span>{tr("Financial Aid", "Финпомощь")}</span>
+                            <strong>
+                              {u.financialAidAvailable
+                                ? tr("Available", "Доступна")
+                                : tr("Not specified", "Не указано")}
+                            </strong>
+                          </div>
+                          {u.englishProficiencyReq && (
+                            <div className={styles.detailRow}>
+                              <span>{tr("English", "Английский")}</span>
+                              <strong>{u.englishProficiencyReq}</strong>
+                            </div>
+                          )}
+                          {u.programs?.length > 0 && (
+                            <div className={styles.detailRow}>
+                              <span>{tr("Programs", "Программы")}</span>
+                              <strong>{u.programs.length}</strong>
+                            </div>
+                          )}
+                        </div>
+                        <div className={styles.cardActions}>
+                          {u.website ? (
+                            <a
+                              href={u.website}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className={styles.websiteLink}
+                            >
+                              {tr("University website", "Сайт университета")}
+                              <ExternalLink size={15} />
+                            </a>
+                          ) : (
+                            <span className={styles.websiteLink}>
+                              {tr("No website listed", "Сайт не указан")}
+                            </span>
+                          )}
+                        </div>
+                      </article>
+                    ))}
+                  </div>
+
+                  {catalogMeta.totalPages > 1 && (
+                    <div className={adminStyles.paginationBar} style={{ marginTop: 18 }}>
+                      <span>
+                        {tr(
+                          `Page ${catalogMeta.page} of ${catalogMeta.totalPages} (${catalogMeta.total} universities)`,
+                          `Страница ${catalogMeta.page} из ${catalogMeta.totalPages} (всего: ${catalogMeta.total})`,
+                        )}
+                      </span>
+                      <div className={adminStyles.paginationControls}>
+                        <button
+                          type="button"
+                          className={adminStyles.smallButton}
+                          disabled={catalogLoading || !catalogMeta.hasPreviousPage}
+                          onClick={() => {
+                            setCatalogLoading(true);
+                            setCatalogPage((p) => Math.max(1, p - 1));
+                          }}
+                        >
+                          <ChevronLeft size={14} /> {tr("Previous", "Назад")}
+                        </button>
+                        <button
+                          type="button"
+                          className={adminStyles.smallButton}
+                          disabled={catalogLoading || !catalogMeta.hasNextPage}
+                          onClick={() => {
+                            setCatalogLoading(true);
+                            setCatalogPage((p) => Math.min(catalogMeta.totalPages, p + 1));
+                          }}
+                        >
+                          {tr("Next", "Далее")} <ChevronRight size={14} />
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </>
+              )}
+            </section>
+          )}
         </div>
       </main>
-
-      {/* Add university modal */}
-      {showAddModal && (
-        <AddUniversityModal
-          onClose={() => setShowAddModal(false)}
-          onAdd={addUniversity}
-        />
-      )}
     </div>
-  );
-}
-
-function StatCard({ icon, label, value, color }) {
-  return (
-    <div className={styles.statCard}>
-      <div className={`${styles.statIcon} ${styles[color]}`}>{icon}</div>
-
-      <div>
-        <span>{label}</span>
-        <strong>{value}</strong>
-      </div>
-    </div>
-  );
-}
-
-function UniversityCard({ university }) {
-  const { tr } = useLanguage();
-  return (
-    <article className={styles.universityCard}>
-      <div className={styles.cardTop}>
-        <div
-          className={styles.universityLogo}
-          style={{ "--university-color": university.color }}
-        >
-          {university.initials}
-        </div>
-      </div>
-
-      <div className={styles.universityInfo}>
-        <div className={styles.nameRow}>
-          <h3>{university.name}</h3>
-        </div>
-
-        <div className={styles.location}>
-          <MapPin size={14} />
-          <span>{university.location}</span>
-        </div>
-
-        <div className={styles.cardDivider} />
-
-        <div className={styles.detailRow}>
-          <span>{tr("Intended major", "Специальность")}</span>
-          <strong>{university.major || tr("Not specified", "Не указано")}</strong>
-        </div>
-
-        <div className={styles.detailRow}>
-          <span>{tr("Application deadline", "Дедлайн подачи")}</span>
-          <strong>{formatDate(university.deadline, tr)}</strong>
-        </div>
-      </div>
-
-      <div className={styles.cardActions}>
-        {university.website ? (
-          <a
-            href={university.website}
-            target="_blank"
-            rel="noopener noreferrer"
-            className={styles.websiteLink}
-          >
-            {tr("University website", "Сайт университета")}
-            <ExternalLink size={15} />
-          </a>
-        ) : (
-          <span className={styles.websiteLink}>{tr("Website not added", "Сайт не указан")}</span>
-        )}
-
-        <button
-          type="button"
-          className={styles.detailsButton}
-          onClick={() => {
-            if (university.website) {
-              window.open(university.website, "_blank", "noopener,noreferrer");
-            }
-          }}
-          aria-label={`Open ${university.name} website`}
-          disabled={!university.website}
-        >
-          <ArrowUpRight size={17} />
-        </button>
-      </div>
-    </article>
   );
 }

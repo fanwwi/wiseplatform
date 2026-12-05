@@ -1,121 +1,258 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { Target, CheckCircle2, Clock3, Plus, Search, Pencil } from "lucide-react";
+import {
+  Archive,
+  CheckCircle2,
+  Clock3,
+  Lock,
+  Pencil,
+  Plus,
+  RefreshCw,
+  RotateCcw,
+  Search,
+  Target,
+  X,
+} from "lucide-react";
 
 import styles from "../../admin/Admin.module.css";
-import { useAdmin } from "../../admin/context/AdminContext";
 import { Modal, StatusBadge } from "../../admin/components/AdminUI";
 import { useLanguage } from "../../../i18n/LanguageContext";
+import {
+  GOAL_STAGE_OPTIONS,
+  GOAL_STATUS_OPTIONS,
+  PRIORITY_OPTIONS,
+} from "../../../lib/apiMappers";
+import { curatorsApi } from "../../../lib/services/curatorsApi";
+import { goalsApi } from "../../../lib/services/goalsApi";
 
-const stages = [
-  "Discovery",
-  "Profile Building",
-  "Testing",
-  "Shortlisting",
-  "Essays & Docs",
-  "Submission",
-];
+const emptyForm = {
+  studentId: "",
+  title: "",
+  description: "",
+  stage: "ESSAYS_DOCS",
+  priority: "HIGH",
+  weight: 20,
+  targetDate: "",
+  status: "IN_PROGRESS",
+  completionCriteria: "",
+};
 
-const goalStatuses = [
-  "Not Started",
-  "In Progress",
-  "Ready for Review",
-  "Completed",
-  "On Hold",
-];
-
+/**
+ * Curator Goals & Milestones page (/curator/goals).
+ * Loads ONLY this curator's actively assigned students via GET /curators/me/students
+ * and strictly enforces PRIMARY (read/write) vs SECONDARY (read-only) permissions.
+ */
 export default function CuratorGoalsPage() {
-  const {
-    currentCurator,
-    students,
-    goals,
-    addGoal,
-    updateGoal,
-    confirmGoalCompletion,
-  } = useAdmin();
   const { tr, translateStatus } = useLanguage();
+
+  const [assignedRows, setAssignedRows] = useState([]);
+  const [goals, setGoals] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  const [feedback, setFeedback] = useState(null);
+  const [reloadTick, setReloadTick] = useState(0);
 
   const [statusFilter, setStatusFilter] = useState("All");
   const [search, setSearch] = useState("");
-  const [showModal, setShowModal] = useState(false);
-  const [editingGoal, setEditingGoal] = useState(null);
-  const [form, setForm] = useState({
-    title: "",
-    description: "",
-    studentId: "",
-    stage: "Essays & Docs",
-    priority: "High",
-    weight: 20,
-    targetDate: "2026-12-20",
-    status: "In Progress",
-    completionCriteria: "",
-  });
 
-  const myStudents = useMemo(
+  const [modalMode, setModalMode] = useState(null);
+  const [form, setForm] = useState(emptyForm);
+  const [reviewModal, setReviewModal] = useState(null);
+  const [reviewFeedback, setReviewFeedback] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [modalError, setModalError] = useState("");
+
+  useEffect(() => {
+    if (!feedback) return;
+    const t = setTimeout(() => setFeedback(null), 5500);
+    return () => clearTimeout(t);
+  }, [feedback]);
+
+  const reload = useCallback(() => {
+    setLoading(true);
+    setReloadTick((n) => n + 1);
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+
+    async function load() {
+      try {
+        const res = await curatorsApi.getMyStudents({ page: 1, limit: 100 });
+        if (!active) return;
+        const rows = (res.data || []).filter((r) => r.student);
+        setAssignedRows(rows);
+
+        const goalResults = await Promise.allSettled(
+          rows.map(async (row) => {
+            const stu = row.student;
+            const gRes = await goalsApi.listByStudent(stu.id);
+            return gRes.goals.map((g) => ({
+              ...g,
+              studentName: stu.name,
+              studentEmail: stu.email,
+              assignmentRole: row.assignmentRole,
+            }));
+          }),
+        );
+        if (!active) return;
+
+        const merged = [];
+        for (const r of goalResults) {
+          if (r.status === "fulfilled") merged.push(...r.value);
+        }
+        setGoals(merged);
+        setError("");
+      } catch (err) {
+        if (!active) return;
+        setError(
+          err instanceof Error
+            ? err.message
+            : tr("Failed to load curator goals.", "Не удалось загрузить цели."),
+        );
+      } finally {
+        if (active) setLoading(false);
+      }
+    }
+
+    void load();
+    return () => {
+      active = false;
+    };
+  }, [reloadTick, tr]);
+
+  const primaryStudents = useMemo(
     () =>
-      students.filter(
-        (s) => s.curatorId === currentCurator?.id && s.status === "Active",
-      ),
-    [students, currentCurator],
-  );
-  const myStudentIds = useMemo(
-    () => new Set(myStudents.map((s) => s.id)),
-    [myStudents],
-  );
-
-  const myGoals = useMemo(
-    () => goals.filter((g) => myStudentIds.has(g.studentId)),
-    [goals, myStudentIds],
+      assignedRows
+        .filter((r) => r.assignmentRole === "PRIMARY" && r.student)
+        .map((r) => r.student),
+    [assignedRows],
   );
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
-    return myGoals.filter((g) => {
-      const stuName = myStudents.find((s) => s.id === g.studentId)?.name || "";
-      const matchesStatus = statusFilter === "All" || g.status === statusFilter;
-      const matchesSearch =
-        !q ||
-        g.title.toLowerCase().includes(q) ||
-        stuName.toLowerCase().includes(q);
-      return matchesStatus && matchesSearch;
+    return goals.filter((g) => {
+      if (statusFilter !== "All" && g.rawStatus !== statusFilter) return false;
+      if (q) {
+        const hay = `${g.title} ${g.studentName || ""} ${g.stage}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
     });
-  }, [myGoals, myStudents, statusFilter, search]);
-
-  if (!currentCurator) return null;
+  }, [goals, statusFilter, search]);
 
   function openCreate() {
-    setEditingGoal(null);
+    if (primaryStudents.length === 0) return;
+    setModalError("");
     setForm({
-      title: "",
-      description: "",
-      studentId: myStudents[0]?.id || "",
-      stage: "Essays & Docs",
-      priority: "High",
-      weight: 20,
-      targetDate: "2026-12-20",
-      status: "In Progress",
-      completionCriteria: "",
+      ...emptyForm,
+      studentId: primaryStudents[0].id,
     });
-    setShowModal(true);
+    setModalMode({ editing: null });
   }
 
   function openEdit(g) {
-    setEditingGoal(g);
+    if (g.assignmentRole !== "PRIMARY") return;
+    setModalError("");
     setForm({
+      studentId: g.studentId,
       title: g.title,
       description: g.description || "",
-      studentId: g.studentId,
-      stage: g.stage,
-      priority: g.priority,
+      stage: g.rawStage || "ESSAYS_DOCS",
+      priority: g.rawPriority || "MEDIUM",
       weight: g.weight ?? 20,
-      targetDate: g.targetDate,
-      status: g.status,
+      targetDate: g.targetDate || "",
+      status:
+        g.rawStatus === "COMPLETED"
+          ? "READY_FOR_REVIEW"
+          : g.rawStatus || "IN_PROGRESS",
       completionCriteria: g.completionCriteria || "",
     });
-    setShowModal(true);
+    setModalMode({ editing: g });
   }
+
+  async function handleSaveGoal(e) {
+    e.preventDefault();
+    if (!form.title.trim()) return;
+    setBusy(true);
+    setModalError("");
+    try {
+      if (modalMode?.editing) {
+        await goalsApi.update(modalMode.editing.id, {
+          title: form.title,
+          description: form.description,
+          stage: form.stage,
+          priority: form.priority,
+          weight: Number(form.weight),
+          targetDate: form.targetDate,
+          status:
+            modalMode.editing.rawStatus === "COMPLETED" ? undefined : form.status,
+          completionCriteria: form.completionCriteria,
+        });
+        setFeedback({ type: "success", text: tr("Goal updated.", "Цель обновлена.") });
+      } else {
+        await goalsApi.create(form.studentId, {
+          title: form.title,
+          description: form.description,
+          stage: form.stage,
+          priority: form.priority,
+          weight: Number(form.weight),
+          targetDate: form.targetDate,
+          completionCriteria: form.completionCriteria,
+        });
+        setFeedback({ type: "success", text: tr("Goal created.", "Цель создана.") });
+      }
+      setModalMode(null);
+      reload();
+    } catch (err) {
+      setModalError(err instanceof Error ? err.message : tr("Could not save goal.", "Ошибка сохранения."));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleReview(e) {
+    e.preventDefault();
+    if (!reviewModal) return;
+    setBusy(true);
+    setModalError("");
+    try {
+      await goalsApi.review(reviewModal.goal.id, {
+        decision: reviewModal.decision,
+        feedback: reviewFeedback,
+      });
+      setReviewModal(null);
+      setReviewFeedback("");
+      setFeedback({
+        type: "success",
+        text:
+          reviewModal.decision === "APPROVED"
+            ? tr("Goal approved.", "Цель утверждена.")
+            : tr("Revision requested.", "Отправлено на доработку."),
+      });
+      reload();
+    } catch (err) {
+      setModalError(err instanceof Error ? err.message : "Failed.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleArchive(goal) {
+    if (goal.assignmentRole !== "PRIMARY") return;
+    try {
+      await goalsApi.archive(goal.id);
+      setFeedback({ type: "success", text: tr("Goal archived.", "Цель архивирована.") });
+      reload();
+    } catch (err) {
+      setFeedback({ type: "error", text: err instanceof Error ? err.message : "Failed." });
+    }
+  }
+
+  const completedCount = goals.filter((g) => g.rawStatus === "COMPLETED").length;
+  const readyCount = goals.filter((g) => g.rawStatus === "READY_FOR_REVIEW").length;
 
   return (
     <div>
@@ -128,22 +265,63 @@ export default function CuratorGoalsPage() {
           <h1>{tr("Goals & Plans", "Цели и планы")}</h1>
           <p>
             {tr(
-              "Manage weighted goals and confirm completions for your assigned students.",
-              "Управляйте взвешенными целями и подтверждайте их выполнение для ваших студентов.",
+              "Manage weighted goals for your Primary students; Secondary assignments are read-only.",
+              "Управляйте целями ваших основных студентов; доп. назначения доступны только для чтения.",
             )}
           </p>
         </div>
 
-        <button
-          type="button"
-          className={styles.primaryButton}
-          onClick={openCreate}
-          disabled={myStudents.length === 0}
-        >
-          <Plus size={16} />
-          {tr("Create Goal", "Создать цель")}
-        </button>
+        <div className={styles.headerActions}>
+          <button
+            type="button"
+            className={styles.secondaryButton}
+            onClick={reload}
+            disabled={loading}
+          >
+            <RefreshCw size={14} />
+            {tr("Refresh", "Обновить")}
+          </button>
+          {primaryStudents.length > 0 && (
+            <button
+              type="button"
+              className={styles.primaryButton}
+              onClick={openCreate}
+            >
+              <Plus size={15} />
+              {tr("Create Goal", "Создать цель")}
+            </button>
+          )}
+        </div>
       </section>
+
+      {feedback && (
+        <div
+          role="status"
+          style={{
+            marginBottom: 16,
+            padding: "12px 16px",
+            borderRadius: 12,
+            display: "flex",
+            justifyContent: "space-between",
+            alignItems: "center",
+            background: feedback.type === "error" ? "#fef2f2" : "#ecfdf5",
+            color: feedback.type === "error" ? "#991b1b" : "#065f46",
+            border:
+              feedback.type === "error"
+                ? "1px solid #fecaca"
+                : "1px solid #a7f3d0",
+          }}
+        >
+          <span>{feedback.text}</span>
+          <button
+            type="button"
+            onClick={() => setFeedback(null)}
+            style={{ background: "none", border: 0, cursor: "pointer", color: "inherit" }}
+          >
+            <X size={14} />
+          </button>
+        </div>
+      )}
 
       <section className={styles.statsGrid3}>
         <div className={styles.statCard}>
@@ -151,19 +329,8 @@ export default function CuratorGoalsPage() {
             <Target size={20} />
           </div>
           <div className={styles.statInfo}>
-            <span>{tr("My Students' Goals", "Цели моих студентов")}</span>
-            <strong>{myGoals.length}</strong>
-          </div>
-        </div>
-        <div className={styles.statCard}>
-          <div className={`${styles.statIcon} ${styles.warning}`}>
-            <Clock3 size={20} />
-          </div>
-          <div className={styles.statInfo}>
-            <span>{tr("Ready for Review", "На проверке")}</span>
-            <strong>
-              {myGoals.filter((g) => g.status === "Ready for Review").length}
-            </strong>
+            <span>{tr("Assigned Student Goals", "Цели моих студентов")}</span>
+            <strong>{goals.length}</strong>
           </div>
         </div>
         <div className={styles.statCard}>
@@ -171,10 +338,17 @@ export default function CuratorGoalsPage() {
             <CheckCircle2 size={20} />
           </div>
           <div className={styles.statInfo}>
-            <span>{tr("Confirmed Completed", "Подтверждено")}</span>
-            <strong>
-              {myGoals.filter((g) => g.status === "Completed").length}
-            </strong>
+            <span>{tr("Approved", "Утверждено")}</span>
+            <strong>{completedCount}</strong>
+          </div>
+        </div>
+        <div className={styles.statCard}>
+          <div className={`${styles.statIcon} ${styles.warning}`}>
+            <Clock3 size={20} />
+          </div>
+          <div className={styles.statInfo}>
+            <span>{tr("Awaiting Review", "Ожидают проверки")}</span>
+            <strong>{readyCount}</strong>
           </div>
         </div>
       </section>
@@ -182,99 +356,171 @@ export default function CuratorGoalsPage() {
       <section className={styles.panelFlush}>
         <div className={styles.toolbar}>
           <div className={styles.filterGroup}>
-            {["All", ...goalStatuses].map((st) => (
-              <button
-                key={st}
-                type="button"
-                className={`${styles.filterPill} ${
-                  statusFilter === st ? styles.filterPillActive : ""
-                }`}
-                onClick={() => setStatusFilter(st)}
-              >
-                {translateStatus(st)}
-              </button>
-            ))}
+            <select
+              className={styles.selectInput}
+              value={statusFilter}
+              onChange={(e) => setStatusFilter(e.target.value)}
+            >
+              <option value="All">{tr("All statuses", "Все статусы")}</option>
+              {GOAL_STATUS_OPTIONS.map((o) => (
+                <option key={o.value} value={o.value}>
+                  {translateStatus(o.label)}
+                </option>
+              ))}
+            </select>
           </div>
-
-          <div className={styles.searchInputWrap}>
-            <Search size={15} />
-            <input
-              type="text"
-              placeholder={tr("Search goal or student...", "Поиск цели или студента...")}
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-            />
+          <div className={styles.controlsRight}>
+            <div className={styles.searchInputWrap}>
+              <Search size={15} />
+              <input
+                type="text"
+                placeholder={tr("Search goals or students...", "Поиск целей или студентов...")}
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+              />
+            </div>
           </div>
         </div>
 
-        {filtered.length === 0 ? (
+        {error ? (
+          <div className={styles.emptyState}>
+            <h3>{tr("Could not load goals", "Ошибка загрузки")}</h3>
+            <p>{error}</p>
+            <button type="button" className={styles.secondaryButton} onClick={reload}>
+              {tr("Retry", "Повторить")}
+            </button>
+          </div>
+        ) : loading ? (
+          <div className={styles.emptyState}>
+            <Target size={28} />
+            <h3>{tr("Loading goals...", "Загрузка целей...")}</h3>
+          </div>
+        ) : filtered.length === 0 ? (
           <div className={styles.emptyState}>
             <Target size={28} />
             <h3>{tr("No goals found", "Цели не найдены")}</h3>
+            <p>
+              {tr(
+                "No goals match your current filters for assigned students.",
+                "У назначенных вам студентов пока нет целей по выбранным фильтрам.",
+              )}
+            </p>
           </div>
         ) : (
           <div className={styles.tableWrap}>
             <table className={styles.table}>
               <thead>
                 <tr>
-                  <th>{tr("Goal Title", "Название цели")}</th>
-                  <th>{tr("Student", "Студент")}</th>
-                  <th>{tr("Stage", "Этап")}</th>
-                  <th>{tr("Weight", "Вес")}</th>
-                  <th>{tr("Target Date", "Срок")}</th>
+                  <th>{tr("Goal", "Цель")}</th>
+                  <th>{tr("Student & Role", "Студент и роль")}</th>
+                  <th>{tr("Stage & Weight", "Этап и вес")}</th>
                   <th>{tr("Status", "Статус")}</th>
                   <th style={{ textAlign: "right" }}>{tr("Actions", "Действия")}</th>
                 </tr>
               </thead>
               <tbody>
                 {filtered.map((g) => {
-                  const stu = myStudents.find((s) => s.id === g.studentId);
+                  const isPrimary = g.assignmentRole === "PRIMARY";
                   return (
                     <tr key={g.id}>
                       <td>
                         <strong>{g.title}</strong>
+                        <div style={{ fontSize: 12, color: "#64748b" }}>
+                          {tr("Draft progress", "Прогресс")}: {g.progress}%
+                          {g.targetDate ? ` · ${g.targetDate}` : ""}
+                        </div>
                       </td>
                       <td>
-                        {stu ? (
-                          <Link
-                            href={`/curator/students/${stu.id}`}
-                            className={styles.viewAll}
+                        <Link
+                          href={`/curator/students/${g.studentId}`}
+                          style={{ color: "#1769ea", fontWeight: 600 }}
+                        >
+                          {g.studentName}
+                        </Link>
+                        <div style={{ marginTop: 4 }}>
+                          <span
+                            className={`${styles.badge} ${
+                              isPrimary ? styles.badgeBlue : styles.badgeGray
+                            }`}
                           >
-                            {stu.name}
-                          </Link>
-                        ) : (
-                          "—"
-                        )}
+                            {isPrimary
+                              ? "PRIMARY"
+                              : tr("SECONDARY · Read-only", "SECONDARY · Только чтение")}
+                          </span>
+                        </div>
                       </td>
-                      <td>{translateStatus(g.stage)}</td>
-                      <td>{g.weight ?? 20}%</td>
-                      <td>{g.targetDate}</td>
+                      <td>
+                        <span>{g.stage}</span>
+                        <div style={{ fontSize: 12, color: "#64748b" }}>
+                          {tr("Weight", "Вес")}: {g.weight}
+                        </div>
+                      </td>
                       <td>
                         <StatusBadge value={g.status} />
                       </td>
                       <td>
-                        <div className={styles.rowActions}>
-                          {g.status !== "Completed" && (
-                            <button
-                              type="button"
-                              className={styles.smallButton}
-                              style={{ color: "#199565", borderColor: "#bfe8d4" }}
-                              onClick={() =>
-                                confirmGoalCompletion(g.id, currentCurator.name)
-                              }
+                        <div className={styles.rowActions} style={{ justifyContent: "flex-end" }}>
+                          {isPrimary ? (
+                            <>
+                              {g.rawStatus !== "COMPLETED" && (
+                                <button
+                                  type="button"
+                                  className={styles.smallButton}
+                                  onClick={() => {
+                                    setModalError("");
+                                    setReviewFeedback("");
+                                    setReviewModal({ goal: g, decision: "APPROVED" });
+                                  }}
+                                >
+                                  <CheckCircle2 size={13} color="#16a34a" />
+                                  {tr("Approve", "Утвердить")}
+                                </button>
+                              )}
+                              {g.rawStatus === "READY_FOR_REVIEW" && (
+                                <button
+                                  type="button"
+                                  className={styles.iconActionBtn}
+                                  onClick={() => {
+                                    setModalError("");
+                                    setReviewFeedback("");
+                                    setReviewModal({ goal: g, decision: "REVISION_REQUIRED" });
+                                  }}
+                                  title={tr("Request revision", "На доработку")}
+                                >
+                                  <RotateCcw size={14} color="#d97706" />
+                                </button>
+                              )}
+                              <button
+                                type="button"
+                                className={styles.iconActionBtn}
+                                onClick={() => openEdit(g)}
+                                title={tr("Edit goal", "Редактировать")}
+                              >
+                                <Pencil size={14} />
+                              </button>
+                              <button
+                                type="button"
+                                className={`${styles.iconActionBtn} ${styles.iconActionDanger}`}
+                                onClick={() => handleArchive(g)}
+                                title={tr("Archive goal", "Архивировать")}
+                              >
+                                <Archive size={14} />
+                              </button>
+                            </>
+                          ) : (
+                            <span
+                              style={{
+                                display: "inline-flex",
+                                alignItems: "center",
+                                gap: 5,
+                                fontSize: 12,
+                                color: "#64748b",
+                              }}
                             >
-                              <CheckCircle2 size={13} />
-                              {tr("Confirm", "Подтвердить")}
-                            </button>
+                              <Lock size={12} />
+                              {tr("Read-only", "Только чтение")}
+                            </span>
                           )}
-                          <button
-                            type="button"
-                            className={styles.iconActionBtn}
-                            onClick={() => openEdit(g)}
-                            title={tr("Edit goal", "Редактировать цель")}
-                          >
-                            <Pencil size={14} />
-                          </button>
                         </div>
                       </td>
                     </tr>
@@ -286,88 +532,85 @@ export default function CuratorGoalsPage() {
         )}
       </section>
 
-      {showModal && (
+      {modalMode && (
         <Modal
-          title={editingGoal ? tr("Edit Student Goal", "Редактировать цель студента") : tr("Create Student Goal", "Создать цель студента")}
-          onClose={() => setShowModal(false)}
-          maxWidth={540}
+          title={
+            modalMode.editing
+              ? tr("Edit Goal", "Редактировать цель")
+              : tr("Create Goal for Primary Student", "Создать цель для основного студента")
+          }
+          onClose={() => setModalMode(null)}
         >
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              if (!form.title.trim()) return;
-              if (editingGoal) {
-                updateGoal(
-                  editingGoal.id,
-                  { ...form, weight: Number(form.weight) },
-                  currentCurator.name,
-                );
-              } else {
-                addGoal(
-                  {
-                    ...form,
-                    weight: Number(form.weight),
-                    curatorId: currentCurator.id,
-                  },
-                  currentCurator.name,
-                );
-              }
-              setShowModal(false);
-            }}
-          >
+          <form className={styles.formStack} onSubmit={handleSaveGoal}>
+            {modalError && <div style={{ color: "#b91c1c", fontSize: 13 }}>{modalError}</div>}
+            {!modalMode.editing && (
+              <div className={styles.formField}>
+                <label>{tr("Primary Student *", "Основной студент *")}</label>
+                <select
+                  required
+                  value={form.studentId}
+                  onChange={(e) => setForm((p) => ({ ...p, studentId: e.target.value }))}
+                >
+                  {primaryStudents.map((s) => (
+                    <option key={s.id} value={s.id}>
+                      {s.name} ({s.email})
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
             <div className={styles.formField}>
-              <label>{tr("Goal Title *", "Название цели *")}</label>
+              <label>{tr("Title *", "Название *")}</label>
               <input
                 required
                 value={form.title}
-                onChange={(e) =>
-                  setForm((p) => ({ ...p, title: e.target.value }))
-                }
+                onChange={(e) => setForm((p) => ({ ...p, title: e.target.value }))}
+              />
+            </div>
+            <div className={styles.formField}>
+              <label>{tr("Description", "Описание")}</label>
+              <textarea
+                rows={2}
+                value={form.description}
+                onChange={(e) => setForm((p) => ({ ...p, description: e.target.value }))}
               />
             </div>
             <div className={styles.formGrid}>
               <div className={styles.formField}>
-                <label>{tr("Assigned Student", "Студент")}</label>
-                <select
-                  value={form.studentId}
-                  onChange={(e) =>
-                    setForm((p) => ({ ...p, studentId: e.target.value }))
-                  }
-                >
-                  {myStudents.map((s) => (
-                    <option key={s.id} value={s.id}>
-                      {s.name}
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <div className={styles.formField}>
                 <label>{tr("Stage", "Этап")}</label>
                 <select
                   value={form.stage}
-                  onChange={(e) =>
-                    setForm((p) => ({ ...p, stage: e.target.value }))
-                  }
+                  onChange={(e) => setForm((p) => ({ ...p, stage: e.target.value }))}
                 >
-                  {stages.map((st) => (
-                    <option key={st} value={st}>
-                      {translateStatus(st)}
+                  {GOAL_STAGE_OPTIONS.map((o) => (
+                    <option key={o.value} value={o.value}>
+                      {o.label}
                     </option>
                   ))}
                 </select>
               </div>
-            </div>
-            <div className={styles.formGrid}>
               <div className={styles.formField}>
-                <label>{tr("Weight (%)", "Вес (%)")}</label>
+                <label>{tr("Priority", "Приоритет")}</label>
+                <select
+                  value={form.priority}
+                  onChange={(e) => setForm((p) => ({ ...p, priority: e.target.value }))}
+                >
+                  {PRIORITY_OPTIONS.map((o) => (
+                    <option key={o.value} value={o.value}>
+                      {o.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className={styles.formField}>
+                <label>{tr("Weight (1–100) *", "Вес (1–100) *")}</label>
                 <input
                   type="number"
-                  min="5"
-                  max="100"
+                  min={1}
+                  max={100}
+                  required
                   value={form.weight}
-                  onChange={(e) =>
-                    setForm((p) => ({ ...p, weight: e.target.value }))
-                  }
+                  onChange={(e) => setForm((p) => ({ ...p, weight: e.target.value }))}
                 />
               </div>
               <div className={styles.formField}>
@@ -375,31 +618,50 @@ export default function CuratorGoalsPage() {
                 <input
                   type="date"
                   value={form.targetDate}
-                  onChange={(e) =>
-                    setForm((p) => ({ ...p, targetDate: e.target.value }))
-                  }
+                  onChange={(e) => setForm((p) => ({ ...p, targetDate: e.target.value }))}
                 />
               </div>
             </div>
+            <div className={styles.modalActions}>
+              <button type="button" className={styles.secondaryButton} onClick={() => setModalMode(null)}>
+                {tr("Cancel", "Отмена")}
+              </button>
+              <button type="submit" className={styles.primaryButton} disabled={busy}>
+                {busy ? tr("Saving...", "Сохранение...") : tr("Save Goal", "Сохранить")}
+              </button>
+            </div>
+          </form>
+        </Modal>
+      )}
+
+      {reviewModal && (
+        <Modal
+          title={
+            reviewModal.decision === "APPROVED"
+              ? tr("Approve Goal Completion", "Подтвердить выполнение")
+              : tr("Request Revision", "Отправить на доработку")
+          }
+          onClose={() => setReviewModal(null)}
+        >
+          <form className={styles.formStack} onSubmit={handleReview}>
+            {modalError && <div style={{ color: "#b91c1c", fontSize: 13 }}>{modalError}</div>}
+            <p style={{ margin: 0, fontSize: 13.5 }}>
+              <strong>{reviewModal.goal.title}</strong>
+            </p>
             <div className={styles.formField}>
-              <label>{tr("Completion Criteria", "Критерии выполнения")}</label>
-              <input
-                value={form.completionCriteria}
-                onChange={(e) =>
-                  setForm((p) => ({ ...p, completionCriteria: e.target.value }))
-                }
+              <label>{tr("Feedback", "Комментарий")}</label>
+              <textarea
+                rows={3}
+                value={reviewFeedback}
+                onChange={(e) => setReviewFeedback(e.target.value)}
               />
             </div>
             <div className={styles.modalActions}>
-              <button
-                type="button"
-                className={styles.secondaryButton}
-                onClick={() => setShowModal(false)}
-              >
+              <button type="button" className={styles.secondaryButton} onClick={() => setReviewModal(null)}>
                 {tr("Cancel", "Отмена")}
               </button>
-              <button type="submit" className={styles.primaryButton}>
-                {editingGoal ? tr("Save Changes", "Сохранить изменения") : tr("Create Goal", "Создать цель")}
+              <button type="submit" className={styles.primaryButton} disabled={busy}>
+                {busy ? tr("Submitting...", "Отправка...") : tr("Confirm", "Подтвердить")}
               </button>
             </div>
           </form>

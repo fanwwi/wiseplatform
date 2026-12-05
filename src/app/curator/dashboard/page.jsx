@@ -1,100 +1,119 @@
 "use client";
 
-import { useMemo } from "react";
+import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import {
-  Users,
-  Clock3,
   AlertCircle,
-  TrendingUp,
   ArrowUpRight,
-  CalendarClock,
-  ClipboardCheck,
+  Clock3,
+  GraduationCap,
   History,
+  RefreshCw,
+  Target,
+  TrendingUp,
+  Users,
 } from "lucide-react";
 
 import styles from "../../admin/Admin.module.css";
-import { useAdmin } from "../../admin/context/AdminContext";
-import { StatusBadge } from "../../admin/components/AdminUI";
+import { useAuth } from "../../providers/AuthProvider";
 import { useLanguage } from "../../../i18n/LanguageContext";
+import { curatorsApi } from "../../../lib/services/curatorsApi";
+import { goalsApi } from "../../../lib/services/goalsApi";
+import { applicationsApi } from "../../../lib/services/applicationsApi";
+import { reportsApi } from "../../../lib/services/reportsApi";
 
 export default function CuratorDashboardPage() {
-  const {
-    currentCurator,
-    students,
-    assignments,
-    deadlines,
-    activities,
-  } = useAdmin();
+  const { user, isLoading: authLoading } = useAuth();
   const { tr } = useLanguage();
+  const curatorId = user?.curatorProfileId || null;
 
-  const myStudents = useMemo(
-    () => students.filter((s) => s.curatorId === currentCurator?.id),
-    [students, currentCurator],
-  );
-  const activeMyStudents = useMemo(
-    () => myStudents.filter((s) => s.status === "Active"),
-    [myStudents],
-  );
-  const myStudentIds = useMemo(
-    () => new Set(myStudents.map((s) => s.id)),
-    [myStudents],
-  );
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  const [reloadTick, setReloadTick] = useState(0);
 
-  const myAssignments = useMemo(
-    () =>
-      assignments.filter(
-        (a) =>
-          !a.archived &&
-          (a.curatorId === currentCurator?.id || myStudentIds.has(a.studentId)),
-      ),
-    [assignments, currentCurator, myStudentIds],
-  );
+  const [curator, setCurator] = useState(null);
+  const [workload, setWorkload] = useState(null);
+  const [assignedRows, setAssignedRows] = useState([]);
+  const [goalStats, setGoalStats] = useState({ total: 0, readyForReview: 0, approved: 0 });
+  const [appCount, setAppCount] = useState(0);
+  const [activities, setActivities] = useState([]);
 
-  const pendingReviews = useMemo(
-    () =>
-      myAssignments.filter((a) =>
-        ["Submitted", "Under Review", "Revision Required"].includes(a.status),
-      ),
-    [myAssignments],
-  );
+  const reload = useCallback(() => {
+    setLoading(true);
+    setReloadTick((n) => n + 1);
+  }, []);
 
-  const overdueTasks = useMemo(
-    () => myAssignments.filter((a) => a.status === "Overdue"),
-    [myAssignments],
-  );
+  useEffect(() => {
+    if (authLoading || !curatorId) return;
+    let active = true;
 
-  const avgProgress = useMemo(() => {
-    if (activeMyStudents.length === 0) return 0;
-    return Math.round(
-      activeMyStudents.reduce((sum, s) => sum + s.progress, 0) /
-        activeMyStudents.length,
-    );
-  }, [activeMyStudents]);
+    async function load() {
+      try {
+        const [profileData, workloadData, studentsRes, logsRes] = await Promise.all([
+          curatorsApi.getById(curatorId),
+          curatorsApi.getMyWorkload(),
+          curatorsApi.getMyStudents({ page: 1, limit: 50 }),
+          reportsApi.listActivityLogs({ limit: 12 }),
+        ]);
+        if (!active) return;
 
-  const upcomingDeadlines = useMemo(
-    () =>
-      deadlines
-        .filter((d) => !d.completed && myStudentIds.has(d.studentId))
-        .sort((a, b) => a.date.localeCompare(b.date))
-        .slice(0, 5),
-    [deadlines, myStudentIds],
-  );
+        setCurator(profileData);
+        setWorkload(workloadData);
+        const rows = (studentsRes.data || []).filter((r) => r.student);
+        setAssignedRows(rows);
+        setActivities(logsRes || []);
 
-  const myActivities = useMemo(
-    () =>
-      activities
-        .filter(
-          (act) =>
-            act.curatorId === currentCurator?.id ||
-            act.actor === currentCurator?.name ||
-            (act.studentId && myStudentIds.has(act.studentId)),
-        )
-        .slice(0, 6),
-    [activities, currentCurator, myStudentIds],
-  );
+        if (rows.length > 0) {
+          const [goalSets, appSets] = await Promise.all([
+            Promise.allSettled(rows.map((r) => goalsApi.listByStudent(r.student.id))),
+            Promise.allSettled(rows.map((r) => applicationsApi.listByStudent(r.student.id))),
+          ]);
+          if (!active) return;
 
-  if (!currentCurator) return null;
+          let total = 0;
+          let readyForReview = 0;
+          let approved = 0;
+          for (const g of goalSets) {
+            if (g.status === "fulfilled") {
+              total += g.value.goals.length;
+              readyForReview += g.value.goals.filter(
+                (item) => item.rawStatus === "READY_FOR_REVIEW",
+              ).length;
+              approved += g.value.goals.filter(
+                (item) => item.rawStatus === "COMPLETED",
+              ).length;
+            }
+          }
+          setGoalStats({ total, readyForReview, approved });
+
+          let apps = 0;
+          for (const a of appSets) {
+            if (a.status === "fulfilled") apps += a.value.length;
+          }
+          setAppCount(apps);
+        } else {
+          setGoalStats({ total: 0, readyForReview: 0, approved: 0 });
+          setAppCount(0);
+        }
+
+        setError("");
+      } catch (err) {
+        if (!active) return;
+        setError(
+          err instanceof Error
+            ? err.message
+            : tr("Failed to load curator dashboard.", "Не удалось загрузить дашборд."),
+        );
+      } finally {
+        if (active) setLoading(false);
+      }
+    }
+
+    void load();
+    return () => {
+      active = false;
+    };
+  }, [authLoading, curatorId, reloadTick, tr]);
 
   return (
     <div>
@@ -104,57 +123,78 @@ export default function CuratorDashboardPage() {
             <span className={styles.eyebrowDot} />
             {tr("CURATOR WORKSPACE", "РАБОЧЕЕ ПРОСТРАНСТВО КУРАТОРА")}
           </div>
-          <h1>{tr(`Welcome back, ${currentCurator.name}`, `С возвращением, ${currentCurator.name}`)}</h1>
+          <h1>
+            {tr(
+              `Welcome back, ${curator?.name || user?.fullName || "Curator"}`,
+              `С возвращением, ${curator?.name || user?.fullName || "Куратор"}`,
+            )}
+          </h1>
           <p>
             {tr(
-              `You are mentoring ${activeMyStudents.length} active student${activeMyStudents.length === 1 ? "" : "s"} (${currentCurator.specialization}).`,
-              `Вы курируете активных студентов: ${activeMyStudents.length} (${currentCurator.specialization}).`,
+              `Mentoring ${workload?.activeStudentCount ?? 0} assigned student(s) (${workload?.activePrimaryCount ?? 0} Primary · ${workload?.activeSecondaryCount ?? 0} Secondary).`,
+              `Назначено студентов: ${workload?.activeStudentCount ?? 0} (осн.: ${workload?.activePrimaryCount ?? 0}, доп.: ${workload?.activeSecondaryCount ?? 0}).`,
             )}
           </p>
         </div>
 
         <div className={styles.headerActions}>
+          <button
+            type="button"
+            className={styles.secondaryButton}
+            onClick={reload}
+            disabled={loading}
+          >
+            <RefreshCw size={14} />
+            {tr("Refresh", "Обновить")}
+          </button>
           <Link href="/curator/students" className={styles.secondaryButton}>
             <Users size={15} />
             {tr("My Students", "Мои студенты")}
           </Link>
-          <Link href="/curator/assignments" className={styles.primaryButton}>
-            <ClipboardCheck size={15} />
-            {tr(`Review Queue (${pendingReviews.length})`, `Очередь проверки (${pendingReviews.length})`)}
+          <Link href="/curator/goals" className={styles.primaryButton}>
+            <Target size={15} />
+            {tr(`Goals (${goalStats.readyForReview} review)`, `Цели (${goalStats.readyForReview} на проверке)`)}
           </Link>
         </div>
       </section>
 
+      {error && (
+        <div className={styles.panel} style={{ marginBottom: 18 }}>
+          <div className={styles.emptyState}>
+            <h3>{tr("Could not load dashboard", "Ошибка загрузки")}</h3>
+            <p>{error}</p>
+            <button type="button" className={styles.secondaryButton} onClick={reload}>
+              {tr("Retry", "Повторить")}
+            </button>
+          </div>
+        </div>
+      )}
+
       <section className={styles.statsGrid4}>
-        <div className={styles.statCard}>
+        <Link href="/curator/students" className={styles.statCard}>
           <div className={`${styles.statIcon} ${styles.primary}`}>
             <Users size={20} />
           </div>
           <div className={styles.statInfo}>
             <span>{tr("Assigned Students", "Назначенные студенты")}</span>
-            <strong>{activeMyStudents.length}</strong>
+            <strong>{loading ? "…" : workload?.activeStudentCount ?? 0}</strong>
+            <small style={{ color: "#64748b", fontSize: 11.5 }}>
+              {tr("Utilization", "Загрузка")}: {workload?.workloadUtilizationPercent ?? 0}%
+            </small>
           </div>
-        </div>
+        </Link>
 
-        <div className={styles.statCard}>
+        <Link href="/curator/goals" className={styles.statCard}>
           <div className={`${styles.statIcon} ${styles.warning}`}>
             <Clock3 size={20} />
           </div>
           <div className={styles.statInfo}>
-            <span>{tr("Pending Reviews", "На проверке")}</span>
-            <strong>{pendingReviews.length}</strong>
+            <span>{tr("Goals / Pending Review", "Цели / На проверке")}</span>
+            <strong>
+              {loading ? "…" : `${goalStats.total} / ${goalStats.readyForReview}`}
+            </strong>
           </div>
-        </div>
-
-        <div className={styles.statCard}>
-          <div className={`${styles.statIcon} ${styles.danger}`}>
-            <AlertCircle size={20} />
-          </div>
-          <div className={styles.statInfo}>
-            <span>{tr("Overdue Tasks", "Просроченные задания")}</span>
-            <strong>{overdueTasks.length}</strong>
-          </div>
-        </div>
+        </Link>
 
         <div className={styles.statCard}>
           <div className={`${styles.statIcon} ${styles.success}`}>
@@ -162,146 +202,82 @@ export default function CuratorDashboardPage() {
           </div>
           <div className={styles.statInfo}>
             <span>{tr("Avg. Student Progress", "Средний прогресс")}</span>
-            <strong>{avgProgress}%</strong>
+            <strong>{loading ? "…" : `${workload?.averageStudentProgressPercent ?? 0}%`}</strong>
+          </div>
+        </div>
+
+        <div className={styles.statCard}>
+          <div className={`${styles.statIcon} ${styles.purple}`}>
+            <GraduationCap size={20} />
+          </div>
+          <div className={styles.statInfo}>
+            <span>{tr("Tracked Applications", "Заявки в вузы")}</span>
+            <strong>{loading ? "…" : appCount}</strong>
+            <small style={{ color: "#64748b", fontSize: 11.5 }}>
+              {tr("Overdue tasks", "Просрочено")}: {workload?.overdueAssignmentsCount ?? 0}
+            </small>
           </div>
         </div>
       </section>
 
-      <div className={styles.twoColGrid}>
-        {/* Pending Submissions */}
+      <div
+        style={{
+          display: "grid",
+          gridTemplateColumns: "repeat(auto-fit, minmax(360px, 1fr))",
+          gap: 18,
+          marginTop: 18,
+        }}
+      >
         <section className={styles.panel}>
           <div className={styles.panelHeader}>
             <div>
-              <h2>{tr("Pending Submission Reviews", "Работы на проверке")}</h2>
-              <p>{tr("Submissions waiting for your feedback or approval", "Работы, ожидающие отзыва или подтверждения")}</p>
+              <h2>{tr("My Assigned Students", "Мои назначенные студенты")}</h2>
+              <p>{tr("Primary assignments support full coaching; Secondary are read-only.", "Основные — полный доступ; дополнительные — только чтение.")}</p>
             </div>
-            <Link href="/curator/assignments" className={styles.viewAll}>
-              {tr("Open queue", "Вся очередь")}
-              <ArrowUpRight size={13} />
+            <Link href="/profile/curator" className={styles.smallButton}>
+              {tr("My Profile", "Мой профиль")}
             </Link>
           </div>
 
-          {pendingReviews.length === 0 ? (
+          {assignedRows.length === 0 ? (
             <div className={styles.emptyState}>
-              <ClipboardCheck size={28} />
-              <h3>{tr("All caught up!", "Всё проверено!")}</h3>
-              <p>{tr("No pending submissions from your assigned students.", "Нет непроверенных работ от ваших студентов.")}</p>
+              <Users size={24} />
+              <p>{tr("No students currently assigned to you.", "У вас пока нет назначенных студентов.")}</p>
             </div>
           ) : (
             <div className={styles.listStack}>
-              {pendingReviews.map((asg) => {
-                const stuId = asg.studentId || asg.assignedStudentIds?.[0];
-                const stu = myStudents.find((s) => s.id === stuId);
+              {assignedRows.map((row) => {
+                const s = row.student;
                 return (
-                  <div className={styles.listRow} key={asg.id}>
-                    <div className={styles.personMeta}>
-                      <strong>{asg.title}</strong>
-                      <span>
-                        {stu?.name || tr("Student", "Студент")} · {tr("Due", "Срок")} {asg.deadline} ·{" "}
-                        {(asg.submissions || []).length} {tr("attempts", "поп.")}
-                      </span>
+                  <div key={row.assignmentId} className={styles.listRow}>
+                    <div>
+                      <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                        <Link
+                          href={`/curator/students/${s.id}`}
+                          style={{ fontWeight: 600, color: "#1769ea" }}
+                        >
+                          {s.name}
+                        </Link>
+                        <span
+                          className={`${styles.badge} ${
+                            row.assignmentRole === "PRIMARY"
+                              ? styles.badgeBlue
+                              : styles.badgeGray
+                          }`}
+                        >
+                          {row.assignmentRole}
+                        </span>
+                      </div>
+                      <div style={{ fontSize: 12, color: "#64748b", marginTop: 2 }}>
+                        {s.email} · {tr("Progress", "Прогресс")}: {s.progress}%
+                      </div>
                     </div>
-                    <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                      <StatusBadge value={asg.status} />
-                      <Link
-                        href="/curator/assignments"
-                        className={styles.smallButton}
-                      >
-                        {tr("Review", "Проверить")}
-                      </Link>
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          )}
-        </section>
-
-        {/* My Students Overview */}
-        <section className={styles.panel}>
-          <div className={styles.panelHeader}>
-            <div>
-              <h2>{tr("My Assigned Students", "Мои студенты")}</h2>
-              <p>{tr("Quick access to your mentorship roster", "Быстрый доступ к профилям ваших студентов")}</p>
-            </div>
-            <Link href="/curator/students" className={styles.viewAll}>
-              {tr("View all", "Все")}
-              <ArrowUpRight size={13} />
-            </Link>
-          </div>
-
-          {myStudents.length === 0 ? (
-            <div className={styles.emptyState}>
-              <Users size={28} />
-              <h3>{tr("No students assigned", "Студенты не назначены")}</h3>
-              <p>{tr("The platform administrator assigns students to your roster.", "Администратор платформы назначает студентов в вашу группу.")}</p>
-            </div>
-          ) : (
-            <div className={styles.listStack}>
-              {myStudents.slice(0, 5).map((stu) => (
-                <div className={styles.listRow} key={stu.id}>
-                  <div className={styles.personCell}>
-                    <div className={styles.avatarSm}>{stu.initials}</div>
-                    <div className={styles.personMeta}>
-                      <strong>{stu.name}</strong>
-                      <span>
-                        {stu.major} · {stu.cycle}
-                      </span>
-                    </div>
-                  </div>
-                  <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-                    <span style={{ fontSize: 12.5, fontWeight: 700, color: "#1769ea" }}>
-                      {stu.progress}%
-                    </span>
                     <Link
-                      href={`/curator/students/${stu.id}`}
+                      href={`/curator/students/${s.id}`}
                       className={styles.smallButton}
                     >
-                      {tr("Profile", "Профиль")}
+                      {tr("Open", "Открыть")} <ArrowUpRight size={13} />
                     </Link>
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
-        </section>
-
-        {/* Upcoming Deadlines */}
-        <section className={styles.panel}>
-          <div className={styles.panelHeader}>
-            <div>
-              <h2>{tr("Upcoming Deadlines", "Ближайшие дедлайны")}</h2>
-              <p>{tr("Milestones for your assigned students", "Ключевые сроки по вашим студентам")}</p>
-            </div>
-            <Link href="/curator/deadlines" className={styles.viewAll}>
-              {tr("All deadlines", "Все дедлайны")}
-              <ArrowUpRight size={13} />
-            </Link>
-          </div>
-
-          {upcomingDeadlines.length === 0 ? (
-            <div className={styles.emptyState}>
-              <CalendarClock size={28} />
-              <h3>{tr("No upcoming deadlines", "Предстоящих дедлайнов нет")}</h3>
-            </div>
-          ) : (
-            <div className={styles.listStack}>
-              {upcomingDeadlines.map((dl) => {
-                const stu = myStudents.find((s) => s.id === dl.studentId);
-                return (
-                  <div className={styles.listRow} key={dl.id}>
-                    <div className={styles.personMeta}>
-                      <strong>{dl.title}</strong>
-                      <span>
-                        {stu?.name || tr("Student", "Студент")} · {dl.category}
-                      </span>
-                    </div>
-                    <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                      <span style={{ fontSize: 12.5, fontWeight: 650 }}>
-                        {dl.date}
-                      </span>
-                      <StatusBadge value={dl.urgent ? "Urgent" : "In Progress"} />
-                    </div>
                   </div>
                 );
               })}
@@ -309,40 +285,29 @@ export default function CuratorDashboardPage() {
           )}
         </section>
 
-        {/* My Activity */}
         <section className={styles.panel}>
           <div className={styles.panelHeader}>
             <div>
-              <h2>{tr("My Recent Activity", "Моя активность")}</h2>
-              <p>{tr("Reviews, goals, deadlines, and feedback in your roster", "Проверки, цели, дедлайны и отзывы по вашей группе")}</p>
+              <h2>{tr("Recent Activity", "Последняя активность")}</h2>
+              <p>{tr("Curator-scoped audit log events.", "События по вашим студентам.")}</p>
             </div>
-            <Link href="/profile/curator" className={styles.viewAll}>
-              {tr("Full log", "Весь журнал")}
-              <ArrowUpRight size={13} />
-            </Link>
+            <History size={18} color="#1769ea" />
           </div>
 
-          {myActivities.length === 0 ? (
+          {activities.length === 0 ? (
             <div className={styles.emptyState}>
-              <History size={28} />
-              <h3>{tr("No recent activity", "Недавней активности нет")}</h3>
+              <AlertCircle size={22} />
+              <p>{tr("No recent activity yet.", "Событий пока нет.")}</p>
             </div>
           ) : (
             <div className={styles.listStack}>
-              {myActivities.map((act) => (
-                <div className={styles.listRow} key={act.id}>
-                  <div className={styles.personMeta}>
-                    <strong>
-                      {act.actor}{" "}
-                      <span style={{ fontWeight: 400, color: "#475569" }}>
-                        {act.action}
-                      </span>
-                    </strong>
-                    <span>{act.time}</span>
+              {activities.map((a) => (
+                <div key={a.id} className={styles.listRow}>
+                  <div>
+                    <strong style={{ fontSize: 13.5 }}>{a.description}</strong>
+                    <div style={{ fontSize: 12, color: "#64748b" }}>{a.category}</div>
                   </div>
-                  <span className={`${styles.badge} ${styles.badgeBlue}`}>
-                    {act.category || act.type}
-                  </span>
+                  <span style={{ fontSize: 12, color: "#94a3b8" }}>{a.date}</span>
                 </div>
               ))}
             </div>
