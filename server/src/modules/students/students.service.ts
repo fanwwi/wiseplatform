@@ -469,11 +469,17 @@ export class StudentsService {
           where: { archivedAt: null },
           include: {
             category: true,
+            goal: { select: { id: true, title: true } },
             submissions: {
               include: { attachments: true },
               orderBy: { attemptNumber: 'desc' },
             },
-            reviews: { orderBy: { reviewedAt: 'desc' } },
+            reviews: {
+              include: {
+                reviewer: { select: { id: true, fullName: true, initials: true, role: true } },
+              },
+              orderBy: { reviewedAt: 'desc' },
+            },
           },
           orderBy: { currentDeadlineAt: 'asc' },
         },

@@ -328,6 +328,58 @@ export default function StudentDashboard() {
                   </div>
                 )}
               </section>
+
+              {/* Live Assignments */}
+              <section className={styles.panel}>
+                <div className={styles.panelHeader}>
+                  <div>
+                    <h2>{tr("My Assignments", "Мои задания")}</h2>
+                    <p>{tr("Active tasks, deadlines, and review status", "Актуальные задания, дедлайны и статусы проверки")}</p>
+                  </div>
+                  <Link href="/student/assignments" style={{ fontSize: 13, color: "#1769ea", fontWeight: 600 }}>
+                    {tr("Open all", "Открыть все")}
+                  </Link>
+                </div>
+
+                {!student?.assignments || student.assignments.length === 0 ? (
+                  <p style={{ color: "#64748b", fontSize: 13.5, margin: 0 }}>
+                    {tr("No assignments assigned yet.", "Заданий пока нет.")}
+                  </p>
+                ) : (
+                  <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+                    {student.assignments.slice(0, 5).map((a) => (
+                      <div
+                        key={a.id}
+                        style={{
+                          padding: "12px 14px",
+                          borderRadius: 11,
+                          border: "1px solid #e9eef5",
+                          display: "flex",
+                          justifyContent: "space-between",
+                          alignItems: "center",
+                          gap: 10,
+                        }}
+                      >
+                        <div>
+                          <strong style={{ fontSize: 14, color: "#142c4c" }}>{a.title}</strong>
+                          <div style={{ fontSize: 12, color: "#64748b" }}>
+                            {a.category} · {tr("Due", "Срок")}: {a.deadline || "—"}
+                          </div>
+                        </div>
+                        <span
+                          style={{
+                            fontSize: 12,
+                            fontWeight: 600,
+                            color: a.rawStatus === "REVISION_REQUIRED" ? "#dc2626" : "#1769ea",
+                          }}
+                        >
+                          {a.status}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </section>
             </div>
 
             <div className={styles.dashboardColumn}>

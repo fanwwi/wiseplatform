@@ -952,6 +952,7 @@ model StudentAssignment {
   actualSubmittedAt   DateTime?        @map("actual_submitted_at") @db.Timestamptz(3)
   rescheduleCount     Int              @default(0) @map("reschedule_count")
   revisionCount       Int              @default(0) @map("revision_count")
+  allowResubmission   Boolean          @default(true) @map("allow_resubmission")
   status              AssignmentStatus @default(ASSIGNED)
   archivedAt          DateTime?        @map("archived_at") @db.Timestamptz(3)
   createdAt           DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
@@ -982,10 +983,11 @@ model AssignmentSubmission {
   id            String   @id @default(uuid()) @db.Uuid
   assignmentId  String   @map("assignment_id") @db.Uuid
   studentId     String   @map("student_id") @db.Uuid
-  attemptNumber Int      @map("attempt_number")
-  textContent   String?  @map("text_content")
-  externalLink  String?  @map("external_link")
-  submittedAt   DateTime @default(now()) @map("submitted_at") @db.Timestamptz(3)
+  attemptNumber      Int      @map("attempt_number")
+  textContent        String?  @map("text_content")
+  externalLink       String?  @map("external_link")
+  structuredResponse Json?    @map("structured_response")
+  submittedAt        DateTime @default(now()) @map("submitted_at") @db.Timestamptz(3)
   isLate        Boolean  @default(false) @map("is_late")
   daysLate      Int      @default(0) @map("days_late")
   createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz(3)

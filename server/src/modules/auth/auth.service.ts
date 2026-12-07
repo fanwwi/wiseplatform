@@ -460,6 +460,10 @@ export class AuthService {
       throw new UnauthorizedException('User account not found.');
     }
 
-    return user;
+    return {
+      ...user,
+      curatorProfileId: user.curatorProfile?.id ?? null,
+      studentProfileId: user.studentProfile?.id ?? null,
+    };
   }
 }

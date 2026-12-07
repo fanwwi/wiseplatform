@@ -37,6 +37,38 @@ export class OwnershipService {
     return activeAssignment?.assignmentRole ?? null;
   }
 
+  async getAssignedStudentRoleMap(
+    curatorProfileId: string,
+  ): Promise<Map<string, CuratorAssignmentRole>> {
+    const rows = await this.prisma.curatorStudentAssignment.findMany({
+      where: {
+        curatorId: curatorProfileId,
+        isActive: true,
+      },
+      select: { studentId: true, assignmentRole: true },
+    });
+    const map = new Map<string, CuratorAssignmentRole>();
+    for (const row of rows) {
+      map.set(row.studentId, row.assignmentRole);
+    }
+    return map;
+  }
+
+  async getAssignedStudentIds(
+    curatorProfileId: string,
+    primaryOnly = false,
+  ): Promise<string[]> {
+    const rows = await this.prisma.curatorStudentAssignment.findMany({
+      where: {
+        curatorId: curatorProfileId,
+        isActive: true,
+        ...(primaryOnly ? { assignmentRole: CuratorAssignmentRole.PRIMARY } : {}),
+      },
+      select: { studentId: true },
+    });
+    return rows.map((row) => row.studentId);
+  }
+
   async canAccessStudent(
     actor: AuthenticatedUser,
     studentId: string,
@@ -184,10 +216,16 @@ export class OwnershipService {
     actor: AuthenticatedUser,
     assignmentId: string,
     writeRequired = false,
-  ): Promise<{ id: string; studentId: string; curatorId: string | null }> {
+    options?: { allowStudentSelf?: boolean; allowArchived?: boolean },
+  ): Promise<{
+    id: string;
+    studentId: string;
+    curatorId: string | null;
+    archivedAt: Date | null;
+  }> {
     const assignment = await this.prisma.studentAssignment.findUnique({
       where: { id: assignmentId },
-      select: { id: true, studentId: true, curatorId: true },
+      select: { id: true, studentId: true, curatorId: true, archivedAt: true },
     });
 
     if (!assignment) {
@@ -195,12 +233,55 @@ export class OwnershipService {
     }
 
     if (writeRequired) {
-      await this.assertCanWriteStudent(actor, assignment.studentId, false);
+      await this.assertCanWriteStudent(
+        actor,
+        assignment.studentId,
+        Boolean(options?.allowStudentSelf),
+      );
     } else {
       await this.assertCanReadStudent(actor, assignment.studentId);
     }
 
+    if (
+      assignment.archivedAt &&
+      !options?.allowArchived &&
+      actor.role !== UserRole.ADMIN
+    ) {
+      throw new NotFoundException(`Assignment "${assignmentId}" not found.`);
+    }
+
     return assignment;
+  }
+
+  async assertCanAccessSubmission(
+    actor: AuthenticatedUser,
+    submissionId: string,
+  ): Promise<{ id: string; assignmentId: string; studentId: string }> {
+    const submission = await this.prisma.assignmentSubmission.findUnique({
+      where: { id: submissionId },
+      select: {
+        id: true,
+        assignmentId: true,
+        studentId: true,
+        assignment: { select: { archivedAt: true } },
+      },
+    });
+
+    if (!submission) {
+      throw new NotFoundException(`Submission "${submissionId}" not found.`);
+    }
+
+    await this.assertCanReadStudent(actor, submission.studentId);
+
+    if (submission.assignment.archivedAt && actor.role !== UserRole.ADMIN) {
+      throw new NotFoundException(`Submission "${submissionId}" not found.`);
+    }
+
+    return {
+      id: submission.id,
+      assignmentId: submission.assignmentId,
+      studentId: submission.studentId,
+    };
   }
 
   assertCanAccessCurator(

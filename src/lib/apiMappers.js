@@ -33,16 +33,39 @@ const PRIORITY_TO_UI = {
   CRITICAL: "Critical",
 };
 
-const ASSIGNMENT_STATUS_TO_UI = {
-  NOT_STARTED: "Not Started",
+export const ASSIGNMENT_STATUS_TO_UI = {
+  ASSIGNED: "Assigned",
+  NOT_STARTED: "Assigned",
   IN_PROGRESS: "In Progress",
   SUBMITTED: "Submitted",
   UNDER_REVIEW: "Under Review",
   REVISION_REQUIRED: "Revision Required",
   APPROVED: "Approved",
-  COMPLETED: "Completed",
+  COMPLETED: "Approved",
   OVERDUE: "Overdue",
 };
+
+export const ASSIGNMENT_STATUS_OPTIONS = [
+  { value: "ASSIGNED", label: "Assigned" },
+  { value: "IN_PROGRESS", label: "In Progress" },
+  { value: "SUBMITTED", label: "Submitted" },
+  { value: "UNDER_REVIEW", label: "Under Review" },
+  { value: "REVISION_REQUIRED", label: "Revision Required" },
+  { value: "APPROVED", label: "Approved" },
+  { value: "OVERDUE", label: "Overdue" },
+];
+
+export const REVIEW_DECISION_TO_UI = {
+  UNDER_REVIEW: "Under Review",
+  APPROVED: "Approved",
+  REVISION_REQUIRED: "Revision Required",
+};
+
+export const REVIEW_DECISION_OPTIONS = [
+  { value: "UNDER_REVIEW", label: "Under Review" },
+  { value: "APPROVED", label: "Approved" },
+  { value: "REVISION_REQUIRED", label: "Revision Required" },
+];
 
 const APPLICATION_STATUS_TO_UI = {
   RESEARCHING: "Researching",
@@ -791,6 +814,260 @@ export function mapActivityLog(raw) {
   };
 }
 
+export function formatFileSize(bytes) {
+  const num = Number(bytes ?? 0);
+  if (!Number.isFinite(num) || num <= 0) return "0 B";
+  if (num < 1024) return `${num} B`;
+  if (num < 1024 * 1024) return `${(num / 1024).toFixed(1)} KB`;
+  return `${(num / (1024 * 1024)).toFixed(2)} MB`;
+}
+
+export function mapAssignmentCategory(raw) {
+  if (!raw) return null;
+  return {
+    id: raw.id,
+    name: raw.name || "",
+    archivedAt: raw.archivedAt || null,
+    isArchived: Boolean(raw.archivedAt),
+    templatesCount: raw._count?.templates ?? 0,
+    assignmentsCount: raw._count?.assignments ?? 0,
+    createdAt: raw.createdAt || null,
+  };
+}
+
+export function mapAssignmentTemplate(raw) {
+  if (!raw) return null;
+  return {
+    id: raw.id,
+    title: raw.title || "",
+    description: raw.description || "",
+    categoryId: raw.categoryId || raw.category?.id || null,
+    category: raw.category?.name || "General",
+    rawPriority: raw.priority || "MEDIUM",
+    priority: PRIORITY_TO_UI[raw.priority] || raw.priority || "Medium",
+    defaultDays: Number(raw.defaultDays ?? 7),
+    currentVersion: Number(raw.currentVersion ?? 1),
+    createdById: raw.createdById || raw.createdBy?.id || null,
+    createdByName: raw.createdBy?.fullName || "",
+    archivedAt: raw.archivedAt || null,
+    isArchived: Boolean(raw.archivedAt),
+    assignmentsCount: raw._count?.studentAssignments ?? 0,
+    versionsCount: raw._count?.versions ?? (Array.isArray(raw.versions) ? raw.versions.length : 1),
+    versions: Array.isArray(raw.versions) ? raw.versions : [],
+    createdAt: raw.createdAt || null,
+    updatedAt: raw.updatedAt || null,
+    updatedDate: formatIsoDate(raw.updatedAt || raw.createdAt),
+  };
+}
+
+export function mapSubmissionAttachment(raw) {
+  if (!raw) return null;
+  return {
+    id: raw.id,
+    submissionId: raw.submissionId || null,
+    documentId: raw.documentId || raw.document?.id || null,
+    fileName: raw.fileName || raw.document?.originalFileName || raw.document?.title || "Attachment",
+    name: raw.fileName || raw.document?.originalFileName || raw.document?.title || "Attachment",
+    mimeType: raw.mimeType || raw.document?.mimeType || "application/octet-stream",
+    fileSizeBytes: Number(raw.fileSizeBytes ?? raw.document?.fileSizeBytes ?? 0),
+    size: formatFileSize(raw.fileSizeBytes ?? raw.document?.fileSizeBytes ?? 0),
+    storageKey: raw.storageKey || "",
+    documentTitle: raw.document?.title || null,
+    createdAt: raw.createdAt || null,
+  };
+}
+
+export function mapAssignmentReview(raw) {
+  if (!raw) return null;
+  return {
+    id: raw.id,
+    assignmentId: raw.assignmentId || null,
+    submissionId: raw.submissionId || raw.submission?.id || null,
+    submissionAttemptNumber: raw.submission?.attemptNumber ?? null,
+    reviewerId: raw.reviewerId || raw.reviewer?.id || null,
+    reviewerName: raw.reviewer?.fullName || "Reviewer",
+    reviewerInitials: raw.reviewer?.initials || "RV",
+    reviewerRole: raw.reviewer?.role || null,
+    rawDecision: raw.decision || "UNDER_REVIEW",
+    decision: REVIEW_DECISION_TO_UI[raw.decision] || raw.decision || "Under Review",
+    feedback: raw.feedback || "",
+    reviewedAt: raw.reviewedAt || raw.createdAt || null,
+    reviewedDate: formatIsoDate(raw.reviewedAt || raw.createdAt),
+    comments: Array.isArray(raw.comments)
+      ? raw.comments.map(mapReviewComment).filter(Boolean)
+      : [],
+  };
+}
+
+export function mapReviewComment(raw) {
+  if (!raw) return null;
+  return {
+    id: raw.id,
+    assignmentId: raw.assignmentId || null,
+    reviewId: raw.reviewId || null,
+    authorId: raw.authorId || raw.author?.id || null,
+    authorName: raw.author?.fullName || "User",
+    authorInitials: raw.author?.initials || "US",
+    authorRole: raw.author?.role || null,
+    body: raw.body || "",
+    createdAt: raw.createdAt || null,
+  };
+}
+
+export function mapAssignmentSubmission(raw) {
+  if (!raw) return null;
+  return {
+    id: raw.id,
+    assignmentId: raw.assignmentId || raw.assignment?.id || null,
+    assignmentTitle: raw.assignment?.title || "",
+    studentId: raw.studentId || null,
+    attemptNumber: Number(raw.attemptNumber ?? 1),
+    textContent: raw.textContent || "",
+    text: raw.textContent || "",
+    externalLink: raw.externalLink || "",
+    structuredResponse:
+      raw.structuredResponse && typeof raw.structuredResponse === "object"
+        ? raw.structuredResponse
+        : null,
+    submittedAt: raw.submittedAt || raw.createdAt || null,
+    submittedDate: formatIsoDate(raw.submittedAt || raw.createdAt),
+    isLate: Boolean(raw.isLate),
+    daysLate: Number(raw.daysLate ?? 0),
+    attachments: Array.isArray(raw.attachments)
+      ? raw.attachments.map(mapSubmissionAttachment).filter(Boolean)
+      : [],
+    reviews: Array.isArray(raw.reviews)
+      ? raw.reviews.map(mapAssignmentReview).filter(Boolean)
+      : [],
+  };
+}
+
+export function mapAssignment(raw) {
+  if (!raw) return null;
+  const submissions = Array.isArray(raw.submissions)
+    ? raw.submissions.map(mapAssignmentSubmission).filter(Boolean)
+    : [];
+  const reviews = Array.isArray(raw.reviews)
+    ? raw.reviews.map(mapAssignmentReview).filter(Boolean)
+    : [];
+  const comments = Array.isArray(raw.reviewComments)
+    ? raw.reviewComments.map(mapReviewComment).filter(Boolean)
+    : [];
+  const latestReview = reviews[0] || null;
+  const latestSubmission = submissions[0] || null;
+
+  return {
+    id: raw.id,
+    templateId: raw.templateId || raw.template?.id || null,
+    templateTitle: raw.template?.title || "",
+    templateVersionNumber: raw.templateVersion?.versionNumber ?? null,
+    distributionBatchId: raw.distributionBatchId || null,
+    studentId: raw.studentId || raw.student?.id || null,
+    studentName: raw.student?.user?.fullName || "",
+    studentEmail: raw.student?.user?.email || "",
+    curatorId: raw.curatorId || raw.curator?.id || null,
+    curatorName: raw.curator?.user?.fullName || "",
+    assignedById: raw.assignedById || raw.assignedBy?.id || null,
+    assignedByName: raw.assignedBy?.fullName || "",
+    goalId: raw.goalId || raw.goal?.id || null,
+    goalTitle: raw.goal?.title || "",
+    categoryId: raw.categoryId || raw.category?.id || null,
+    category: raw.category?.name || "General",
+    title: raw.title || "",
+    description: raw.description || "",
+    personalInstruction: raw.personalInstruction || "",
+    rawPriority: raw.priority || "MEDIUM",
+    priority: PRIORITY_TO_UI[raw.priority] || raw.priority || "Medium",
+    rawStatus: raw.status || "ASSIGNED",
+    status: ASSIGNMENT_STATUS_TO_UI[raw.status] || raw.status || "Assigned",
+    allowResubmission: raw.allowResubmission !== false,
+    initialDeadlineAt: raw.initialDeadlineAt || null,
+    originalDeadline: formatIsoDate(raw.initialDeadlineAt || raw.originalDeadlineAt),
+    currentDeadlineAt: raw.currentDeadlineAt || null,
+    deadline: formatIsoDate(raw.currentDeadlineAt),
+    actualSubmittedAt: raw.actualSubmittedAt || null,
+    submittedDate: formatIsoDate(raw.actualSubmittedAt),
+    rescheduleCount: Number(raw.rescheduleCount ?? 0),
+    revisionCount: Number(raw.revisionCount ?? 0),
+    assignmentRole: raw.assignmentRole || null,
+    archivedAt: raw.archivedAt || null,
+    isArchived: Boolean(raw.archivedAt),
+    submissions,
+    latestSubmission,
+    reviews,
+    latestReview,
+    feedback: latestReview?.feedback || "",
+    comments,
+    deadlineHistory: Array.isArray(raw.deadlineHistory)
+      ? raw.deadlineHistory.map((h) => ({
+          id: h.id,
+          previousDueAt: formatIsoDate(h.previousDueAt),
+          newDueAt: formatIsoDate(h.newDueAt),
+          reason: h.reason || "",
+          changedByName: h.changedBy?.fullName || "",
+          changedAt: h.changedAt || null,
+        }))
+      : [],
+    createdAt: raw.createdAt || null,
+    updatedAt: raw.updatedAt || null,
+  };
+}
+
+export function mapAssignmentDistributionBatch(raw) {
+  if (!raw) return null;
+  const assignments = Array.isArray(raw.assignments) ? raw.assignments : [];
+  return {
+    id: raw.id,
+    templateId: raw.templateId || raw.template?.id || null,
+    templateTitle:
+      raw.template?.title || assignments[0]?.title || "Custom Assignment",
+    assignedById: raw.assignedById || raw.assignedBy?.id || null,
+    assignedByName: raw.assignedBy?.fullName || "",
+    goalId: raw.goalId || raw.goal?.id || null,
+    goalTitle: raw.goal?.title || "",
+    targetLabel: raw.targetLabel || `${assignments.length} student(s)`,
+    deadlineSummary: raw.deadlineSummary || "—",
+    assignedAt: raw.assignedAt || null,
+    assignedDate: formatIsoDate(raw.assignedAt),
+    assignedCount: assignments.length,
+    assignments: assignments.map((a) => ({
+      id: a.id,
+      title: a.title || "",
+      studentId: a.studentId,
+      studentName: a.student?.user?.fullName || "",
+      status: ASSIGNMENT_STATUS_TO_UI[a.status] || a.status || "Assigned",
+      deadline: formatIsoDate(a.currentDeadlineAt),
+    })),
+  };
+}
+
+export function mapAssignmentHistory(raw) {
+  if (!raw) return null;
+  return {
+    assignmentId: raw.assignmentId,
+    activityLogs: Array.isArray(raw.activityLogs)
+      ? raw.activityLogs.map((l) => ({
+          ...mapActivityLog(l),
+          actorName: l.actor?.fullName || l.actorUser?.fullName || "",
+        }))
+      : [],
+    deadlineHistory: Array.isArray(raw.deadlineHistory)
+      ? raw.deadlineHistory.map((h) => ({
+          id: h.id,
+          previousDueAt: formatIsoDate(h.previousDueAt),
+          newDueAt: formatIsoDate(h.newDueAt),
+          reason: h.reason || "",
+          changedByName: h.changedBy?.fullName || "",
+          changedAt: h.changedAt || null,
+        }))
+      : [],
+    submissions: Array.isArray(raw.submissions) ? raw.submissions : [],
+    reviews: Array.isArray(raw.reviews)
+      ? raw.reviews.map(mapAssignmentReview).filter(Boolean)
+      : [],
+  };
+}
+
 export function mapStudentDetail(raw) {
   if (!raw) return null;
   const base = mapStudentListItem(raw);
@@ -798,21 +1075,9 @@ export function mapStudentDetail(raw) {
   const goals = Array.isArray(raw.goals) ? raw.goals.map(mapGoal) : [];
 
   const assignments = Array.isArray(raw.assignments)
-    ? raw.assignments.map((a) => ({
-        id: a.id,
-        studentId: a.studentId || raw.id,
-        title: a.title,
-        description: a.description || "",
-        personalInstruction: a.personalInstruction || "",
-        category: a.category?.name || "General",
-        priority: PRIORITY_TO_UI[a.priority] || a.priority || "Medium",
-        status: ASSIGNMENT_STATUS_TO_UI[a.status] || a.status || "Not Started",
-        rawStatus: a.status,
-        deadline: formatIsoDate(a.currentDeadlineAt),
-        originalDeadline: formatIsoDate(a.originalDeadlineAt),
-        submissions: a.submissions || [],
-        reviews: a.reviews || [],
-      }))
+    ? raw.assignments.map((a) =>
+        mapAssignment({ ...a, studentId: a.studentId || raw.id }),
+      )
     : [];
 
   const deadlines = Array.isArray(raw.deadlines)

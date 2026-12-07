@@ -1,164 +1,312 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import {
-  Search,
-  ClipboardList,
-  Clock3,
-  CheckCircle2,
-  AlertCircle,
-  FileText,
-  ExternalLink,
+  AlertTriangle,
   CalendarDays,
+  CheckCircle2,
+  ChevronLeft,
   ChevronRight,
+  ClipboardList,
+  Clock,
+  ExternalLink,
+  FileText,
   Paperclip,
-  UploadCloud,
+  Play,
   RefreshCw,
-  Trash2,
-  History,
-  Target,
+  RotateCcw,
+  Search,
+  Send,
+  Upload,
+  X,
 } from "lucide-react";
 
 import Sidebar from "../dashboard/components/Sidebar";
 import Header from "../dashboard/components/Header";
 import styles from "./Assignments.module.css";
 import adminStyles from "../../admin/Admin.module.css";
-import { useAdmin } from "../../admin/context/AdminContext";
 import { Modal, StatusBadge } from "../../admin/components/AdminUI";
+import { useAuth } from "../../providers/AuthProvider";
 import { useLanguage } from "../../../i18n/LanguageContext";
+import { ASSIGNMENT_STATUS_OPTIONS } from "../../../lib/apiMappers";
+import { assignmentsApi } from "../../../lib/services/assignmentsApi";
 
-const filters = [
-  "All",
-  "Assigned",
-  "In Progress",
-  "Submitted",
-  "Under Review",
-  "Revision Required",
-  "Approved",
-  "Overdue",
-];
-
-function formatDate(date, tr) {
-  if (!date) return tr ? tr("No deadline", "Без срока") : "No deadline";
-  return new Date(`${date}T12:00:00`).toLocaleDateString(
-    tr ? tr("en-US", "ru-RU") : "en-US",
-    {
-      month: "short",
-      day: "numeric",
-      year: "numeric",
-    },
-  );
-}
+const PAGE_SIZE = 20;
 
 export default function StudentAssignmentsPage() {
-  const {
-    students,
-    curators,
-    assignments,
-    goals,
-    toast,
-    startAssignment,
-    submitAssignmentAttempt,
-  } = useAdmin();
+  const { user, isLoading: authLoading } = useAuth();
   const { tr, translateStatus } = useLanguage();
+  const studentId = user?.studentProfileId || null;
 
-  const student = students.find((s) => s.id === "stu-1") || students[0];
-  const [activeFilter, setActiveFilter] = useState("All");
-  const [search, setSearch] = useState("");
   const [sidebarOpen, setSidebarOpen] = useState(false);
 
-  const [submitTarget, setSubmitTarget] = useState(null);
-  const [submissionText, setSubmissionText] = useState("");
+  const [assignments, setAssignments] = useState([]);
+  const [meta, setMeta] = useState({
+    page: 1,
+    limit: PAGE_SIZE,
+    total: 0,
+    totalPages: 1,
+    hasNextPage: false,
+    hasPreviousPage: false,
+  });
+  const [summary, setSummary] = useState({
+    total: 0,
+    assigned: 0,
+    inProgress: 0,
+    pendingReview: 0,
+    approved: 0,
+    overdue: 0,
+  });
+  const [page, setPage] = useState(1);
+  const [statusFilter, setStatusFilter] = useState("ALL");
+  const [searchInput, setSearchInput] = useState("");
+  const [debouncedSearch, setDebouncedSearch] = useState("");
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  const [notice, setNotice] = useState(null);
+  const [reloadTick, setReloadTick] = useState(0);
+
+  // Student's existing documents for attachment linking
+  const [studentDocs, setStudentDocs] = useState([]);
+
+  // Submission & detail modal
+  const [activeTask, setActiveTask] = useState(null);
+  const [textContent, setTextContent] = useState("");
   const [externalLink, setExternalLink] = useState("");
-  const [attachments, setAttachments] = useState([]);
+  const [structuredSummary, setStructuredSummary] = useState("");
+  const [structuredHours, setStructuredHours] = useState("");
+  const [selectedDocIds, setSelectedDocIds] = useState([]);
+  const [localFiles, setLocalFiles] = useState([]);
+  const [commentBody, setCommentBody] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [modalError, setModalError] = useState("");
 
-  const studentAssignments = useMemo(() => {
-    if (!student) return [];
-    return assignments.filter(
-      (a) =>
-        !a.archived &&
-        (a.studentId === student.id ||
-          a.assignedStudentIds?.includes(student.id)),
-    );
-  }, [assignments, student]);
+  useEffect(() => {
+    if (!notice) return;
+    const t = setTimeout(() => setNotice(null), 5500);
+    return () => clearTimeout(t);
+  }, [notice]);
 
-  const filteredAssignments = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    return studentAssignments.filter((assignment) => {
-      const matchesFilter =
-        activeFilter === "All" || assignment.status === activeFilter;
+  useEffect(() => {
+    const trimmed = searchInput.trim();
+    if (trimmed === debouncedSearch) return;
+    const t = setTimeout(() => {
+      setDebouncedSearch(trimmed);
+      setPage(1);
+    }, 280);
+    return () => clearTimeout(t);
+  }, [searchInput, debouncedSearch]);
 
-      const matchesSearch =
-        !q ||
-        assignment.title.toLowerCase().includes(q) ||
-        assignment.category.toLowerCase().includes(q);
+  const reload = useCallback(() => {
+    setReloadTick((n) => n + 1);
+  }, []);
 
-      return matchesFilter && matchesSearch;
-    });
-  }, [studentAssignments, activeFilter, search]);
+  // Load student's own documents (for attaching existing documents)
+  useEffect(() => {
+    if (authLoading || !studentId) return;
+    let active = true;
+    assignmentsApi
+      .listStudentDocuments(studentId)
+      .then((docs) => {
+        if (active) setStudentDocs(docs);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [authLoading, studentId]);
 
-  const counts = {
-    all: studentAssignments.length,
-    active: studentAssignments.filter((item) =>
-      ["Assigned", "In Progress"].includes(item.status),
-    ).length,
-    approved: studentAssignments.filter((item) => item.status === "Approved")
-      .length,
-    revisionOrOverdue: studentAssignments.filter((item) =>
-      ["Revision Required", "Overdue"].includes(item.status),
-    ).length,
-  };
+  // Load student's own live assignments
+  useEffect(() => {
+    if (authLoading || !studentId) return;
+    let active = true;
+    const controller = new AbortController();
 
-  function openSubmissionModal(assignment) {
-    setSubmitTarget(assignment);
-    setSubmissionText("");
-    setExternalLink("");
-    setAttachments([]);
+    async function load() {
+      setLoading(true);
+      try {
+        const res = await assignmentsApi.list(
+          {
+            page,
+            limit: PAGE_SIZE,
+            status: statusFilter === "ALL" ? undefined : statusFilter,
+            search: debouncedSearch || undefined,
+            sortBy: "currentDeadlineAt",
+            sortOrder: "asc",
+          },
+          { signal: controller.signal },
+        );
+        if (!active || controller.signal.aborted) return;
+        setAssignments(res.data);
+        setMeta(res.meta);
+        setSummary(res.summary);
+        setError("");
+      } catch (err) {
+        if (!active || controller.signal.aborted) return;
+        setError(
+          err instanceof Error
+            ? err.message
+            : tr("Failed to load your assignments.", "Не удалось загрузить ваши задания."),
+        );
+      } finally {
+        if (active && !controller.signal.aborted) setLoading(false);
+      }
+    }
+
+    void load();
+    return () => {
+      active = false;
+      controller.abort();
+    };
+  }, [authLoading, studentId, page, statusFilter, debouncedSearch, reloadTick, tr]);
+
+  async function handleStartTask(task) {
+    try {
+      await assignmentsApi.start(task.id);
+      setNotice({
+        type: "success",
+        text: tr(`Started "${task.title}".`, `Вы начали выполнение «${task.title}».`),
+      });
+      reload();
+    } catch (err) {
+      setNotice({ type: "error", text: err instanceof Error ? err.message : "Failed." });
+    }
   }
 
-  function handleFilePick(e) {
-    const files = Array.from(e.target.files || []);
-    if (!files.length) return;
-    const mapped = files.map((f, idx) => ({
-      id: `att-${Date.now()}-${idx}`,
-      name: f.name,
-      size: `${Math.max(1, Math.round(f.size / 1024))} KB`,
-      type: f.name.split(".").pop()?.toUpperCase() || "FILE",
-    }));
-    setAttachments((prev) => [...prev, ...mapped]);
+  async function openTaskModal(task) {
+    setModalError("");
+    setTextContent("");
+    setExternalLink("");
+    setStructuredSummary("");
+    setStructuredHours("");
+    setSelectedDocIds([]);
+    setLocalFiles([]);
+    setCommentBody("");
+    setActiveTask(task);
+    try {
+      const detail = await assignmentsApi.getById(task.id);
+      setActiveTask(detail);
+    } catch {
+      // keep snapshot
+    }
+  }
+
+  function handleFileInputChange(e) {
+    const picked = Array.from(e.target.files || []);
+    if (picked.length === 0) return;
+    setLocalFiles((prev) => [
+      ...prev,
+      ...picked.map((file) => ({
+        fileName: file.name,
+        mimeType: file.type || "application/octet-stream",
+        fileSizeBytes: file.size || 0,
+      })),
+    ]);
     e.target.value = "";
   }
 
-  function addDemoAttachment() {
-    setAttachments((prev) => [
-      ...prev,
-      {
-        id: `att-${Date.now()}`,
-        name: `Revision_Draft_v${(submitTarget?.submissions?.length || 0) + 1}.pdf`,
-        size: "215 KB",
-        type: "PDF",
-      },
-    ]);
+  function toggleDocumentSelection(docId) {
+    setSelectedDocIds((prev) =>
+      prev.includes(docId) ? prev.filter((id) => id !== docId) : [...prev, docId],
+    );
   }
 
-  function handleSubmitWork(e) {
+  async function handleSubmitWork(e) {
     e.preventDefault();
-    if (!submitTarget) return;
-    if (!submissionText.trim() && !externalLink.trim() && attachments.length === 0) {
+    if (!activeTask) return;
+
+    const structuredResponse = {};
+    if (structuredSummary.trim()) structuredResponse.summary = structuredSummary.trim();
+    if (structuredHours.trim()) structuredResponse.hoursSpent = Number(structuredHours) || structuredHours.trim();
+
+    if (
+      !textContent.trim() &&
+      !externalLink.trim() &&
+      Object.keys(structuredResponse).length === 0 &&
+      selectedDocIds.length === 0 &&
+      localFiles.length === 0
+    ) {
+      setModalError(
+        tr(
+          "Please enter a text response, structured summary, external link, or attach a document.",
+          "Укажите текстовый ответ, ссылку, заметки или прикрепите документ.",
+        ),
+      );
       return;
     }
-    submitAssignmentAttempt(
-      submitTarget.id,
-      {
-        text: submissionText,
+
+    setBusy(true);
+    setModalError("");
+    try {
+      const res = await assignmentsApi.submitWork(activeTask.id, {
+        textContent,
         externalLink,
-        attachments,
-      },
-      student?.name || "Alex Morgan",
-    );
-    setSubmitTarget(null);
+        structuredResponse,
+        documentIds: selectedDocIds,
+        attachments: localFiles,
+      });
+      setTextContent("");
+      setExternalLink("");
+      setStructuredSummary("");
+      setStructuredHours("");
+      setSelectedDocIds([]);
+      setLocalFiles([]);
+      const refreshed = await assignmentsApi.getById(activeTask.id);
+      setActiveTask(refreshed);
+      setNotice({
+        type: "success",
+        text: tr(
+          `Submitted attempt #${res.submission?.attemptNumber || ""} for review.`,
+          `Попытка №${res.submission?.attemptNumber || ""} отправлена на проверку.`,
+        ),
+      });
+      reload();
+    } catch (err) {
+      setModalError(err instanceof Error ? err.message : tr("Submission failed.", "Ошибка отправки."));
+    } finally {
+      setBusy(false);
+    }
   }
+
+  async function handleAddComment(e) {
+    e.preventDefault();
+    if (!activeTask || !commentBody.trim()) return;
+    setBusy(true);
+    setModalError("");
+    try {
+      await assignmentsApi.addComment(activeTask.id, {
+        body: commentBody,
+        reviewId: activeTask.latestReview?.id,
+      });
+      setCommentBody("");
+      const refreshed = await assignmentsApi.getById(activeTask.id);
+      setActiveTask(refreshed);
+      reload();
+    } catch (err) {
+      setModalError(err instanceof Error ? err.message : "Failed.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleDownloadDocument(docId) {
+    try {
+      const res = await assignmentsApi.getDocumentDownloadUrl(docId);
+      if (res?.url) {
+        window.open(res.url, "_blank", "noopener,noreferrer");
+      }
+    } catch (err) {
+      setModalError(err instanceof Error ? err.message : tr("Download unavailable.", "Скачивание недоступно."));
+    }
+  }
+
+  const isInitialLoading = authLoading || (Boolean(studentId) && loading && assignments.length === 0);
+
+  const canSubmitActiveTask =
+    activeTask &&
+    activeTask.rawStatus !== "APPROVED" &&
+    (activeTask.submissions.length === 0 || activeTask.allowResubmission);
 
   return (
     <div className={styles.dashboardLayout}>
@@ -168,617 +316,675 @@ export default function StudentAssignmentsPage() {
         <Header onMenuClick={() => setSidebarOpen(true)} />
 
         <div className={styles.page}>
+          <div className={styles.breadcrumb}>
+            <Link href="/student/dashboard">{tr("Dashboard", "Главная")}</Link>
+            <ChevronRight size={14} />
+            <span>{tr("Assignments", "Задания")}</span>
+          </div>
+
           <div className={styles.pageHeading}>
             <div>
-              <div className={styles.breadcrumb}>
-                <Link href="/student/dashboard">{tr("Dashboard", "Главная")}</Link>
-                <ChevronRight size={14} />
-                <Link href="/student">{tr("My Profile", "Мой профиль")}</Link>
-                <ChevronRight size={14} />
-                <span>{tr("Assignments", "Задания")}</span>
-              </div>
-
               <h1>{tr("Assignments", "Задания")}</h1>
               <p>
                 {tr(
-                  "Track deadlines, submit multiple attachments or links, and review curator feedback.",
-                  "Отслеживайте дедлайны, прикрепляйте файлы или ссылки и просматривайте отзывы куратора.",
+                  "View your assigned tasks, deadlines, review feedback, and submit or resubmit work with preserved attempt history.",
+                  "Просматривайте назначенные задания, дедлайны, отзывы куратора и отправляйте работы с сохранением всех попыток.",
                 )}
               </p>
             </div>
+            <button type="button" className={adminStyles.secondaryButton} onClick={reload}>
+              <RefreshCw size={14} /> {tr("Refresh", "Обновить")}
+            </button>
           </div>
 
+          {notice && (
+            <div
+              role="status"
+              style={{
+                marginBottom: 16,
+                padding: "11px 16px",
+                borderRadius: 12,
+                fontSize: 13.5,
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "space-between",
+                background: notice.type === "error" ? "#fef2f2" : "#ecfdf5",
+                color: notice.type === "error" ? "#991b1b" : "#065f46",
+                border:
+                  notice.type === "error"
+                    ? "1px solid #fecaca"
+                    : "1px solid #a7f3d0",
+              }}
+            >
+              <span>{notice.text}</span>
+              <button
+                type="button"
+                onClick={() => setNotice(null)}
+                style={{ background: "none", border: 0, cursor: "pointer", color: "inherit" }}
+              >
+                <X size={14} />
+              </button>
+            </div>
+          )}
+
+          {/* 4-Card Live KPI Strip */}
           <section className={styles.statsGrid}>
-            <StatCard
-              icon={<ClipboardList size={20} />}
-              label={tr("Total assignments", "Всего заданий")}
-              value={counts.all}
-              color="blue"
-            />
-            <StatCard
-              icon={<Clock3 size={20} />}
-              label={tr("Assigned / In Progress", "Назначено / В работе")}
-              value={counts.active}
-              color="orange"
-            />
-            <StatCard
-              icon={<CheckCircle2 size={20} />}
-              label={tr("Approved", "Одобрено")}
-              value={counts.approved}
-              color="green"
-            />
-            <StatCard
-              icon={<AlertCircle size={20} />}
-              label={tr("Revision / Overdue", "Доработка / Просрочено")}
-              value={counts.revisionOrOverdue}
-              color="red"
-            />
+            <div className={styles.statCard}>
+              <div className={`${styles.statIcon} ${styles.blue}`}>
+                <ClipboardList size={20} />
+              </div>
+              <div>
+                <span>{tr("Total Assignments", "Всего заданий")}</span>
+                <strong>{summary.total}</strong>
+              </div>
+            </div>
+            <div className={styles.statCard}>
+              <div className={`${styles.statIcon} ${styles.orange}`}>
+                <Clock size={20} />
+              </div>
+              <div>
+                <span>{tr("Assigned / In Progress", "В работе")}</span>
+                <strong>{summary.assigned + summary.inProgress}</strong>
+              </div>
+            </div>
+            <div className={styles.statCard}>
+              <div className={`${styles.statIcon} ${styles.green}`}>
+                <CheckCircle2 size={20} />
+              </div>
+              <div>
+                <span>{tr("Approved", "Одобрено")}</span>
+                <strong>{summary.approved}</strong>
+              </div>
+            </div>
+            <div className={styles.statCard}>
+              <div className={`${styles.statIcon} ${styles.red}`}>
+                <AlertTriangle size={20} />
+              </div>
+              <div>
+                <span>{tr("Overdue / In Review", "Просрочено / Проверка")}</span>
+                <strong>{summary.overdue} / {summary.pendingReview}</strong>
+              </div>
+            </div>
           </section>
 
           <section className={styles.contentCard}>
             <div className={styles.sectionHeader}>
               <div>
-                <h2>{tr("Your assignments", "Ваши задания")}</h2>
+                <h2>{tr("Your Assignments", "Ваши задания")}</h2>
                 <p>
                   {tr(
-                    "All submission attempts are saved in history and never overwritten",
-                    "Все попытки сдачи сохраняются в истории и никогда не перезаписываются",
+                    "All submission attempts are preserved in history and never overwritten.",
+                    "Все попытки сдачи сохраняются в истории без перезаписи.",
                   )}
                 </p>
               </div>
               <span className={styles.totalCount}>
-                {filteredAssignments.length} {tr("assignments", "заданий")}
+                {meta.total} {tr("total", "всего")}
               </span>
             </div>
 
             <div className={styles.toolbar}>
               <div className={styles.filters}>
-                {filters.map((filter) => (
+                <button
+                  type="button"
+                  className={`${styles.filterButton} ${statusFilter === "ALL" ? styles.filterActive : ""}`}
+                  onClick={() => {
+                    setStatusFilter("ALL");
+                    setPage(1);
+                  }}
+                >
+                  {tr("All", "Все")}
+                </button>
+                {ASSIGNMENT_STATUS_OPTIONS.map((opt) => (
                   <button
-                    key={filter}
+                    key={opt.value}
                     type="button"
-                    className={`${styles.filterButton} ${
-                      activeFilter === filter ? styles.filterActive : ""
-                    }`}
-                    onClick={() => setActiveFilter(filter)}
+                    className={`${styles.filterButton} ${statusFilter === opt.value ? styles.filterActive : ""}`}
+                    onClick={() => {
+                      setStatusFilter(opt.value);
+                      setPage(1);
+                    }}
                   >
-                    {translateStatus(filter)}
-                    {filter === "All" && <span>{counts.all}</span>}
+                    {translateStatus(opt.label)}
                   </button>
                 ))}
               </div>
 
               <div className={styles.searchBox}>
-                <Search size={17} />
+                <Search size={16} />
                 <input
-                  type="text"
+                  type="search"
+                  value={searchInput}
+                  onChange={(e) => setSearchInput(e.target.value)}
                   placeholder={tr("Search assignments...", "Поиск заданий...")}
-                  value={search}
-                  onChange={(e) => setSearch(e.target.value)}
                 />
               </div>
             </div>
 
-            <div className={styles.assignmentList}>
-              {filteredAssignments.length > 0 ? (
-                filteredAssignments.map((assignment) => {
-                  const curator = curators.find(
-                    (c) => c.id === assignment.curatorId,
-                  );
-                  const linkedGoal = goals.find(
-                    (g) => g.id === assignment.goalId,
-                  );
-                  const isRevision = assignment.status === "Revision Required";
-                  const attemptsCount = (assignment.submissions || []).length;
-
-                  return (
-                    <div
-                      key={assignment.id}
-                      className={styles.assignmentCard}
-                      style={
-                        isRevision
-                          ? {
-                              borderColor: "#f7b5b5",
-                              background: "#fffafa",
-                            }
-                          : undefined
-                      }
-                    >
-                      <div
-                        className={styles.assignmentIcon}
-                        style={
-                          isRevision
-                            ? { background: "#ffeaea", color: "#d94a4a" }
-                            : undefined
-                        }
-                      >
-                        <FileText size={21} />
-                      </div>
-
-                      <div className={styles.assignmentInfo}>
-                        <div className={styles.assignmentTitleRow}>
-                          <h3>{assignment.title}</h3>
-                          <StatusBadge value={assignment.status} />
-                          {isRevision && (
-                            <span
-                              style={{
-                                display: "inline-flex",
-                                alignItems: "center",
-                                gap: 4,
-                                padding: "3px 8px",
-                                borderRadius: 6,
-                                background: "#ffe5e5",
-                                color: "#c93535",
-                                fontSize: 11,
-                                fontWeight: 750,
-                              }}
-                            >
-                              <AlertCircle size={12} />
-                              {tr("Action Needed", "Требуется действие")}
-                            </span>
-                          )}
-                        </div>
-
-                        <p className={styles.description}>
-                          {assignment.personalInstruction ||
-                            assignment.description}
-                        </p>
-
-                        {isRevision && assignment.feedback && (
-                          <div
-                            style={{
-                              marginTop: 8,
-                              padding: "10px 12px",
-                              borderRadius: 9,
-                              border: "1px solid #ffd2d2",
-                              background: "#fff1f1",
-                              fontSize: 12.5,
-                              color: "#9f2323",
-                            }}
-                          >
-                            <strong>{tr("Curator Revision Comment:", "Замечание куратора:")}</strong>{" "}
-                            {assignment.feedback}
-                          </div>
-                        )}
-
-                        {!isRevision &&
-                          assignment.status === "Approved" &&
-                          assignment.feedback && (
-                            <div
-                              style={{
-                                marginTop: 8,
-                                padding: "8px 12px",
-                                borderRadius: 9,
-                                border: "1px solid #ccebd9",
-                                background: "#f2fbf6",
-                                fontSize: 12.5,
-                                color: "#177049",
-                              }}
-                            >
-                              <strong>{tr("Curator Feedback:", "Комментарий куратора:")}</strong>{" "}
-                              {assignment.feedback}
-                            </div>
-                          )}
-
-                        <div className={styles.assignmentMeta}>
-                          <span>{assignment.category}</span>
-                          <span className={styles.metaDot}>•</span>
-                          <span>
-                            {tr("Curator:", "Куратор:")} {curator ? curator.name : "WISE Team"}
-                          </span>
-                          <span className={styles.metaDot}>•</span>
-                          <span>{attemptsCount} {tr("submission attempts", "попыток сдачи")}</span>
-                          {linkedGoal && (
-                            <>
-                              <span className={styles.metaDot}>•</span>
-                              <Link
-                                href="/student/profile?tab=goals"
-                                style={{
-                                  display: "inline-flex",
-                                  alignItems: "center",
-                                  gap: 4,
-                                  color: "#1769ea",
-                                  textDecoration: "none",
-                                  fontWeight: 600,
-                                }}
-                              >
-                                <Target size={12} />
-                                {linkedGoal.title}
-                              </Link>
-                            </>
-                          )}
-                        </div>
-                      </div>
-
-                      <div className={styles.assignmentRight}>
-                        <div className={styles.deadline}>
-                          <CalendarDays size={15} />
-                          <span>{formatDate(assignment.deadline, tr)}</span>
-                        </div>
-
-                        <div style={{ display: "flex", gap: 8, marginTop: 8, flexWrap: "wrap" }}>
-                          {assignment.status === "Assigned" && (
-                            <button
-                              type="button"
-                              className={adminStyles.smallButton}
-                              onClick={() => startAssignment(assignment.id)}
-                            >
-                              {tr("Start Task", "Начать задание")}
-                            </button>
-                          )}
-
-                          <button
-                            type="button"
-                            className={adminStyles.primaryButton}
-                            style={{
-                              height: 36,
-                              padding: "0 14px",
-                              fontSize: 12.5,
-                              background: isRevision ? "#dc5252" : undefined,
-                            }}
-                            onClick={() => openSubmissionModal(assignment)}
-                          >
-                            {isRevision ? (
-                              <>
-                                <RefreshCw size={14} />
-                                {tr("Resubmit", "Отправить доработку")}
-                              </>
-                            ) : attemptsCount > 0 ? (
-                              <>
-                                <History size={14} />
-                                {tr("View / Resubmit", "История / Сдать ещё")}
-                              </>
-                            ) : (
-                              <>
-                                <UploadCloud size={14} />
-                                {tr("Submit Work", "Сдать работу")}
-                              </>
-                            )}
-                          </button>
-                        </div>
-                      </div>
-                    </div>
-                  );
-                })
-              ) : (
-                <div className={styles.emptyState}>
-                  <ClipboardList size={32} />
-                  <h3>{tr("No assignments found", "Задания не найдены")}</h3>
-                  <p>{tr("Try changing your search or selected filter.", "Попробуйте изменить поиск или выбранный фильтр.")}</p>
+            {error ? (
+              <div className={styles.emptyState}>
+                <h3>{tr("Unable to load assignments", "Ошибка загрузки")}</h3>
+                <p>{error}</p>
+                <button type="button" onClick={reload}>
+                  {tr("Retry", "Повторить")}
+                </button>
+              </div>
+            ) : isInitialLoading ? (
+              <div className={styles.emptyState}>
+                <ClipboardList size={32} />
+                <h3>{tr("Loading your assignments...", "Загрузка заданий...")}</h3>
+              </div>
+            ) : !studentId ? (
+              <div className={styles.emptyState}>
+                <h3>{tr("Student profile not linked.", "Профиль студента не найден.")}</h3>
+              </div>
+            ) : assignments.length === 0 ? (
+              <div className={styles.emptyState}>
+                <ClipboardList size={32} />
+                <h3>{tr("No assignments found", "Задания не найдены")}</h3>
+                <p>
+                  {statusFilter !== "ALL" || debouncedSearch
+                    ? tr("Try clearing your filters.", "Попробуйте сбросить фильтры.")
+                    : tr("Your curator has not assigned any tasks yet.", "Куратор пока не назначил заданий.")}
+                </p>
+                {(statusFilter !== "ALL" || debouncedSearch) && (
                   <button
                     type="button"
                     onClick={() => {
-                      setSearch("");
-                      setActiveFilter("All");
+                      setStatusFilter("ALL");
+                      setSearchInput("");
+                      setDebouncedSearch("");
+                      setPage(1);
                     }}
                   >
                     {tr("Clear filters", "Сбросить фильтры")}
                   </button>
+                )}
+              </div>
+            ) : (
+              <>
+                <div className={styles.assignmentList}>
+                  {assignments.map((task) => {
+                    const needsRevision = task.rawStatus === "REVISION_REQUIRED";
+                    const isApproved = task.rawStatus === "APPROVED";
+                    const attemptsCount = task.submissions.length;
+                    return (
+                      <article
+                        key={task.id}
+                        className={styles.assignmentCard}
+                        style={
+                          needsRevision
+                            ? { borderColor: "#f7b5b5", background: "#fffafa" }
+                            : undefined
+                        }
+                      >
+                        <div
+                          className={styles.assignmentIcon}
+                          style={
+                            needsRevision
+                              ? { background: "#fee2e2", color: "#dc2626" }
+                              : undefined
+                          }
+                        >
+                          <FileText size={20} />
+                        </div>
+
+                        <div className={styles.assignmentInfo}>
+                          <div className={styles.assignmentTitleRow}>
+                            <h3>{task.title}</h3>
+                            <StatusBadge value={task.status} />
+                            <StatusBadge value={task.priority} />
+                            {needsRevision && (
+                              <span className={`${adminStyles.badge} ${adminStyles.badgeDanger}`}>
+                                {tr("Action Needed", "Нужна доработка")}
+                              </span>
+                            )}
+                          </div>
+
+                          {(task.personalInstruction || task.description) && (
+                            <p className={styles.description}>
+                              {task.personalInstruction || task.description}
+                            </p>
+                          )}
+
+                          {needsRevision && task.feedback && (
+                            <div
+                              style={{
+                                margin: "8px 0",
+                                padding: "9px 12px",
+                                borderRadius: 8,
+                                background: "#fef2f2",
+                                border: "1px solid #fecaca",
+                                color: "#991b1b",
+                                fontSize: 13,
+                              }}
+                            >
+                              <strong>{tr("Curator Revision Comment:", "Комментарий на доработку:")}</strong>{" "}
+                              {task.feedback}
+                            </div>
+                          )}
+
+                          {isApproved && task.feedback && (
+                            <div
+                              style={{
+                                margin: "8px 0",
+                                padding: "9px 12px",
+                                borderRadius: 8,
+                                background: "#ecfdf5",
+                                border: "1px solid #a7f3d0",
+                                color: "#065f46",
+                                fontSize: 13,
+                              }}
+                            >
+                              <strong>{tr("Curator Feedback:", "Отзыв куратора:")}</strong>{" "}
+                              {task.feedback}
+                            </div>
+                          )}
+
+                          <div className={styles.assignmentMeta}>
+                            <span>{task.category}</span>
+                            {task.curatorName && (
+                              <span>• {tr("Curator", "Куратор")}: {task.curatorName}</span>
+                            )}
+                            <span>
+                              • {attemptsCount} {tr("submission attempt(s)", "попыт. сдачи")}
+                            </span>
+                            {task.goalTitle && (
+                              <span>
+                                •{" "}
+                                <Link href="/student/profile?tab=goals" style={{ color: "#1769ea" }}>
+                                  {task.goalTitle}
+                                </Link>
+                              </span>
+                            )}
+                          </div>
+                        </div>
+
+                        <div className={styles.assignmentRight}>
+                          <div className={styles.deadline}>
+                            <CalendarDays size={14} />
+                            <span>{task.deadline || "—"}</span>
+                          </div>
+
+                          <div style={{ display: "flex", gap: 8, flexWrap: "wrap", justifyContent: "flex-end" }}>
+                            {task.rawStatus === "ASSIGNED" && (
+                              <button
+                                type="button"
+                                className={adminStyles.smallButton}
+                                onClick={() => handleStartTask(task)}
+                              >
+                                <Play size={12} /> {tr("Start Task", "Начать")}
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              className={adminStyles.primaryButton}
+                              style={needsRevision ? { background: "#dc5252" } : undefined}
+                              onClick={() => openTaskModal(task)}
+                            >
+                              {needsRevision ? (
+                                <>
+                                  <RotateCcw size={14} /> {tr("Resubmit", "Пересдать")}
+                                </>
+                              ) : isApproved ? (
+                                tr("View Submission", "Просмотр")
+                              ) : attemptsCount > 0 ? (
+                                tr("View / Resubmit", "Просмотр / Пересдать")
+                              ) : (
+                                tr("Submit Work", "Сдать работу")
+                              )}
+                            </button>
+                          </div>
+                        </div>
+                      </article>
+                    );
+                  })}
                 </div>
-              )}
-            </div>
+
+                {meta.totalPages > 1 && (
+                  <div className={adminStyles.paginationBar} style={{ marginTop: 18 }}>
+                    <span>
+                      {tr(
+                        `Page ${meta.page} of ${meta.totalPages}`,
+                        `Страница ${meta.page} из ${meta.totalPages}`,
+                      )}
+                    </span>
+                    <div className={adminStyles.paginationControls}>
+                      <button
+                        type="button"
+                        className={adminStyles.smallButton}
+                        disabled={!meta.hasPreviousPage}
+                        onClick={() => setPage((p) => Math.max(1, p - 1))}
+                      >
+                        <ChevronLeft size={14} /> {tr("Previous", "Назад")}
+                      </button>
+                      <button
+                        type="button"
+                        className={adminStyles.smallButton}
+                        disabled={!meta.hasNextPage}
+                        onClick={() => setPage((p) => p + 1)}
+                      >
+                        {tr("Next", "Далее")} <ChevronRight size={14} />
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </>
+            )}
           </section>
 
           <div className={styles.bottomNote}>
-            <div className={styles.noteIcon}>
-              <AlertCircle size={19} />
-            </div>
-            <div>
-              <strong>{tr("Need help with an assignment?", "Нужна помощь с заданием?")}</strong>
-              <p>
-                {tr(
-                  <>
-                    Check your{" "}
-                    <Link href="/student/messages" style={{ color: "#1769ea" }}>
-                      Notifications
-                    </Link>{" "}
-                    for curator updates or review your{" "}
-                    <Link href="/student" style={{ color: "#1769ea" }}>
-                      My Profile
-                    </Link>{" "}
-                    roadmap.
-                  </>,
-                  <>
-                    Проверьте{" "}
-                    <Link href="/student/messages" style={{ color: "#1769ea" }}>
-                      Уведомления
-                    </Link>{" "}
-                    на наличие комментариев куратора или откройте{" "}
-                    <Link href="/student" style={{ color: "#1769ea" }}>
-                      Мой профиль
-                    </Link>
-                    .
-                  </>,
-                )}
-              </p>
-            </div>
+            <span>
+              {tr(
+                "Need clarification on an assignment?",
+                "Нужны уточнения по заданию?",
+              )}
+            </span>{" "}
+            <Link href="/student">{tr("View your profile & curator details", "Перейти в профиль")}</Link>.
           </div>
         </div>
       </main>
 
-      {/* Submission & Resubmission Modal */}
-      {submitTarget && (
+      {/* Submission, History & Review Feedback Modal */}
+      {activeTask && (
         <Modal
-          title={
-            submitTarget.status === "Revision Required"
-              ? tr(`Resubmit: ${submitTarget.title}`, `Доработка: ${submitTarget.title}`)
-              : tr(`Submit Work: ${submitTarget.title}`, `Сдача работы: ${submitTarget.title}`)
-          }
-          subtitle={`${tr("Deadline:", "Дедлайн:")} ${submitTarget.deadline} · ${tr("Previous attempts:", "Предыдущих попыток:")} ${
-            (submitTarget.submissions || []).length
-          }`}
-          onClose={() => setSubmitTarget(null)}
-          maxWidth={640}
+          title={activeTask.title}
+          subtitle={`${tr("Deadline", "Дедлайн")}: ${activeTask.deadline || "—"} · ${translateStatus(activeTask.status)}`}
+          onClose={() => setActiveTask(null)}
+          maxWidth={680}
         >
-          <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
-            {submitTarget.status === "Revision Required" &&
-              submitTarget.feedback && (
-                <div
-                  style={{
-                    padding: 12,
-                    borderRadius: 10,
-                    border: "1px solid #ffd2d2",
-                    background: "#fff1f1",
-                    fontSize: 13,
-                    color: "#9f2323",
-                  }}
-                >
-                  <strong>{tr("Curator requested revision:", "Куратор запросил доработку:")}</strong>{" "}
-                  {submitTarget.feedback}
+          <div className={adminStyles.formStack}>
+            {modalError && <div style={{ color: "#b91c1c", fontSize: 13 }}>{modalError}</div>}
+
+            {(activeTask.description || activeTask.personalInstruction) && (
+              <div style={{ padding: "10px 12px", borderRadius: 10, background: "#f8fafc", border: "1px solid #e2e8f0", fontSize: 13 }}>
+                {activeTask.description && (
+                  <p style={{ margin: 0, color: "#334155" }}>{activeTask.description}</p>
+                )}
+                {activeTask.personalInstruction && (
+                  <p style={{ margin: activeTask.description ? "6px 0 0" : 0, color: "#1e40af" }}>
+                    <strong>{tr("Personal Instruction:", "Персональная инструкция:")}</strong>{" "}
+                    {activeTask.personalInstruction}
+                  </p>
+                )}
+              </div>
+            )}
+
+            {activeTask.rawStatus === "REVISION_REQUIRED" && activeTask.feedback && (
+              <div style={{ padding: "10px 12px", borderRadius: 10, background: "#fef2f2", border: "1px solid #fecaca", color: "#991b1b", fontSize: 13 }}>
+                <strong>{tr("Revision Feedback:", "Комментарий на доработку:")}</strong>{" "}
+                {activeTask.feedback}
+              </div>
+            )}
+
+            {canSubmitActiveTask ? (
+              <form className={adminStyles.formStack} onSubmit={handleSubmitWork}>
+                <div className={adminStyles.formField}>
+                  <label>{tr("Text Response", "Текстовый ответ")}</label>
+                  <textarea
+                    rows={4}
+                    value={textContent}
+                    onChange={(e) => setTextContent(e.target.value)}
+                    placeholder={tr(
+                      "Write your response, essay draft, or summary of work completed...",
+                      "Введите текст ответа, черновик эссе или описание выполненной работы...",
+                    )}
+                  />
                 </div>
-              )}
 
-            <form onSubmit={handleSubmitWork}>
-              <div className={adminStyles.formField}>
-                <label>{tr("Text Response", "Текстовый ответ")}</label>
-                <textarea
-                  value={submissionText}
-                  onChange={(e) => setSubmissionText(e.target.value)}
-                  placeholder={tr("Write your response, reflection, or summary of changes...", "Напишите ответ, пояснения или описание внесённых изменений...")}
-                />
-              </div>
+                <div className={adminStyles.formField}>
+                  <label>{tr("External Link (Google Docs, GitHub, Drive)", "Внешняя ссылка (Google Docs, GitHub, Drive)")}</label>
+                  <input
+                    type="url"
+                    value={externalLink}
+                    onChange={(e) => setExternalLink(e.target.value)}
+                    placeholder="https://docs.google.com/..."
+                  />
+                </div>
 
-              <div className={adminStyles.formField}>
-                <label>{tr("External Link (Google Docs, GitHub, Drive, etc.)", "Внешняя ссылка (Google Docs, GitHub, Drive и др.)")}</label>
-                <input
-                  type="url"
-                  value={externalLink}
-                  onChange={(e) => setExternalLink(e.target.value)}
-                  placeholder="https://docs.google.com/..."
-                />
-              </div>
+                <div className={adminStyles.formGrid}>
+                  <div className={adminStyles.formField}>
+                    <label>{tr("Self-Check / Key Takeaways (Structured)", "Ключевые выводы (структурировано)")}</label>
+                    <input
+                      value={structuredSummary}
+                      onChange={(e) => setStructuredSummary(e.target.value)}
+                      placeholder={tr("e.g. Drafted 620 words, checked rubric", "Напр.: 620 слов, проверено по критериям")}
+                    />
+                  </div>
+                  <div className={adminStyles.formField}>
+                    <label>{tr("Hours Spent (optional)", "Затрачено часов")}</label>
+                    <input
+                      type="number"
+                      min={0}
+                      step="0.5"
+                      value={structuredHours}
+                      onChange={(e) => setStructuredHours(e.target.value)}
+                      placeholder="2.5"
+                    />
+                  </div>
+                </div>
 
-              <div className={adminStyles.formField}>
-                <label>{tr("Attachments (Multiple Files Supported)", "Вложения (можно прикрепить несколько файлов)")}</label>
-                <div
-                  style={{
-                    padding: 14,
-                    borderRadius: 10,
-                    border: "1.5px dashed #bfd4f8",
-                    background: "#f8fbff",
-                    display: "flex",
-                    alignItems: "center",
-                    justifyContent: "space-between",
-                    gap: 10,
-                    flexWrap: "wrap",
-                  }}
-                >
+                {studentDocs.length > 0 && (
+                  <div className={adminStyles.formField}>
+                    <label>{tr("Attach Existing Uploaded Documents", "Прикрепить загруженные документы")}</label>
+                    <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
+                      {studentDocs.map((doc) => {
+                        const selected = selectedDocIds.includes(doc.id);
+                        return (
+                          <button
+                            key={doc.id}
+                            type="button"
+                            className={selected ? adminStyles.primaryButton : adminStyles.smallButton}
+                            onClick={() => toggleDocumentSelection(doc.id)}
+                          >
+                            <Paperclip size={12} /> {doc.title || doc.originalFileName}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+
+                <div className={adminStyles.formField}>
+                  <label>{tr("Attach File References", "Прикрепить файлы")}</label>
                   <label
-                    className={adminStyles.secondaryButton}
-                    style={{ cursor: "pointer" }}
+                    style={{
+                      display: "inline-flex",
+                      alignItems: "center",
+                      gap: 8,
+                      padding: "10px 14px",
+                      border: "1px dashed #94a3b8",
+                      borderRadius: 10,
+                      cursor: "pointer",
+                      fontSize: 13,
+                      color: "#334155",
+                    }}
                   >
-                    <UploadCloud size={15} />
-                    {tr("Choose Files", "Выбрать файлы")}
+                    <Upload size={15} />
+                    {tr("Choose files", "Выбрать файлы")}
                     <input
                       type="file"
                       multiple
-                      onChange={handleFilePick}
                       style={{ display: "none" }}
+                      onChange={handleFileInputChange}
                     />
                   </label>
-                  <button
-                    type="button"
-                    className={adminStyles.smallButton}
-                    onClick={addDemoAttachment}
-                  >
-                    <Paperclip size={13} />
-                    {tr("+ Attach Sample File", "+ Прикрепить демо-файл")}
-                  </button>
+                  {localFiles.length > 0 && (
+                    <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginTop: 8 }}>
+                      {localFiles.map((f, idx) => (
+                        <span key={`${f.fileName}-${idx}`} className={`${adminStyles.badge} ${adminStyles.badgeBlue}`}>
+                          <Paperclip size={11} /> {f.fileName}
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setLocalFiles((prev) => prev.filter((_, i) => i !== idx))
+                            }
+                            style={{ background: "none", border: 0, cursor: "pointer", color: "inherit", padding: 0, marginLeft: 4 }}
+                          >
+                            ×
+                          </button>
+                        </span>
+                      ))}
+                    </div>
+                  )}
                 </div>
 
-                {attachments.length > 0 && (
-                  <div
-                    style={{
-                      display: "flex",
-                      flexDirection: "column",
-                      gap: 6,
-                      marginTop: 10,
-                    }}
-                  >
-                    {attachments.map((att) => (
-                      <div
-                        key={att.id}
-                        style={{
-                          display: "flex",
-                          alignItems: "center",
-                          justifyContent: "space-between",
-                          padding: "7px 10px",
-                          borderRadius: 8,
-                          background: "#f5f8fd",
-                          border: "1px solid #e4ecf8",
-                          fontSize: 12.5,
-                        }}
-                      >
-                        <span>
-                          <Paperclip
-                            size={12}
-                            style={{ verticalAlign: "-2px", marginRight: 6 }}
-                          />
-                          <strong>{att.name}</strong> ({att.size})
-                        </span>
-                        <button
-                          type="button"
-                          className={adminStyles.iconActionBtn}
-                          onClick={() =>
-                            setAttachments((prev) =>
-                              prev.filter((x) => x.id !== att.id),
-                            )
-                          }
-                          aria-label={tr(`Remove ${att.name}`, `Удалить ${att.name}`)}
-                        >
-                          <Trash2 size={13} />
-                        </button>
-                      </div>
-                    ))}
-                  </div>
-                )}
+                <div className={adminStyles.modalActions}>
+                  <button type="button" className={adminStyles.secondaryButton} onClick={() => setActiveTask(null)}>
+                    {tr("Close", "Закрыть")}
+                  </button>
+                  <button type="submit" className={adminStyles.primaryButton} disabled={busy}>
+                    <Send size={14} />
+                    {busy
+                      ? tr("Submitting...", "Отправка...")
+                      : activeTask.submissions.length > 0
+                        ? tr("Submit New Attempt", "Отправить новую попытку")
+                        : tr("Submit Assignment", "Сдать задание")}
+                  </button>
+                </div>
+              </form>
+            ) : (
+              <div style={{ padding: "10px 12px", borderRadius: 10, background: "#f1f5f9", fontSize: 13, color: "#475569" }}>
+                {activeTask.rawStatus === "APPROVED"
+                  ? tr("This assignment is approved and locked.", "Это задание одобрено и закрыто.")
+                  : tr("Resubmissions are disabled for this assignment.", "Пересдача для этого задания отключена.")}
               </div>
+            )}
 
-              <div className={adminStyles.modalActions}>
-                <button
-                  type="button"
-                  className={adminStyles.secondaryButton}
-                  onClick={() => setSubmitTarget(null)}
-                >
-                  {tr("Cancel", "Отмена")}
-                </button>
-                <button
-                  type="submit"
-                  className={adminStyles.primaryButton}
-                  style={
-                    submitTarget.status === "Revision Required"
-                      ? { background: "#dc5252" }
-                      : undefined
-                  }
-                >
-                  {submitTarget.status === "Revision Required" ||
-                  (submitTarget.submissions || []).length > 0
-                    ? tr("Resubmit Work", "Отправить повторно")
-                    : tr("Submit Assignment", "Сдать задание")}
-                </button>
-              </div>
-            </form>
-
-            {/* Submission History (Never overwritten!) */}
-            {(submitTarget.submissions || []).length > 0 && (
-              <div
-                style={{
-                  paddingTop: 14,
-                  borderTop: "1px solid #e8edf5",
-                }}
-              >
-                <strong
-                  style={{
-                    display: "block",
-                    fontSize: 13,
-                    color: "#172b4d",
-                    marginBottom: 8,
-                  }}
-                >
-                  {tr(
-                    `Submission History (${submitTarget.submissions.length} saved versions)`,
-                    `История попыток (сохранено версий: ${submitTarget.submissions.length})`,
-                  )}
-                </strong>
-                <div
-                  style={{
-                    display: "flex",
-                    flexDirection: "column",
-                    gap: 8,
-                    maxHeight: 200,
-                    overflowY: "auto",
-                  }}
-                >
-                  {submitTarget.submissions.map((sub) => (
-                    <div
-                      key={sub.id}
-                      style={{
-                        padding: 11,
-                        borderRadius: 9,
-                        border: "1px solid #e8edf5",
-                        background: "#f9fbff",
-                        fontSize: 12.5,
-                      }}
-                    >
-                      <div
-                        style={{
-                          display: "flex",
-                          justifyContent: "space-between",
-                          color: "#64748b",
-                          marginBottom: 4,
-                        }}
-                      >
-                        <strong>{tr("Attempt", "Попытка")} #{sub.attemptNumber}</strong>
-                        <span>{sub.submittedAt}</span>
-                      </div>
-                      {sub.text && (
-                        <p style={{ margin: "0 0 6px", color: "#27364b" }}>
-                          {sub.text}
-                        </p>
-                      )}
-                      {sub.externalLink && (
-                        <a
-                          href={sub.externalLink}
-                          target="_blank"
-                          rel="noreferrer"
-                          style={{
-                            display: "inline-flex",
-                            alignItems: "center",
-                            gap: 4,
-                            color: "#1769ea",
-                            marginBottom: 4,
-                          }}
-                        >
-                          <ExternalLink size={12} />
-                          {sub.externalLink}
-                        </a>
-                      )}
-                      {(sub.attachments || []).length > 0 && (
-                        <div
-                          style={{
-                            display: "flex",
-                            flexWrap: "wrap",
-                            gap: 6,
-                            marginTop: 4,
-                          }}
-                        >
-                          {sub.attachments.map((att) => (
-                            <span
-                              key={att.id}
-                              className={`${adminStyles.badge} ${adminStyles.badgeBlue}`}
-                            >
-                              {att.name}
-                            </span>
-                          ))}
+            {/* Preserved Submission History */}
+            <div style={{ borderTop: "1px solid #e7edf6", paddingTop: 12 }}>
+              <strong style={{ fontSize: 13 }}>
+                {tr("Submission History", "История попыток")} ({activeTask.submissions.length})
+              </strong>
+              {activeTask.submissions.length === 0 ? (
+                <p style={{ margin: "6px 0 0", fontSize: 13, color: "#64748b" }}>
+                  {tr("No attempts submitted yet.", "Попыток сдачи пока нет.")}
+                </p>
+              ) : (
+                <div className={adminStyles.listStack} style={{ marginTop: 8, maxHeight: 220, overflowY: "auto" }}>
+                  {activeTask.submissions.map((sub) => (
+                    <div key={sub.id} className={adminStyles.listItem}>
+                      <div style={{ width: "100%" }}>
+                        <div style={{ display: "flex", justifyContent: "space-between", gap: 8 }}>
+                          <strong>{tr("Attempt", "Попытка")} #{sub.attemptNumber}</strong>
+                          <span style={{ fontSize: 12, color: sub.isLate ? "#dc2626" : "#64748b" }}>
+                            {sub.submittedAt ? new Date(sub.submittedAt).toLocaleString() : ""}
+                            {sub.isLate ? ` · ${sub.daysLate}d late` : ""}
+                          </span>
                         </div>
-                      )}
+                        {sub.textContent && (
+                          <p style={{ margin: "6px 0 0", fontSize: 13, color: "#334155", whiteSpace: "pre-wrap" }}>
+                            {sub.textContent}
+                          </p>
+                        )}
+                        {sub.structuredResponse && (
+                          <div style={{ marginTop: 6, padding: "8px 10px", borderRadius: 8, background: "#f1f5f9", fontSize: 12 }}>
+                            {Object.entries(sub.structuredResponse).map(([k, v]) => (
+                              <div key={k}>
+                                <strong>{k}:</strong> {typeof v === "object" ? JSON.stringify(v) : String(v)}
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                        {sub.externalLink && (
+                          <a
+                            href={sub.externalLink}
+                            target="_blank"
+                            rel="noreferrer"
+                            style={{ display: "inline-flex", alignItems: "center", gap: 4, fontSize: 12.5, color: "#1769ea", marginTop: 6 }}
+                          >
+                            <ExternalLink size={12} /> {sub.externalLink}
+                          </a>
+                        )}
+                        {sub.attachments.length > 0 && (
+                          <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginTop: 6 }}>
+                            {sub.attachments.map((att) =>
+                              att.documentId ? (
+                                <button
+                                  key={att.id}
+                                  type="button"
+                                  className={adminStyles.smallButton}
+                                  onClick={() => handleDownloadDocument(att.documentId)}
+                                >
+                                  <Paperclip size={11} /> {att.fileName} ({att.size})
+                                </button>
+                              ) : (
+                                <span key={att.id} className={`${adminStyles.badge} ${adminStyles.badgeBlue}`}>
+                                  <Paperclip size={11} /> {att.fileName} ({att.size})
+                                </span>
+                              ),
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            {/* Review History */}
+            {activeTask.reviews.length > 0 && (
+              <div style={{ borderTop: "1px solid #e7edf6", paddingTop: 12 }}>
+                <strong style={{ fontSize: 13 }}>
+                  {tr("Review Feedback History", "История проверок")} ({activeTask.reviews.length})
+                </strong>
+                <div className={adminStyles.listStack} style={{ marginTop: 8 }}>
+                  {activeTask.reviews.map((rev) => (
+                    <div key={rev.id} className={adminStyles.listItem}>
+                      <div>
+                        <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                          <strong>{rev.reviewerName}</strong>
+                          <StatusBadge value={rev.decision} />
+                          <span style={{ fontSize: 11.5, color: "#94a3b8" }}>
+                            {rev.reviewedAt ? new Date(rev.reviewedAt).toLocaleString() : ""}
+                          </span>
+                        </div>
+                        {rev.feedback && (
+                          <p style={{ margin: "4px 0 0", fontSize: 13, color: "#475569" }}>{rev.feedback}</p>
+                        )}
+                      </div>
                     </div>
                   ))}
                 </div>
               </div>
             )}
+
+            {/* Comments */}
+            <div style={{ borderTop: "1px solid #e7edf6", paddingTop: 12 }}>
+              <strong style={{ fontSize: 13 }}>
+                {tr("Comments", "Комментарии")} ({activeTask.comments.length})
+              </strong>
+              {activeTask.comments.length > 0 && (
+                <div className={adminStyles.listStack} style={{ marginTop: 8 }}>
+                  {activeTask.comments.map((c) => (
+                    <div key={c.id} className={adminStyles.listItem}>
+                      <div>
+                        <strong style={{ fontSize: 12.5 }}>{c.authorName}</strong>{" "}
+                        <span style={{ fontSize: 11.5, color: "#94a3b8" }}>
+                          {c.createdAt ? new Date(c.createdAt).toLocaleString() : ""}
+                        </span>
+                        <p style={{ margin: "3px 0 0", fontSize: 13 }}>{c.body}</p>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+              <form onSubmit={handleAddComment} style={{ display: "flex", gap: 8, marginTop: 8 }}>
+                <input
+                  value={commentBody}
+                  onChange={(e) => setCommentBody(e.target.value)}
+                  placeholder={tr("Ask a question or add a note...", "Задать вопрос или добавить комментарий...")}
+                  style={{ flex: 1, padding: "8px 10px", borderRadius: 8, border: "1px solid #dbe3ef" }}
+                />
+                <button type="submit" className={adminStyles.secondaryButton} disabled={busy || !commentBody.trim()}>
+                  <Send size={13} /> {tr("Post", "Отправить")}
+                </button>
+              </form>
+            </div>
           </div>
         </Modal>
       )}
-
-      {toast && (
-        <div className={adminStyles.toast} role="status" aria-live="polite">
-          <CheckCircle2 size={17} color="#4ade80" />
-          <span>{toast.message}</span>
-        </div>
-      )}
-    </div>
-  );
-}
-
-function StatCard({ icon, label, value, color }) {
-  return (
-    <div className={styles.statCard}>
-      <div className={`${styles.statIcon} ${styles[color]}`}>{icon}</div>
-      <div>
-        <span>{label}</span>
-        <strong>{value}</strong>
-      </div>
     </div>
   );
 }

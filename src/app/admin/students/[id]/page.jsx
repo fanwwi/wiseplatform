@@ -38,6 +38,7 @@ import { invitationsApi } from "../../../../lib/services/invitationsApi";
 import AcademicProfilePanel from "../../../../components/phase3/AcademicProfilePanel";
 import StudentGoalsPanel from "../../../../components/phase3/StudentGoalsPanel";
 import StudentApplicationsPanel from "../../../../components/phase3/StudentApplicationsPanel";
+import StudentAssignmentsPanel from "../../../../components/phase4/StudentAssignmentsPanel";
 
 const profileTabs = [
   { id: "overview", en: "Overview", ru: "Обзор", icon: UserRound },
@@ -1011,36 +1012,14 @@ export default function AdminStudentProfilePage() {
         />
       )}
 
-      {/* TAB: ASSIGNMENTS */}
+      {/* TAB: ASSIGNMENTS (LIVE PHASE 4.1) */}
       {activeTab === "assignments" && (
-        <section className={styles.panel}>
-          <div className={styles.panelHeader}>
-            <div>
-              <h2>{tr("Assignments", "Задания")}</h2>
-              <p>{tr("Live student assignments from PostgreSQL", "Актуальные задания студента из БД")}</p>
-            </div>
-          </div>
-          {student.assignments.length === 0 ? (
-            <div className={styles.emptyState}>
-              <ClipboardList size={28} />
-              <h3>{tr("No assignments yet", "Заданий пока нет")}</h3>
-            </div>
-          ) : (
-            <div className={styles.listStack}>
-              {student.assignments.map((a) => (
-                <div className={styles.listRow} key={a.id}>
-                  <div>
-                    <strong style={{ fontSize: 14 }}>{a.title}</strong>
-                    <div style={{ fontSize: 12.5, color: "#64748b" }}>
-                      {a.category} · {tr("Due:", "Срок:")} {a.deadline || "—"}
-                    </div>
-                  </div>
-                  <StatusBadge value={a.status} />
-                </div>
-              ))}
-            </div>
-          )}
-        </section>
+        <StudentAssignmentsPanel
+          studentId={student.id}
+          mode="admin"
+          readOnly={student.isArchived}
+          onUpdated={loadAll}
+        />
       )}
 
       {/* TAB: DEADLINES */}
