@@ -1,5 +1,6 @@
 "use client";
 
+import { useState } from "react";
 import Link from "next/link";
 import Header from "@/components/layout/Header/Header";
 import Footer from "@/components/layout/Footer/Footer";
@@ -356,6 +357,9 @@ export default function HomePage() {
         </div>
       </section>
 
+      {/* PUBLIC FAQ */}
+      <PublicFaqSection />
+
       {/* CTA */}
       <section className={styles.cta}>
         <div className={styles.ctaInner}>
@@ -380,5 +384,117 @@ export default function HomePage() {
 
       <Footer />
     </main>
+  );
+}
+
+const PUBLIC_FAQS = [
+  {
+    qEn: "Who is the WISE Admissions Platform built for?",
+    qRu: "Для кого создана платформа WISE?",
+    aEn: "WISE connects admissions administrators, dedicated curators (advisors), and international university applicants in a single structured workspace.",
+    aRu: "WISE объединяет администраторов, кураторов и поступающих в зарубежные университеты в единой структурированной системе.",
+  },
+  {
+    qEn: "How do students get access to their account?",
+    qRu: "Как студенты получают доступ к личному кабинету?",
+    aEn: "Student accounts are onboarded by an administrator or Primary Curator and activated via a secure single-use invitation link.",
+    aRu: "Аккаунты студентов создаются администратором или основным куратором и активируются по защищённой одноразовой ссылке-приглашению.",
+  },
+  {
+    qEn: "What can curators manage inside WISE?",
+    qRu: "Чем управляют кураторы внутри WISE?",
+    aEn: "Primary Curators manage student 360° profiles, weighted admission goals, assignment distribution, submission reviews, deadlines, and curated study resources.",
+    aRu: "Основные кураторы ведут 360° профили студентов, цели поступления, выдачу и проверку заданий, дедлайны и учебные материалы.",
+  },
+  {
+    qEn: "Is student data private and role-protected?",
+    qRu: "Защищены ли данные студентов?",
+    aEn: "Yes. Every API endpoint enforces strict server-side RBAC: students see only their own academic data, while internal notes and escalations are strictly staff-only.",
+    aRu: "Да. Каждый эндпоинт API проверяет роли и права доступа на сервере: студенты видят только свои данные, а внутренние заметки и инциденты доступны только персоналу.",
+  },
+];
+
+function PublicFaqSection() {
+  const { tr, lang } = useLanguage();
+  const [openIdx, setOpenIdx] = useState(0);
+
+  return (
+    <section
+      id="faq"
+      style={{
+        padding: "72px 24px",
+        maxWidth: 920,
+        margin: "0 auto",
+      }}
+    >
+      <div style={{ textAlign: "center", marginBottom: 32 }}>
+        <span className={styles.sectionEyebrow}>
+          {tr("FREQUENTLY ASKED QUESTIONS", "ЧАСТЫЕ ВОПРОСЫ")}
+        </span>
+        <h2 style={{ fontSize: 32, margin: "10px 0 8px", color: "#0f172a" }}>
+          {tr("Everything you need to know", "Ответы на главные вопросы")}
+        </h2>
+        <p style={{ color: "#475569", fontSize: 15, margin: 0 }}>
+          {tr(
+            "Clear workflows for students, curators, and admissions teams.",
+            "Понятный процесс для студентов, кураторов и приёмных команд.",
+          )}
+        </p>
+      </div>
+
+      <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+        {PUBLIC_FAQS.map((item, idx) => {
+          const isOpen = openIdx === idx;
+          return (
+            <div
+              key={item.qEn}
+              style={{
+                border: "1px solid #e2e8f0",
+                borderRadius: 14,
+                background: "#fff",
+                overflow: "hidden",
+              }}
+            >
+              <button
+                type="button"
+                aria-expanded={isOpen}
+                onClick={() => setOpenIdx(isOpen ? -1 : idx)}
+                style={{
+                  width: "100%",
+                  padding: "18px 20px",
+                  border: 0,
+                  background: isOpen ? "#f8fafc" : "#fff",
+                  display: "flex",
+                  justifyContent: "space-between",
+                  alignItems: "center",
+                  textAlign: "left",
+                  fontWeight: 650,
+                  fontSize: 15.5,
+                  color: "#0f172a",
+                  cursor: "pointer",
+                }}
+              >
+                <span>{lang === "ru" ? item.qRu : item.qEn}</span>
+                <span style={{ fontSize: 18, color: "#2563eb", marginLeft: 12 }}>
+                  {isOpen ? "−" : "+"}
+                </span>
+              </button>
+              {isOpen && (
+                <div
+                  style={{
+                    padding: "0 20px 18px",
+                    fontSize: 14.5,
+                    color: "#475569",
+                    lineHeight: 1.65,
+                  }}
+                >
+                  {lang === "ru" ? item.aRu : item.aEn}
+                </div>
+              )}
+            </div>
+          );
+        })}
+      </div>
+    </section>
   );
 }

@@ -20,6 +20,7 @@ import {
 
 import styles from "../../app/admin/Admin.module.css";
 import { Modal, StatusBadge } from "../../app/admin/components/AdminUI";
+import WiseSelect from "../common/WiseSelect";
 import { useLanguage } from "../../i18n/LanguageContext";
 import {
   ACTIVITY_CATEGORY_OPTIONS,
@@ -1156,18 +1157,16 @@ export default function AcademicProfilePanel({
             {canVerify && (
               <div className={styles.formField}>
                 <label>{tr("Verification Status (Staff only)", "Статус верификации")}</label>
-                <select
+                <WiseSelect
                   value={recordForm.verificationStatus}
-                  onChange={(e) =>
-                    setRecordForm((p) => ({ ...p, verificationStatus: e.target.value }))
+                  onChange={(val) =>
+                    setRecordForm((p) => ({ ...p, verificationStatus: val }))
                   }
-                >
-                  {VERIFICATION_STATUS_OPTIONS.map((opt) => (
-                    <option key={opt.value} value={opt.value}>
-                      {opt.label}
-                    </option>
-                  ))}
-                </select>
+                  options={VERIFICATION_STATUS_OPTIONS.map((opt) => ({
+                    value: opt.value,
+                    label: opt.label,
+                  }))}
+                />
               </div>
             )}
             {recordModal.editing && (
@@ -1257,16 +1256,11 @@ export default function AcademicProfilePanel({
             <div className={styles.formGrid}>
               <div className={styles.formField}>
                 <label>{tr("Test Type *", "Тип теста *")}</label>
-                <select
+                <WiseSelect
                   value={scoreForm.testType}
-                  onChange={(e) => setScoreForm((p) => ({ ...p, testType: e.target.value }))}
-                >
-                  {TEST_TYPE_OPTIONS.map((t) => (
-                    <option key={t} value={t}>
-                      {t}
-                    </option>
-                  ))}
-                </select>
+                  onChange={(val) => setScoreForm((p) => ({ ...p, testType: val }))}
+                  options={TEST_TYPE_OPTIONS.map((t) => ({ value: t, label: t }))}
+                />
               </div>
               <div className={styles.formField}>
                 <label>{tr("Test Name *", "Название *")}</label>
@@ -1342,16 +1336,14 @@ export default function AcademicProfilePanel({
             <div className={styles.formGrid}>
               <div className={styles.formField}>
                 <label>{tr("Category *", "Категория *")}</label>
-                <select
+                <WiseSelect
                   value={activityForm.category}
-                  onChange={(e) => setActivityForm((p) => ({ ...p, category: e.target.value }))}
-                >
-                  {ACTIVITY_CATEGORY_OPTIONS.map((opt) => (
-                    <option key={opt.value} value={opt.value}>
-                      {opt.label}
-                    </option>
-                  ))}
-                </select>
+                  onChange={(val) => setActivityForm((p) => ({ ...p, category: val }))}
+                  options={ACTIVITY_CATEGORY_OPTIONS.map((opt) => ({
+                    value: opt.value,
+                    label: opt.label,
+                  }))}
+                />
               </div>
               <div className={styles.formField}>
                 <label>{tr("Title *", "Название *")}</label>

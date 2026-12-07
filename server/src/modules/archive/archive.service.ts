@@ -1,0 +1,350 @@
+import {
+  BadRequestException,
+  ForbiddenException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
+import { CuratorAssignmentRole, UserRole } from '@prisma/client';
+import { AuthenticatedUser } from '../../common/interfaces/authenticated-user.interface';
+import { PrismaService } from '../../prisma/prisma.service';
+import { CuratorsService } from '../curators/curators.service';
+import { StudentsService } from '../students/students.service';
+
+export type ArchiveCategory =
+  | 'students'
+  | 'curators'
+  | 'assignments'
+  | 'deadlines'
+  | 'goals'
+  | 'resources'
+  | 'groups';
+
+@Injectable()
+export class ArchiveService {
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly studentsService: StudentsService,
+    private readonly curatorsService: CuratorsService,
+  ) {}
+
+  private async getCuratorLinkedStudentIds(curatorProfileId: string): Promise<string[]> {
+    const links = await this.prisma.curatorStudentAssignment.findMany({
+      where: {
+        curatorId: curatorProfileId,
+        assignmentRole: CuratorAssignmentRole.PRIMARY,
+      },
+      select: { studentId: true },
+      distinct: ['studentId'],
+    });
+    return links.map((l) => l.studentId);
+  }
+
+  async listArchived(actor: AuthenticatedUser) {
+    if (actor.role !== UserRole.ADMIN && actor.role !== UserRole.CURATOR) {
+      throw new ForbiddenException('Only Admin and Curators can access the archive.');
+    }
+
+    const isAdmin = actor.role === UserRole.ADMIN;
+    let curatorStudentIds: string[] = [];
+    if (!isAdmin) {
+      if (!actor.curatorProfileId) {
+        return {
+          students: [],
+          curators: [],
+          assignments: [],
+          deadlines: [],
+          goals: [],
+          resources: [],
+          groups: [],
+        };
+      }
+      curatorStudentIds = await this.getCuratorLinkedStudentIds(actor.curatorProfileId);
+    }
+
+    const studentScopeWhere = isAdmin ? {} : { studentId: { in: curatorStudentIds } };
+
+    const [students, curators, assignments, deadlines, goals, resources, groups] =
+      await Promise.all([
+        this.prisma.studentProfile.findMany({
+          where: {
+            archivedAt: { not: null },
+            ...(isAdmin ? {} : { id: { in: curatorStudentIds } }),
+          },
+          include: {
+            user: { select: { id: true, fullName: true, email: true, initials: true } },
+          },
+          orderBy: { archivedAt: 'desc' },
+          take: 100,
+        }),
+        isAdmin
+          ? this.prisma.curatorProfile.findMany({
+              where: { archivedAt: { not: null } },
+              include: {
+                user: { select: { id: true, fullName: true, email: true, initials: true } },
+              },
+              orderBy: { archivedAt: 'desc' },
+              take: 100,
+            })
+          : Promise.resolve([]),
+        this.prisma.studentAssignment.findMany({
+          where: { archivedAt: { not: null }, ...studentScopeWhere },
+          include: {
+            student: {
+              select: { id: true, user: { select: { fullName: true, email: true } } },
+            },
+            category: { select: { name: true } },
+          },
+          orderBy: { archivedAt: 'desc' },
+          take: 100,
+        }),
+        this.prisma.deadline.findMany({
+          where: { archivedAt: { not: null }, ...studentScopeWhere },
+          include: {
+            student: {
+              select: { id: true, user: { select: { fullName: true, email: true } } },
+            },
+          },
+          orderBy: { archivedAt: 'desc' },
+          take: 100,
+        }),
+        this.prisma.goal.findMany({
+          where: { archivedAt: { not: null }, ...studentScopeWhere },
+          include: {
+            student: {
+              select: { id: true, user: { select: { fullName: true, email: true } } },
+            },
+          },
+          orderBy: { archivedAt: 'desc' },
+          take: 100,
+        }),
+        this.prisma.resource.findMany({
+          where: {
+            archivedAt: { not: null },
+            ...(isAdmin ? {} : { createdById: actor.id }),
+          },
+          include: { category: { select: { name: true } } },
+          orderBy: { archivedAt: 'desc' },
+          take: 100,
+        }),
+        this.prisma.studentGroup.findMany({
+          where: { archivedAt: { not: null } },
+          orderBy: { archivedAt: 'desc' },
+          take: 100,
+        }),
+      ]);
+
+    return {
+      students: students.map((s) => ({
+        id: s.id,
+        title: s.user.fullName,
+        subtitle: s.user.email,
+        meta: s.major || s.targetCountry || 'Student',
+        archivedAt: s.archivedAt,
+      })),
+      curators: curators.map((c) => ({
+        id: c.id,
+        title: c.user.fullName,
+        subtitle: c.user.email,
+        meta: c.specialization || c.region || 'Curator',
+        archivedAt: c.archivedAt,
+      })),
+      assignments: assignments.map((a) => ({
+        id: a.id,
+        title: a.title,
+        subtitle: a.student?.user?.fullName || '',
+        meta: a.category?.name || a.status,
+        archivedAt: a.archivedAt,
+      })),
+      deadlines: deadlines.map((d) => ({
+        id: d.id,
+        title: d.title,
+        subtitle: d.student?.user?.fullName || '',
+        meta: `${d.category} · ${d.currentDueAt.toISOString().slice(0, 10)}`,
+        archivedAt: d.archivedAt,
+      })),
+      goals: goals.map((g) => ({
+        id: g.id,
+        title: g.title,
+        subtitle: g.student?.user?.fullName || '',
+        meta: g.stage || g.status,
+        archivedAt: g.archivedAt,
+      })),
+      resources: resources.map((r) => ({
+        id: r.id,
+        title: r.title,
+        subtitle: r.category?.name || r.resourceType,
+        meta: r.language || '',
+        archivedAt: r.archivedAt,
+      })),
+      groups: groups.map((g) => ({
+        id: g.id,
+        title: g.name,
+        subtitle: g.category || 'General',
+        meta: g.description || '',
+        archivedAt: g.archivedAt,
+      })),
+    };
+  }
+
+  private async assertCuratorOwnsStudentRecord(
+    actor: AuthenticatedUser,
+    studentId: string,
+  ) {
+    if (actor.role === UserRole.ADMIN) return;
+    if (!actor.curatorProfileId) {
+      throw new ForbiddenException('Curator profile is not linked.');
+    }
+    const allowed = await this.getCuratorLinkedStudentIds(actor.curatorProfileId);
+    if (!allowed.includes(studentId)) {
+      throw new ForbiddenException('You can only manage archived items for your own students.');
+    }
+  }
+
+  async restoreItem(
+    actor: AuthenticatedUser,
+    category: ArchiveCategory,
+    id: string,
+  ) {
+    switch (category) {
+      case 'students':
+        return this.studentsService.restoreStudent(actor, id);
+      case 'curators':
+        return this.curatorsService.restoreCurator(actor, id);
+      case 'assignments': {
+        const existing = await this.prisma.studentAssignment.findUnique({ where: { id } });
+        if (!existing) throw new NotFoundException('Assignment not found.');
+        await this.assertCuratorOwnsStudentRecord(actor, existing.studentId);
+        return this.prisma.studentAssignment.update({
+          where: { id },
+          data: { archivedAt: null },
+        });
+      }
+      case 'deadlines': {
+        const existing = await this.prisma.deadline.findUnique({ where: { id } });
+        if (!existing) throw new NotFoundException('Deadline not found.');
+        await this.assertCuratorOwnsStudentRecord(actor, existing.studentId);
+        return this.prisma.deadline.update({
+          where: { id },
+          data: { archivedAt: null },
+        });
+      }
+      case 'goals': {
+        const existing = await this.prisma.goal.findUnique({ where: { id } });
+        if (!existing) throw new NotFoundException('Goal not found.');
+        await this.assertCuratorOwnsStudentRecord(actor, existing.studentId);
+        return this.prisma.goal.update({
+          where: { id },
+          data: { archivedAt: null },
+        });
+      }
+      case 'resources': {
+        const existing = await this.prisma.resource.findUnique({ where: { id } });
+        if (!existing) throw new NotFoundException('Resource not found.');
+        if (actor.role !== UserRole.ADMIN && existing.createdById !== actor.id) {
+          throw new ForbiddenException('You can only restore resources you created.');
+        }
+        return this.prisma.resource.update({
+          where: { id },
+          data: { archivedAt: null },
+        });
+      }
+      case 'groups': {
+        const existing = await this.prisma.studentGroup.findUnique({ where: { id } });
+        if (!existing) throw new NotFoundException('Student group not found.');
+        return this.prisma.studentGroup.update({
+          where: { id },
+          data: { archivedAt: null },
+        });
+      }
+      default:
+        throw new BadRequestException(`Unsupported archive category "${category}".`);
+    }
+  }
+
+  async deleteItemPermanently(
+    actor: AuthenticatedUser,
+    category: ArchiveCategory,
+    id: string,
+  ) {
+    switch (category) {
+      case 'students':
+        return this.studentsService.deleteStudent(actor, id);
+      case 'curators':
+        return this.curatorsService.deleteCurator(actor, id);
+      case 'assignments': {
+        const existing = await this.prisma.studentAssignment.findUnique({ where: { id } });
+        if (!existing) throw new NotFoundException('Assignment not found.');
+        await this.assertCuratorOwnsStudentRecord(actor, existing.studentId);
+        await this.prisma.$transaction(async (tx) => {
+          await tx.reviewComment.deleteMany({ where: { assignmentId: id } });
+          await tx.assignmentReview.deleteMany({ where: { assignmentId: id } });
+          await tx.assignmentSubmission.deleteMany({ where: { assignmentId: id } });
+          await tx.deadlineHistory.deleteMany({ where: { assignmentId: id } });
+          await tx.deadline.deleteMany({ where: { assignmentId: id } });
+          await tx.studentAssignment.delete({ where: { id } });
+        });
+        return { deleted: true, id };
+      }
+      case 'deadlines': {
+        const existing = await this.prisma.deadline.findUnique({ where: { id } });
+        if (!existing) throw new NotFoundException('Deadline not found.');
+        await this.assertCuratorOwnsStudentRecord(actor, existing.studentId);
+        await this.prisma.$transaction(async (tx) => {
+          await tx.deadlineHistory.deleteMany({ where: { deadlineId: id } });
+          await tx.deadline.delete({ where: { id } });
+        });
+        return { deleted: true, id };
+      }
+      case 'goals': {
+        const existing = await this.prisma.goal.findUnique({ where: { id } });
+        if (!existing) throw new NotFoundException('Goal not found.');
+        await this.assertCuratorOwnsStudentRecord(actor, existing.studentId);
+        await this.prisma.$transaction(async (tx) => {
+          await tx.goalHistory.deleteMany({ where: { goalId: id } });
+          await tx.goalMilestone.deleteMany({ where: { goalId: id } });
+          await tx.studentAssignment.updateMany({
+            where: { goalId: id },
+            data: { goalId: null },
+          });
+          await tx.deadline.updateMany({
+            where: { goalId: id },
+            data: { goalId: null },
+          });
+          await tx.goal.delete({ where: { id } });
+        });
+        return { deleted: true, id };
+      }
+      case 'resources': {
+        const existing = await this.prisma.resource.findUnique({ where: { id } });
+        if (!existing) throw new NotFoundException('Resource not found.');
+        if (actor.role !== UserRole.ADMIN && existing.createdById !== actor.id) {
+          throw new ForbiddenException('You can only delete resources you created.');
+        }
+        await this.prisma.$transaction(async (tx) => {
+          await tx.studentResourceBookmark.deleteMany({ where: { resourceId: id } });
+          await tx.lessonProgress.deleteMany({ where: { resourceId: id } });
+          await tx.resource.delete({ where: { id } });
+        });
+        return { deleted: true, id };
+      }
+      case 'groups': {
+        const existing = await this.prisma.studentGroup.findUnique({ where: { id } });
+        if (!existing) throw new NotFoundException('Student group not found.');
+        if (actor.role !== UserRole.ADMIN) {
+          throw new ForbiddenException('Only Admin can permanently delete groups.');
+        }
+        await this.prisma.$transaction(async (tx) => {
+          await tx.studentGroupMembership.deleteMany({ where: { groupId: id } });
+          await tx.resource.updateMany({
+            where: { targetGroupId: id },
+            data: { targetGroupId: null },
+          });
+          await tx.studentGroup.delete({ where: { id } });
+        });
+        return { deleted: true, id };
+      }
+      default:
+        throw new BadRequestException(`Unsupported archive category "${category}".`);
+    }
+  }
+}

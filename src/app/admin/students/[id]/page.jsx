@@ -27,18 +27,24 @@ import {
   BookOpen,
   X,
   RefreshCw,
+  KeyRound,
 } from "lucide-react";
 
 import styles from "../../Admin.module.css";
 import { ConfirmDialog, Modal, StatusBadge } from "../../components/AdminUI";
+import WiseSelect from "../../../../components/common/WiseSelect";
 import { useLanguage } from "../../../../i18n/LanguageContext";
 import { studentsApi } from "../../../../lib/services/studentsApi";
 import { curatorsApi } from "../../../../lib/services/curatorsApi";
 import { invitationsApi } from "../../../../lib/services/invitationsApi";
+import CredentialsRevealModal from "../../../../components/common/CredentialsRevealModal";
 import AcademicProfilePanel from "../../../../components/phase3/AcademicProfilePanel";
 import StudentGoalsPanel from "../../../../components/phase3/StudentGoalsPanel";
 import StudentApplicationsPanel from "../../../../components/phase3/StudentApplicationsPanel";
 import StudentAssignmentsPanel from "../../../../components/phase4/StudentAssignmentsPanel";
+import StudentDeadlinesPanel from "../../../../components/phase5/StudentDeadlinesPanel";
+import StudentDocumentsPanel from "../../../../components/phase5/StudentDocumentsPanel";
+import StudentNotesIssuesPanel from "../../../../components/phase5/StudentNotesIssuesPanel";
 
 const profileTabs = [
   { id: "overview", en: "Overview", ru: "Обзор", icon: UserRound },
@@ -50,8 +56,7 @@ const profileTabs = [
   { id: "deadlines", en: "Deadlines", ru: "Дедлайны", icon: CalendarClock },
   { id: "documents", en: "Documents", ru: "Документы", icon: FileText },
   { id: "universities", en: "Universities", ru: "Университеты", icon: GraduationCap },
-  { id: "issues", en: "Issues", ru: "Проблемы", icon: MessageSquareWarning },
-  { id: "notes", en: "Internal Notes", ru: "Внутренние заметки", icon: StickyNote },
+  { id: "issues", en: "Notes", ru: "Заметки", icon: StickyNote },
 ];
 
 export default function AdminStudentProfilePage() {
@@ -98,8 +103,8 @@ export default function AdminStudentProfilePage() {
   // Curator assignment state
   const [primarySelect, setPrimarySelect] = useState("");
   const [primaryReason, setPrimaryReason] = useState("");
-  const [secondarySelect, setSecondarySelect] = useState("");
   const [curatorBusy, setCuratorBusy] = useState(false);
+  const [revealedCredentials, setRevealedCredentials] = useState(null);
 
   // Invitation state
   const [inviteBusy, setInviteBusy] = useState(false);
@@ -235,53 +240,6 @@ export default function AdminStudentProfilePage() {
           err instanceof Error
             ? err.message
             : tr("Failed to assign primary curator.", "Не удалось назначить основного куратора."),
-      });
-    } finally {
-      setCuratorBusy(false);
-    }
-  }
-
-  async function handleAssignSecondary() {
-    if (!student || !secondarySelect) return;
-    setCuratorBusy(true);
-    try {
-      await studentsApi.assignSecondaryCurator(student.id, secondarySelect);
-      setSecondarySelect("");
-      setFeedback({
-        type: "success",
-        text: tr("Secondary (read-only) curator assigned.", "Дополнительный куратор назначен."),
-      });
-      await loadAll();
-    } catch (err) {
-      setFeedback({
-        type: "error",
-        text:
-          err instanceof Error
-            ? err.message
-            : tr("Failed to assign secondary curator.", "Не удалось назначить дополнительного куратора."),
-      });
-    } finally {
-      setCuratorBusy(false);
-    }
-  }
-
-  async function handleRemoveSecondary(curatorId) {
-    if (!student) return;
-    setCuratorBusy(true);
-    try {
-      await studentsApi.removeSecondaryCurator(student.id, curatorId);
-      setFeedback({
-        type: "success",
-        text: tr("Secondary curator removed (history preserved).", "Дополнительный куратор снят."),
-      });
-      await loadAll();
-    } catch (err) {
-      setFeedback({
-        type: "error",
-        text:
-          err instanceof Error
-            ? err.message
-            : tr("Failed to remove secondary curator.", "Не удалось снять дополнительного куратора."),
       });
     } finally {
       setCuratorBusy(false);
@@ -517,14 +475,6 @@ export default function AdminStudentProfilePage() {
                     {tr("Pending Activation", "Ожидает активации")}
                   </span>
                 )}
-                {activeIssues.length > 0 && (
-                  <span className={`${styles.badge} ${styles.badgeDanger}`}>
-                    {tr(
-                      `${activeIssues.length} active issue${activeIssues.length > 1 ? "s" : ""}`,
-                      `Активных проблем: ${activeIssues.length}`,
-                    )}
-                  </span>
-                )}
               </div>
               <p style={{ margin: "5px 0 0", color: "#64748b", fontSize: 13 }}>
                 {student.major || tr("Undecided major", "Специальность не указана")} ·{" "}
@@ -546,24 +496,53 @@ export default function AdminStudentProfilePage() {
 
             {!student.isArchived && (
               <>
-                <select
-                  aria-label={tr("Quick assign primary curator", "Быстрое назначение основного куратора")}
-                  className={styles.selectInput}
+                <WiseSelect
+                  ariaLabel={tr("Quick assign curator", "Быстрое назначение куратора")}
                   disabled={curatorBusy}
                   value={student.curatorId || ""}
-                  onChange={(e) => {
-                    if (e.target.value) {
-                      void handleAssignPrimary(e.target.value);
+                  onChange={(val) => {
+                    if (val) void handleAssignPrimary(val);
+                  }}
+                  options={[
+                    { value: "", label: tr("Select Curator...", "Выберите куратора...") },
+                    ...activeCurators.map((c) => ({
+                      value: c.id,
+                      label: `${tr("Curator:", "Куратор:")} ${c.name}`,
+                    })),
+                  ]}
+                  style={{ minWidth: 195 }}
+                />
+
+                <button
+                  type="button"
+                  className={styles.secondaryButton}
+                  onClick={async () => {
+                    try {
+                      const creds = await studentsApi.getCredentials(student.id);
+                      if (!creds?.password) {
+                        setFeedback({
+                          type: "error",
+                          text: tr("No stored auto-generated password for this student.", "Для этого студента нет сохранённого автопароля."),
+                        });
+                        return;
+                      }
+                      setRevealedCredentials({
+                        email: creds.email,
+                        password: creds.password,
+                        fullName: creds.fullName,
+                        role: "STUDENT",
+                      });
+                    } catch (err) {
+                      setFeedback({
+                        type: "error",
+                        text: err instanceof Error ? err.message : tr("Failed to load password.", "Не удалось загрузить пароль."),
+                      });
                     }
                   }}
                 >
-                  <option value="">{tr("Select Primary Curator...", "Выберите основного куратора...")}</option>
-                  {activeCurators.map((c) => (
-                    <option key={c.id} value={c.id}>
-                      {tr("Primary:", "Основной:")} {c.name}
-                    </option>
-                  ))}
-                </select>
+                  <KeyRound size={15} />
+                  {tr("Password", "Пароль")}
+                </button>
 
                 <button
                   type="button"
@@ -656,7 +635,7 @@ export default function AdminStudentProfilePage() {
                 </strong>
               </div>
               <div className={styles.listRow}>
-                <span style={{ color: "#7d8ba0", fontSize: 13 }}>{tr("Primary Curator", "Основной куратор")}</span>
+                <span style={{ color: "#7d8ba0", fontSize: 13 }}>{tr("Curator", "Куратор")}</span>
                 {student.primaryCurator ? (
                   <strong style={{ fontSize: 13, color: "#1769ea" }}>
                     {student.primaryCurator.curatorName}
@@ -666,14 +645,6 @@ export default function AdminStudentProfilePage() {
                     {tr("Unassigned", "Не назначен")}
                   </strong>
                 )}
-              </div>
-              <div className={styles.listRow}>
-                <span style={{ color: "#7d8ba0", fontSize: 13 }}>{tr("Secondary Curators", "Доп. кураторы")}</span>
-                <strong style={{ fontSize: 13 }}>
-                  {student.secondaryCurators?.length > 0
-                    ? student.secondaryCurators.map((s) => s.curatorName).join(", ")
-                    : "—"}
-                </strong>
               </div>
               <div className={styles.listRow}>
                 <span style={{ color: "#7d8ba0", fontSize: 13 }}>{tr("Account Status", "Статус аккаунта")}</span>
@@ -740,27 +711,27 @@ export default function AdminStudentProfilePage() {
           <section className={styles.panel}>
             <div className={styles.panelHeader}>
               <div>
-                <h2>{tr("Curator Assignments", "Назначение кураторов")}</h2>
-                <p>{tr("Assign one Primary Curator (full access) and optional Secondary Curators (read-only)", "Основной куратор (полный доступ) и дополнительные (только чтение)")}</p>
+                <h2>{tr("Curator Assignment", "Назначение куратора")}</h2>
+                <p>{tr("Assign or update the curator responsible for this student", "Назначьте или смените куратора для этого студента")}</p>
               </div>
             </div>
 
             {!student.isArchived && (
               <>
                 <div className={styles.formField}>
-                  <label>{tr("Primary Curator", "Основной куратор")}</label>
-                  <select
+                  <label>{tr("Curator", "Куратор")}</label>
+                  <WiseSelect
                     value={primarySelect}
-                    onChange={(e) => setPrimarySelect(e.target.value)}
+                    onChange={setPrimarySelect}
                     disabled={curatorBusy}
-                  >
-                    <option value="">{tr("Select curator...", "Выберите куратора...")}</option>
-                    {activeCurators.map((c) => (
-                      <option key={c.id} value={c.id}>
-                        {c.name} ({c.workload.activePrimaryCount}/{c.capacity})
-                      </option>
-                    ))}
-                  </select>
+                    options={[
+                      { value: "", label: tr("Select curator...", "Выберите куратора...") },
+                      ...activeCurators.map((c) => ({
+                        value: c.id,
+                        label: `${c.name} (${c.workload.activePrimaryCount}/${c.capacity})`,
+                      })),
+                    ]}
+                  />
                 </div>
                 <div className={styles.formField}>
                   <label>{tr("Reason (optional)", "Причина (необязательно)")}</label>
@@ -776,71 +747,8 @@ export default function AdminStudentProfilePage() {
                   disabled={curatorBusy || !primarySelect || primarySelect === student.curatorId}
                   onClick={() => handleAssignPrimary(primarySelect)}
                 >
-                  {tr("Assign Primary Curator", "Назначить основного куратора")}
+                  {tr("Assign Curator", "Назначить куратора")}
                 </button>
-
-                <hr style={{ margin: "20px 0", border: 0, borderTop: "1px solid #e8edf5" }} />
-
-                <strong style={{ display: "block", fontSize: 13.5, marginBottom: 8 }}>
-                  {tr("Secondary Curators (Read-Only)", "Дополнительные кураторы (только чтение)")}
-                </strong>
-
-                <div className={styles.listStack} style={{ marginBottom: 12 }}>
-                  {(student.secondaryCurators || []).length === 0 ? (
-                    <p style={{ fontSize: 13, color: "#7d8ba0", margin: 0 }}>
-                      {tr("No active secondary curators.", "Активных дополнительных кураторов нет.")}
-                    </p>
-                  ) : (
-                    student.secondaryCurators.map((sc) => (
-                      <div className={styles.listRow} key={sc.curatorId}>
-                        <span>
-                          <strong>{sc.curatorName}</strong>{" "}
-                          <span style={{ color: "#64748b", fontSize: 12 }}>({sc.curatorEmail})</span>
-                        </span>
-                        <button
-                          type="button"
-                          className={styles.smallButton}
-                          disabled={curatorBusy}
-                          onClick={() => handleRemoveSecondary(sc.curatorId)}
-                        >
-                          {tr("Remove", "Снять")}
-                        </button>
-                      </div>
-                    ))
-                  )}
-                </div>
-
-                <div style={{ display: "flex", gap: 8 }}>
-                  <select
-                    className={styles.selectInput}
-                    style={{ flex: 1 }}
-                    value={secondarySelect}
-                    onChange={(e) => setSecondarySelect(e.target.value)}
-                    disabled={curatorBusy}
-                  >
-                    <option value="">{tr("Choose secondary curator...", "Выберите дополнительного куратора...")}</option>
-                    {activeCurators
-                      .filter(
-                        (c) =>
-                          c.id !== student.curatorId &&
-                          !(student.secondaryCurators || []).some((sc) => sc.curatorId === c.id),
-                      )
-                      .map((c) => (
-                        <option key={c.id} value={c.id}>
-                          {c.name}
-                        </option>
-                      ))}
-                  </select>
-                  <button
-                    type="button"
-                    className={styles.secondaryButton}
-                    disabled={curatorBusy || !secondarySelect}
-                    onClick={handleAssignSecondary}
-                  >
-                    <Plus size={14} />
-                    {tr("Assign", "Добавить")}
-                  </button>
-                </div>
               </>
             )}
           </section>
@@ -906,16 +814,17 @@ export default function AdminStudentProfilePage() {
             </div>
             {!student.isArchived && !student.accountActivated && (
               <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                <select
-                  aria-label={tr("Expiration window", "Срок действия")}
-                  className={styles.selectInput}
+                <WiseSelect
+                  ariaLabel={tr("Expiration window", "Срок действия")}
                   value={inviteHours}
-                  onChange={(e) => setInviteHours(e.target.value)}
-                >
-                  <option value="24">{tr("24 hours", "24 часа")}</option>
-                  <option value="72">{tr("72 hours", "72 часа")}</option>
-                  <option value="168">{tr("7 days", "7 дней")}</option>
-                </select>
+                  onChange={setInviteHours}
+                  options={[
+                    { value: "24", label: tr("24 hours", "24 часа") },
+                    { value: "72", label: tr("72 hours", "72 часа") },
+                    { value: "168", label: tr("7 days", "7 дней") },
+                  ]}
+                  style={{ minWidth: 120 }}
+                />
                 <button
                   type="button"
                   className={styles.primaryButton}
@@ -1022,67 +931,26 @@ export default function AdminStudentProfilePage() {
         />
       )}
 
-      {/* TAB: DEADLINES */}
+      {/* TAB: DEADLINES (LIVE PHASE 5) */}
       {activeTab === "deadlines" && (
         <section className={styles.panel}>
-          <div className={styles.panelHeader}>
-            <div>
-              <h2>{tr("Deadlines", "Дедлайны")}</h2>
-              <p>{tr("Live deadlines tracked for this student", "Дедлайны студента из БД")}</p>
-            </div>
-          </div>
-          {student.deadlines.length === 0 ? (
-            <div className={styles.emptyState}>
-              <CalendarClock size={28} />
-              <h3>{tr("No deadlines recorded", "Дедлайнов пока нет")}</h3>
-            </div>
-          ) : (
-            <div className={styles.listStack}>
-              {student.deadlines.map((d) => (
-                <div className={styles.listRow} key={d.id}>
-                  <div>
-                    <strong style={{ fontSize: 14 }}>{d.title}</strong>
-                    <div style={{ fontSize: 12.5, color: "#64748b" }}>
-                      {d.category} · {d.date || "—"}
-                    </div>
-                  </div>
-                  <StatusBadge value={d.completed ? "Completed" : "In Progress"} />
-                </div>
-              ))}
-            </div>
-          )}
+          <StudentDeadlinesPanel
+            studentId={student.id}
+            readOnly={student.isArchived}
+            onMutated={loadAll}
+          />
         </section>
       )}
 
-      {/* TAB: DOCUMENTS */}
+      {/* TAB: DOCUMENTS (LIVE PHASE 5) */}
       {activeTab === "documents" && (
         <section className={styles.panel}>
-          <div className={styles.panelHeader}>
-            <div>
-              <h2>{tr("Documents", "Документы")}</h2>
-              <p>{tr("Uploaded student documents from PostgreSQL", "Загруженные документы студента")}</p>
-            </div>
-          </div>
-          {student.documents.length === 0 ? (
-            <div className={styles.emptyState}>
-              <FileText size={28} />
-              <h3>{tr("No documents uploaded yet", "Документы ещё не загружены")}</h3>
-            </div>
-          ) : (
-            <div className={styles.listStack}>
-              {student.documents.map((doc) => (
-                <div className={styles.listRow} key={doc.id}>
-                  <div>
-                    <strong style={{ fontSize: 14 }}>{doc.name}</strong>
-                    <div style={{ fontSize: 12.5, color: "#64748b" }}>
-                      {doc.type} · {doc.uploadedAt || "—"}
-                    </div>
-                  </div>
-                  <StatusBadge value={doc.status} />
-                </div>
-              ))}
-            </div>
-          )}
+          <StudentDocumentsPanel
+            studentId={student.id}
+            readOnly={student.isArchived}
+            canVerify
+            onMutated={loadAll}
+          />
         </section>
       )}
 
@@ -1096,36 +964,14 @@ export default function AdminStudentProfilePage() {
         />
       )}
 
-      {/* TAB: ISSUES */}
-      {activeTab === "issues" && (
-        <section className={styles.panel}>
-          <div className={styles.panelHeader}>
-            <div>
-              <h2>{tr("Issues & Escalations", "Проблемы и эскалации")}</h2>
-              <p>{tr("Staff-only issue records from PostgreSQL", "Служебные записи о проблемах студента")}</p>
-            </div>
-          </div>
-          {student.issues.length === 0 ? (
-            <div className={styles.emptyState}>
-              <MessageSquareWarning size={28} />
-              <h3>{tr("No issues logged", "Проблем не зафиксировано")}</h3>
-            </div>
-          ) : (
-            <div className={styles.listStack}>
-              {student.issues.map((iss) => (
-                <div className={styles.listRow} key={iss.id}>
-                  <div>
-                    <strong style={{ fontSize: 14 }}>{iss.title}</strong>
-                    <div style={{ fontSize: 12.5, color: "#64748b" }}>
-                      {iss.category} · {iss.severity} · {iss.createdAt}
-                    </div>
-                  </div>
-                  <StatusBadge value={iss.status} />
-                </div>
-              ))}
-            </div>
-          )}
-        </section>
+      {/* TAB: PERSONAL STUDENT NOTES (LIVE) */}
+      {(activeTab === "issues" || activeTab === "notes") && (
+        <StudentNotesIssuesPanel
+          studentId={student.id}
+          mode="admin"
+          readOnly={student.isArchived}
+          onMutated={loadAll}
+        />
       )}
 
       {/* TAB: INTERNAL NOTES (LIVE API) */}
@@ -1298,27 +1144,25 @@ export default function AdminStudentProfilePage() {
             <div className={styles.formGrid}>
               <div className={styles.formField}>
                 <label>{tr("Admission Cycle", "Цикл поступления")}</label>
-                <select
+                <WiseSelect
                   value={editForm.admissionCycleId}
-                  onChange={(e) => setEditForm((p) => ({ ...p, admissionCycleId: e.target.value }))}
-                >
-                  <option value="">{tr("None", "Не выбран")}</option>
-                  {cycles.map((c) => (
-                    <option key={c.id} value={c.id}>{c.name}</option>
-                  ))}
-                </select>
+                  onChange={(val) => setEditForm((p) => ({ ...p, admissionCycleId: val }))}
+                  options={[
+                    { value: "", label: tr("None", "Не выбран") },
+                    ...cycles.map((c) => ({ value: c.id, label: c.name })),
+                  ]}
+                />
               </div>
               <div className={styles.formField}>
                 <label>{tr("Group", "Группа")}</label>
-                <select
+                <WiseSelect
                   value={editForm.groupId}
-                  onChange={(e) => setEditForm((p) => ({ ...p, groupId: e.target.value }))}
-                >
-                  <option value="">{tr("None", "Не выбрана")}</option>
-                  {groups.map((g) => (
-                    <option key={g.id} value={g.id}>{g.name}</option>
-                  ))}
-                </select>
+                  onChange={(val) => setEditForm((p) => ({ ...p, groupId: val }))}
+                  options={[
+                    { value: "", label: tr("None", "Не выбрана") },
+                    ...groups.map((g) => ({ value: g.id, label: g.name })),
+                  ]}
+                />
               </div>
             </div>
 
@@ -1389,6 +1233,11 @@ export default function AdminStudentProfilePage() {
           onConfirm={handleConfirmArchive}
         />
       )}
+
+      <CredentialsRevealModal
+        credentials={revealedCredentials}
+        onClose={() => setRevealedCredentials(null)}
+      />
     </div>
   );
 }

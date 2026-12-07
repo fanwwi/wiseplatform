@@ -9,10 +9,28 @@ export class CreateCuratorNoteDto {
   body!: string;
 
   @ApiPropertyOptional({
+    example: 'Missed Meeting',
+    default: 'General',
+    maxLength: 80,
+  })
+  @IsOptional()
+  @IsString()
+  @MaxLength(80)
+  category?: string;
+
+  @ApiPropertyOptional({
     default: false,
-    description: 'Admin-only confidential note flag (ignored/forbidden for Curators)',
+    description: 'Admin-only confidential note flag (notifies Admin, hidden from student)',
   })
   @IsOptional()
   @IsBoolean()
   adminOnly?: boolean;
+
+  @ApiPropertyOptional({
+    default: false,
+    description: 'Curator-only confidential note flag (Admin -> Curator, hidden from student)',
+  })
+  @IsOptional()
+  @IsBoolean()
+  curatorOnly?: boolean;
 }

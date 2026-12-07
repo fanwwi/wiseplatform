@@ -39,6 +39,9 @@ import AcademicProfilePanel from "../../../../components/phase3/AcademicProfileP
 import StudentGoalsPanel from "../../../../components/phase3/StudentGoalsPanel";
 import StudentApplicationsPanel from "../../../../components/phase3/StudentApplicationsPanel";
 import StudentAssignmentsPanel from "../../../../components/phase4/StudentAssignmentsPanel";
+import StudentDeadlinesPanel from "../../../../components/phase5/StudentDeadlinesPanel";
+import StudentDocumentsPanel from "../../../../components/phase5/StudentDocumentsPanel";
+import StudentNotesIssuesPanel from "../../../../components/phase5/StudentNotesIssuesPanel";
 
 const profileTabs = [
   { id: "overview", en: "Overview", ru: "Обзор", icon: UserRound },
@@ -48,8 +51,7 @@ const profileTabs = [
   { id: "deadlines", en: "Deadlines", ru: "Дедлайны", icon: CalendarClock },
   { id: "documents", en: "Documents", ru: "Документы", icon: FileText },
   { id: "universities", en: "Universities", ru: "Университеты", icon: GraduationCap },
-  { id: "issues", en: "Issues", ru: "Проблемы", icon: MessageSquareWarning },
-  { id: "notes", en: "Internal Notes", ru: "Внутренние заметки", icon: StickyNote },
+  { id: "issues", en: "Notes", ru: "Заметки", icon: StickyNote },
   { id: "history", en: "Curator History", ru: "История кураторов", icon: History },
 ];
 
@@ -337,18 +339,6 @@ export default function CuratorStudentProfilePage() {
                     {student.cycle}
                   </span>
                 )}
-                {assignmentRole && (
-                  <span
-                    className={`${styles.badge} ${
-                      isSecondaryCurator ? styles.badgePurple : styles.badgeSuccess
-                    }`}
-                  >
-                    {isSecondaryCurator && <Lock size={10} style={{ marginRight: 4 }} />}
-                    {isSecondaryCurator
-                      ? tr("SECONDARY · Read-Only", "SECONDARY · Чтение")
-                      : tr("PRIMARY Curator", "Основной куратор")}
-                  </span>
-                )}
               </div>
               <p style={{ margin: "5px 0 0", color: "#64748b", fontSize: 13 }}>
                 {student.major || tr("Undecided major", "Специальность не указана")} ·{" "}
@@ -529,65 +519,26 @@ export default function CuratorStudentProfilePage() {
         />
       )}
 
-      {/* DEADLINES */}
+      {/* DEADLINES (LIVE PHASE 5) */}
       {activeTab === "deadlines" && (
         <section className={styles.panel}>
-          <div className={styles.panelHeader}>
-            <div>
-              <h2>{tr("Deadlines", "Дедлайны")}</h2>
-            </div>
-          </div>
-          {student.deadlines.length === 0 ? (
-            <div className={styles.emptyState}>
-              <CalendarClock size={28} />
-              <h3>{tr("No deadlines recorded", "Дедлайнов нет")}</h3>
-            </div>
-          ) : (
-            <div className={styles.listStack}>
-              {student.deadlines.map((d) => (
-                <div className={styles.listRow} key={d.id}>
-                  <div>
-                    <strong style={{ fontSize: 14 }}>{d.title}</strong>
-                    <div style={{ fontSize: 12.5, color: "#64748b" }}>
-                      {d.category} · {d.date || "—"}
-                    </div>
-                  </div>
-                  <StatusBadge value={d.completed ? "Completed" : "In Progress"} />
-                </div>
-              ))}
-            </div>
-          )}
+          <StudentDeadlinesPanel
+            studentId={student.id}
+            readOnly={!isPrimaryCurator || student.isArchived}
+            onMutated={loadProfile}
+          />
         </section>
       )}
 
-      {/* DOCUMENTS */}
+      {/* DOCUMENTS (LIVE PHASE 5) */}
       {activeTab === "documents" && (
         <section className={styles.panel}>
-          <div className={styles.panelHeader}>
-            <div>
-              <h2>{tr("Documents", "Документы")}</h2>
-            </div>
-          </div>
-          {student.documents.length === 0 ? (
-            <div className={styles.emptyState}>
-              <FileText size={28} />
-              <h3>{tr("No documents uploaded", "Документы не загружены")}</h3>
-            </div>
-          ) : (
-            <div className={styles.listStack}>
-              {student.documents.map((doc) => (
-                <div className={styles.listRow} key={doc.id}>
-                  <div>
-                    <strong style={{ fontSize: 14 }}>{doc.name}</strong>
-                    <div style={{ fontSize: 12.5, color: "#64748b" }}>
-                      {doc.type} · {doc.uploadedAt || "—"}
-                    </div>
-                  </div>
-                  <StatusBadge value={doc.status} />
-                </div>
-              ))}
-            </div>
-          )}
+          <StudentDocumentsPanel
+            studentId={student.id}
+            readOnly={!isPrimaryCurator || student.isArchived}
+            canVerify={isPrimaryCurator}
+            onMutated={loadProfile}
+          />
         </section>
       )}
 
@@ -601,35 +552,14 @@ export default function CuratorStudentProfilePage() {
         />
       )}
 
-      {/* ISSUES */}
-      {activeTab === "issues" && (
-        <section className={styles.panel}>
-          <div className={styles.panelHeader}>
-            <div>
-              <h2>{tr("Issues & Feedback", "Проблемы и замечания")}</h2>
-            </div>
-          </div>
-          {student.issues.length === 0 ? (
-            <div className={styles.emptyState}>
-              <MessageSquareWarning size={28} />
-              <h3>{tr("No issues logged", "Проблем не зафиксировано")}</h3>
-            </div>
-          ) : (
-            <div className={styles.listStack}>
-              {student.issues.map((iss) => (
-                <div className={styles.listRow} key={iss.id}>
-                  <div>
-                    <strong style={{ fontSize: 14 }}>{iss.title}</strong>
-                    <div style={{ fontSize: 12.5, color: "#64748b" }}>
-                      {iss.category} · {iss.severity} · {iss.createdAt}
-                    </div>
-                  </div>
-                  <StatusBadge value={iss.status} />
-                </div>
-              ))}
-            </div>
-          )}
-        </section>
+      {/* PERSONAL STUDENT NOTES (LIVE) */}
+      {(activeTab === "issues" || activeTab === "notes") && (
+        <StudentNotesIssuesPanel
+          studentId={student.id}
+          mode={isPrimaryCurator ? "primary-curator" : "secondary-curator"}
+          readOnly={!isPrimaryCurator || student.isArchived}
+          onMutated={loadProfile}
+        />
       )}
 
       {/* INTERNAL NOTES — write form ONLY for PRIMARY Curator */}

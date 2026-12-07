@@ -1,0 +1,217 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import { ChevronDown, ChevronUp, HelpCircle, Mail, Phone, UserCheck } from "lucide-react";
+
+import Sidebar from "../dashboard/components/Sidebar";
+import Header from "../dashboard/components/Header";
+import styles from "../resources/Resources.module.css";
+import adminStyles from "../../admin/Admin.module.css";
+import { useAuth } from "../../providers/AuthProvider";
+import { useLanguage } from "../../../i18n/LanguageContext";
+import { studentsApi } from "../../../lib/services/studentsApi";
+
+const STUDENT_FAQS = [
+  {
+    qEn: "How do I submit an assignment or upload a revised draft?",
+    qRu: "Как отправить задание или загрузить доработанную версию?",
+    aEn: "Open the Assignments page, click your task, attach documents or enter your response/link, and click Submit for Review. Your previous submission attempts are always preserved in history.",
+    aRu: "Откройте раздел «Задания», выберите нужную задачу, прикрепите файл или добавьте ответ/ссылку и нажмите «Отправить на проверку». Все прошлые попытки сохраняются в истории.",
+  },
+  {
+    qEn: "Can I change my own assignment or application deadline?",
+    qRu: "Могу ли я самостоятельно изменить дедлайн задания?",
+    aEn: "No. Deadlines are managed by your Primary Curator or Admin so your admission schedule stays synchronized. Contact your curator if you need an extension.",
+    aRu: "Нет. Дедлайны управляются вашим основным куратором или администратором, чтобы план поступления оставался актуальным. Свяжитесь с куратором, если нужен перенос.",
+  },
+  {
+    qEn: "How is my overall progress percentage calculated?",
+    qRu: "Как рассчитывается мой общий процент прогресса?",
+    aEn: "Your progress is calculated from your weighted admission goals confirmed by your Primary Curator. Submitting a goal for review lets your curator approve its completion.",
+    aRu: "Ваш прогресс рассчитывается по весам целей поступления, подтверждённых вашим основным куратором. Отправьте цель на проверку после завершения всех этапов.",
+  },
+  {
+    qEn: "Where can I find templates, essay guides, and test prep materials?",
+    qRu: "Где найти гайды по эссе, шаблоны и материалы для подготовки?",
+    aEn: "Visit the Resources page in your sidebar. You can filter by category or language, bookmark materials, and mark lessons as completed.",
+    aRu: "Перейдите в раздел «Материалы» в боковом меню. Вы можете фильтровать материалы по категориям и языку, сохранять закладки и отмечать изученные уроки.",
+  },
+];
+
+export default function StudentHelpPage() {
+  const { user } = useAuth();
+  const { tr, lang } = useLanguage();
+  const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [openIndex, setOpenIndex] = useState(0);
+  const [profile, setProfile] = useState(null);
+
+  useEffect(() => {
+    if (!user?.studentProfileId) return;
+    let active = true;
+    studentsApi
+      .getById(user.studentProfileId)
+      .then((detail) => {
+        if (active) setProfile(detail);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [user?.studentProfileId]);
+
+  const primaryCurator = profile?.primaryCurator || null;
+
+  return (
+    <div className={styles.dashboardLayout}>
+      <Sidebar isOpen={sidebarOpen} onClose={() => setSidebarOpen(false)} />
+      <main className={styles.mainArea}>
+        <Header onMenuClick={() => setSidebarOpen(true)} />
+        <div className={styles.page}>
+          <section className={adminStyles.pageHeader}>
+            <div>
+              <div className={adminStyles.eyebrow}>
+                <span className={adminStyles.eyebrowDot} />
+                {tr("HELP & SUPPORT", "ПОМОЩЬ И ПОДДЕРЖКА")}
+              </div>
+              <h1>{tr("Help Center & Curator Contact", "Помощь и связь с куратором")}</h1>
+              <p>
+                {tr(
+                  "Find answers to common admissions platform questions or reach out to your assigned Primary Curator.",
+                  "Ответы на частые вопросы по работе с платформой и контакты вашего основного куратора.",
+                )}
+              </p>
+            </div>
+          </section>
+
+          <div style={{ display: "grid", gridTemplateColumns: "1.4fr 1fr", gap: 18, alignItems: "start" }}>
+            <section className={adminStyles.panel}>
+              <div className={adminStyles.panelHeader}>
+                <div>
+                  <h2>
+                    <HelpCircle size={16} style={{ verticalAlign: "middle", marginRight: 6 }} />
+                    {tr("Frequently Asked Questions", "Частые вопросы")}
+                  </h2>
+                </div>
+              </div>
+
+              <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+                {STUDENT_FAQS.map((item, idx) => {
+                  const isOpen = openIndex === idx;
+                  return (
+                    <div
+                      key={item.qEn}
+                      style={{
+                        border: "1px solid #e2e8f0",
+                        borderRadius: 12,
+                        overflow: "hidden",
+                        background: "#fff",
+                      }}
+                    >
+                      <button
+                        type="button"
+                        onClick={() => setOpenIndex(isOpen ? -1 : idx)}
+                        style={{
+                          width: "100%",
+                          padding: "14px 16px",
+                          background: isOpen ? "#f8fafc" : "#fff",
+                          border: 0,
+                          display: "flex",
+                          justifyContent: "space-between",
+                          alignItems: "center",
+                          textAlign: "left",
+                          fontWeight: 650,
+                          fontSize: 14,
+                          color: "#0f172a",
+                          cursor: "pointer",
+                        }}
+                      >
+                        <span>{lang === "ru" ? item.qRu : item.qEn}</span>
+                        {isOpen ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
+                      </button>
+                      {isOpen && (
+                        <div style={{ padding: "0 16px 14px", fontSize: 13.5, color: "#475569", lineHeight: 1.6 }}>
+                          {lang === "ru" ? item.aRu : item.aEn}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            </section>
+
+            <section className={adminStyles.panel}>
+              <div className={adminStyles.panelHeader}>
+                <div>
+                  <h2>
+                    <UserCheck size={16} style={{ verticalAlign: "middle", marginRight: 6 }} />
+                    {tr("My Primary Curator", "Мой основной куратор")}
+                  </h2>
+                </div>
+              </div>
+
+              {primaryCurator ? (
+                <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+                  <div style={{ fontSize: 17, fontWeight: 750, color: "#172b4d" }}>
+                    {primaryCurator.curatorName}
+                  </div>
+                  <div
+                    style={{
+                      display: "flex",
+                      flexDirection: "column",
+                      gap: 8,
+                      padding: 12,
+                      borderRadius: 12,
+                      background: "#f8fbff",
+                      border: "1px solid #e2eaf5",
+                    }}
+                  >
+                    <a
+                      href={primaryCurator.curatorPhone ? `tel:${primaryCurator.curatorPhone}` : undefined}
+                      style={{
+                        display: "flex",
+                        alignItems: "center",
+                        gap: 8,
+                        color: primaryCurator.curatorPhone ? "#172b4d" : "#94a3b8",
+                        fontSize: 14,
+                        fontWeight: 650,
+                        textDecoration: "none",
+                      }}
+                    >
+                      <Phone size={15} color="#1769ea" />
+                      <span>
+                        {primaryCurator.curatorPhone ||
+                          tr("Phone number not provided yet", "Номер телефона пока не указан")}
+                      </span>
+                    </a>
+                    {primaryCurator.curatorEmail && (
+                      <a
+                        href={`mailto:${primaryCurator.curatorEmail}`}
+                        style={{ display: "flex", alignItems: "center", gap: 8, color: "#1769ea", fontSize: 13.5, textDecoration: "none" }}
+                      >
+                        <Mail size={15} />
+                        {primaryCurator.curatorEmail}
+                      </a>
+                    )}
+                  </div>
+                  <p style={{ margin: 0, fontSize: 12.5, color: "#64748b", lineHeight: 1.55 }}>
+                    {tr(
+                      "Need a deadline review, essay feedback, or university shortlisting call? Call or email your curator directly, or leave a comment on any assignment.",
+                      "Нужен перенос срока, разбор эссе или созвон по выбору вузов? Позвоните или напишите куратору, либо оставьте комментарий в задании.",
+                    )}
+                  </p>
+                </div>
+              ) : (
+                <p style={{ fontSize: 13.5, color: "#64748b" }}>
+                  {tr(
+                    "Your Primary Curator will appear here as soon as an advisor is assigned to your profile.",
+                    "Контакты вашего основного куратора появятся здесь сразу после назначения.",
+                  )}
+                </p>
+              )}
+            </section>
+          </div>
+        </div>
+      </main>
+    </div>
+  );
+}

@@ -193,11 +193,23 @@ export class StudentsController {
     return this.studentsService.updateStudent(user, studentId, dto);
   }
 
-  @Post(':studentId/archive')
-  @HttpCode(HttpStatus.OK)
+  @Get(':studentId/credentials')
   @Roles(UserRole.ADMIN)
   @ApiOperation({
-    summary: 'Archive a student account and revoke active tokens/invitations (Admin only)',
+    summary: 'Retrieve stored login credentials for a student (Admin only)',
+  })
+  getCredentials(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('studentId', ParseUUIDPipe) studentId: string,
+  ) {
+    return this.studentsService.getStudentCredentials(user, studentId);
+  }
+
+  @Post(':studentId/archive')
+  @HttpCode(HttpStatus.OK)
+  @Roles(UserRole.ADMIN, UserRole.CURATOR)
+  @ApiOperation({
+    summary: 'Archive a student account and revoke active tokens/invitations (Admin or assigned Curator)',
   })
   archive(
     @CurrentUser() user: AuthenticatedUser,
@@ -208,13 +220,25 @@ export class StudentsController {
 
   @Post(':studentId/restore')
   @HttpCode(HttpStatus.OK)
-  @Roles(UserRole.ADMIN)
-  @ApiOperation({ summary: 'Restore an archived student account (Admin only)' })
+  @Roles(UserRole.ADMIN, UserRole.CURATOR)
+  @ApiOperation({ summary: 'Restore an archived student account (Admin or assigned Curator)' })
   restore(
     @CurrentUser() user: AuthenticatedUser,
     @Param('studentId', ParseUUIDPipe) studentId: string,
   ) {
     return this.studentsService.restoreStudent(user, studentId);
+  }
+
+  @Delete(':studentId')
+  @Roles(UserRole.ADMIN, UserRole.CURATOR)
+  @ApiOperation({
+    summary: 'Permanently delete a student profile and user account (Admin or assigned Curator)',
+  })
+  deleteStudent(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('studentId', ParseUUIDPipe) studentId: string,
+  ) {
+    return this.studentsService.deleteStudent(user, studentId);
   }
 
   @Put(':studentId/primary-curator')

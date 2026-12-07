@@ -18,6 +18,7 @@ import {
 
 import styles from "../../app/admin/Admin.module.css";
 import { Modal, StatusBadge } from "../../app/admin/components/AdminUI";
+import WiseSelect from "../common/WiseSelect";
 import { useLanguage } from "../../i18n/LanguageContext";
 import {
   GOAL_STAGE_OPTIONS,
@@ -277,7 +278,7 @@ export default function StudentGoalsPanel({
       setMilestoneModal(null);
       setMilestoneTitle("");
       setMilestoneDue("");
-      notify(tr("Milestone added.", "Веха добавлена."));
+      notify(tr("Milestone added.", "Этап добавлен."));
     } catch (err) {
       setModalError(err instanceof Error ? err.message : "Failed.");
     } finally {
@@ -392,7 +393,7 @@ export default function StudentGoalsPanel({
           <Lock size={14} />
           {tr(
             "Secondary Curator view: goals and milestones are read-only.",
-            "Режим второго куратора: цели и вехи доступны только для чтения.",
+            "Режим второго куратора: цели и этапы доступны только для чтения.",
           )}
         </div>
       )}
@@ -429,7 +430,7 @@ export default function StudentGoalsPanel({
       <div className={styles.panel}>
         <div className={styles.panelHeader}>
           <div>
-            <h2>{tr("Weighted Goals & Milestones", "Взвешенные цели и вехи")}</h2>
+            <h2>{tr("Weighted Goals & Milestones", "Цели и этапы поступления")}</h2>
             <p>
               {tr(
                 `Weighted confirmed progress: ${weightedProgress}% (${goals.filter((g) => g.rawStatus === "COMPLETED").length} of ${goals.length} goals approved).`,
@@ -623,7 +624,7 @@ export default function StudentGoalsPanel({
                 <div style={{ borderTop: "1px solid #e9eef5", paddingTop: 10 }}>
                   <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 8 }}>
                     <span style={{ fontSize: 12, fontWeight: 700, color: "#475569", textTransform: "uppercase" }}>
-                      {tr("Milestones", "Вехи")} ({goal.milestones.filter((m) => m.completed).length}/{goal.milestones.length})
+                      {tr("Milestones", "Этапы")} ({goal.milestones.filter((m) => m.completed).length}/{goal.milestones.length})
                     </span>
                     {canManage && (
                       <button
@@ -637,14 +638,14 @@ export default function StudentGoalsPanel({
                         }}
                       >
                         <Plus size={12} />
-                        {tr("Add milestone", "Добавить веху")}
+                        {tr("Add milestone", "Добавить этап")}
                       </button>
                     )}
                   </div>
 
                   {goal.milestones.length === 0 ? (
                     <p style={{ margin: 0, fontSize: 12.5, color: "#94a3b8" }}>
-                      {tr("No milestones yet.", "Вех пока нет.")}
+                      {tr("No milestones yet.", "Этапов пока нет.")}
                     </p>
                   ) : (
                     <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
@@ -678,7 +679,7 @@ export default function StudentGoalsPanel({
                               type="button"
                               className={styles.iconActionBtn}
                               onClick={() => handleArchiveMilestone(goal, m)}
-                              title={tr("Remove milestone", "Удалить веху")}
+                              title={tr("Remove milestone", "Удалить этап")}
                             >
                               <Trash2 size={12} />
                             </button>
@@ -725,29 +726,19 @@ export default function StudentGoalsPanel({
             <div className={styles.formGrid}>
               <div className={styles.formField}>
                 <label>{tr("Stage", "Этап")}</label>
-                <select
+                <WiseSelect
                   value={goalForm.stage}
-                  onChange={(e) => setGoalForm((p) => ({ ...p, stage: e.target.value }))}
-                >
-                  {GOAL_STAGE_OPTIONS.map((o) => (
-                    <option key={o.value} value={o.value}>
-                      {o.label}
-                    </option>
-                  ))}
-                </select>
+                  onChange={(val) => setGoalForm((p) => ({ ...p, stage: val }))}
+                  options={GOAL_STAGE_OPTIONS.map((o) => ({ value: o.value, label: o.label }))}
+                />
               </div>
               <div className={styles.formField}>
                 <label>{tr("Priority", "Приоритет")}</label>
-                <select
+                <WiseSelect
                   value={goalForm.priority}
-                  onChange={(e) => setGoalForm((p) => ({ ...p, priority: e.target.value }))}
-                >
-                  {PRIORITY_OPTIONS.map((o) => (
-                    <option key={o.value} value={o.value}>
-                      {o.label}
-                    </option>
-                  ))}
-                </select>
+                  onChange={(val) => setGoalForm((p) => ({ ...p, priority: val }))}
+                  options={PRIORITY_OPTIONS.map((o) => ({ value: o.value, label: o.label }))}
+                />
               </div>
               <div className={styles.formField}>
                 <label>{tr("Weight (1–100) *", "Вес (1–100) *")}</label>
@@ -772,16 +763,14 @@ export default function StudentGoalsPanel({
             {goalModal.editing && goalModal.editing.rawStatus !== "COMPLETED" && (
               <div className={styles.formField}>
                 <label>{tr("Status", "Статус")}</label>
-                <select
+                <WiseSelect
                   value={goalForm.status}
-                  onChange={(e) => setGoalForm((p) => ({ ...p, status: e.target.value }))}
-                >
-                  {GOAL_STATUS_OPTIONS.filter((o) => o.value !== "COMPLETED").map((o) => (
-                    <option key={o.value} value={o.value}>
-                      {o.label}
-                    </option>
-                  ))}
-                </select>
+                  onChange={(val) => setGoalForm((p) => ({ ...p, status: val }))}
+                  options={GOAL_STATUS_OPTIONS.filter((o) => o.value !== "COMPLETED").map((o) => ({
+                    value: o.value,
+                    label: o.label,
+                  }))}
+                />
               </div>
             )}
             <div className={styles.formField}>
@@ -795,7 +784,7 @@ export default function StudentGoalsPanel({
             </div>
             {!goalModal.editing && (
               <div className={styles.formField}>
-                <label>{tr("Initial Milestones (one per line)", "Начальные вехи (по одной на строку)")}</label>
+                <label>{tr("Initial Milestones (one per line)", "Начальные этапы (по одному на строку)")}</label>
                 <textarea
                   rows={3}
                   value={goalForm.milestonesText}
@@ -861,13 +850,13 @@ export default function StudentGoalsPanel({
       {/* Add Milestone Modal */}
       {milestoneModal && (
         <Modal
-          title={tr("Add Milestone", "Добавить веху")}
+          title={tr("Add Milestone", "Добавить этап")}
           onClose={() => setMilestoneModal(null)}
         >
           <form className={styles.formStack} onSubmit={handleAddMilestone}>
             {modalError && <div style={{ color: "#b91c1c", fontSize: 13 }}>{modalError}</div>}
             <div className={styles.formField}>
-              <label>{tr("Milestone Title *", "Название вехи *")}</label>
+              <label>{tr("Milestone Title *", "Название этапа *")}</label>
               <input
                 required
                 value={milestoneTitle}

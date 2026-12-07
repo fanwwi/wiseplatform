@@ -37,6 +37,11 @@ export class ListStudentsQueryDto extends PaginationQueryDto {
   @IsUUID()
   groupId?: string;
 
+  @ApiPropertyOptional({ description: 'Filter by student group category (e.g. Honors, General, Summer Programs)' })
+  @IsOptional()
+  @IsString()
+  groupCategory?: string;
+
   @ApiPropertyOptional({ description: 'Filter by actively assigned curator UUID (Admin only)' })
   @IsOptional()
   @IsUUID()

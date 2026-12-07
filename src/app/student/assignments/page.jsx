@@ -31,6 +31,7 @@ import { useAuth } from "../../providers/AuthProvider";
 import { useLanguage } from "../../../i18n/LanguageContext";
 import { ASSIGNMENT_STATUS_OPTIONS } from "../../../lib/apiMappers";
 import { assignmentsApi } from "../../../lib/services/assignmentsApi";
+import { documentsApi } from "../../../lib/services/documentsApi";
 
 const PAGE_SIZE = 20;
 
@@ -54,6 +55,9 @@ export default function StudentAssignmentsPage() {
     total: 0,
     assigned: 0,
     inProgress: 0,
+    submitted: 0,
+    underReview: 0,
+    revisionRequired: 0,
     pendingReview: 0,
     approved: 0,
     overdue: 0,
@@ -130,7 +134,11 @@ export default function StudentAssignmentsPage() {
           {
             page,
             limit: PAGE_SIZE,
-            status: statusFilter === "ALL" ? undefined : statusFilter,
+            status:
+              statusFilter === "ALL" || statusFilter === "OVERDUE"
+                ? undefined
+                : statusFilter,
+            overdueOnly: statusFilter === "OVERDUE" ? true : undefined,
             search: debouncedSearch || undefined,
             sortBy: "currentDeadlineAt",
             sortOrder: "asc",
@@ -138,9 +146,9 @@ export default function StudentAssignmentsPage() {
           { signal: controller.signal },
         );
         if (!active || controller.signal.aborted) return;
-        setAssignments(res.data);
+        setAssignments(res.data || []);
         setMeta(res.meta);
-        setSummary(res.summary);
+        setSummary((prev) => ({ ...prev, ...(res.summary || {}) }));
         setError("");
       } catch (err) {
         if (!active || controller.signal.aborted) return;
@@ -176,10 +184,20 @@ export default function StudentAssignmentsPage() {
 
   async function openTaskModal(task) {
     setModalError("");
-    setTextContent("");
-    setExternalLink("");
-    setStructuredSummary("");
-    setStructuredHours("");
+    let restored = null;
+    try {
+      const rawDraft =
+        typeof window !== "undefined"
+          ? window.localStorage.getItem(`wise_assignment_draft_${task.id}`)
+          : null;
+      if (rawDraft) restored = JSON.parse(rawDraft);
+    } catch {
+      restored = null;
+    }
+    setTextContent(restored?.textContent || "");
+    setExternalLink(restored?.externalLink || "");
+    setStructuredSummary(restored?.structuredSummary || "");
+    setStructuredHours(restored?.structuredHours || "");
     setSelectedDocIds([]);
     setLocalFiles([]);
     setCommentBody("");
@@ -192,12 +210,36 @@ export default function StudentAssignmentsPage() {
     }
   }
 
+  // Persist local submission draft per assignment so students never lose long answers
+  useEffect(() => {
+    if (!activeTask?.id || typeof window === "undefined") return;
+    const key = `wise_assignment_draft_${activeTask.id}`;
+    if (!textContent && !externalLink && !structuredSummary && !structuredHours) {
+      return;
+    }
+    try {
+      window.localStorage.setItem(
+        key,
+        JSON.stringify({
+          textContent,
+          externalLink,
+          structuredSummary,
+          structuredHours,
+          savedAt: new Date().toISOString(),
+        }),
+      );
+    } catch {
+      // ignore quota errors
+    }
+  }, [activeTask?.id, textContent, externalLink, structuredSummary, structuredHours]);
+
   function handleFileInputChange(e) {
     const picked = Array.from(e.target.files || []);
     if (picked.length === 0) return;
     setLocalFiles((prev) => [
       ...prev,
       ...picked.map((file) => ({
+        file,
         fileName: file.name,
         mimeType: file.type || "application/octet-stream",
         fileSizeBytes: file.size || 0,
@@ -239,12 +281,33 @@ export default function StudentAssignmentsPage() {
     setBusy(true);
     setModalError("");
     try {
+      const uploadedDocIds = [];
+      const fallbackAttachments = [];
+      for (const item of localFiles) {
+        if (item.file) {
+          const uploaded = await documentsApi.uploadFile({
+            file: item.file,
+            studentId,
+            title: item.fileName,
+            documentType: "OTHER",
+            folder: "submissions",
+          });
+          if (uploaded?.id) uploadedDocIds.push(uploaded.id);
+        } else {
+          fallbackAttachments.push(item);
+        }
+      }
+
+      const combinedDocIds = Array.from(
+        new Set([...selectedDocIds, ...uploadedDocIds]),
+      );
+
       const res = await assignmentsApi.submitWork(activeTask.id, {
         textContent,
         externalLink,
         structuredResponse,
-        documentIds: selectedDocIds,
-        attachments: localFiles,
+        documentIds: combinedDocIds,
+        attachments: fallbackAttachments,
       });
       setTextContent("");
       setExternalLink("");
@@ -252,8 +315,14 @@ export default function StudentAssignmentsPage() {
       setStructuredHours("");
       setSelectedDocIds([]);
       setLocalFiles([]);
-      const refreshed = await assignmentsApi.getById(activeTask.id);
-      setActiveTask(refreshed);
+      try {
+        if (typeof window !== "undefined") {
+          window.localStorage.removeItem(`wise_assignment_draft_${activeTask.id}`);
+        }
+      } catch {
+        // ignore
+      }
+      setActiveTask(null);
       setNotice({
         type: "success",
         text: tr(
@@ -429,25 +498,39 @@ export default function StudentAssignmentsPage() {
                   type="button"
                   className={`${styles.filterButton} ${statusFilter === "ALL" ? styles.filterActive : ""}`}
                   onClick={() => {
+                    setAssignments([]);
                     setStatusFilter("ALL");
                     setPage(1);
                   }}
                 >
-                  {tr("All", "Все")}
+                  {tr("All", "Все")} ({summary.total})
                 </button>
-                {ASSIGNMENT_STATUS_OPTIONS.map((opt) => (
-                  <button
-                    key={opt.value}
-                    type="button"
-                    className={`${styles.filterButton} ${statusFilter === opt.value ? styles.filterActive : ""}`}
-                    onClick={() => {
-                      setStatusFilter(opt.value);
-                      setPage(1);
-                    }}
-                  >
-                    {translateStatus(opt.label)}
-                  </button>
-                ))}
+                {ASSIGNMENT_STATUS_OPTIONS.map((opt) => {
+                  const countByStatus = {
+                    ASSIGNED: summary.assigned,
+                    IN_PROGRESS: summary.inProgress,
+                    SUBMITTED: summary.submitted,
+                    UNDER_REVIEW: summary.underReview,
+                    REVISION_REQUIRED: summary.revisionRequired,
+                    APPROVED: summary.approved,
+                    OVERDUE: summary.overdue,
+                  };
+                  const count = countByStatus[opt.value] ?? 0;
+                  return (
+                    <button
+                      key={opt.value}
+                      type="button"
+                      className={`${styles.filterButton} ${statusFilter === opt.value ? styles.filterActive : ""}`}
+                      onClick={() => {
+                        setAssignments([]);
+                        setStatusFilter(opt.value);
+                        setPage(1);
+                      }}
+                    >
+                      {translateStatus(opt.label)} ({count})
+                    </button>
+                  );
+                })}
               </div>
 
               <div className={styles.searchBox}>

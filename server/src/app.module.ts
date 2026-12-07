@@ -11,6 +11,7 @@ import { HealthModule } from './health/health.module';
 import { MailModule } from './mail/mail.module';
 import { ActivityLogsModule } from './modules/activity-logs/activity-logs.module';
 import { ApplicationsModule } from './modules/applications/applications.module';
+import { ArchiveModule } from './modules/archive/archive.module';
 import { AssignmentsModule } from './modules/assignments/assignments.module';
 import { AuthModule } from './modules/auth/auth.module';
 import { CuratorsModule } from './modules/curators/curators.module';
@@ -65,6 +66,7 @@ import { StorageModule } from './storage/storage.module';
     ReportsModule,
     ActivityLogsModule,
     SettingsModule,
+    ArchiveModule,
   ],
   providers: [
     {

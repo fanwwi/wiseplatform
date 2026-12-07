@@ -1,6 +1,7 @@
 import {
   Body,
   Controller,
+  Delete,
   ForbiddenException,
   Get,
   HttpCode,
@@ -120,6 +121,18 @@ export class CuratorsController {
     return this.curatorsService.updateCurator(user, curatorId, dto);
   }
 
+  @Get(':curatorId/credentials')
+  @Roles(UserRole.ADMIN)
+  @ApiOperation({
+    summary: 'Retrieve stored login credentials for a curator (Admin only)',
+  })
+  getCredentials(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('curatorId', ParseUUIDPipe) curatorId: string,
+  ) {
+    return this.curatorsService.getCuratorCredentials(user, curatorId);
+  }
+
   @Post(':curatorId/archive')
   @HttpCode(HttpStatus.OK)
   @Roles(UserRole.ADMIN)
@@ -131,6 +144,18 @@ export class CuratorsController {
     @Param('curatorId', ParseUUIDPipe) curatorId: string,
   ) {
     return this.curatorsService.archiveCurator(user, curatorId);
+  }
+
+  @Delete(':curatorId')
+  @Roles(UserRole.ADMIN)
+  @ApiOperation({
+    summary: 'Permanently delete a curator profile and user account (Admin only)',
+  })
+  deleteCurator(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('curatorId', ParseUUIDPipe) curatorId: string,
+  ) {
+    return this.curatorsService.deleteCurator(user, curatorId);
   }
 
   @Post(':curatorId/assignments')

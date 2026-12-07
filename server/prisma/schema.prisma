@@ -269,8 +269,9 @@ enum InvitationStatus {
 model User {
   id           String          @id @default(uuid()) @db.Uuid
   email        String          @unique
-  passwordHash String?         @map("password_hash")
-  role         UserRole
+  passwordHash               String?         @map("password_hash")
+  encryptedGeneratedPassword String?         @map("encrypted_generated_password")
+  role                       UserRole
   fullName     String          @map("full_name")
   initials     String          @db.VarChar(8)
   photoUrl     String?         @map("photo_url")
@@ -377,6 +378,7 @@ model AdmissionCycle {
 model StudentGroup {
   id          String    @id @default(uuid()) @db.Uuid
   name        String    @unique
+  category    String    @default("General")
   description String?
   archivedAt  DateTime? @map("archived_at") @db.Timestamptz(3)
   createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
@@ -1373,9 +1375,11 @@ model CuratorNote {
   id         String    @id @default(uuid()) @db.Uuid
   studentId  String    @map("student_id") @db.Uuid
   authorId   String    @map("author_id") @db.Uuid
-  body       String
-  adminOnly  Boolean   @default(false) @map("admin_only")
-  archivedAt DateTime? @map("archived_at") @db.Timestamptz(3)
+  category    String    @default("General")
+  body        String
+  adminOnly   Boolean   @default(false) @map("admin_only")
+  curatorOnly Boolean   @default(false) @map("curator_only")
+  archivedAt  DateTime? @map("archived_at") @db.Timestamptz(3)
   createdAt  DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt  DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
 

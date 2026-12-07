@@ -1,6 +1,6 @@
 "use client";
 
-import { createContext, useCallback, useContext, useSyncExternalStore } from "react";
+import { createContext, useCallback, useContext, useEffect, useSyncExternalStore } from "react";
 import { statusTranslations, translations } from "./translations";
 
 const LANG_KEY = "wise_lang";
@@ -48,6 +48,12 @@ function resolvePath(obj, path) {
 
 export function LanguageProvider({ children }) {
   const lang = useSyncExternalStore(subscribe, getSnapshot, getServerSnapshot);
+
+  useEffect(() => {
+    if (typeof document !== "undefined") {
+      document.documentElement.lang = lang;
+    }
+  }, [lang]);
 
   const setLang = useCallback((nextLang) => {
     const normalized = nextLang === "ru" ? "ru" : "en";

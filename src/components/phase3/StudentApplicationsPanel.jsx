@@ -20,6 +20,7 @@ import {
 
 import styles from "../../app/admin/Admin.module.css";
 import { Modal, StatusBadge } from "../../app/admin/components/AdminUI";
+import WiseSelect from "../common/WiseSelect";
 import { useLanguage } from "../../i18n/LanguageContext";
 import {
   APPLICATION_STATUS_OPTIONS,
@@ -198,11 +199,15 @@ export default function StudentApplicationsPanel({
   async function openAddAppModal() {
     setModalError("");
     try {
-      const { unis, cycles: cyc } = await loadCatalogAndCycles();
+      const cyc = await universitiesApi.listCycles();
+      setCycles(cyc || []);
       setAppForm({
-        universityId: unis[0]?.id || "",
+        customName: "",
+        customCountry: "",
+        customCity: "",
+        universityId: "",
         programId: "",
-        admissionCycleId: cyc[0]?.id || "",
+        admissionCycleId: cyc?.[0]?.id || "",
         intendedProgramName: "",
         major: "",
         applicationType: "REGULAR_DECISION",
@@ -215,18 +220,29 @@ export default function StudentApplicationsPanel({
     } catch (err) {
       setFeedback({
         type: "error",
-        text: err instanceof Error ? err.message : tr("Failed to load university catalog.", "Ошибка загрузки каталога."),
+        text: err instanceof Error ? err.message : tr("Failed to load admission cycles.", "Ошибка загрузки циклов."),
       });
     }
   }
 
   async function handleCreateApplication(e) {
     e.preventDefault();
-    if (!appForm.universityId) return;
+    if (!appForm.customName?.trim() || !appForm.customCountry?.trim()) {
+      setModalError(tr("University name and country are required.", "Укажите название университета и страну."));
+      return;
+    }
     setBusy(true);
     setModalError("");
     try {
-      await applicationsApi.create(studentId, appForm);
+      const createdUni = await universitiesApi.createCustom({
+        name: appForm.customName.trim(),
+        country: appForm.customCountry.trim(),
+        city: appForm.customCity?.trim() || undefined,
+      });
+      await applicationsApi.create(studentId, {
+        ...appForm,
+        universityId: createdUni.id,
+      });
       setShowAddAppModal(false);
       notify(tr("University application added.", "Заявка в университет добавлена."));
     } catch (err) {
@@ -857,71 +873,45 @@ export default function StudentApplicationsPanel({
         )}
       </div>
 
-      {/* Add Application Modal (from Shared University Catalog) */}
+      {/* Add University Application Modal */}
       {showAddAppModal && (
         <Modal
-          title={tr("Add University Application", "Добавить заявку в университет")}
+          title={tr("Add University", "Добавить университет")}
           onClose={() => setShowAddAppModal(false)}
         >
           <form className={styles.formStack} onSubmit={handleCreateApplication}>
             {modalError && <div style={{ color: "#b91c1c", fontSize: 13 }}>{modalError}</div>}
 
-            <div className={styles.formField}>
-              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
-                <label>{tr("University (from Shared Catalog) *", "Университет из каталога *")}</label>
-                {isAdmin && (
-                  <button
-                    type="button"
-                    className={styles.smallButton}
-                    onClick={() => {
-                      setModalError("");
-                      setShowCreateUniModal(true);
-                    }}
-                  >
-                    <Plus size={12} />
-                    {tr("New catalog university", "Новый вуз в каталог")}
-                  </button>
-                )}
-              </div>
-              {catalog.length === 0 ? (
-                <p style={{ margin: "6px 0 0", fontSize: 13, color: "#b45309" }}>
-                  {isAdmin
-                    ? tr("No universities in catalog yet. Click 'New catalog university' above to add one.", "Каталог вузов пуст. Нажмите «Новый вуз в каталог» выше.")
-                    : tr("No universities in catalog yet. Ask Admin to add universities to the catalog.", "Каталог вузов пуст. Попросите администратора добавить вузы.")}
-                </p>
-              ) : (
-                <select
-                  required
-                  value={appForm.universityId}
-                  onChange={(e) =>
-                    setAppForm((p) => ({ ...p, universityId: e.target.value, programId: "" }))
-                  }
-                >
-                  {catalog.map((u) => (
-                    <option key={u.id} value={u.id}>
-                      {u.name} ({u.country})
-                    </option>
-                  ))}
-                </select>
-              )}
-            </div>
-
-            {selectedCatalogUni?.programs?.length > 0 && (
+            <div>
               <div className={styles.formField}>
-                <label>{tr("Catalog Program (optional)", "Программа из каталога")}</label>
-                <select
-                  value={appForm.programId}
-                  onChange={(e) => setAppForm((p) => ({ ...p, programId: e.target.value }))}
-                >
-                  <option value="">{tr("Custom / unspecified", "Указать вручную")}</option>
-                  {selectedCatalogUni.programs.map((pr) => (
-                    <option key={pr.id} value={pr.id}>
-                      {pr.name}
-                    </option>
-                  ))}
-                </select>
+                <label>{tr("University Name *", "Название университета *")}</label>
+                <input
+                  required
+                  value={appForm.customName || ""}
+                  onChange={(e) => setAppForm((p) => ({ ...p, customName: e.target.value }))}
+                  placeholder={tr("e.g. Columbia University", "Напр., Columbia University")}
+                />
               </div>
-            )}
+              <div className={styles.formGrid}>
+                <div className={styles.formField}>
+                  <label>{tr("Country *", "Страна *")}</label>
+                  <input
+                    required
+                    value={appForm.customCountry || ""}
+                    onChange={(e) => setAppForm((p) => ({ ...p, customCountry: e.target.value }))}
+                    placeholder={tr("e.g. USA", "Напр., США")}
+                  />
+                </div>
+                <div className={styles.formField}>
+                  <label>{tr("City", "Город")}</label>
+                  <input
+                    value={appForm.customCity || ""}
+                    onChange={(e) => setAppForm((p) => ({ ...p, customCity: e.target.value }))}
+                    placeholder={tr("e.g. New York", "Напр., Нью-Йорк")}
+                  />
+                </div>
+              </div>
+            </div>
 
             <div className={styles.formGrid}>
               <div className={styles.formField}>
@@ -944,34 +934,26 @@ export default function StudentApplicationsPanel({
               </div>
               <div className={styles.formField}>
                 <label>{tr("Application Type", "Тип подачи")}</label>
-                <select
+                <WiseSelect
                   value={appForm.applicationType}
-                  onChange={(e) =>
-                    setAppForm((p) => ({ ...p, applicationType: e.target.value }))
+                  onChange={(val) =>
+                    setAppForm((p) => ({ ...p, applicationType: val }))
                   }
-                >
-                  {APPLICATION_TYPE_OPTIONS.map((o) => (
-                    <option key={o.value} value={o.value}>
-                      {o.label}
-                    </option>
-                  ))}
-                </select>
+                  options={APPLICATION_TYPE_OPTIONS.map((o) => ({ value: o.value, label: o.label }))}
+                />
               </div>
               <div className={styles.formField}>
                 <label>{tr("Admission Cycle", "Цикл поступления")}</label>
-                <select
+                <WiseSelect
                   value={appForm.admissionCycleId}
-                  onChange={(e) =>
-                    setAppForm((p) => ({ ...p, admissionCycleId: e.target.value }))
+                  onChange={(val) =>
+                    setAppForm((p) => ({ ...p, admissionCycleId: val }))
                   }
-                >
-                  <option value="">{tr("Default", "По умолчанию")}</option>
-                  {cycles.map((c) => (
-                    <option key={c.id} value={c.id}>
-                      {c.name}
-                    </option>
-                  ))}
-                </select>
+                  options={[
+                    { value: "", label: tr("Default", "По умолчанию") },
+                    ...cycles.map((c) => ({ value: c.id, label: c.name })),
+                  ]}
+                />
               </div>
               <div className={styles.formField}>
                 <label>{tr("Deadline", "Дедлайн")}</label>
@@ -983,16 +965,11 @@ export default function StudentApplicationsPanel({
               </div>
               <div className={styles.formField}>
                 <label>{tr("Status", "Статус")}</label>
-                <select
+                <WiseSelect
                   value={appForm.status}
-                  onChange={(e) => setAppForm((p) => ({ ...p, status: e.target.value }))}
-                >
-                  {APPLICATION_STATUS_OPTIONS.map((o) => (
-                    <option key={o.value} value={o.value}>
-                      {o.label}
-                    </option>
-                  ))}
-                </select>
+                  onChange={(val) => setAppForm((p) => ({ ...p, status: val }))}
+                  options={APPLICATION_STATUS_OPTIONS.map((o) => ({ value: o.value, label: o.label }))}
+                />
               </div>
             </div>
 
@@ -1122,36 +1099,26 @@ export default function StudentApplicationsPanel({
               </div>
               <div className={styles.formField}>
                 <label>{tr("Application Type", "Тип подачи")}</label>
-                <select
+                <WiseSelect
                   value={editAppForm.applicationType}
-                  onChange={(e) =>
-                    setEditAppForm((p) => ({ ...p, applicationType: e.target.value }))
+                  onChange={(val) =>
+                    setEditAppForm((p) => ({ ...p, applicationType: val }))
                   }
-                >
-                  {APPLICATION_TYPE_OPTIONS.map((o) => (
-                    <option key={o.value} value={o.value}>
-                      {o.label}
-                    </option>
-                  ))}
-                </select>
+                  options={APPLICATION_TYPE_OPTIONS.map((o) => ({ value: o.value, label: o.label }))}
+                />
               </div>
               <div className={styles.formField}>
                 <label>{tr("Status", "Статус")}</label>
-                <select
+                <WiseSelect
                   value={editAppForm.status}
-                  onChange={(e) => setEditAppForm((p) => ({ ...p, status: e.target.value }))}
-                >
-                  {(isStudent
+                  onChange={(val) => setEditAppForm((p) => ({ ...p, status: val }))}
+                  options={(isStudent
                     ? APPLICATION_STATUS_OPTIONS.filter((o) =>
                         STUDENT_EDITABLE_APPLICATION_STATUSES.includes(o.value),
                       )
                     : APPLICATION_STATUS_OPTIONS
-                  ).map((o) => (
-                    <option key={o.value} value={o.value}>
-                      {o.label}
-                    </option>
-                  ))}
-                </select>
+                  ).map((o) => ({ value: o.value, label: o.label }))}
+                />
               </div>
               {!isStudent && (
                 <div className={styles.formField}>
@@ -1208,16 +1175,11 @@ export default function StudentApplicationsPanel({
             {modalError && <div style={{ color: "#b91c1c", fontSize: 13 }}>{modalError}</div>}
             <div className={styles.formField}>
               <label>{tr("Readiness Status", "Статус готовности")}</label>
-              <select
+              <WiseSelect
                 value={readinessStatus}
-                onChange={(e) => setReadinessStatus(e.target.value)}
-              >
-                {READINESS_STATUS_OPTIONS.map((o) => (
-                  <option key={o.value} value={o.value}>
-                    {o.label}
-                  </option>
-                ))}
-              </select>
+                onChange={setReadinessStatus}
+                options={READINESS_STATUS_OPTIONS.map((o) => ({ value: o.value, label: o.label }))}
+              />
             </div>
             <div className={styles.formField}>
               <label>{tr("Internal Review Note", "Внутренний комментарий")}</label>
@@ -1259,18 +1221,13 @@ export default function StudentApplicationsPanel({
             <div className={styles.formGrid}>
               <div className={styles.formField}>
                 <label>{tr("Type *", "Тип *")}</label>
-                <select
+                <WiseSelect
                   value={reqForm.requirementType}
-                  onChange={(e) =>
-                    setReqForm((p) => ({ ...p, requirementType: e.target.value }))
+                  onChange={(val) =>
+                    setReqForm((p) => ({ ...p, requirementType: val }))
                   }
-                >
-                  {REQUIREMENT_TYPE_OPTIONS.map((o) => (
-                    <option key={o.value} value={o.value}>
-                      {o.label}
-                    </option>
-                  ))}
-                </select>
+                  options={REQUIREMENT_TYPE_OPTIONS.map((o) => ({ value: o.value, label: o.label }))}
+                />
               </div>
               <div className={styles.formField}>
                 <label>{tr("Due Date", "Срок")}</label>
@@ -1392,18 +1349,13 @@ export default function StudentApplicationsPanel({
                 <div className={styles.formGrid}>
                   <div className={styles.formField}>
                     <label>{tr("Requirement Type", "Тип требования")}</label>
-                    <select
+                    <WiseSelect
                       value={editReqForm.requirementType}
-                      onChange={(e) =>
-                        setEditReqForm((p) => ({ ...p, requirementType: e.target.value }))
+                      onChange={(val) =>
+                        setEditReqForm((p) => ({ ...p, requirementType: val }))
                       }
-                    >
-                      {REQUIREMENT_TYPE_OPTIONS.map((o) => (
-                        <option key={o.value} value={o.value}>
-                          {o.label}
-                        </option>
-                      ))}
-                    </select>
+                      options={REQUIREMENT_TYPE_OPTIONS.map((o) => ({ value: o.value, label: o.label }))}
+                    />
                   </div>
                   <div className={styles.formField}>
                     <label>{tr("Due Date", "Срок")}</label>
@@ -1426,15 +1378,16 @@ export default function StudentApplicationsPanel({
                   </div>
                   <div className={styles.formField}>
                     <label>{tr("Status", "Статус")}</label>
-                    <select
+                    <WiseSelect
                       value={editReqForm.status}
-                      onChange={(e) => setEditReqForm((p) => ({ ...p, status: e.target.value }))}
-                    >
-                      <option value="PENDING">{tr("Pending", "Ожидает")}</option>
-                      <option value="IN_PROGRESS">{tr("In Progress", "В процессе")}</option>
-                      <option value="SUBMITTED">{tr("Submitted", "Отправлено")}</option>
-                      <option value="WAIVED">{tr("Waived", "Освобождено")}</option>
-                    </select>
+                      onChange={(val) => setEditReqForm((p) => ({ ...p, status: val }))}
+                      options={[
+                        { value: "PENDING", label: tr("Pending", "Ожидает") },
+                        { value: "IN_PROGRESS", label: tr("In Progress", "В процессе") },
+                        { value: "SUBMITTED", label: tr("Submitted", "Отправлено") },
+                        { value: "WAIVED", label: tr("Waived", "Освобождено") },
+                      ]}
+                    />
                   </div>
                 </div>
               </>
@@ -1442,15 +1395,16 @@ export default function StudentApplicationsPanel({
             {isStudent && (
               <div className={styles.formField}>
                 <label>{tr("Progress Status", "Статус работы")}</label>
-                <select
+                <WiseSelect
                   value={
                     editReqForm.status === "IN_PROGRESS" ? "IN_PROGRESS" : "PENDING"
                   }
-                  onChange={(e) => setEditReqForm((p) => ({ ...p, status: e.target.value }))}
-                >
-                  <option value="PENDING">{tr("Pending", "Ожидает")}</option>
-                  <option value="IN_PROGRESS">{tr("In Progress", "В процессе")}</option>
-                </select>
+                  onChange={(val) => setEditReqForm((p) => ({ ...p, status: val }))}
+                  options={[
+                    { value: "PENDING", label: tr("Pending", "Ожидает") },
+                    { value: "IN_PROGRESS", label: tr("In Progress", "В процессе") },
+                  ]}
+                />
               </div>
             )}
             <div className={styles.formField}>

@@ -693,57 +693,53 @@ export class AssignmentsService {
     };
 
     const now = new Date();
+    const isOverdueFilter =
+      Boolean(query.overdueOnly) || query.status === AssignmentStatus.OVERDUE;
+    const andClauses: Prisma.StudentAssignmentWhereInput[] = [];
+
+    if (query.status && query.status !== AssignmentStatus.OVERDUE) {
+      andClauses.push({ status: query.status });
+    }
+    if (isOverdueFilter) {
+      andClauses.push({
+        OR: [
+          { status: AssignmentStatus.OVERDUE },
+          {
+            currentDeadlineAt: { lt: now },
+            status: {
+              in: [
+                AssignmentStatus.ASSIGNED,
+                AssignmentStatus.IN_PROGRESS,
+                AssignmentStatus.REVISION_REQUIRED,
+              ],
+            },
+          },
+        ],
+      });
+    }
+    if (query.search?.trim()) {
+      const term = query.search.trim();
+      andClauses.push({
+        OR: [
+          { title: { contains: term, mode: 'insensitive' } },
+          { description: { contains: term, mode: 'insensitive' } },
+          { personalInstruction: { contains: term, mode: 'insensitive' } },
+          { category: { name: { contains: term, mode: 'insensitive' } } },
+          {
+            student: {
+              user: { fullName: { contains: term, mode: 'insensitive' } },
+            },
+          },
+        ],
+      });
+    }
+
     const filterWhere: Prisma.StudentAssignmentWhereInput = {
       ...baseWhere,
-      ...(query.status ? { status: query.status } : {}),
       ...(query.priority ? { priority: query.priority } : {}),
       ...(query.categoryId ? { categoryId: query.categoryId } : {}),
       ...(query.goalId ? { goalId: query.goalId } : {}),
-      ...(query.overdueOnly
-        ? {
-            OR: [
-              { status: AssignmentStatus.OVERDUE },
-              {
-                currentDeadlineAt: { lt: now },
-                status: { not: AssignmentStatus.APPROVED },
-              },
-            ],
-          }
-        : {}),
-      ...(query.search?.trim()
-        ? {
-            OR: [
-              { title: { contains: query.search.trim(), mode: 'insensitive' } },
-              {
-                description: {
-                  contains: query.search.trim(),
-                  mode: 'insensitive',
-                },
-              },
-              {
-                personalInstruction: {
-                  contains: query.search.trim(),
-                  mode: 'insensitive',
-                },
-              },
-              {
-                category: {
-                  name: { contains: query.search.trim(), mode: 'insensitive' },
-                },
-              },
-              {
-                student: {
-                  user: {
-                    fullName: {
-                      contains: query.search.trim(),
-                      mode: 'insensitive',
-                    },
-                  },
-                },
-              },
-            ],
-          }
-        : {}),
+      ...(andClauses.length > 0 ? { AND: andClauses } : {}),
     };
 
     const page = query.page ?? 1;
@@ -811,6 +807,10 @@ export class AssignmentsService {
         total: activeTotal,
         assigned: statusCountMap.get(AssignmentStatus.ASSIGNED) ?? 0,
         inProgress: statusCountMap.get(AssignmentStatus.IN_PROGRESS) ?? 0,
+        submitted: statusCountMap.get(AssignmentStatus.SUBMITTED) ?? 0,
+        underReview: statusCountMap.get(AssignmentStatus.UNDER_REVIEW) ?? 0,
+        revisionRequired:
+          statusCountMap.get(AssignmentStatus.REVISION_REQUIRED) ?? 0,
         pendingReview:
           (statusCountMap.get(AssignmentStatus.SUBMITTED) ?? 0) +
           (statusCountMap.get(AssignmentStatus.UNDER_REVIEW) ?? 0) +

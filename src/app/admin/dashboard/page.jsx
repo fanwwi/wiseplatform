@@ -20,6 +20,7 @@ import {
 
 import styles from "../Admin.module.css";
 import { Modal, StatusBadge } from "../components/AdminUI";
+import WiseSelect from "../../../components/common/WiseSelect";
 import { useLanguage } from "../../../i18n/LanguageContext";
 import { reportsApi } from "../../../lib/services/reportsApi";
 import { studentsApi } from "../../../lib/services/studentsApi";
@@ -407,8 +408,7 @@ export default function AdminDashboardPage() {
                   <div>
                     <strong>{c.name}</strong>
                     <div style={{ fontSize: 12, color: "#64748b" }}>
-                      {c.workload.activePrimaryCount}/{c.capacity} {tr("Primary", "осн.")} ·{" "}
-                      {c.workload.activeSecondaryCount} {tr("Secondary", "доп.")} ·{" "}
+                      {c.workload.activePrimaryCount}/{c.capacity} {tr("students", "студ.")} ·{" "}
                       {tr("Avg progress", "Ср. прогресс")}: {c.workload.averageStudentProgressPercent}%
                     </div>
                   </div>
@@ -473,54 +473,22 @@ export default function AdminDashboardPage() {
         </section>
       </div>
 
-      {/* Live Audit Activity Log */}
-      <section className={styles.panel} style={{ marginTop: 18 }}>
-        <div className={styles.panelHeader}>
-          <div>
-            <h2>{tr("Recent Platform Activity", "Последняя активность платформы")}</h2>
-            <p>{tr("Real audit events from PostgreSQL activity logs.", "Актуальные записи аудита из PostgreSQL.")}</p>
-          </div>
-          <Activity size={18} color="#1769ea" />
-        </div>
-        {activities.length === 0 ? (
-          <p style={{ color: "#64748b", fontSize: 13.5 }}>
-            {tr("No activity events yet.", "Событий пока нет.")}
-          </p>
-        ) : (
-          <div className={styles.listStack}>
-            {activities.map((a) => (
-              <div key={a.id} className={styles.listRow}>
-                <div>
-                  <strong style={{ fontSize: 13.5 }}>{a.description}</strong>
-                  <div style={{ fontSize: 12, color: "#64748b" }}>
-                    {a.category} · {a.actionType}
-                  </div>
-                </div>
-                <span style={{ fontSize: 12, color: "#94a3b8" }}>{a.date}</span>
-              </div>
-            ))}
-          </div>
-        )}
-      </section>
-
       {assignModalStudent && (
         <Modal
-          title={`${tr("Assign Primary Curator", "Назначить основного куратора")}: ${assignModalStudent.name}`}
+          title={`${tr("Assign Curator", "Назначить куратора")}: ${assignModalStudent.name}`}
           onClose={() => setAssignModalStudent(null)}
         >
           <form className={styles.formStack} onSubmit={handleQuickAssign}>
             <div className={styles.formField}>
               <label>{tr("Select Curator", "Выберите куратора")}</label>
-              <select
+              <WiseSelect
                 value={selectedCuratorId}
-                onChange={(e) => setSelectedCuratorId(e.target.value)}
-              >
-                {activeCurators.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.name} ({c.workload.activePrimaryCount}/{c.capacity})
-                  </option>
-                ))}
-              </select>
+                onChange={setSelectedCuratorId}
+                options={activeCurators.map((c) => ({
+                  value: c.id,
+                  label: `${c.name} (${c.workload.activePrimaryCount}/${c.capacity})`,
+                }))}
+              />
             </div>
             <div className={styles.modalActions}>
               <button

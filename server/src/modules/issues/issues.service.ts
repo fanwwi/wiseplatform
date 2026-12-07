@@ -7,6 +7,7 @@ import {
   CuratorAssignmentRole,
   IssueSeverity,
   IssueStatus,
+  NotificationEventType,
   Prisma,
   UserRole,
 } from '@prisma/client';
@@ -14,6 +15,7 @@ import { AuthenticatedUser } from '../../common/interfaces/authenticated-user.in
 import { OwnershipService } from '../../common/services/ownership.service';
 import { buildPaginatedResponse } from '../../common/utils/pagination.util';
 import { PrismaService } from '../../prisma/prisma.service';
+import { NotificationsService } from '../notifications/notifications.service';
 import {
   CreateIssueDto,
   ListIssuesQueryDto,
@@ -47,7 +49,17 @@ export class IssuesService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly ownershipService: OwnershipService,
+    private readonly notificationsService: NotificationsService,
   ) {}
+
+  async findSharedByStudent(actor: AuthenticatedUser, studentId: string) {
+    await this.ownershipService.assertCanReadStudent(actor, studentId);
+    return this.prisma.studentIssue.findMany({
+      where: { studentId, archivedAt: null },
+      include: ISSUE_INCLUDE,
+      orderBy: { createdAt: 'desc' },
+    });
+  }
 
   async findAll(actor: AuthenticatedUser, query: ListIssuesQueryDto) {
     if (actor.role === UserRole.STUDENT) {
@@ -172,7 +184,7 @@ export class IssuesService {
 
     const severity = dto.severity ?? IssueSeverity.MEDIUM;
 
-    return this.prisma.$transaction(async (tx) => {
+    const issue = await this.prisma.$transaction(async (tx) => {
       const created = await tx.studentIssue.create({
         data: {
           studentId: dto.studentId,
@@ -215,6 +227,50 @@ export class IssuesService {
 
       return created;
     });
+
+    // Notify both the student AND admins
+    const [student, admins] = await Promise.all([
+      this.prisma.studentProfile.findUnique({
+        where: { id: dto.studentId },
+        select: { userId: true, user: { select: { fullName: true } } },
+      }),
+      this.prisma.user.findMany({
+        where: { role: UserRole.ADMIN, isActive: true, archivedAt: null },
+        select: { id: true },
+      }),
+    ]);
+
+    const recipients = new Set<string>();
+    if (student?.userId && student.userId !== actor.id) {
+      recipients.add(student.userId);
+    }
+    for (const adm of admins) {
+      if (adm.id !== actor.id) recipients.add(adm.id);
+    }
+
+    await Promise.all(
+      Array.from(recipients).map((recipientUserId) =>
+        this.notificationsService.dispatch({
+          recipientUserId,
+          senderUserId: actor.id,
+          eventType: NotificationEventType.NEW_FEEDBACK,
+          title:
+            recipientUserId === student?.userId
+              ? `Advisor feedback: ${issue.title}`
+              : `Student issue (${student?.user?.fullName || 'student'}): ${issue.title}`,
+          message:
+            issue.nextAction
+              ? `${issue.description || issue.title} — Next action: ${issue.nextAction}`
+              : issue.description || issue.title,
+          relatedEntityType: 'StudentIssue',
+          relatedEntityId: issue.id,
+          targetHref: '/student',
+          adminHref: `/admin/students/${dto.studentId}`,
+        }),
+      ),
+    );
+
+    return issue;
   }
 
   async update(actor: AuthenticatedUser, issueId: string, dto: UpdateIssueDto) {

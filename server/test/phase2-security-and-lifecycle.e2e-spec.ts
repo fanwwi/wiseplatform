@@ -601,25 +601,30 @@ describe('WISE Phase 2 — Security Audit, Students, Curators & Invitations (E2E
         .expect(403);
     });
 
-    it('Primary Curator can modify assigned student assignments, cannot create or view admin-only notes', async () => {
+    it('Primary Curator can modify assigned student assignments, send admin-only notes to Admin, and still cannot view Admin-authored admin-only notes', async () => {
       await request(app.getHttpServer())
         .patch(`/api/v1/assignments/${assignmentAId}`)
         .set('Cookie', curatorACookies)
         .send({ personalInstruction: 'Focus on algorithm impact metrics.' })
         .expect(200);
 
-      await request(app.getHttpServer())
+      // Curator can create an admin-only note for Admin (hidden from student)
+      const curatorToAdminNote = await request(app.getHttpServer())
         .post(`/api/v1/notes/students/${studentA.id}`)
         .set('Cookie', curatorACookies)
-        .send({ body: 'Attempting admin-only flag', adminOnly: true })
-        .expect(403);
+        .send({ body: 'Private note for Admin from Curator', adminOnly: true })
+        .expect(201);
+      expect(curatorToAdminNote.body.adminOnly).toBe(true);
 
+      // Curator still CANNOT see Admin-authored private admin-only notes
       const notesRes = await request(app.getHttpServer())
         .get(`/api/v1/notes/students/${studentA.id}`)
         .set('Cookie', curatorACookies)
         .expect(200);
       expect(
-        notesRes.body.some((n: { adminOnly: boolean }) => n.adminOnly),
+        notesRes.body.some(
+          (n: { body: string }) => n.body === 'Strictly Admin-only confidential remark',
+        ),
       ).toBe(false);
     });
 

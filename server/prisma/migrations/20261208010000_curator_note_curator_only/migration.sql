@@ -1,0 +1,2 @@
+ALTER TABLE "curator_notes"
+ADD COLUMN IF NOT EXISTS "curator_only" BOOLEAN NOT NULL DEFAULT false;

@@ -33,6 +33,20 @@ import { NotesService } from './notes.service';
 export class NotesController {
   constructor(private readonly notesService: NotesService) {}
 
+  @Get('students/:studentId/shared')
+  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.STUDENT)
+  @StudentScopeParam('studentId', 'read')
+  @UseGuards(StudentOwnershipGuard)
+  @ApiOperation({
+    summary: 'List shared curator notes visible to the student and staff (excludes admin-only notes for non-admins)',
+  })
+  findSharedByStudent(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('studentId', ParseUUIDPipe) studentId: string,
+  ) {
+    return this.notesService.findSharedByStudent(user, studentId);
+  }
+
   @Get('students/:studentId')
   @Roles(UserRole.ADMIN, UserRole.CURATOR)
   @StudentScopeParam('studentId', 'staff-read')

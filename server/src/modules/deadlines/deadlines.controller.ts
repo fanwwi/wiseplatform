@@ -133,4 +133,16 @@ export class DeadlinesController {
   ) {
     return this.deadlinesService.archive(user, deadlineId);
   }
+
+  @Delete(':deadlineId/permanent')
+  @Roles(UserRole.ADMIN, UserRole.CURATOR)
+  @ApiOperation({
+    summary: 'Permanently delete a deadline (Admin or assigned Curator)',
+  })
+  deletePermanent(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('deadlineId', ParseUUIDPipe) deadlineId: string,
+  ) {
+    return this.deadlinesService.deletePermanent(user, deadlineId);
+  }
 }

@@ -24,14 +24,17 @@ import {
 
 import styles from "../../admin/Admin.module.css";
 import { Modal, StatusBadge } from "../../admin/components/AdminUI";
+import WiseSelect from "../../../components/common/WiseSelect";
 import { useLanguage } from "../../../i18n/LanguageContext";
 import {
   ASSIGNMENT_STATUS_OPTIONS,
   PRIORITY_OPTIONS,
 } from "../../../lib/apiMappers";
 import { assignmentsApi } from "../../../lib/services/assignmentsApi";
+import { documentsApi } from "../../../lib/services/documentsApi";
 import { curatorsApi } from "../../../lib/services/curatorsApi";
 import { goalsApi } from "../../../lib/services/goalsApi";
+import AssignmentDistributionWizard from "../../../components/phase5/AssignmentDistributionWizard";
 
 const PAGE_SIZE = 20;
 
@@ -87,8 +90,20 @@ export default function CuratorAssignmentsPage() {
   const [busy, setBusy] = useState(false);
   const [modalError, setModalError] = useState("");
 
-  // Assign modal (PRIMARY students only)
+  // Assign modal (PRIMARY students only) + 5-step Distribution Wizard + Template Creator
   const [showAssignModal, setShowAssignModal] = useState(false);
+  const [showWizard, setShowWizard] = useState(false);
+  const [wizardTemplate, setWizardTemplate] = useState(null);
+  const [showTemplateModal, setShowTemplateModal] = useState(false);
+  const [newTpl, setNewTpl] = useState({
+    title: "",
+    titleRu: "",
+    description: "",
+    instructions: "",
+    categoryId: "",
+    priority: "MEDIUM",
+    defaultDays: 7,
+  });
   const [assignForm, setAssignForm] = useState({
     templateId: "",
     title: "",
@@ -333,17 +348,12 @@ export default function CuratorAssignmentsPage() {
     setBusy(true);
     setModalError("");
     try {
-      const res = await assignmentsApi.createReview(reviewTarget.id, {
+      await assignmentsApi.createReview(reviewTarget.id, {
         decision,
         feedback: reviewFeedback,
         submissionId: reviewTarget.latestSubmission?.id,
       });
-      if (res.assignment) {
-        setReviewTarget({
-          ...res.assignment,
-          assignmentRole: reviewTarget.assignmentRole,
-        });
-      }
+      setReviewTarget(null);
       setReviewFeedback("");
       setFeedback({
         type: "success",
@@ -412,8 +422,8 @@ export default function CuratorAssignmentsPage() {
           <h1>{tr("Assignments & Reviews", "Задания и проверки")}</h1>
           <p>
             {tr(
-              "Review submissions and distribute tasks for your Primary students. Secondary student assignments are strictly read-only.",
-              "Проверяйте работы и назначайте задания вашим основным студентам. Для дополнительных студентов доступен только просмотр.",
+              "Review student submissions and assign tasks directly to everyone, selected students, or groups.",
+              "Проверяйте работы студентов и назначайте задания всем сразу, выбранным студентам или группам.",
             )}
           </p>
         </div>
@@ -426,9 +436,12 @@ export default function CuratorAssignmentsPage() {
             <button
               type="button"
               className={styles.primaryButton}
-              onClick={() => openAssignModal(null)}
+              onClick={() => {
+                setWizardTemplate(null);
+                setShowWizard(true);
+              }}
             >
-              <Plus size={15} /> {tr("Assign to My Students", "Назначить студентам")}
+              <Send size={15} /> {tr("Assign Task", "Назначить задание")}
             </button>
           )}
         </div>
@@ -503,28 +516,7 @@ export default function CuratorAssignmentsPage() {
         </div>
       </section>
 
-      <div className={styles.tabsBar} role="tablist" style={{ marginBottom: 16 }}>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={activeTab === "tasks"}
-          className={`${styles.tabButton} ${activeTab === "tasks" ? styles.tabButtonActive : ""}`}
-          onClick={() => setActiveTab("tasks")}
-        >
-          {tr("My Student Assignments", "Задания студентов")} ({meta.total})
-        </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={activeTab === "templates"}
-          className={`${styles.tabButton} ${activeTab === "templates" ? styles.tabButtonActive : ""}`}
-          onClick={() => setActiveTab("templates")}
-        >
-          {tr("Available Library Templates", "Библиотека шаблонов")} ({templates.length})
-        </button>
-      </div>
-
-      {/* TAB 1: STUDENT ASSIGNMENTS */}
+      {/* STUDENT ASSIGNMENTS */}
       {activeTab === "tasks" && (
         <section className={styles.panelFlush}>
           <div className={styles.toolbar}>
@@ -555,23 +547,24 @@ export default function CuratorAssignmentsPage() {
             </div>
 
             <div className={styles.controlsRight}>
-              <select
-                className={styles.selectInput}
+              <WiseSelect
+                ariaLabel={tr("Filter by student", "Фильтр по студенту")}
                 value={studentFilter}
-                onChange={(e) => {
-                  setStudentFilter(e.target.value);
+                onChange={(val) => {
+                  setStudentFilter(val);
                   setPage(1);
                 }}
-              >
-                <option value="">{tr("All Assigned Students", "Все назначенные студенты")}</option>
-                {assignedRows
-                  .filter((r) => r.student)
-                  .map((r) => (
-                    <option key={r.student.id} value={r.student.id}>
-                      {r.student.name} ({r.assignmentRole})
-                    </option>
-                  ))}
-              </select>
+                options={[
+                  { value: "", label: tr("All Students", "Все студенты") },
+                  ...assignedRows
+                    .filter((r) => r.student)
+                    .map((r) => ({
+                      value: r.student.id,
+                      label: r.student.name,
+                    })),
+                ]}
+                style={{ minWidth: 175 }}
+              />
               <div className={styles.searchInputWrap}>
                 <Search size={15} />
                 <input
@@ -615,7 +608,7 @@ export default function CuratorAssignmentsPage() {
                   <thead>
                     <tr>
                       <th>{tr("Assignment", "Задание")}</th>
-                      <th>{tr("Student & Access", "Студент и доступ")}</th>
+                      <th>{tr("Student", "Студент")}</th>
                       <th>{tr("Attempts", "Попытки")}</th>
                       <th>{tr("Deadline", "Дедлайн")}</th>
                       <th>{tr("Status", "Статус")}</th>
@@ -640,17 +633,6 @@ export default function CuratorAssignmentsPage() {
                             >
                               {item.studentName || item.studentEmail}
                             </Link>
-                            <div style={{ marginTop: 4 }}>
-                              <span
-                                className={`${styles.badge} ${
-                                  isPrimary ? styles.badgeBlue : styles.badgeGray
-                                }`}
-                              >
-                                {isPrimary
-                                  ? "PRIMARY"
-                                  : tr("SECONDARY · Read-only", "SECONDARY · Только чтение")}
-                              </span>
-                            </div>
                           </td>
                           <td>
                             <span className={`${styles.badge} ${styles.badgeGray}`}>
@@ -1059,11 +1041,25 @@ export default function CuratorAssignmentsPage() {
                         )}
                         {sub.attachments.length > 0 && (
                           <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginTop: 6 }}>
-                            {sub.attachments.map((att) => (
-                              <span key={att.id} className={`${styles.badge} ${styles.badgeBlue}`}>
-                                <Paperclip size={11} /> {att.fileName} ({att.size})
-                              </span>
-                            ))}
+                            {sub.attachments.map((att) =>
+                              att.documentId ? (
+                                <a
+                                  key={att.id}
+                                  href={documentsApi.getDirectDownloadUrl(att.documentId)}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className={`${styles.badge} ${styles.badgeBlue}`}
+                                  style={{ textDecoration: "none", cursor: "pointer" }}
+                                  title={tr("Download attached file", "Скачать прикреплённый файл")}
+                                >
+                                  <Paperclip size={11} /> {att.fileName} ({att.size}) ↓
+                                </a>
+                              ) : (
+                                <span key={att.id} className={`${styles.badge} ${styles.badgeBlue}`}>
+                                  <Paperclip size={11} /> {att.fileName} ({att.size})
+                                </span>
+                              ),
+                            )}
                           </div>
                         )}
                       </div>
@@ -1215,6 +1211,129 @@ export default function CuratorAssignmentsPage() {
               ))}
             </div>
           )}
+        </Modal>
+      )}
+      <AssignmentDistributionWizard
+        open={showWizard}
+        onClose={() => setShowWizard(false)}
+        role="CURATOR"
+        templates={templates}
+        categories={categories}
+        students={primaryStudents}
+        initialTemplate={wizardTemplate}
+        onSuccess={(res) => {
+          setFeedback({
+            type: "success",
+            text: tr(
+              `Distributed ${res.assignedCount} assignment(s) to your PRIMARY students.`,
+              `Выдано заданий вашим PRIMARY студентам: ${res.assignedCount}.`,
+            ),
+          });
+          reload();
+        }}
+      />
+
+      {showTemplateModal && (
+        <Modal
+          title={tr("Create Reusable Assignment Template", "Создать шаблон задания")}
+          onClose={() => setShowTemplateModal(false)}
+          maxWidth={600}
+        >
+          <form
+            onSubmit={async (e) => {
+              e.preventDefault();
+              if (!newTpl.title.trim() || !newTpl.categoryId) {
+                setModalError(tr("Title and category are required.", "Укажите название и категорию."));
+                return;
+              }
+              setBusy(true);
+              setModalError("");
+              try {
+                await assignmentsApi.createTemplate(newTpl);
+                setShowTemplateModal(false);
+                setFeedback({
+                  type: "success",
+                  text: tr("Reusable assignment template saved.", "Шаблон задания сохранён в библиотеку."),
+                });
+                reload();
+              } catch (err) {
+                setModalError(err instanceof Error ? err.message : "Failed.");
+              } finally {
+                setBusy(false);
+              }
+            }}
+            style={{ display: "flex", flexDirection: "column", gap: 12 }}
+          >
+            {modalError && <div style={{ color: "#b91c1c", fontSize: 13 }}>{modalError}</div>}
+            <div className={styles.formGrid}>
+              <div className={styles.formGroup}>
+                <label>{tr("Title (EN) *", "Название (EN) *")}</label>
+                <input
+                  type="text"
+                  required
+                  value={newTpl.title}
+                  onChange={(e) => setNewTpl((f) => ({ ...f, title: e.target.value }))}
+                />
+              </div>
+              <div className={styles.formGroup}>
+                <label>{tr("Title (RU)", "Название (RU)")}</label>
+                <input
+                  type="text"
+                  value={newTpl.titleRu}
+                  onChange={(e) => setNewTpl((f) => ({ ...f, titleRu: e.target.value }))}
+                />
+              </div>
+              <div className={styles.formGroup}>
+                <label>{tr("Category *", "Категория *")}</label>
+                <select
+                  required
+                  value={newTpl.categoryId}
+                  onChange={(e) => setNewTpl((f) => ({ ...f, categoryId: e.target.value }))}
+                >
+                  <option value="">{tr("Select category", "Выберите категорию")}</option>
+                  {categories.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className={styles.formGroup}>
+                <label>{tr("Default Days", "Срок по умолчанию (дн.)")}</label>
+                <input
+                  type="number"
+                  min={1}
+                  max={180}
+                  value={newTpl.defaultDays}
+                  onChange={(e) => setNewTpl((f) => ({ ...f, defaultDays: Number(e.target.value) || 7 }))}
+                />
+              </div>
+            </div>
+            <div className={styles.formGroup}>
+              <label>{tr("Description", "Описание")}</label>
+              <textarea
+                rows={2}
+                value={newTpl.description}
+                onChange={(e) => setNewTpl((f) => ({ ...f, description: e.target.value }))}
+              />
+            </div>
+            <div className={styles.formGroup}>
+              <label>{tr("Student Instructions", "Инструкция для студента")}</label>
+              <textarea
+                rows={3}
+                value={newTpl.instructions}
+                onChange={(e) => setNewTpl((f) => ({ ...f, instructions: e.target.value }))}
+              />
+            </div>
+            <div style={{ display: "flex", justifyContent: "flex-end", gap: 8 }}>
+              <button type="button" className={styles.secondaryButton} onClick={() => setShowTemplateModal(false)}>
+                {tr("Cancel", "Отмена")}
+              </button>
+              <button type="submit" className={styles.primaryButton} disabled={busy}>
+                {busy ? tr("Saving...", "Сохранение...") : tr("Save Template", "Сохранить шаблон")}
+              </button>
+            </div>
+          </form>
         </Modal>
       )}
     </div>

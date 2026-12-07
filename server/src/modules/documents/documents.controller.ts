@@ -8,16 +8,23 @@ import {
   Patch,
   Post,
   Query,
+  Res,
+  UploadedFile,
   UseGuards,
+  UseInterceptors,
 } from '@nestjs/common';
+import { FileInterceptor } from '@nestjs/platform-express';
 import {
   ApiBearerAuth,
+  ApiConsumes,
   ApiCookieAuth,
   ApiOperation,
   ApiResponse,
   ApiTags,
 } from '@nestjs/swagger';
-import { UserRole } from '@prisma/client';
+import { DocumentType, UserRole } from '@prisma/client';
+import type { Response } from 'express';
+import * as fs from 'fs';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { Roles } from '../../common/decorators/roles.decorator';
 import { StudentScopeParam } from '../../common/decorators/student-scope.decorator';
@@ -28,6 +35,7 @@ import { DocumentsService } from './documents.service';
 import {
   CreateDocumentDto,
   ListDocumentsQueryDto,
+  MAX_DOCUMENT_SIZE_BYTES,
   PresignUploadDto,
   UpdateDocumentDto,
 } from './dto/documents.dto';
@@ -76,6 +84,38 @@ export class DocumentsController {
     return this.documentsService.findByStudent(user, studentId);
   }
 
+  @Post('upload')
+  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.STUDENT)
+  @UseInterceptors(
+    FileInterceptor('file', {
+      limits: { fileSize: MAX_DOCUMENT_SIZE_BYTES },
+    }),
+  )
+  @ApiConsumes('multipart/form-data')
+  @ApiOperation({
+    summary:
+      'Upload a real binary file directly (private disk or S3) and create a verified document record',
+  })
+  uploadFile(
+    @CurrentUser() user: AuthenticatedUser,
+    @UploadedFile()
+    file: {
+      originalname: string;
+      mimetype: string;
+      size: number;
+      buffer: Buffer;
+    },
+    @Body()
+    body: {
+      studentId?: string;
+      title?: string;
+      documentType?: DocumentType;
+      folder?: 'documents' | 'submissions';
+    },
+  ) {
+    return this.documentsService.uploadBinaryDocument(user, file, body || {});
+  }
+
   @Post('presign-upload')
   @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.STUDENT)
   @ApiOperation({
@@ -98,6 +138,34 @@ export class DocumentsController {
     @Body() dto: CreateDocumentDto,
   ) {
     return this.documentsService.create(user, dto);
+  }
+
+  @Get(':documentId/download')
+  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.STUDENT)
+  @ApiOperation({
+    summary:
+      'Stream private document binary file directly after server-side ownership verification',
+  })
+  async downloadBinary(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('documentId', ParseUUIDPipe) documentId: string,
+    @Res() res: Response,
+  ) {
+    const result = await this.documentsService.getDownloadStreamOrRedirect(
+      user,
+      documentId,
+    );
+    if (result.mode === 'redirect') {
+      res.redirect(result.url);
+      return;
+    }
+    const safeHeaderName = encodeURIComponent(result.fileName);
+    res.setHeader('Content-Type', result.mimeType || 'application/octet-stream');
+    res.setHeader(
+      'Content-Disposition',
+      `attachment; filename*=UTF-8''${safeHeaderName}`,
+    );
+    fs.createReadStream(result.filePath).pipe(res);
   }
 
   @Get(':documentId/download-url')

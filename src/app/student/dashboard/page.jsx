@@ -420,32 +420,6 @@ export default function StudentDashboard() {
                   </p>
                 )}
               </section>
-
-              {/* Live Activity */}
-              <section className={styles.panel}>
-                <div className={styles.panelHeader}>
-                  <div>
-                    <h2>{tr("Recent Activity", "Последняя активность")}</h2>
-                  </div>
-                </div>
-                {activities.length === 0 ? (
-                  <p style={{ color: "#64748b", fontSize: 13.5, margin: 0 }}>
-                    {tr("No recent activity.", "Недавней активности пока нет.")}
-                  </p>
-                ) : (
-                  <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-                    {activities.map((act) => (
-                      <div key={act.id} style={{ fontSize: 13, color: "#334155", display: "flex", gap: 8 }}>
-                        <History size={14} style={{ flexShrink: 0, marginTop: 2, color: "#94a3b8" }} />
-                        <div>
-                          <div>{act.description}</div>
-                          <div style={{ fontSize: 11.5, color: "#94a3b8" }}>{act.date}</div>
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </section>
             </div>
           </div>
         </div>

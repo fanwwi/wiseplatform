@@ -16,6 +16,7 @@ import {
   SupportedLocale,
   UserRole,
 } from '@prisma/client';
+import * as argon2 from 'argon2';
 import { AuthenticatedUser } from '../../common/interfaces/authenticated-user.interface';
 import { OwnershipService } from '../../common/services/ownership.service';
 import { isValidIanaTimezone } from '../../common/utils/date-time.util';
@@ -24,6 +25,11 @@ import {
   buildPaginatedResponse,
   deriveInitials,
 } from '../../common/utils/pagination.util';
+import {
+  decryptGeneratedPassword,
+  encryptGeneratedPassword,
+  generateReadablePassword,
+} from '../../common/utils/password-generator.util';
 import { PrismaService } from '../../prisma/prisma.service';
 import { InvitationsService } from '../invitations/invitations.service';
 import { NotificationsService } from '../notifications/notifications.service';
@@ -106,6 +112,27 @@ export class StudentsService {
     const primaryTargetCountry =
       dto.targetCountry ?? normalizedTargets[0] ?? null;
 
+    const resolvedFullName = (
+      dto.fullName?.trim() ||
+      [dto.firstName, dto.lastName].filter(Boolean).join(' ').trim()
+    );
+    if (!resolvedFullName) {
+      throw new BadRequestException('Student full name (or first & last name) is required.');
+    }
+
+    const shouldDirectActivate =
+      Boolean(dto.autoGeneratePassword) ||
+      Boolean(dto.password && dto.password.trim().length > 0);
+    const plainPassword = shouldDirectActivate
+      ? dto.password?.trim() || generateReadablePassword(dto.firstName || resolvedFullName)
+      : null;
+    const hashedPassword = plainPassword
+      ? await argon2.hash(plainPassword)
+      : null;
+    const encryptedGeneratedPassword = plainPassword
+      ? encryptGeneratedPassword(plainPassword)
+      : null;
+
     const student = await this.prisma.$transaction(async (tx) => {
       const existingEmail = await tx.user.findUnique({
         where: { email: dto.email },
@@ -146,14 +173,15 @@ export class StudentsService {
       const createdUser = await tx.user.create({
         data: {
           email: dto.email,
-          passwordHash: null,
+          passwordHash: hashedPassword,
+          encryptedGeneratedPassword,
           role: UserRole.STUDENT,
-          fullName: dto.fullName.trim(),
-          initials: deriveInitials(dto.fullName),
+          fullName: resolvedFullName,
+          initials: deriveInitials(resolvedFullName),
           phone: dto.phone,
           locale: dto.locale ?? SupportedLocale.EN,
           timezone,
-          isActive: false,
+          isActive: shouldDirectActivate,
           notificationPreference: {
             create: {
               newSubmissions: false,
@@ -269,15 +297,28 @@ export class StudentsService {
       return createdStudent;
     });
 
+    if (plainPassword) {
+      return {
+        student,
+        invitation: null,
+        generatedCredentials: {
+          email: student.user.email,
+          password: plainPassword,
+          fullName: student.user.fullName,
+          role: UserRole.STUDENT,
+        },
+      };
+    }
+
     if (dto.sendInvitation && resolvedPrimaryCuratorId) {
       const invitation = await this.invitationsService.createAndSendInvitation(
         actor,
         student.id,
       );
-      return { student, invitation };
+      return { student, invitation, generatedCredentials: null };
     }
 
-    return { student, invitation: null };
+    return { student, invitation: null, generatedCredentials: null };
   }
 
   async findVisibleStudents(
@@ -309,11 +350,22 @@ export class StudentsService {
       where.admissionCycleId = query.admissionCycleId;
     }
 
-    if (query.groupId) {
+    if (query.groupId || query.groupCategory) {
       where.groupMemberships = {
         some: {
-          groupId: query.groupId,
           leftAt: null,
+          ...(query.groupId ? { groupId: query.groupId } : {}),
+          ...(query.groupCategory
+            ? {
+                group: {
+                  archivedAt: null,
+                  category: {
+                    equals: query.groupCategory.trim(),
+                    mode: 'insensitive',
+                  },
+                },
+              }
+            : {}),
         },
       };
     }
@@ -472,7 +524,7 @@ export class StudentsService {
           include: {
             curator: {
               include: {
-                user: { select: { id: true, fullName: true, email: true } },
+                user: { select: { id: true, fullName: true, email: true, phone: true } },
               },
             },
           },
@@ -536,7 +588,9 @@ export class StudentsService {
               curatorNotes: {
                 where: {
                   archivedAt: null,
-                  ...(actor.role === UserRole.ADMIN ? {} : { adminOnly: false }),
+                  ...(actor.role === UserRole.ADMIN
+                    ? {}
+                    : { OR: [{ adminOnly: false }, { authorId: actor.id }] }),
                 },
                 include: {
                   author: { select: { id: true, fullName: true, role: true } },
@@ -773,9 +827,44 @@ export class StudentsService {
     });
   }
 
-  async archiveStudent(actor: AuthenticatedUser, studentId: string) {
+  async getStudentCredentials(actor: AuthenticatedUser, studentId: string) {
     if (actor.role !== UserRole.ADMIN) {
-      throw new ForbiddenException('Only Admin can archive students.');
+      throw new ForbiddenException('Only Admin can view student passwords.');
+    }
+    const student = await this.prisma.studentProfile.findUnique({
+      where: { id: studentId },
+      include: {
+        user: {
+          select: {
+            email: true,
+            fullName: true,
+            role: true,
+            encryptedGeneratedPassword: true,
+          },
+        },
+      },
+    });
+    if (!student) {
+      throw new NotFoundException(`Student "${studentId}" not found.`);
+    }
+    const password = decryptGeneratedPassword(
+      student.user.encryptedGeneratedPassword,
+    );
+    return {
+      studentId: student.id,
+      email: student.user.email,
+      fullName: student.user.fullName,
+      role: student.user.role,
+      password,
+      hasStoredPassword: Boolean(password),
+    };
+  }
+
+  async archiveStudent(actor: AuthenticatedUser, studentId: string) {
+    if (actor.role === UserRole.CURATOR) {
+      await this.ownershipService.assertCanWriteStudent(actor, studentId, false);
+    } else if (actor.role !== UserRole.ADMIN) {
+      throw new ForbiddenException('Only Admin or assigned Curator can archive students.');
     }
 
     const now = new Date();
@@ -1169,8 +1258,23 @@ export class StudentsService {
   }
 
   async restoreStudent(actor: AuthenticatedUser, studentId: string) {
-    if (actor.role !== UserRole.ADMIN) {
-      throw new ForbiddenException('Only Admin can restore archived students.');
+    if (actor.role === UserRole.CURATOR) {
+      if (!actor.curatorProfileId) {
+        throw new ForbiddenException('Curator profile is not linked.');
+      }
+      const linked = await this.prisma.curatorStudentAssignment.findFirst({
+        where: {
+          studentId,
+          curatorId: actor.curatorProfileId,
+          assignmentRole: CuratorAssignmentRole.PRIMARY,
+        },
+        select: { id: true },
+      });
+      if (!linked) {
+        throw new ForbiddenException('You can only restore your own assigned students.');
+      }
+    } else if (actor.role !== UserRole.ADMIN) {
+      throw new ForbiddenException('Only Admin or assigned Curator can restore archived students.');
     }
     const existing = await this.prisma.studentProfile.findUnique({
       where: { id: studentId },
@@ -1251,6 +1355,7 @@ export class StudentsService {
     return groups.map((g) => ({
       id: g.id,
       name: g.name,
+      category: g.category || 'General',
       description: g.description,
       memberCount: g.memberships.length,
       members: g.memberships.map((m) => ({
@@ -1272,9 +1377,10 @@ export class StudentsService {
 
   async createGroup(
     actor: AuthenticatedUser,
-    dto: { name: string; description?: string },
+    dto: { name: string; category?: string; description?: string },
   ) {
     const trimmed = dto.name.trim();
+    const category = dto.category?.trim() || 'General';
     const existing = await this.prisma.studentGroup.findFirst({
       where: { name: { equals: trimmed, mode: 'insensitive' } },
     });
@@ -1286,6 +1392,7 @@ export class StudentsService {
       const created = await tx.studentGroup.create({
         data: {
           name: trimmed,
+          category,
           description: dto.description?.trim() || null,
         },
       });
@@ -1295,7 +1402,7 @@ export class StudentsService {
           curatorId: actor.curatorProfileId,
           category: 'group',
           actionType: 'STUDENT_GROUP_CREATED',
-          actionDescription: `${actor.fullName} created student group "${created.name}"`,
+          actionDescription: `${actor.fullName} created student group "${created.name}" (${created.category})`,
           entityType: 'student_group',
           entityId: created.id,
         },
@@ -1307,7 +1414,7 @@ export class StudentsService {
   async updateGroup(
     actor: AuthenticatedUser,
     groupId: string,
-    dto: { name?: string; description?: string },
+    dto: { name?: string; category?: string; description?: string },
   ) {
     const existing = await this.prisma.studentGroup.findFirst({
       where: { id: groupId, archivedAt: null },
@@ -1332,10 +1439,115 @@ export class StudentsService {
       where: { id: groupId },
       data: {
         ...(dto.name !== undefined ? { name: dto.name.trim() } : {}),
+        ...(dto.category !== undefined
+          ? { category: dto.category.trim() || 'General' }
+          : {}),
         ...(dto.description !== undefined
           ? { description: dto.description.trim() || null }
           : {}),
       },
+    });
+  }
+
+  async deleteStudent(actor: AuthenticatedUser, studentId: string) {
+    if (actor.role === UserRole.CURATOR) {
+      if (!actor.curatorProfileId) {
+        throw new ForbiddenException('Curator profile is not linked.');
+      }
+      const linked = await this.prisma.curatorStudentAssignment.findFirst({
+        where: {
+          studentId,
+          curatorId: actor.curatorProfileId,
+          assignmentRole: CuratorAssignmentRole.PRIMARY,
+        },
+        select: { id: true },
+      });
+      if (!linked) {
+        throw new ForbiddenException('You can only delete your own assigned students.');
+      }
+    } else if (actor.role !== UserRole.ADMIN) {
+      throw new ForbiddenException('Only Admin or assigned Curator can permanently delete students.');
+    }
+
+    return this.prisma.$transaction(async (tx) => {
+      const existing = await tx.studentProfile.findUnique({
+        where: { id: studentId },
+        include: { user: { select: { id: true, fullName: true, email: true } } },
+      });
+      if (!existing) {
+        throw new NotFoundException(`Student "${studentId}" not found.`);
+      }
+
+      const uid = existing.userId;
+
+      await tx.reviewComment.deleteMany({
+        where: {
+          OR: [{ authorId: uid }, { assignment: { studentId } }],
+        },
+      });
+      await tx.assignmentReview.deleteMany({
+        where: { assignment: { studentId } },
+      });
+      await tx.assignmentSubmission.deleteMany({
+        where: { studentId },
+      });
+      await tx.deadlineHistory.deleteMany({
+        where: {
+          OR: [
+            { deadline: { studentId } },
+            { assignment: { studentId } },
+          ],
+        },
+      });
+      await tx.deadline.deleteMany({ where: { studentId } });
+      await tx.studentAssignment.deleteMany({ where: { studentId } });
+      await tx.studentIssueHistory.deleteMany({
+        where: { issue: { studentId } },
+      });
+      await tx.studentIssue.deleteMany({ where: { studentId } });
+      await tx.curatorNote.deleteMany({ where: { studentId } });
+      await tx.goalHistory.deleteMany({ where: { goal: { studentId } } });
+      await tx.goal.deleteMany({ where: { studentId } });
+      await tx.universityApplication.deleteMany({ where: { studentId } });
+      await tx.academicRecordHistory.deleteMany({
+        where: { record: { studentId } },
+      });
+      await tx.academicRecord.deleteMany({ where: { studentId } });
+      await tx.studentSchool.deleteMany({ where: { studentId } });
+      await tx.testScore.deleteMany({ where: { studentId } });
+      await tx.studentActivity.deleteMany({ where: { studentId } });
+      await tx.document.deleteMany({
+        where: { OR: [{ studentId }, { uploadedById: uid }] },
+      });
+      await tx.studentGroupMembership.deleteMany({ where: { studentId } });
+      await tx.studentInvitation.deleteMany({
+        where: { OR: [{ studentId }, { userId: uid }] },
+      });
+      await tx.curatorStudentAssignment.deleteMany({ where: { studentId } });
+      await tx.notification.deleteMany({
+        where: { OR: [{ recipientUserId: uid }, { senderUserId: uid }] },
+      });
+      await tx.refreshToken.deleteMany({ where: { userId: uid } });
+      await tx.activityLog.updateMany({
+        where: { OR: [{ studentId }, { actorUserId: uid }] },
+        data: { studentId: null, actorUserId: null },
+      });
+
+      await tx.studentProfile.delete({ where: { id: studentId } });
+      await tx.user.delete({ where: { id: uid } });
+
+      await tx.activityLog.create({
+        data: {
+          actorUserId: actor.id,
+          category: 'student',
+          actionType: 'STUDENT_DELETED',
+          actionDescription: `${actor.fullName} permanently deleted student ${existing.user.fullName} (${existing.user.email})`,
+          entityType: 'student_profile',
+          entityId: studentId,
+        },
+      });
+
+      return { deleted: true, id: studentId };
     });
   }
 

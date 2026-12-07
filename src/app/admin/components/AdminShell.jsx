@@ -15,6 +15,7 @@ import {
   Bell,
   BarChart3,
   Settings,
+  Archive,
   LogOut,
   X,
   ChevronRight,
@@ -24,7 +25,9 @@ import {
 } from "lucide-react";
 
 import styles from "../Admin.module.css";
-import { getInitials, useAdmin } from "../context/AdminContext";
+import { getInitials } from "../../../lib/formatters";
+import { useToast } from "../../providers/ToastProvider";
+import { notificationsApi } from "../../../lib/services/notificationsApi";
 import { getHomeDashboardForRole, ROLES } from "../context/permissions";
 import { useAuth } from "../../providers/AuthProvider";
 import LanguageSwitcher from "../../../components/common/LanguageSwitcher";
@@ -40,6 +43,7 @@ const routeTitleKeys = {
   "/admin/deadlines": "nav.deadlines",
   "/admin/notifications": "nav.notifications",
   "/admin/reports": "nav.reports",
+  "/admin/archive": "nav.archive",
   "/admin/settings": "nav.settings",
 };
 
@@ -54,14 +58,38 @@ export default function AdminShell({ children }) {
 function AdminShellContent({ children }) {
   const pathname = usePathname();
   const router = useRouter();
-  const {
-    toast,
-    showToast,
-  } = useAdmin();
+  const { toast, showToast } = useToast();
   const { user, isAuthenticated, isLoading, logout } = useAuth();
   const { t } = useLanguage();
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [showLogoutModal, setShowLogoutModal] = useState(false);
+  const [unreadCount, setUnreadCount] = useState(0);
+
+  useEffect(() => {
+    if (!isAuthenticated || user?.role !== ROLES.ADMIN) return;
+    let active = true;
+    const fetchUnread = () => {
+      notificationsApi
+        .getUnreadCount()
+        .then((count) => {
+          if (active) setUnreadCount(count);
+        })
+        .catch(() => {});
+    };
+    fetchUnread();
+    const handleUpdated = (event) => {
+      if (typeof event?.detail?.unreadCount === "number") {
+        setUnreadCount(event.detail.unreadCount);
+      } else {
+        fetchUnread();
+      }
+    };
+    window.addEventListener("wise:notifications-updated", handleUpdated);
+    return () => {
+      active = false;
+      window.removeEventListener("wise:notifications-updated", handleUpdated);
+    };
+  }, [isAuthenticated, user?.role, pathname]);
 
   useEffect(() => {
     if (isLoading) return;
@@ -136,6 +164,11 @@ function AdminShellContent({ children }) {
           label: t("nav.reports"),
           href: "/admin/reports",
           icon: BarChart3,
+        },
+        {
+          label: t("nav.archive") === "nav.archive" ? "Archive / Архив" : t("nav.archive"),
+          href: "/admin/archive",
+          icon: Archive,
         },
         {
           label: t("nav.settings"),
@@ -298,8 +331,31 @@ function AdminShellContent({ children }) {
               className={styles.headerIconButton}
               aria-label={t("nav.notifications")}
               title={t("nav.notifications")}
+              style={{ position: "relative" }}
             >
               <Bell size={19} />
+              {unreadCount > 0 && (
+                <span
+                  style={{
+                    position: "absolute",
+                    top: 4,
+                    right: 4,
+                    minWidth: 16,
+                    height: 16,
+                    padding: "0 4px",
+                    borderRadius: 999,
+                    background: "#ef4444",
+                    color: "#fff",
+                    fontSize: 10,
+                    fontWeight: 700,
+                    display: "inline-flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                  }}
+                >
+                  {unreadCount > 99 ? "99+" : unreadCount}
+                </span>
+              )}
             </Link>
 
             <div className={styles.headerDivider} />

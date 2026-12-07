@@ -25,6 +25,7 @@ import {
 import styles from "./CuratorProfile.module.css";
 import adminStyles from "../../admin/Admin.module.css";
 import { Modal, StatusBadge } from "../../admin/components/AdminUI";
+import WiseSelect from "../../../components/common/WiseSelect";
 import { useAuth } from "../../providers/AuthProvider";
 import { useLanguage } from "../../../i18n/LanguageContext";
 import { curatorsApi } from "../../../lib/services/curatorsApi";
@@ -286,6 +287,12 @@ export default function CuratorProfilePage() {
           </div>
 
           <div className={adminStyles.headerActions}>
+            <Link
+              href="/curator/archive"
+              className={adminStyles.secondaryButton}
+            >
+              {tr("Archive", "Архив")}
+            </Link>
             <button
               type="button"
               className={adminStyles.secondaryButton}
@@ -338,12 +345,6 @@ export default function CuratorProfilePage() {
               <div className={adminStyles.statInfo}>
                 <span>{tr("Assigned Students", "Назначенные студенты")}</span>
                 <strong>{workload?.activeStudentCount ?? 0}</strong>
-                <small style={{ color: "#64748b", fontSize: 11.5 }}>
-                  {tr(
-                    `${workload?.activePrimaryCount ?? 0} Primary · ${workload?.activeSecondaryCount ?? 0} Secondary`,
-                    `${workload?.activePrimaryCount ?? 0} осн. · ${workload?.activeSecondaryCount ?? 0} доп.`,
-                  )}
-                </small>
               </div>
             </div>
 
@@ -447,7 +448,7 @@ export default function CuratorProfilePage() {
                           {s.fullName}
                         </Link>
                         <div style={{ fontSize: 12, color: "#64748b" }}>
-                          {s.email} · {s.assignmentRole}
+                          {s.email}
                         </div>
                       </div>
                       <strong style={{ color: "#142c4c" }}>
@@ -467,18 +468,9 @@ export default function CuratorProfilePage() {
         <section className={adminStyles.panelFlush}>
           <div className={adminStyles.toolbar}>
             <div className={adminStyles.filterGroup}>
-              {["ALL", "PRIMARY", "SECONDARY"].map((role) => (
-                <button
-                  key={role}
-                  type="button"
-                  className={`${adminStyles.filterPill} ${
-                    roleFilter === role ? adminStyles.filterPillActive : ""
-                  }`}
-                  onClick={() => setRoleFilter(role)}
-                >
-                  {role === "ALL" ? tr("All", "Все") : role}
-                </button>
-              ))}
+              <span style={{ fontSize: 13, fontWeight: 600, color: "#475569" }}>
+                {tr("Assigned Students", "Мои студенты")} ({filteredStudents.length})
+              </span>
             </div>
             <div className={adminStyles.controlsRight}>
               <div className={adminStyles.searchInputWrap}>
@@ -674,16 +666,17 @@ export default function CuratorProfilePage() {
               </div>
               <div className={adminStyles.formField}>
                 <label>{tr("Preferred Locale", "Язык")}</label>
-                <select
+                <WiseSelect
                   value={profileForm.locale}
-                  onChange={(e) =>
-                    setProfileForm((p) => ({ ...p, locale: e.target.value }))
+                  onChange={(val) =>
+                    setProfileForm((p) => ({ ...p, locale: val }))
                   }
-                >
-                  <option value="EN">EN</option>
-                  <option value="RU">RU</option>
-                  <option value="KY">KY</option>
-                </select>
+                  options={[
+                    { value: "EN", label: "EN" },
+                    { value: "RU", label: "RU" },
+                    { value: "KY", label: "KY" },
+                  ]}
+                />
               </div>
             </div>
             <div className={adminStyles.formField}>

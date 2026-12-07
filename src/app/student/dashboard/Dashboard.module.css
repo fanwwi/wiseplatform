@@ -1264,6 +1264,48 @@
   }
 }
 
+@media (max-width: 400px) {
+  .header {
+    height: 58px;
+    padding: 0 10px;
+  }
+
+  .headerRight {
+    gap: 6px;
+  }
+
+  .dashboardContent {
+    padding: 14px 10px 18px;
+  }
+
+  .welcomeSection h1 {
+    font-size: 19px;
+    line-height: 1.2;
+  }
+
+  .statsGrid {
+    grid-template-columns: 1fr;
+    gap: 8px;
+  }
+
+  .progressCard {
+    padding: 15px 12px;
+  }
+
+  .progressPercentage {
+    font-size: 26px;
+  }
+
+  .panel {
+    padding: 13px 11px;
+    border-radius: 12px;
+  }
+
+  .sidebar {
+    width: min(260px, 86vw);
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .sidebar,
   .navItem,

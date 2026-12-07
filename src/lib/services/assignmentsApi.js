@@ -101,6 +101,45 @@ export const assignmentsApi = {
     return mapAssignment(raw);
   },
 
+  async previewDistribution(payload) {
+    const body = cleanPayload({
+      mode: payload.mode || undefined,
+      templateId: payload.templateId || undefined,
+      title: payload.title?.trim(),
+      defaultDeadlineAt: toIsoDate(
+        payload.defaultDeadlineAt || payload.defaultDeadline,
+      ),
+      groupId: payload.groupId || undefined,
+      ...(Array.isArray(payload.groupIds) && payload.groupIds.length > 0
+        ? { groupIds: payload.groupIds }
+        : {}),
+      ...(Array.isArray(payload.studentIds) && payload.studentIds.length > 0
+        ? { studentIds: payload.studentIds }
+        : {}),
+      ...(Array.isArray(payload.excludeStudentIds) &&
+      payload.excludeStudentIds.length > 0
+        ? { excludeStudentIds: payload.excludeStudentIds }
+        : {}),
+      ...(Array.isArray(payload.targets) && payload.targets.length > 0
+        ? {
+            targets: payload.targets
+              .filter((t) => t && t.studentId)
+              .map((t) =>
+                cleanPayload({
+                  studentId: t.studentId,
+                  deadlineAt: toIsoDate(t.deadlineAt || t.deadline),
+                  personalInstruction: t.personalInstruction?.trim(),
+                  priority: t.priority || undefined,
+                  goalId: t.goalId || undefined,
+                }),
+              ),
+          }
+        : {}),
+    });
+
+    return apiClient.post("/assignments/distribute/preview", body);
+  },
+
   async distribute(payload) {
     const targets = Array.isArray(payload.targets)
       ? payload.targets
@@ -110,12 +149,14 @@ export const assignmentsApi = {
               studentId: t.studentId,
               deadlineAt: toIsoDate(t.deadlineAt || t.deadline),
               personalInstruction: t.personalInstruction?.trim(),
+              priority: t.priority || undefined,
               goalId: t.goalId || undefined,
             }),
           )
       : undefined;
 
     const body = cleanPayload({
+      mode: payload.mode || undefined,
       templateId: payload.templateId || undefined,
       title: payload.title?.trim(),
       description: payload.description?.trim(),
@@ -130,10 +171,21 @@ export const assignmentsApi = {
         payload.allowResubmission !== undefined
           ? Boolean(payload.allowResubmission)
           : undefined,
+      skipDuplicates:
+        payload.skipDuplicates !== undefined
+          ? Boolean(payload.skipDuplicates)
+          : undefined,
       targetLabel: payload.targetLabel?.trim(),
       groupId: payload.groupId || undefined,
+      ...(Array.isArray(payload.groupIds) && payload.groupIds.length > 0
+        ? { groupIds: payload.groupIds }
+        : {}),
       ...(Array.isArray(payload.studentIds) && payload.studentIds.length > 0
         ? { studentIds: payload.studentIds }
+        : {}),
+      ...(Array.isArray(payload.excludeStudentIds) &&
+      payload.excludeStudentIds.length > 0
+        ? { excludeStudentIds: payload.excludeStudentIds }
         : {}),
       ...(targets && targets.length > 0 ? { targets } : {}),
     });
@@ -142,6 +194,7 @@ export const assignmentsApi = {
     return {
       batch: mapAssignmentDistributionBatch(raw?.batch),
       assignedCount: Number(raw?.assignedCount ?? 0),
+      skippedDuplicatesCount: Number(raw?.skippedDuplicatesCount ?? 0),
       assignments: Array.isArray(raw?.assignments)
         ? raw.assignments.map(mapAssignment).filter(Boolean)
         : [],
@@ -249,6 +302,13 @@ export const assignmentsApi = {
         search: params.search?.trim() || undefined,
         categoryId: params.categoryId || undefined,
         priority: params.priority || undefined,
+        country: params.country || undefined,
+        educationLevel: params.educationLevel || undefined,
+        programStage: params.programStage || undefined,
+        assignmentType: params.assignmentType || undefined,
+        visibility: params.visibility || undefined,
+        sortBy: params.sortBy || undefined,
+        sortOrder: params.sortOrder || undefined,
       },
     });
     return normalizePaginatedResponse(response, mapAssignmentTemplate);
@@ -262,9 +322,29 @@ export const assignmentsApi = {
   async createTemplate(payload) {
     const body = cleanPayload({
       title: payload.title?.trim(),
+      titleRu: payload.titleRu?.trim(),
       description: payload.description?.trim(),
+      descriptionRu: payload.descriptionRu?.trim(),
+      instructions: payload.instructions?.trim(),
       categoryId: payload.categoryId || undefined,
       priority: payload.priority || undefined,
+      programStage: payload.programStage || undefined,
+      assignmentType: payload.assignmentType || undefined,
+      submissionFormat: payload.submissionFormat?.trim(),
+      visibility: payload.visibility || undefined,
+      targetCountries: Array.isArray(payload.targetCountries)
+        ? payload.targetCountries.filter(Boolean)
+        : undefined,
+      educationLevels: Array.isArray(payload.educationLevels)
+        ? payload.educationLevels.filter(Boolean)
+        : undefined,
+      checklist: Array.isArray(payload.checklist)
+        ? payload.checklist.filter(Boolean)
+        : undefined,
+      estimatedMinutes:
+        payload.estimatedMinutes !== undefined && payload.estimatedMinutes !== ""
+          ? Number(payload.estimatedMinutes)
+          : undefined,
       defaultDays:
         payload.defaultDays !== undefined && payload.defaultDays !== ""
           ? Number(payload.defaultDays)
@@ -277,9 +357,29 @@ export const assignmentsApi = {
   async updateTemplate(templateId, payload) {
     const body = cleanPayload({
       title: payload.title?.trim(),
+      titleRu: payload.titleRu?.trim(),
       description: payload.description?.trim(),
+      descriptionRu: payload.descriptionRu?.trim(),
+      instructions: payload.instructions?.trim(),
       categoryId: payload.categoryId || undefined,
       priority: payload.priority || undefined,
+      programStage: payload.programStage || undefined,
+      assignmentType: payload.assignmentType || undefined,
+      submissionFormat: payload.submissionFormat?.trim(),
+      visibility: payload.visibility || undefined,
+      targetCountries: Array.isArray(payload.targetCountries)
+        ? payload.targetCountries.filter(Boolean)
+        : undefined,
+      educationLevels: Array.isArray(payload.educationLevels)
+        ? payload.educationLevels.filter(Boolean)
+        : undefined,
+      checklist: Array.isArray(payload.checklist)
+        ? payload.checklist.filter(Boolean)
+        : undefined,
+      estimatedMinutes:
+        payload.estimatedMinutes !== undefined && payload.estimatedMinutes !== ""
+          ? Number(payload.estimatedMinutes)
+          : undefined,
       defaultDays:
         payload.defaultDays !== undefined && payload.defaultDays !== ""
           ? Number(payload.defaultDays)

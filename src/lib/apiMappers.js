@@ -312,6 +312,7 @@ export function mapCuratorAssignment(raw) {
     assignedBy: raw.assignedBy || null,
     curatorName: curatorUser.fullName || raw.curator?.fullName || "Curator",
     curatorEmail: curatorUser.email || raw.curator?.email || "",
+    curatorPhone: curatorUser.phone || raw.curator?.phone || "",
   };
 }
 
@@ -559,6 +560,37 @@ export function mapGoalMilestone(raw) {
   };
 }
 
+export function parseDecimalNumber(raw, fallback = 0) {
+  if (raw === null || raw === undefined || raw === "") return fallback;
+  if (typeof raw === "number") return Number.isFinite(raw) ? raw : fallback;
+  if (typeof raw === "string") {
+    const n = Number(raw);
+    return Number.isFinite(n) ? n : fallback;
+  }
+  if (typeof raw === "object") {
+    if (typeof raw.toNumber === "function") {
+      const n = raw.toNumber();
+      return Number.isFinite(n) ? n : fallback;
+    }
+    if (Array.isArray(raw.d) && typeof raw.e === "number" && typeof raw.s === "number") {
+      // Fallback parser for raw Decimal.js internal shape { s, e, d }
+      const digits = raw.d
+        .map((chunk, idx) => (idx === 0 ? String(chunk) : String(chunk).padStart(7, "0")))
+        .join("");
+      const exp = raw.e + 1;
+      const numStr =
+        exp <= 0
+          ? `0.${"0".repeat(-exp)}${digits}`
+          : exp >= digits.length
+            ? `${digits}${"0".repeat(exp - digits.length)}`
+            : `${digits.slice(0, exp)}.${digits.slice(exp)}`;
+      const n = Number(numStr) * (raw.s < 0 ? -1 : 1);
+      return Number.isFinite(n) ? n : fallback;
+    }
+  }
+  return fallback;
+}
+
 export function mapGoal(raw) {
   if (!raw) return null;
   const milestones = Array.isArray(raw.milestones)
@@ -575,7 +607,7 @@ export function mapGoal(raw) {
     stage: GOAL_STAGE_TO_UI[raw.stage] || raw.stage || "Discovery",
     rawPriority: raw.priority || "MEDIUM",
     priority: PRIORITY_TO_UI[raw.priority] || raw.priority || "Medium",
-    weight: Number(raw.weight ?? 20),
+    weight: parseDecimalNumber(raw.weight, 20),
     targetDate: formatIsoDate(raw.targetDate),
     progress: Number(raw.progressPercent ?? 0),
     progressPercent: Number(raw.progressPercent ?? 0),
@@ -623,11 +655,11 @@ export function mapGoalHistoryEntry(raw) {
       : null,
     previousWeight:
       raw.previousWeight !== undefined && raw.previousWeight !== null
-        ? Number(raw.previousWeight)
+        ? parseDecimalNumber(raw.previousWeight, null)
         : null,
     newWeight:
       raw.newWeight !== undefined && raw.newWeight !== null
-        ? Number(raw.newWeight)
+        ? parseDecimalNumber(raw.newWeight, null)
         : null,
     feedback: raw.feedback || raw.note || "",
     changedById: raw.changedById || raw.changedBy?.id || null,
@@ -840,7 +872,21 @@ export function mapAssignmentTemplate(raw) {
   return {
     id: raw.id,
     title: raw.title || "",
+    titleRu: raw.titleRu || "",
     description: raw.description || "",
+    descriptionRu: raw.descriptionRu || "",
+    instructions: raw.instructions || "",
+    targetCountries: Array.isArray(raw.targetCountries) ? raw.targetCountries : [],
+    educationLevels: Array.isArray(raw.educationLevels) ? raw.educationLevels : [],
+    programStage: raw.programStage || "",
+    assignmentType: raw.assignmentType || "CORE",
+    estimatedMinutes:
+      raw.estimatedMinutes !== null && raw.estimatedMinutes !== undefined
+        ? Number(raw.estimatedMinutes)
+        : null,
+    submissionFormat: raw.submissionFormat || "",
+    visibility: raw.visibility || "PUBLISHED",
+    checklist: Array.isArray(raw.checklist) ? raw.checklist : [],
     categoryId: raw.categoryId || raw.category?.id || null,
     category: raw.category?.name || "General",
     rawPriority: raw.priority || "MEDIUM",
@@ -1230,9 +1276,273 @@ export function mapCuratorAssignedStudentRow(raw) {
   };
 }
 
+export function mapStudentGroup(raw) {
+  if (!raw) return null;
+  const members = Array.isArray(raw.members)
+    ? raw.members.map((m) => ({
+        membershipId: m.membershipId || m.id,
+        studentId: m.studentId,
+        joinedAt: m.joinedAt || null,
+        studentName: m.fullName || m.studentName || "Student",
+        studentEmail: m.email || m.studentEmail || "",
+        studentInitials: m.initials || deriveInitials(m.fullName || ""),
+        targetCountry: m.targetCountry || "",
+      }))
+    : Array.isArray(raw.memberships)
+      ? raw.memberships
+          .filter((m) => !m.leftAt && m.student)
+          .map((m) => ({
+            membershipId: m.id,
+            studentId: m.studentId || m.student?.id,
+            joinedAt: m.joinedAt || null,
+            studentName: m.student?.user?.fullName || "Student",
+            studentEmail: m.student?.user?.email || "",
+            studentInitials:
+              m.student?.user?.initials ||
+              deriveInitials(m.student?.user?.fullName || ""),
+            targetCountry: m.student?.targetCountry || "",
+          }))
+      : [];
+  return {
+    id: raw.id,
+    name: raw.name || "",
+    category: raw.category || "General",
+    description: raw.description || "",
+    memberCount: raw.memberCount ?? raw._count?.memberships ?? members.length,
+    members,
+    archivedAt: raw.archivedAt || null,
+    isArchived: Boolean(raw.archivedAt),
+    createdAt: raw.createdAt || null,
+    updatedAt: raw.updatedAt || null,
+  };
+}
+
+export function mapDeadline(raw) {
+  if (!raw) return null;
+  const currentDueAt = raw.currentDueAt || raw.dueAt || null;
+  const now = Date.now();
+  const dueMs = currentDueAt ? new Date(currentDueAt).getTime() : null;
+  const isCompleted = Boolean(raw.isCompleted || raw.actualCompletedAt);
+  const isOverdue = !isCompleted && dueMs !== null && dueMs < now;
+  const studentName = raw.student?.user?.fullName || raw.studentName || "";
+  return {
+    id: raw.id,
+    studentId: raw.studentId || raw.student?.id || null,
+    studentName,
+    studentEmail: raw.student?.user?.email || "",
+    studentInitials: raw.student?.user?.initials || deriveInitials(studentName),
+    assignmentId: raw.assignmentId || null,
+    assignmentTitle: raw.assignment?.title || null,
+    assignmentStatus: raw.assignment?.status || null,
+    goalId: raw.goalId || null,
+    goalTitle: raw.goal?.title || null,
+    applicationId: raw.applicationId || null,
+    title: raw.title || "",
+    category: raw.category || "General",
+    initialDueAt: raw.initialDueAt || currentDueAt,
+    initialDate: formatIsoDate(raw.initialDueAt || currentDueAt),
+    currentDueAt,
+    date: formatIsoDate(currentDueAt),
+    actualCompletedAt: raw.actualCompletedAt || null,
+    completedDate: formatIsoDate(raw.actualCompletedAt),
+    rescheduleCount: Number(raw.rescheduleCount ?? 0),
+    historicalOverdue: Boolean(raw.historicalOverdue),
+    isUrgent: Boolean(raw.isUrgent),
+    isCompleted,
+    isOverdue,
+    notes: raw.notes || "",
+    createdByName: raw.createdBy?.fullName || "",
+    history: Array.isArray(raw.history)
+      ? raw.history.map((h) => ({
+          id: h.id,
+          previousDueAt: h.previousDueAt,
+          previousDate: formatIsoDate(h.previousDueAt),
+          newDueAt: h.newDueAt,
+          newDate: formatIsoDate(h.newDueAt),
+          reason: h.reason || "",
+          changedByName: h.changedBy?.fullName || "Staff",
+          changedAt: h.changedAt || h.createdAt || null,
+        }))
+      : [],
+    archivedAt: raw.archivedAt || null,
+    createdAt: raw.createdAt || null,
+  };
+}
+
+export function mapIssue(raw) {
+  if (!raw) return null;
+  const studentName = raw.student?.user?.fullName || "";
+  return {
+    id: raw.id,
+    studentId: raw.studentId || raw.student?.id || null,
+    studentName,
+    studentEmail: raw.student?.user?.email || "",
+    rawCategory: raw.category || "OTHER_ISSUE",
+    category:
+      ISSUE_CATEGORY_TO_UI[raw.category] ||
+      (raw.category === "OTHER_ISSUE" ? "Other Issue" : raw.category) ||
+      "Other Issue",
+    title: raw.title || "",
+    description: raw.description || "",
+    rawSeverity: raw.severity || "MEDIUM",
+    severity: PRIORITY_TO_UI[raw.severity] || raw.severity || "Medium",
+    rawStatus: raw.status || "OPEN",
+    status: ISSUE_STATUS_TO_UI[raw.status] || raw.status || "Open",
+    curatorComment: raw.curatorComment || "",
+    nextAction: raw.nextAction || "",
+    relatedAssignmentId: raw.relatedAssignmentId || null,
+    relatedDeadlineId: raw.relatedDeadlineId || null,
+    reportedByName: raw.reportedBy?.fullName || "Staff",
+    resolvedByName: raw.resolvedBy?.fullName || null,
+    resolvedAt: raw.resolvedAt || null,
+    resolvedDate: formatIsoDate(raw.resolvedAt),
+    createdAt: raw.createdAt || null,
+    createdDate: formatIsoDate(raw.createdAt),
+    history: Array.isArray(raw.history)
+      ? raw.history.map((h) => ({
+          id: h.id,
+          previousStatus: h.previousStatus || null,
+          newStatus: h.newStatus || null,
+          previousSeverity: h.previousSeverity || null,
+          newSeverity: h.newSeverity || null,
+          comment: h.comment || "",
+          changedByName: h.changedBy?.fullName || "Staff",
+          createdAt: h.createdAt || null,
+        }))
+      : [],
+  };
+}
+
+export function mapDocument(raw) {
+  if (!raw) return null;
+  const studentName = raw.student?.user?.fullName || "";
+  return {
+    id: raw.id,
+    studentId: raw.studentId || null,
+    studentName,
+    title: raw.title || raw.originalFileName || "Document",
+    name: raw.title || raw.originalFileName || "Document",
+    rawDocumentType: raw.documentType || "OTHER",
+    documentType: raw.documentType || "OTHER",
+    rawVerificationStatus: raw.verificationStatus || "PENDING",
+    verificationStatus:
+      DOCUMENT_STATUS_TO_UI[raw.verificationStatus] ||
+      raw.verificationStatus ||
+      "Pending",
+    status:
+      DOCUMENT_STATUS_TO_UI[raw.verificationStatus] ||
+      raw.verificationStatus ||
+      "Pending",
+    originalFileName: raw.originalFileName || "",
+    mimeType: raw.mimeType || "application/octet-stream",
+    fileSizeBytes: Number(raw.fileSizeBytes ?? 0),
+    fileSizeLabel: formatFileSize(raw.fileSizeBytes ?? 0),
+    storageProvider: raw.storageProvider || "metadata-only",
+    hasBinaryObject: Boolean(raw.hasBinaryObject),
+    downloadUrl: raw.downloadUrl || null,
+    uploadedByName: raw.uploadedBy?.fullName || "User",
+    verifiedByName: raw.verifiedBy?.fullName || null,
+    uploadedAt: raw.uploadedAt || raw.createdAt || null,
+    uploadedDate: formatIsoDate(raw.uploadedAt || raw.createdAt),
+    verifiedAt: raw.verifiedAt || null,
+    verifiedDate: formatIsoDate(raw.verifiedAt),
+    archivedAt: raw.archivedAt || null,
+  };
+}
+
+export function mapResourceCategory(raw) {
+  if (!raw) return null;
+  return {
+    id: raw.id,
+    name: raw.name || "",
+    resourcesCount: raw._count?.resources ?? 0,
+    archivedAt: raw.archivedAt || null,
+  };
+}
+
+export function mapResource(raw) {
+  if (!raw) return null;
+  return {
+    id: raw.id,
+    categoryId: raw.categoryId || raw.category?.id || null,
+    category: raw.category?.name || "General",
+    title: raw.title || "",
+    description: raw.description || "",
+    content: raw.content || "",
+    language: raw.language || "en",
+    resourceType: raw.resourceType || "GUIDE",
+    visibility: raw.visibility || "PUBLISHED",
+    audienceType: raw.audienceType || "ALL_STUDENTS",
+    targetGroupId: raw.targetGroupId || null,
+    targetGroupName: raw.targetGroup?.name || null,
+    targetStudentId: raw.targetStudentId || null,
+    targetStudentName: raw.targetStudent?.user?.fullName || null,
+    externalUrl: raw.externalUrl || "",
+    documentId: raw.documentId || null,
+    document: raw.document ? mapDocument(raw.document) : null,
+    createdById: raw.createdById || raw.createdBy?.id || null,
+    createdByName: raw.createdBy?.fullName || "WISE Team",
+    bookmarksCount: raw._count?.bookmarks ?? 0,
+    isBookmarked: Boolean(raw.isBookmarked),
+    lessonProgress: raw.lessonProgress || null,
+    publishedAt: raw.publishedAt || raw.createdAt || null,
+    publishedDate: formatIsoDate(raw.publishedAt || raw.createdAt),
+    archivedAt: raw.archivedAt || null,
+  };
+}
+
+export function mapNotification(raw) {
+  if (!raw) return null;
+  return {
+    id: raw.id,
+    recipientUserId: raw.recipientUserId || null,
+    senderUserId: raw.senderUserId || null,
+    senderName: raw.sender?.fullName || "WISE System",
+    broadcastId: raw.broadcastId || null,
+    eventType: raw.eventType || "NEW_PLAN_VERSION",
+    title: raw.title || "",
+    message: raw.message || "",
+    relatedEntityType: raw.relatedEntityType || null,
+    relatedEntityId: raw.relatedEntityId || null,
+    targetHref: raw.targetHref || null,
+    adminHref: raw.adminHref || null,
+    isRead: Boolean(raw.isRead),
+    readAt: raw.readAt || null,
+    emailStatus: raw.emailStatus || null,
+    sentAt: raw.sentAt || raw.createdAt || null,
+    sentDate: formatIsoDate(raw.sentAt || raw.createdAt),
+  };
+}
+
+export function mapNotificationBroadcast(raw) {
+  if (!raw) return null;
+  return {
+    id: raw.id,
+    senderUserId: raw.senderUserId || null,
+    senderName: raw.sender?.fullName || "Staff",
+    eventType: raw.eventType || "NEW_PLAN_VERSION",
+    title: raw.title || "",
+    message: raw.message || "",
+    recipientScope: raw.recipientScope || "ALL_STUDENTS",
+    targetGroupId: raw.targetGroupId || null,
+    targetGroupName: raw.targetGroup?.name || null,
+    targetStudentId: raw.targetStudentId || null,
+    targetStudentName: raw.targetStudent?.user?.fullName || null,
+    totalRecipients: Number(raw.totalRecipients ?? 0),
+    sentAt: raw.sentAt || raw.createdAt || null,
+    sentDate: formatIsoDate(raw.sentAt || raw.createdAt),
+  };
+}
+
 export function normalizePaginatedResponse(response, mapper) {
-  const rawData = Array.isArray(response?.data) ? response.data : [];
-  const data = typeof mapper === "function" ? rawData.map(mapper) : rawData;
+  const rawData = Array.isArray(response?.data)
+    ? response.data
+    : Array.isArray(response?.items)
+      ? response.items
+      : Array.isArray(response)
+        ? response
+        : [];
+  const data = typeof mapper === "function" ? rawData.map(mapper).filter(Boolean) : rawData;
   const rawMeta = response?.meta || {};
 
   const parsedPage = Number(rawMeta.page);

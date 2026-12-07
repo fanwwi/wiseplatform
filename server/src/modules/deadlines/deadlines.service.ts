@@ -128,6 +128,10 @@ export class DeadlinesService {
     }
 
     const now = new Date();
+    const startOfToday = new Date(now);
+    startOfToday.setHours(0, 0, 0, 0);
+    const endOfToday = new Date(now);
+    endOfToday.setHours(23, 59, 59, 999);
     const in7Days = new Date(now.getTime() + 7 * 24 * 60 * 60 * 1000);
 
     const filterWhere: Prisma.DeadlineWhereInput = {
@@ -139,6 +143,15 @@ export class DeadlinesService {
       ...(query.urgentOnly ? { isUrgent: true } : {}),
       ...(query.overdueOnly
         ? { isCompleted: false, currentDueAt: { lt: now } }
+        : {}),
+      ...(query.upcomingOnly
+        ? { isCompleted: false, currentDueAt: { gte: now } }
+        : {}),
+      ...(query.todayOnly
+        ? {
+            isCompleted: false,
+            currentDueAt: { gte: startOfToday, lte: endOfToday },
+          }
         : {}),
       ...(query.from || query.to
         ? {
@@ -171,31 +184,49 @@ export class DeadlinesService {
     const page = query.page ?? 1;
     const limit = query.limit ?? 50;
 
-    const [rows, total, totalScoped, overdueCount, upcoming7dCount, completedCount] =
-      await Promise.all([
-        this.prisma.deadline.findMany({
-          where: filterWhere,
-          include: DEADLINE_INCLUDE,
-          orderBy: [{ isCompleted: 'asc' }, { currentDueAt: 'asc' }, { id: 'asc' }],
-          skip: (page - 1) * limit,
-          take: limit,
-        }),
-        this.prisma.deadline.count({ where: filterWhere }),
-        this.prisma.deadline.count({ where: scopeWhere }),
-        this.prisma.deadline.count({
-          where: { ...scopeWhere, isCompleted: false, currentDueAt: { lt: now } },
-        }),
-        this.prisma.deadline.count({
-          where: {
-            ...scopeWhere,
-            isCompleted: false,
-            currentDueAt: { gte: now, lte: in7Days },
-          },
-        }),
-        this.prisma.deadline.count({
-          where: { ...scopeWhere, isCompleted: true },
-        }),
-      ]);
+    const [
+      rows,
+      total,
+      totalScoped,
+      overdueCount,
+      upcomingCount,
+      upcoming7dCount,
+      todayCount,
+      completedCount,
+    ] = await Promise.all([
+      this.prisma.deadline.findMany({
+        where: filterWhere,
+        include: DEADLINE_INCLUDE,
+        orderBy: [{ isCompleted: 'asc' }, { currentDueAt: 'asc' }, { id: 'asc' }],
+        skip: (page - 1) * limit,
+        take: limit,
+      }),
+      this.prisma.deadline.count({ where: filterWhere }),
+      this.prisma.deadline.count({ where: scopeWhere }),
+      this.prisma.deadline.count({
+        where: { ...scopeWhere, isCompleted: false, currentDueAt: { lt: now } },
+      }),
+      this.prisma.deadline.count({
+        where: { ...scopeWhere, isCompleted: false, currentDueAt: { gte: now } },
+      }),
+      this.prisma.deadline.count({
+        where: {
+          ...scopeWhere,
+          isCompleted: false,
+          currentDueAt: { gte: now, lte: in7Days },
+        },
+      }),
+      this.prisma.deadline.count({
+        where: {
+          ...scopeWhere,
+          isCompleted: false,
+          currentDueAt: { gte: startOfToday, lte: endOfToday },
+        },
+      }),
+      this.prisma.deadline.count({
+        where: { ...scopeWhere, isCompleted: true },
+      }),
+    ]);
 
     const enriched = rows.map((r) =>
       this.enrichDeadline(
@@ -209,7 +240,9 @@ export class DeadlinesService {
       summary: {
         total: totalScoped,
         overdue: overdueCount,
+        upcoming: upcomingCount,
         upcoming7d: upcoming7dCount,
+        today: todayCount,
         completed: completedCount,
       },
     };
@@ -483,5 +516,28 @@ export class DeadlinesService {
       where: { id: deadlineId },
       data: { archivedAt: new Date() },
     });
+  }
+
+  async deletePermanent(actor: AuthenticatedUser, deadlineId: string) {
+    const existing = await this.prisma.deadline.findUnique({
+      where: { id: deadlineId },
+    });
+    if (!existing) {
+      throw new NotFoundException(`Deadline "${deadlineId}" not found.`);
+    }
+    if (actor.role !== UserRole.ADMIN) {
+      await this.ownershipService.assertCanWriteStudent(
+        actor,
+        existing.studentId,
+        false,
+      );
+    }
+
+    await this.prisma.$transaction(async (tx) => {
+      await tx.deadlineHistory.deleteMany({ where: { deadlineId } });
+      await tx.deadline.delete({ where: { id: deadlineId } });
+    });
+
+    return { deleted: true, id: deadlineId };
   }
 }

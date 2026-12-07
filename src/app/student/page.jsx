@@ -5,9 +5,11 @@ import Link from "next/link";
 import {
   BookOpen,
   Calendar,
+  FileText,
   GraduationCap,
   Mail,
   MapPin,
+  MessageSquareText,
   Pencil,
   Phone,
   RefreshCw,
@@ -27,11 +29,15 @@ import { studentsApi } from "../../lib/services/studentsApi";
 import AcademicProfilePanel from "../../components/phase3/AcademicProfilePanel";
 import StudentGoalsPanel from "../../components/phase3/StudentGoalsPanel";
 import StudentApplicationsPanel from "../../components/phase3/StudentApplicationsPanel";
+import StudentDocumentsPanel from "../../components/phase5/StudentDocumentsPanel";
+import StudentNotesIssuesPanel from "../../components/phase5/StudentNotesIssuesPanel";
 
 const studentSections = [
   { id: "academic", en: "Academic Profile", ru: "Академический профиль", icon: BookOpen },
   { id: "goals", en: "Goals & Plan", ru: "Цели и план", icon: Target },
   { id: "applications", en: "University Applications", ru: "Заявки в вузы", icon: GraduationCap },
+  { id: "documents", en: "Documents", ru: "Документы", icon: FileText },
+  { id: "notes", en: "Notes & Feedback", ru: "Заметки и обратная связь", icon: MessageSquareText },
 ];
 
 export default function StudentSelfProfilePage() {
@@ -40,7 +46,13 @@ export default function StudentSelfProfilePage() {
   const studentId = user?.studentProfileId || null;
 
   const [sidebarOpen, setSidebarOpen] = useState(false);
-  const [activeTab, setActiveTab] = useState("academic");
+  const [activeTab, setActiveTab] = useState(() => {
+    if (typeof window !== "undefined") {
+      const tab = new URLSearchParams(window.location.search).get("tab");
+      if (tab && studentSections.some((s) => s.id === tab)) return tab;
+    }
+    return "academic";
+  });
   const [student, setStudent] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -368,6 +380,25 @@ export default function StudentSelfProfilePage() {
                   studentId={student.id}
                   mode="student"
                   onUpdated={reload}
+                />
+              )}
+
+              {activeTab === "documents" && (
+                <section className={adminStyles.panel}>
+                  <StudentDocumentsPanel
+                    studentId={student.id}
+                    readOnly={student.isArchived}
+                    canVerify={false}
+                    onMutated={reload}
+                  />
+                </section>
+              )}
+
+              {activeTab === "notes" && (
+                <StudentNotesIssuesPanel
+                  studentId={student.id}
+                  mode="student"
+                  readOnly
                 />
               )}
             </div>

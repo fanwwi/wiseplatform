@@ -12,16 +12,41 @@ import {
   ChevronLeft,
   ChevronRight,
   RefreshCw,
-  Lock,
+  UserPlus,
+  Layers,
+  CheckCircle2,
+  KeyRound,
+  Archive,
+  Trash2,
 } from "lucide-react";
 
 import styles from "../../admin/Admin.module.css";
-import { StatusBadge } from "../../admin/components/AdminUI";
+import { ConfirmDialog, Modal, StatusBadge } from "../../admin/components/AdminUI";
 import { useAuth } from "../../providers/AuthProvider";
 import { useLanguage } from "../../../i18n/LanguageContext";
 import { curatorsApi } from "../../../lib/services/curatorsApi";
+import { studentsApi } from "../../../lib/services/studentsApi";
+import { settingsApi } from "../../../lib/services/settingsApi";
+import StudentGroupsManager from "../../../components/phase5/StudentGroupsManager";
+import CredentialsRevealModal from "../../../components/common/CredentialsRevealModal";
+import WiseSelect from "../../../components/common/WiseSelect";
 
 const PAGE_LIMIT = 20;
+
+const EMPTY_ONBOARD_FORM = {
+  firstName: "",
+  lastName: "",
+  email: "",
+  phone: "",
+  country: "",
+  targetCountry: "",
+  major: "",
+  grade: "",
+  graduationYear: String(new Date().getFullYear() + 1),
+  admissionCycleId: "",
+  groupId: "",
+  initialNote: "",
+};
 
 export default function CuratorStudentsPage() {
   const { user } = useAuth();
@@ -32,18 +57,56 @@ export default function CuratorStudentsPage() {
   const [workload, setWorkload] = useState(null);
   const [page, setPage] = useState(1);
 
-  const [roleFilter, setRoleFilter] = useState("ALL");
   const [cycleFilter, setCycleFilter] = useState("All");
+  const [groupCategoryFilter, setGroupCategoryFilter] = useState("ALL");
   const [search, setSearch] = useState("");
+  const [archiveConfirm, setArchiveConfirm] = useState(null);
+  const [deleteConfirm, setDeleteConfirm] = useState(null);
 
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [notice, setNotice] = useState(null);
   const [reloadTick, setReloadTick] = useState(0);
+
+  // Reference data for onboarding
+  const [cycles, setCycles] = useState([]);
+  const [groups, setGroups] = useState([]);
+
+  // Add Student onboarding modal
+  const [showAddModal, setShowAddModal] = useState(false);
+  const [form, setForm] = useState(EMPTY_ONBOARD_FORM);
+  const [submitting, setSubmitting] = useState(false);
+  const [modalError, setModalError] = useState("");
+  const [createdCredentials, setCreatedCredentials] = useState(null);
+
+  // Groups modal
+  const [showGroupsModal, setShowGroupsModal] = useState(false);
 
   const loadAssigned = useCallback(() => {
     setLoading(true);
     setReloadTick((t) => t + 1);
   }, []);
+
+  useEffect(() => {
+    if (!notice) return;
+    const t = setTimeout(() => setNotice(null), 6500);
+    return () => clearTimeout(t);
+  }, [notice]);
+
+  useEffect(() => {
+    let active = true;
+    settingsApi
+      .getReference()
+      .then((ref) => {
+        if (!active) return;
+        setCycles(ref?.cycles || []);
+        setGroups(ref?.groups || []);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [reloadTick]);
 
   useEffect(() => {
     let active = true;
@@ -75,7 +138,7 @@ export default function CuratorStudentsPage() {
     };
   }, [page, reloadTick, tr]);
 
-  const cycles = useMemo(
+  const cycleNames = useMemo(
     () =>
       Array.from(
         new Set(rows.map((r) => r.student?.cycle).filter(Boolean)),
@@ -83,27 +146,161 @@ export default function CuratorStudentsPage() {
     [rows],
   );
 
+  const groupCategoryMap = useMemo(() => {
+    const map = {};
+    for (const g of groups) {
+      map[g.id] = g.category || "General";
+      map[g.name] = g.category || "General";
+    }
+    return map;
+  }, [groups]);
+
+  const groupCategories = useMemo(
+    () =>
+      Array.from(
+        new Set([
+          "Honors",
+          "General",
+          "Summer Programs",
+          ...groups.map((g) => g.category).filter(Boolean),
+        ]),
+      ),
+    [groups],
+  );
+
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
     return rows.filter((row) => {
       const s = row.student;
       if (!s) return false;
-      const matchesRole =
-        roleFilter === "ALL" || row.assignmentRole === roleFilter;
       const matchesCycle =
         cycleFilter === "All" || s.cycle === cycleFilter;
+      const studentGroupCat =
+        s.groupCategory ||
+        groupCategoryMap[s.groupId] ||
+        groupCategoryMap[s.group] ||
+        "";
+      const matchesGroupCat =
+        groupCategoryFilter === "ALL" || studentGroupCat === groupCategoryFilter;
       const matchesSearch =
         !q ||
         s.name.toLowerCase().includes(q) ||
         s.email.toLowerCase().includes(q) ||
         (s.country || "").toLowerCase().includes(q) ||
         (s.major || "").toLowerCase().includes(q);
-      return matchesRole && matchesCycle && matchesSearch;
+      return matchesCycle && matchesGroupCat && matchesSearch;
     });
-  }, [rows, roleFilter, cycleFilter, search]);
+  }, [rows, cycleFilter, groupCategoryFilter, groupCategoryMap, search]);
 
-  const primaryCount = rows.filter((r) => r.assignmentRole === "PRIMARY").length;
-  const secondaryCount = rows.filter((r) => r.assignmentRole === "SECONDARY").length;
+  const primaryStudents = useMemo(
+    () => rows.filter((r) => r.student).map((r) => r.student),
+    [rows],
+  );
+
+  const openAddModal = () => {
+    setForm({
+      ...EMPTY_ONBOARD_FORM,
+      admissionCycleId: cycles[0]?.id || "",
+    });
+    setModalError("");
+    setShowAddModal(true);
+  };
+
+  const handleOnboardStudent = async (e) => {
+    e.preventDefault();
+    const fullName = [form.firstName.trim(), form.lastName.trim()]
+      .filter(Boolean)
+      .join(" ");
+    if (!fullName || !form.email.trim()) {
+      setModalError(tr("First name, last name, and email are required.", "Укажите имя, фамилию и email студента."));
+      return;
+    }
+    setSubmitting(true);
+    setModalError("");
+    try {
+      const res = await studentsApi.create({
+        firstName: form.firstName,
+        lastName: form.lastName,
+        fullName,
+        email: form.email,
+        phone: form.phone,
+        country: form.country,
+        targetCountry: form.targetCountry,
+        major: form.major,
+        grade: form.grade,
+        graduationYear: form.graduationYear,
+        admissionCycleId: form.admissionCycleId || undefined,
+        groupId: form.groupId || undefined,
+        initialNote: form.initialNote,
+        autoGeneratePassword: true,
+        sendInvitation: false,
+      });
+      setShowAddModal(false);
+      if (res.generatedCredentials) {
+        setCreatedCredentials(res.generatedCredentials);
+      }
+      setNotice({
+        type: "success",
+        text: tr(
+          `Student ${res.student?.name || fullName} created, activated, and assigned to you.`,
+          `Студент ${res.student?.name || fullName} создан, активирован и закреплён за вами.`,
+        ),
+      });
+      loadAssigned();
+    } catch (err) {
+      setModalError(
+        err instanceof Error
+          ? err.message
+          : tr("Could not create student.", "Не удалось добавить студента."),
+      );
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleConfirmArchive = async () => {
+    if (!archiveConfirm) return;
+    try {
+      await studentsApi.archive(archiveConfirm.id);
+      setNotice({
+        type: "success",
+        text: tr(
+          `Student ${archiveConfirm.name} moved to Archive.`,
+          `Студент ${archiveConfirm.name} перенесён в архив.`,
+        ),
+      });
+      setArchiveConfirm(null);
+      loadAssigned();
+    } catch (err) {
+      setNotice({
+        type: "error",
+        text: err instanceof Error ? err.message : tr("Could not archive student.", "Ошибка архивации."),
+      });
+      setArchiveConfirm(null);
+    }
+  };
+
+  const handleConfirmDelete = async () => {
+    if (!deleteConfirm) return;
+    try {
+      await studentsApi.delete(deleteConfirm.id);
+      setNotice({
+        type: "success",
+        text: tr(
+          `Student ${deleteConfirm.name} permanently deleted.`,
+          `Студент ${deleteConfirm.name} удалён навсегда.`,
+        ),
+      });
+      setDeleteConfirm(null);
+      loadAssigned();
+    } catch (err) {
+      setNotice({
+        type: "error",
+        text: err instanceof Error ? err.message : tr("Could not delete student.", "Ошибка удаления."),
+      });
+      setDeleteConfirm(null);
+    }
+  };
 
   return (
     <div>
@@ -116,22 +313,61 @@ export default function CuratorStudentsPage() {
           <h1>{tr("My Students", "Мои студенты")}</h1>
           <p>
             {tr(
-              `Viewing only students actively assigned to ${user?.fullName || "you"}. PRIMARY assignments grant edit access; SECONDARY assignments are strictly read-only.`,
-              `Отображаются только студенты, активно назначенные ${user?.fullName || "вам"}. Роль PRIMARY даёт право редактирования, SECONDARY — только чтение.`,
+              `Viewing students actively assigned to ${user?.fullName || "you"}. You can onboard new students directly into your PRIMARY roster or organize cohorts into groups.`,
+              `Отображаются студенты, закреплённые за ${user?.fullName || "вами"}. Вы можете добавлять новых студентов напрямую в ваш PRIMARY список и управлять группами.`,
             )}
           </p>
         </div>
 
-        <button
-          type="button"
-          className={styles.secondaryButton}
-          onClick={loadAssigned}
-          disabled={loading}
-        >
-          <RefreshCw size={15} />
-          {tr("Refresh", "Обновить")}
-        </button>
+        <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+          <button
+            type="button"
+            className={styles.primaryButton}
+            onClick={openAddModal}
+          >
+            <UserPlus size={15} />
+            {tr("Add Student", "Добавить студента")}
+          </button>
+          <button
+            type="button"
+            className={styles.secondaryButton}
+            onClick={() => setShowGroupsModal(true)}
+          >
+            <Layers size={15} />
+            {tr("Manage Groups", "Группы")}
+          </button>
+          <button
+            type="button"
+            className={styles.secondaryButton}
+            onClick={loadAssigned}
+            disabled={loading}
+          >
+            <RefreshCw size={15} />
+            {tr("Refresh", "Обновить")}
+          </button>
+        </div>
       </section>
+
+      {notice && (
+        <div
+          style={{
+            marginBottom: 16,
+            padding: "12px 16px",
+            borderRadius: 12,
+            background: notice.type === "error" ? "#fef2f2" : "#f0fdf4",
+            border: `1px solid ${notice.type === "error" ? "#fecaca" : "#bbf7d0"}`,
+            color: notice.type === "error" ? "#b91c1c" : "#15803d",
+            display: "flex",
+            alignItems: "center",
+            gap: 10,
+            fontSize: 13.5,
+            fontWeight: 600,
+          }}
+        >
+          <CheckCircle2 size={16} />
+          <span>{notice.text}</span>
+        </div>
+      )}
 
       <section className={styles.statsGrid3}>
         <div className={styles.statCard}>
@@ -139,11 +375,8 @@ export default function CuratorStudentsPage() {
             <Users size={20} />
           </div>
           <div className={styles.statInfo}>
-            <span>{tr("Total Assigned", "Всего назначено")}</span>
+            <span>{tr("Total Assigned", "Всего студентов")}</span>
             <strong>{meta.total}</strong>
-            <small style={{ color: "#64748b", fontSize: 11.5 }}>
-              {primaryCount} PRIMARY · {secondaryCount} SECONDARY
-            </small>
           </div>
         </div>
 
@@ -171,37 +404,28 @@ export default function CuratorStudentsPage() {
       <section className={styles.panelFlush}>
         <div className={styles.toolbar}>
           <div className={styles.filterGroup}>
-            {[
-              { id: "ALL", label: tr("All Roles", "Все роли") },
-              { id: "PRIMARY", label: "PRIMARY" },
-              { id: "SECONDARY", label: tr("SECONDARY (Read-Only)", "SECONDARY (Чтение)") },
-            ].map((tab) => (
-              <button
-                key={tab.id}
-                type="button"
-                className={`${styles.filterPill} ${
-                  roleFilter === tab.id ? styles.filterPillActive : ""
-                }`}
-                onClick={() => setRoleFilter(tab.id)}
-              >
-                {tab.label}
-              </button>
-            ))}
+            <WiseSelect
+              ariaLabel={tr("Filter by group category", "Категория группы")}
+              value={groupCategoryFilter}
+              onChange={setGroupCategoryFilter}
+              options={[
+                { value: "ALL", label: tr("All Categories", "Все категории") },
+                ...groupCategories.map((c) => ({ value: c, label: c })),
+              ]}
+              style={{ minWidth: 155 }}
+            />
 
-            {cycles.length > 0 && (
-              <select
-                aria-label={tr("Filter by admission cycle", "Фильтр по циклу")}
-                className={styles.selectInput}
+            {cycleNames.length > 0 && (
+              <WiseSelect
+                ariaLabel={tr("Filter by admission cycle", "Фильтр по циклу")}
                 value={cycleFilter}
-                onChange={(e) => setCycleFilter(e.target.value)}
-              >
-                <option value="All">{tr("All Cycles", "Все циклы")}</option>
-                {cycles.map((c) => (
-                  <option key={c} value={c}>
-                    {c}
-                  </option>
-                ))}
-              </select>
+                onChange={setCycleFilter}
+                options={[
+                  { value: "All", label: tr("All Cycles", "Все циклы") },
+                  ...cycleNames.map((c) => ({ value: c, label: c })),
+                ]}
+                style={{ minWidth: 150 }}
+              />
             )}
           </div>
 
@@ -236,7 +460,7 @@ export default function CuratorStudentsPage() {
             <h3>{tr("No assigned students found", "Назначенные студенты не найдены")}</h3>
             <p>
               {meta.total === 0
-                ? tr("No students have been assigned to your roster yet.", "За вами пока не закреплено ни одного студента.")
+                ? tr("No students have been assigned to your roster yet. Click Add Student to onboard your first student.", "За вами пока не закреплено ни одного студента. Нажмите «Добавить студента», чтобы начать.")
                 : tr("Adjust your search query or filters.", "Измените поисковый запрос или фильтры.")}
             </p>
           </div>
@@ -247,18 +471,16 @@ export default function CuratorStudentsPage() {
                 <thead>
                   <tr>
                     <th>{tr("Student", "Студент")}</th>
-                    <th>{tr("Assignment Role", "Роль куратора")}</th>
                     <th>{tr("Country", "Страна")}</th>
                     <th>{tr("Major & Cycle", "Специальность и цикл")}</th>
                     <th>{tr("Progress", "Прогресс")}</th>
                     <th>{tr("Status", "Статус")}</th>
-                    <th style={{ textAlign: "right" }}>{tr("Open", "Открыть")}</th>
+                    <th style={{ textAlign: "right" }}>{tr("Actions", "Действия")}</th>
                   </tr>
                 </thead>
                 <tbody>
                   {filtered.map((row) => {
                     const stu = row.student;
-                    const isSecondary = row.assignmentRole === "SECONDARY";
                     return (
                       <tr key={row.assignmentId}>
                         <td>
@@ -279,21 +501,7 @@ export default function CuratorStudentsPage() {
                             </div>
                           </div>
                         </td>
-                        <td>
-                          <span
-                            className={`${styles.badge} ${
-                              isSecondary ? styles.badgePurple : styles.badgeBlue
-                            }`}
-                          >
-                            {isSecondary && (
-                              <Lock size={10} style={{ marginRight: 4 }} />
-                            )}
-                            {isSecondary
-                              ? tr("SECONDARY · Read-Only", "SECONDARY · Чтение")
-                              : "PRIMARY"}
-                          </span>
-                        </td>
-                        <td>{stu.country || "—"}</td>
+                        <td>{stu.targetCountry || stu.country || "—"}</td>
                         <td>
                           <div className={styles.personMeta}>
                             <strong>{stu.major || tr("Undecided", "Не указана")}</strong>
@@ -317,15 +525,31 @@ export default function CuratorStudentsPage() {
                           <StatusBadge value={stu.status} />
                         </td>
                         <td style={{ textAlign: "right" }}>
-                          <Link
-                            href={`/curator/students/${stu.id}`}
-                            className={styles.smallButton}
-                          >
-                            <Eye size={13} />
-                            {isSecondary
-                              ? tr("View Read-Only", "Только просмотр")
-                              : tr("Open Profile", "Открыть профиль")}
-                          </Link>
+                          <div className={styles.rowActions} style={{ justifyContent: "flex-end" }}>
+                            <Link
+                              href={`/curator/students/${stu.id}`}
+                              className={styles.smallButton}
+                            >
+                              <Eye size={13} />
+                              {tr("Open Profile", "Профиль")}
+                            </Link>
+                            <button
+                              type="button"
+                              className={`${styles.iconActionBtn} ${styles.iconActionDanger}`}
+                              title={tr("Archive student", "В архив")}
+                              onClick={() => setArchiveConfirm(stu)}
+                            >
+                              <Archive size={14} />
+                            </button>
+                            <button
+                              type="button"
+                              className={`${styles.iconActionBtn} ${styles.iconActionDanger}`}
+                              title={tr("Delete student permanently", "Удалить навсегда")}
+                              onClick={() => setDeleteConfirm(stu)}
+                            >
+                              <Trash2 size={14} />
+                            </button>
+                          </div>
                         </td>
                       </tr>
                     );
@@ -377,6 +601,245 @@ export default function CuratorStudentsPage() {
           </>
         )}
       </section>
+
+      {/* Curator Student Onboarding Modal */}
+      {showAddModal && (
+      <Modal
+        onClose={() => setShowAddModal(false)}
+        title={tr("Onboard New Student", "Добавить нового студента")}
+        subtitle={tr(
+          "The student will be automatically assigned to you as PRIMARY curator with an auto-generated 8-char password ready for login.",
+          "Студент будет закреплён за вами как PRIMARY куратором, а 8-символьный пароль для входа сгенерируется автоматически.",
+        )}
+        maxWidth={680}
+      >
+        <form onSubmit={handleOnboardStudent} style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+          {modalError && (
+            <div
+              style={{
+                padding: "10px 12px",
+                borderRadius: 8,
+                background: "#fef2f2",
+                border: "1px solid #fecaca",
+                color: "#b91c1c",
+                fontSize: 13,
+              }}
+            >
+              {modalError}
+            </div>
+          )}
+
+          <div className={styles.formGrid}>
+            <div className={styles.formGroup}>
+              <label>{tr("First Name *", "Имя *")}</label>
+              <input
+                type="text"
+                required
+                value={form.firstName}
+                onChange={(e) => setForm((f) => ({ ...f, firstName: e.target.value }))}
+                placeholder={tr("e.g., Amina", "Напр., Амина")}
+              />
+            </div>
+
+            <div className={styles.formGroup}>
+              <label>{tr("Last Name *", "Фамилия *")}</label>
+              <input
+                type="text"
+                required
+                value={form.lastName}
+                onChange={(e) => setForm((f) => ({ ...f, lastName: e.target.value }))}
+                placeholder={tr("e.g., Nurlan", "Напр., Нурлан")}
+              />
+            </div>
+
+            <div className={styles.formGroup}>
+              <label>{tr("Email Address *", "Email *")}</label>
+              <input
+                type="email"
+                required
+                value={form.email}
+                onChange={(e) => setForm((f) => ({ ...f, email: e.target.value }))}
+                placeholder="student@example.com"
+              />
+            </div>
+
+            <div className={styles.formGroup}>
+              <label>{tr("Phone", "Телефон")}</label>
+              <input
+                type="text"
+                value={form.phone}
+                onChange={(e) => setForm((f) => ({ ...f, phone: e.target.value }))}
+                placeholder="+7 700 000 0000"
+              />
+            </div>
+
+            <div className={styles.formGroup}>
+              <label>{tr("Current Country", "Страна проживания")}</label>
+              <input
+                type="text"
+                value={form.country}
+                onChange={(e) => setForm((f) => ({ ...f, country: e.target.value }))}
+                placeholder={tr("Kazakhstan", "Казахстан")}
+              />
+            </div>
+
+            <div className={styles.formGroup}>
+              <label>{tr("Target Country", "Целевая страна поступления")}</label>
+              <input
+                type="text"
+                value={form.targetCountry}
+                onChange={(e) => setForm((f) => ({ ...f, targetCountry: e.target.value }))}
+                placeholder={tr("USA, UK, Germany...", "США, Великобритания...")}
+              />
+            </div>
+
+            <div className={styles.formGroup}>
+              <label>{tr("Intended Major", "Специальность")}</label>
+              <input
+                type="text"
+                value={form.major}
+                onChange={(e) => setForm((f) => ({ ...f, major: e.target.value }))}
+                placeholder={tr("Computer Science", "Computer Science")}
+              />
+            </div>
+
+            <div className={styles.formGroup}>
+              <label>{tr("Grade / Year", "Класс / Курс")}</label>
+              <input
+                type="text"
+                value={form.grade}
+                onChange={(e) => setForm((f) => ({ ...f, grade: e.target.value }))}
+                placeholder={tr("11th Grade", "11 класс")}
+              />
+            </div>
+
+            <div className={styles.formGroup}>
+              <label>{tr("Graduation Year", "Год выпуска")}</label>
+              <input
+                type="number"
+                min={2024}
+                max={2035}
+                value={form.graduationYear}
+                onChange={(e) => setForm((f) => ({ ...f, graduationYear: e.target.value }))}
+              />
+            </div>
+
+            <div className={styles.formGroup}>
+              <label>{tr("Admission Cycle", "Цикл поступления")}</label>
+              <WiseSelect
+                value={form.admissionCycleId}
+                onChange={(val) => setForm((f) => ({ ...f, admissionCycleId: val }))}
+                options={[
+                  { value: "", label: tr("Select cycle", "Выберите цикл") },
+                  ...cycles.map((c) => ({ value: c.id, label: c.name })),
+                ]}
+              />
+            </div>
+
+            <div className={styles.formGroup}>
+              <label>{tr("Student Group (optional)", "Группа (опционально)")}</label>
+              <WiseSelect
+                value={form.groupId}
+                onChange={(val) => setForm((f) => ({ ...f, groupId: val }))}
+                options={[
+                  { value: "", label: tr("None", "Без группы") },
+                  ...groups.map((g) => ({ value: g.id, label: g.name })),
+                ]}
+              />
+            </div>
+          </div>
+
+          <div className={styles.formGroup}>
+            <label>{tr("Initial Internal Note (optional)", "Стартовая заметка куратора (опционально)")}</label>
+            <textarea
+              rows={2}
+              value={form.initialNote}
+              onChange={(e) => setForm((f) => ({ ...f, initialNote: e.target.value }))}
+              placeholder={tr("Initial goals, parent context, or timeline notes...", "Первичные цели, заметки...")}
+            />
+          </div>
+
+          <div
+            style={{
+              display: "flex",
+              alignItems: "center",
+              gap: 10,
+              padding: "10px 12px",
+              borderRadius: 10,
+              background: "#eff6ff",
+              border: "1px solid #bfdbfe",
+              color: "#1e40af",
+              fontSize: 12.5,
+            }}
+          >
+            <KeyRound size={15} style={{ flexShrink: 0 }} />
+            <span>
+              {tr(
+                "An 8-character password is generated automatically — you can copy or screenshot the credentials right after creation.",
+                "8-символьный пароль сгенерируется автоматически — после создания откроется окно с логином и паролем для копирования или скриншота.",
+              )}
+            </span>
+          </div>
+
+          <div style={{ display: "flex", justifyContent: "flex-end", gap: 8, marginTop: 8 }}>
+            <button
+              type="button"
+              className={styles.secondaryButton}
+              onClick={() => setShowAddModal(false)}
+              disabled={submitting}
+            >
+              {tr("Cancel", "Отмена")}
+            </button>
+            <button type="submit" className={styles.primaryButton} disabled={submitting}>
+              <UserPlus size={15} />
+              {submitting
+                ? tr("Creating...", "Создаём...")
+                : tr("Create & Assign Student", "Создать и закрепить")}
+            </button>
+          </div>
+        </form>
+      </Modal>
+      )}
+
+      {archiveConfirm && (
+        <ConfirmDialog
+          title={tr("Archive Student?", "Архивировать студента?")}
+          message={tr(
+            `Archiving ${archiveConfirm.name} moves them to your Archive where you can restore or delete them later.`,
+            `Студент ${archiveConfirm.name} будет перенесён в архив, где его можно будет восстановить или удалить.`,
+          )}
+          confirmLabel={tr("Archive", "В архив")}
+          danger
+          onCancel={() => setArchiveConfirm(null)}
+          onConfirm={handleConfirmArchive}
+        />
+      )}
+
+      {deleteConfirm && (
+        <ConfirmDialog
+          title={tr("Delete Student Permanently?", "Удалить студента навсегда?")}
+          message={tr(
+            `Permanently deleting ${deleteConfirm.name} (${deleteConfirm.email}) will remove their account and all records. This cannot be undone.`,
+            `Удаление ${deleteConfirm.name} (${deleteConfirm.email}) навсегда сотрёт аккаунт и все данные студента. Это действие нельзя отменить.`,
+          )}
+          confirmLabel={tr("Delete Permanently", "Удалить навсегда")}
+          danger
+          onCancel={() => setDeleteConfirm(null)}
+          onConfirm={handleConfirmDelete}
+        />
+      )}
+
+      <CredentialsRevealModal
+        credentials={createdCredentials}
+        onClose={() => setCreatedCredentials(null)}
+      />
+
+      <StudentGroupsManager
+        open={showGroupsModal}
+        onClose={() => setShowGroupsModal(false)}
+        students={primaryStudents}
+        onChanged={loadAssigned}
+      />
     </div>
   );
 }

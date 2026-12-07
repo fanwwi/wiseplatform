@@ -16,6 +16,12 @@ export class CreateStudentGroupDto {
   @MaxLength(120)
   name!: string;
 
+  @ApiPropertyOptional({ example: 'Honors', maxLength: 80 })
+  @IsOptional()
+  @IsString()
+  @MaxLength(80)
+  category?: string;
+
   @ApiPropertyOptional({ maxLength: 500 })
   @IsOptional()
   @IsString()
@@ -30,6 +36,12 @@ export class UpdateStudentGroupDto {
   @IsNotEmpty()
   @MaxLength(120)
   name?: string;
+
+  @ApiPropertyOptional({ example: 'Honors', maxLength: 80 })
+  @IsOptional()
+  @IsString()
+  @MaxLength(80)
+  category?: string;
 
   @ApiPropertyOptional({ maxLength: 500 })
   @IsOptional()

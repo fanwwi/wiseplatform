@@ -1,4 +1,3 @@
-import { AdminProvider } from "./context/AdminContext";
 import AdminShell from "./components/AdminShell";
 
 export const metadata = {
@@ -6,9 +5,5 @@ export const metadata = {
 };
 
 export default function AdminLayout({ children }) {
-  return (
-    <AdminProvider>
-      <AdminShell>{children}</AdminShell>
-    </AdminProvider>
-  );
+  return <AdminShell>{children}</AdminShell>;
 }

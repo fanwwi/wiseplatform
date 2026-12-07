@@ -84,13 +84,17 @@ export function AuthProvider({ children }) {
     }
 
     async function initializeSession() {
+      const currentPath =
+        typeof window !== "undefined" ? window.location.pathname : "";
+      const onPublic = isPublicPath(currentPath);
+
       try {
         const profile = await authApi.getCurrentUser({ skipAuthRefresh: true });
         if (active) {
           setUser(profile);
         }
       } catch (err) {
-        if (err instanceof ApiError && err.status === 401) {
+        if (!onPublic && err instanceof ApiError && err.status === 401) {
           const refreshed = await authApi.refreshSession();
           if (refreshed.ok) {
             try {
@@ -128,17 +132,23 @@ export function AuthProvider({ children }) {
   const login = useCallback(async (email, password) => {
     try {
       const loginResponse = await authApi.login(email, password);
-      try {
-        const fullProfile = await authApi.getCurrentUser({
-          skipAuthRefresh: true,
-        });
-        setUser(fullProfile);
-        return { ok: true, user: fullProfile };
-      } catch {
-        const fallbackUser = loginResponse?.user || null;
-        setUser(fallbackUser);
-        return { ok: Boolean(fallbackUser), user: fallbackUser };
+      const immediateUser = loginResponse?.user || null;
+      if (immediateUser) {
+        setUser(immediateUser);
+        // Hydrate extended profile fields asynchronously without blocking navigation
+        authApi
+          .getCurrentUser({ skipAuthRefresh: true })
+          .then((fullProfile) => {
+            if (fullProfile) setUser(fullProfile);
+          })
+          .catch(() => {});
+        return { ok: true, user: immediateUser };
       }
+      const fullProfile = await authApi.getCurrentUser({
+        skipAuthRefresh: true,
+      });
+      setUser(fullProfile);
+      return { ok: true, user: fullProfile };
     } catch (err) {
       const message =
         err instanceof Error

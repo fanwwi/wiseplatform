@@ -12,7 +12,9 @@ import {
   UserRole,
   VerificationStatus,
 } from '@prisma/client';
-import { randomUUID } from 'crypto';
+import { createHash, randomUUID } from 'crypto';
+import * as fs from 'fs';
+import * as path from 'path';
 import { AuthenticatedUser } from '../../common/interfaces/authenticated-user.interface';
 import { OwnershipService } from '../../common/services/ownership.service';
 import { PrismaService } from '../../prisma/prisma.service';
@@ -53,10 +55,28 @@ export class DocumentsService {
     private readonly storageService: StorageService,
   ) {}
 
+  private readonly localUploadsRoot = path.resolve(
+    process.cwd(),
+    'uploads',
+    'private',
+  );
+
+  private resolveLocalFilePath(storageKey: string): string {
+    const normalized = storageKey.replace(/^\/+/, '').replace(/\.\./g, '_');
+    const fullPath = path.resolve(this.localUploadsRoot, normalized);
+    if (!fullPath.startsWith(this.localUploadsRoot)) {
+      throw new ForbiddenException('Invalid storage key path.');
+    }
+    return fullPath;
+  }
+
   getStorageStatus() {
     return {
-      configured: this.storageService.isConfigured(),
-      provider: this.storageService.getProviderName(),
+      configured: true,
+      s3Configured: this.storageService.isConfigured(),
+      provider: this.storageService.isConfigured()
+        ? this.storageService.getProviderName()
+        : 'local',
       maxFileSizeBytes: MAX_DOCUMENT_SIZE_BYTES,
       allowedMimeTypes: [...ALLOWED_DOCUMENT_MIME_TYPES],
     };
@@ -75,12 +95,17 @@ export class DocumentsService {
   }
 
   private serialize(doc: DocumentWithRelations) {
+    const isLocalStored = doc.storageProvider === 'local';
+    const isS3Stored =
+      doc.storageProvider !== 'metadata-only' &&
+      doc.storageProvider !== 'local' &&
+      this.storageService.isConfigured();
     return {
       ...doc,
       fileSizeBytes: Number(doc.fileSizeBytes),
-      hasBinaryObject:
-        doc.storageProvider !== 'metadata-only' &&
-        this.storageService.isConfigured(),
+      hasBinaryObject: isLocalStored || isS3Stored,
+      downloadUrl:
+        isLocalStored || isS3Stored ? `/documents/${doc.id}/download` : null,
     };
   }
 
@@ -453,11 +478,169 @@ export class DocumentsService {
     return { archived: true, id: existing.id };
   }
 
-  /**
-   * Generates a short-lived private S3 presigned download URL strictly after
-   * server-side document ownership verification. Files are never public.
-   */
-  async getPrivateDownloadUrl(actor: AuthenticatedUser, documentId: string) {
+  async uploadBinaryDocument(
+    actor: AuthenticatedUser,
+    file: {
+      originalname: string;
+      mimetype: string;
+      size: number;
+      buffer: Buffer;
+    },
+    meta: {
+      studentId?: string;
+      title?: string;
+      documentType?: DocumentType;
+      folder?: 'documents' | 'submissions';
+    },
+  ) {
+    if (!file || !file.buffer || file.size <= 0) {
+      throw new BadRequestException('A non-empty file is required.');
+    }
+    if (file.size > MAX_DOCUMENT_SIZE_BYTES) {
+      throw new BadRequestException(
+        `File exceeds maximum allowed size (${Math.round(MAX_DOCUMENT_SIZE_BYTES / (1024 * 1024))} MB).`,
+      );
+    }
+
+    const mimeType = this.assertSafeMimeType(
+      file.mimetype || 'application/octet-stream',
+    );
+    const resolvedStudentId = await this.resolveTargetStudentForUpload(
+      actor,
+      meta.studentId,
+    );
+
+    const originalName =
+      Buffer.from(file.originalname || 'attachment', 'latin1')
+        .toString('utf8')
+        .trim() || 'attachment';
+    const safeFileName = originalName.replace(/[^a-zA-Z0-9._-]/g, '_').slice(0, 120);
+    const folder = meta.folder === 'submissions' ? 'submissions' : 'documents';
+    const storageKey = resolvedStudentId
+      ? this.storageService.buildPrivateStudentObjectKey(
+          resolvedStudentId,
+          folder,
+          safeFileName,
+        )
+      : `private/resources/${randomUUID()}-${safeFileName}`;
+
+    const checksumSha256 = createHash('sha256')
+      .update(file.buffer)
+      .digest('hex');
+
+    let storageProvider = 'local';
+    if (this.storageService.isConfigured()) {
+      await this.storageService.uploadPrivateObject({
+        key: storageKey,
+        body: file.buffer,
+        contentType: mimeType,
+      });
+      storageProvider = this.storageService.getProviderName();
+    } else {
+      const targetPath = this.resolveLocalFilePath(storageKey);
+      await fs.promises.mkdir(path.dirname(targetPath), { recursive: true });
+      await fs.promises.writeFile(targetPath, file.buffer);
+    }
+
+    const created = await this.prisma.$transaction(async (tx) => {
+      const doc = await tx.document.create({
+        data: {
+          studentId: resolvedStudentId,
+          uploadedById: actor.id,
+          title: (meta.title || originalName).trim().slice(0, 200),
+          documentType: meta.documentType ?? DocumentType.OTHER,
+          verificationStatus:
+            actor.role === UserRole.ADMIN
+              ? VerificationStatus.VERIFIED
+              : VerificationStatus.PENDING,
+          verifiedById: actor.role === UserRole.ADMIN ? actor.id : null,
+          verifiedAt: actor.role === UserRole.ADMIN ? new Date() : null,
+          originalFileName: originalName.slice(0, 200),
+          mimeType,
+          fileSizeBytes: BigInt(file.size),
+          storageProvider,
+          storageKey,
+          checksumSha256,
+        },
+        include: DOCUMENT_INCLUDE,
+      });
+
+      await tx.activityLog.create({
+        data: {
+          actorUserId: actor.id,
+          studentId: resolvedStudentId,
+          category: 'document',
+          actionType: 'DOCUMENT_UPLOADED',
+          actionDescription: `Document "${doc.title}" (${doc.originalFileName}) uploaded (${storageProvider}).`,
+          entityType: 'Document',
+          entityId: doc.id,
+        },
+      });
+
+      return doc;
+    });
+
+    return this.serialize(created);
+  }
+
+  async getDownloadStreamOrRedirect(
+    actor: AuthenticatedUser,
+    documentId: string,
+  ): Promise<
+    | {
+        mode: 'local';
+        filePath: string;
+        fileName: string;
+        mimeType: string;
+      }
+    | {
+        mode: 'redirect';
+        url: string;
+        fileName: string;
+        mimeType: string;
+      }
+  > {
+    const doc = await this.assertAndLoadReadableDocument(actor, documentId);
+
+    if (doc.storageProvider === 'local') {
+      const filePath = this.resolveLocalFilePath(doc.storageKey);
+      if (!fs.existsSync(filePath)) {
+        throw new NotFoundException(
+          'Stored file binary was not found on disk.',
+        );
+      }
+      return {
+        mode: 'local',
+        filePath,
+        fileName: doc.originalFileName,
+        mimeType: doc.mimeType,
+      };
+    }
+
+    if (
+      doc.storageProvider === 'metadata-only' ||
+      !this.storageService.isConfigured()
+    ) {
+      throw new ServiceUnavailableException(
+        'No binary file is stored for this document record.',
+      );
+    }
+
+    const presigned = await this.storageService.getPresignedDownloadUrl(
+      doc.storageKey,
+    );
+    return {
+      mode: 'redirect',
+      url: presigned.url,
+      fileName: doc.originalFileName,
+      mimeType: doc.mimeType,
+    };
+  }
+
+  private async assertAndLoadReadableDocument(
+    actor: AuthenticatedUser,
+    documentId: string,
+  ) {
     const doc = await this.prisma.document.findFirst({
       where: { id: documentId, archivedAt: null },
       include: {
@@ -483,7 +666,6 @@ export class DocumentsService {
     if (doc.studentId) {
       await this.ownershipService.assertCanReadStudent(actor, doc.studentId);
     } else if (actor.role !== UserRole.ADMIN) {
-      // Allow read if attached to at least one published resource visible to actor
       let hasResourceAccess = false;
       if (actor.role === UserRole.CURATOR && doc.resources.length > 0) {
         hasResourceAccess = true;
@@ -513,6 +695,26 @@ export class DocumentsService {
           'You do not have permission to download this document.',
         );
       }
+    }
+
+    return doc;
+  }
+
+  /**
+   * Generates a short-lived private S3 presigned download URL strictly after
+   * server-side document ownership verification. Files are never public.
+   */
+  async getPrivateDownloadUrl(actor: AuthenticatedUser, documentId: string) {
+    const doc = await this.assertAndLoadReadableDocument(actor, documentId);
+
+    if (doc.storageProvider === 'local') {
+      return {
+        documentId: doc.id,
+        fileName: doc.originalFileName,
+        mimeType: doc.mimeType,
+        url: `/api/v1/documents/${doc.id}/download`,
+        provider: 'local',
+      };
     }
 
     if (

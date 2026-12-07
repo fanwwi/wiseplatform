@@ -109,6 +109,20 @@ export class UniversitiesController {
     return this.universitiesService.findAll(user, query);
   }
 
+  @Post('custom')
+  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.STUDENT)
+  @ApiOperation({
+    summary:
+      'Add or reuse a custom university entry (allows Students & Curators to add universities not yet listed in the catalog)',
+  })
+  @ApiResponse({ status: 201, description: 'University created or existing entry returned' })
+  createCustom(
+    @CurrentUser() user: AuthenticatedUser,
+    @Body() dto: CreateUniversityDto,
+  ) {
+    return this.universitiesService.findOrCreateCustomUniversity(user, dto);
+  }
+
   @Post()
   @Roles(UserRole.ADMIN)
   @ApiOperation({

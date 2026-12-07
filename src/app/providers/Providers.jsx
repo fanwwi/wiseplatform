@@ -1,14 +1,14 @@
 "use client";
 
-import { WiseStateRoot } from "../admin/context/AdminContext";
 import { LanguageProvider } from "../../i18n/LanguageContext";
 import { AuthProvider } from "./AuthProvider";
+import { ToastProvider } from "./ToastProvider";
 
 export default function Providers({ children }) {
   return (
     <LanguageProvider>
       <AuthProvider>
-        <WiseStateRoot>{children}</WiseStateRoot>
+        <ToastProvider>{children}</ToastProvider>
       </AuthProvider>
     </LanguageProvider>
   );

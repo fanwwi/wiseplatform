@@ -65,6 +65,20 @@ export class IssuesController {
     return this.issuesService.create(user, dto);
   }
 
+  @Get('students/:studentId/shared')
+  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.STUDENT)
+  @StudentScopeParam('studentId', 'read')
+  @UseGuards(StudentOwnershipGuard)
+  @ApiOperation({
+    summary: 'List shared student issues & feedback visible to the student and assigned staff',
+  })
+  findSharedByStudent(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('studentId', ParseUUIDPipe) studentId: string,
+  ) {
+    return this.issuesService.findSharedByStudent(user, studentId);
+  }
+
   @Get('students/:studentId')
   @Roles(UserRole.ADMIN, UserRole.CURATOR)
   @StudentScopeParam('studentId', 'staff-read')

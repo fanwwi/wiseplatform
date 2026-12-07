@@ -55,6 +55,28 @@ export const universitiesApi = {
     return mapCatalogUniversity(raw);
   },
 
+  async createCustom(payload) {
+    const body = cleanPayload({
+      name: payload.name?.trim(),
+      country: payload.country?.trim(),
+      city: payload.city?.trim(),
+      website: payload.website?.trim(),
+      description: payload.description?.trim(),
+      universityType: payload.universityType?.trim(),
+      applicationFee: payload.applicationFee?.trim(),
+      tuitionInfo: payload.tuitionInfo?.trim(),
+      financialAidAvailable:
+        payload.financialAidAvailable !== undefined
+          ? Boolean(payload.financialAidAvailable)
+          : undefined,
+      financialAidInfo: payload.financialAidInfo?.trim(),
+      englishProficiencyReq: payload.englishProficiencyReq?.trim(),
+      standardizedTestPolicy: payload.standardizedTestPolicy?.trim(),
+    });
+    const raw = await apiClient.post("/universities/custom", body);
+    return mapCatalogUniversity(raw);
+  },
+
   async create(payload) {
     const body = cleanPayload({
       name: payload.name?.trim(),

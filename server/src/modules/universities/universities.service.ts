@@ -154,6 +154,64 @@ export class UniversitiesService {
     });
   }
 
+  async findOrCreateCustomUniversity(
+    actor: AuthenticatedUser,
+    dto: CreateUniversityDto,
+  ) {
+    const name = dto.name.trim();
+    const country = dto.country.trim();
+    const existing = await this.prisma.university.findFirst({
+      where: {
+        name: { equals: name, mode: 'insensitive' },
+        country: { equals: country, mode: 'insensitive' },
+        archivedAt: null,
+      },
+      include: {
+        programs: { where: { archivedAt: null } },
+      },
+    });
+    if (existing) {
+      return existing;
+    }
+
+    return this.prisma.$transaction(async (tx) => {
+      const created = await tx.university.create({
+        data: {
+          name,
+          country,
+          city: dto.city?.trim() || null,
+          website: dto.website?.trim() || null,
+          description: dto.description?.trim() || null,
+          universityType: dto.universityType?.trim() || 'University',
+          applicationFee: dto.applicationFee?.trim() || null,
+          tuitionInfo: dto.tuitionInfo?.trim() || null,
+          financialAidAvailable: Boolean(dto.financialAidAvailable),
+          financialAidInfo: dto.financialAidInfo?.trim() || null,
+          englishProficiencyReq: dto.englishProficiencyReq?.trim() || null,
+          standardizedTestPolicy: dto.standardizedTestPolicy?.trim() || null,
+        },
+        include: {
+          programs: { where: { archivedAt: null } },
+        },
+      });
+
+      await tx.activityLog.create({
+        data: {
+          actorUserId: actor.id,
+          studentId: actor.studentProfileId,
+          curatorId: actor.curatorProfileId,
+          category: 'university',
+          actionType: 'CUSTOM_UNIVERSITY_ADDED',
+          actionDescription: `${actor.fullName} added "${created.name}" (${created.country})`,
+          entityType: 'university',
+          entityId: created.id,
+        },
+      });
+
+      return created;
+    });
+  }
+
   async updateUniversity(
     actor: AuthenticatedUser,
     universityId: string,

@@ -9,8 +9,10 @@ import {
   Users,
   ClipboardList,
   Target,
+  BookOpen,
   CalendarClock,
   Bell,
+  Archive,
   UserRound,
   LogOut,
   X,
@@ -21,7 +23,9 @@ import {
 } from "lucide-react";
 
 import styles from "../../admin/Admin.module.css";
-import { getInitials, useAdmin } from "../../admin/context/AdminContext";
+import { getInitials } from "../../../lib/formatters";
+import { useToast } from "../../providers/ToastProvider";
+import { notificationsApi } from "../../../lib/services/notificationsApi";
 import { getHomeDashboardForRole, ROLES } from "../../admin/context/permissions";
 import { useAuth } from "../../providers/AuthProvider";
 import LanguageSwitcher from "../../../components/common/LanguageSwitcher";
@@ -32,8 +36,10 @@ const routeTitleKeys = {
   "/curator/students": "nav.myStudents",
   "/curator/assignments": "nav.assignmentsReviews",
   "/curator/goals": "nav.goalsPlans",
+  "/curator/resources": "nav.resources",
   "/curator/deadlines": "nav.deadlines",
   "/curator/notifications": "nav.notifications",
+  "/curator/archive": "nav.archive",
   "/profile/curator": "nav.myProfileSettings",
 };
 
@@ -48,15 +54,39 @@ export default function CuratorShell({ children }) {
 function CuratorShellContent({ children }) {
   const pathname = usePathname();
   const router = useRouter();
-  const {
-    toast,
-    showToast,
-  } = useAdmin();
+  const { toast, showToast } = useToast();
   const { user, isAuthenticated, isLoading, logout } = useAuth();
   const { t } = useLanguage();
 
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [showLogoutModal, setShowLogoutModal] = useState(false);
+  const [unreadCount, setUnreadCount] = useState(0);
+
+  useEffect(() => {
+    if (!isAuthenticated || user?.role !== ROLES.CURATOR) return;
+    let active = true;
+    const fetchUnread = () => {
+      notificationsApi
+        .getUnreadCount()
+        .then((count) => {
+          if (active) setUnreadCount(count);
+        })
+        .catch(() => {});
+    };
+    fetchUnread();
+    const handleUpdated = (event) => {
+      if (typeof event?.detail?.unreadCount === "number") {
+        setUnreadCount(event.detail.unreadCount);
+      } else {
+        fetchUnread();
+      }
+    };
+    window.addEventListener("wise:notifications-updated", handleUpdated);
+    return () => {
+      active = false;
+      window.removeEventListener("wise:notifications-updated", handleUpdated);
+    };
+  }, [isAuthenticated, user?.role, pathname]);
 
   useEffect(() => {
     if (isLoading) return;
@@ -103,6 +133,11 @@ function CuratorShellContent({ children }) {
           icon: Target,
         },
         {
+          label: t("nav.resources"),
+          href: "/curator/resources",
+          icon: BookOpen,
+        },
+        {
           label: t("nav.deadlines"),
           href: "/curator/deadlines",
           icon: CalendarClock,
@@ -116,6 +151,11 @@ function CuratorShellContent({ children }) {
           label: t("nav.notifications"),
           href: "/curator/notifications",
           icon: Bell,
+        },
+        {
+          label: t("nav.archive") === "nav.archive" ? "Archive / Архив" : t("nav.archive"),
+          href: "/curator/archive",
+          icon: Archive,
         },
         {
           label: t("nav.myProfileSettings"),
@@ -279,8 +319,31 @@ function CuratorShellContent({ children }) {
               className={styles.headerIconButton}
               aria-label={t("nav.notifications")}
               title={t("nav.notifications")}
+              style={{ position: "relative" }}
             >
               <Bell size={19} />
+              {unreadCount > 0 && (
+                <span
+                  style={{
+                    position: "absolute",
+                    top: 4,
+                    right: 4,
+                    minWidth: 16,
+                    height: 16,
+                    padding: "0 4px",
+                    borderRadius: 999,
+                    background: "#ef4444",
+                    color: "#fff",
+                    fontSize: 10,
+                    fontWeight: 700,
+                    display: "inline-flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                  }}
+                >
+                  {unreadCount > 99 ? "99+" : unreadCount}
+                </span>
+              )}
             </Link>
 
             <div className={styles.headerDivider} />

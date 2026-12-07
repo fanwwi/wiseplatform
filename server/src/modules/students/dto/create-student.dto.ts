@@ -25,11 +25,23 @@ export class CreateStudentDto {
   @IsEmail()
   email!: string;
 
-  @ApiProperty({ example: 'Alex Morgan' })
+  @ApiPropertyOptional({ example: 'Alex Morgan' })
+  @IsOptional()
   @IsString()
-  @IsNotEmpty()
   @MaxLength(150)
-  fullName!: string;
+  fullName?: string;
+
+  @ApiPropertyOptional({ example: 'Alex' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(75)
+  firstName?: string;
+
+  @ApiPropertyOptional({ example: 'Morgan' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(75)
+  lastName?: string;
 
   @ApiPropertyOptional({ example: '+996 700 412 890' })
   @IsOptional()
@@ -111,6 +123,24 @@ export class CreateStudentDto {
   @IsOptional()
   @IsUUID()
   primaryCuratorId?: string;
+
+  @ApiPropertyOptional({
+    default: false,
+    description:
+      'Generate an 8-character readable password immediately and activate the student account without invitation email',
+  })
+  @IsOptional()
+  @IsBoolean()
+  autoGeneratePassword?: boolean;
+
+  @ApiPropertyOptional({
+    description:
+      'Optional explicit password for immediate activation (auto-generated if autoGeneratePassword=true)',
+  })
+  @IsOptional()
+  @IsString()
+  @MaxLength(128)
+  password?: string;
 
   @ApiPropertyOptional({
     default: false,

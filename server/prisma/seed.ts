@@ -130,14 +130,32 @@ async function seedAdminAndDefaults(): Promise<void> {
       });
     }
 
-    // Bootstrap an initial default admission cycle for system settings reference
+    // Bootstrap active admission cycles (2026-2027 default, 2027-2028, 2028-2029)
     const defaultCycle = await tx.admissionCycle.upsert({
-      where: { name: 'Fall 2027' },
-      update: {},
+      where: { name: '2026-2027' },
+      update: { status: AdmissionCycleStatus.ACTIVE },
       create: {
-        name: 'Fall 2027',
+        name: '2026-2027',
         status: AdmissionCycleStatus.ACTIVE,
         deadlineAt: new Date('2027-01-15T23:59:59.000Z'),
+      },
+    });
+    await tx.admissionCycle.upsert({
+      where: { name: '2027-2028' },
+      update: { status: AdmissionCycleStatus.ACTIVE },
+      create: {
+        name: '2027-2028',
+        status: AdmissionCycleStatus.ACTIVE,
+        deadlineAt: new Date('2028-01-15T23:59:59.000Z'),
+      },
+    });
+    await tx.admissionCycle.upsert({
+      where: { name: '2028-2029' },
+      update: { status: AdmissionCycleStatus.ACTIVE },
+      create: {
+        name: '2028-2029',
+        status: AdmissionCycleStatus.ACTIVE,
+        deadlineAt: new Date('2029-01-15T23:59:59.000Z'),
       },
     });
 

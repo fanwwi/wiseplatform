@@ -133,13 +133,20 @@ export class NotificationsService implements OnModuleInit, OnModuleDestroy {
       if (!recipient || recipient.archivedAt) return null;
 
       const prefs = recipient.notificationPreference;
-      const eventAllowed = this.isEventEnabledInPreferences(
-        params.eventType,
-        prefs,
-      );
+      // Explicit staff broadcasts (announcements) and individual curator/admin notes are always delivered in-app
+      const isMandatoryDelivery =
+        Boolean(params.broadcastId) ||
+        params.relatedEntityType === 'CuratorNote';
+      const eventAllowed = isMandatoryDelivery
+        ? true
+        : this.isEventEnabledInPreferences(params.eventType, prefs);
       if (!eventAllowed) return null;
 
-      const inAppEnabled = prefs ? prefs.inAppEnabled : true;
+      const inAppEnabled = isMandatoryDelivery
+        ? true
+        : prefs
+          ? prefs.inAppEnabled
+          : true;
       const shouldEmail =
         Boolean(params.sendEmail) && (prefs ? prefs.emailEnabled : true);
 
@@ -240,7 +247,11 @@ export class NotificationsService implements OnModuleInit, OnModuleDestroy {
     const where: Prisma.NotificationWhereInput = {
       recipientUserId: userId,
       archivedAt: null,
-      ...(query.isRead !== undefined ? { isRead: query.isRead } : {}),
+      ...(query.unreadOnly === true
+        ? { isRead: false }
+        : query.isRead !== undefined
+          ? { isRead: query.isRead }
+          : {}),
       ...(query.eventType ? { eventType: query.eventType } : {}),
     };
 
@@ -497,6 +508,11 @@ export class NotificationsService implements OnModuleInit, OnModuleDestroy {
       },
     });
 
+    const defaultTargetHref =
+      dto.recipientScope === NotificationRecipientScope.ALL_CURATORS
+        ? '/curator/notifications'
+        : '/student/notifications';
+
     for (const uid of uniqueUserIds) {
       await this.dispatch({
         recipientUserId: uid,
@@ -505,7 +521,7 @@ export class NotificationsService implements OnModuleInit, OnModuleDestroy {
         eventType,
         title: broadcast.title,
         message: broadcast.message,
-        targetHref: dto.targetHref ?? '/student/messages',
+        targetHref: dto.targetHref ?? defaultTargetHref,
         adminHref: '/admin/notifications',
         sendEmail: true,
       });

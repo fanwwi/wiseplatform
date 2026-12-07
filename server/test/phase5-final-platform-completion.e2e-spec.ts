@@ -640,4 +640,382 @@ describe('Phase 5 — Final Platform Completion (E2E)', () => {
       })
       .expect(200);
   });
+
+  it('Workflow H: unreadOnly notifications, auto-password login, permanent delete, group category filter, custom university, binary upload/download & shared notes/issues', async () => {
+    // 1. Regression test for unreadOnly query parameter on /notifications
+    const notifUnread = await request(app.getHttpServer())
+      .get('/api/v1/notifications')
+      .query({ unreadOnly: 'true', limit: 20 })
+      .set('Cookie', studentCookies)
+      .expect(200);
+    expect(
+      Array.isArray(notifUnread.body.data || notifUnread.body.items),
+    ).toBe(true);
+
+    // 2. Shared notes & issues readable by Student
+    const sharedIssues = await request(app.getHttpServer())
+      .get(`/api/v1/issues/students/${studentId}/shared`)
+      .set('Cookie', studentCookies)
+      .expect(200);
+    expect(Array.isArray(sharedIssues.body)).toBe(true);
+
+    const sharedNotes = await request(app.getHttpServer())
+      .get(`/api/v1/notes/students/${studentId}/shared`)
+      .set('Cookie', studentCookies)
+      .expect(200);
+    expect(Array.isArray(sharedNotes.body)).toBe(true);
+
+    // 3. Auto-generated <=8-char password for Student (firstName + lastName) + Admin-only credentials view + immediate login + Curator archive/restore/delete
+    const autoStuEmail = `auto_stu_${runTag}@wise.test`;
+    const createdAutoStu = await request(app.getHttpServer())
+      .post('/api/v1/students')
+      .set('Cookie', primaryCuratorCookies)
+      .send({
+        firstName: 'Алина',
+        lastName: 'Тест',
+        email: autoStuEmail,
+        autoGeneratePassword: true,
+        sendInvitation: false,
+      })
+      .expect(201);
+    expect(createdAutoStu.body.generatedCredentials).toBeDefined();
+    expect(createdAutoStu.body.generatedCredentials.password.length).toBeLessThanOrEqual(8);
+    expect(createdAutoStu.body.student.user.fullName).toBe('Алина Тест');
+    const autoStuId = createdAutoStu.body.student.id;
+
+    // Admin can view stored student password; Curator & Student are blocked (403)
+    const adminStuCreds = await request(app.getHttpServer())
+      .get(`/api/v1/students/${autoStuId}/credentials`)
+      .set('Cookie', adminCookies)
+      .expect(200);
+    expect(adminStuCreds.body.password).toBe(
+      createdAutoStu.body.generatedCredentials.password,
+    );
+
+    await request(app.getHttpServer())
+      .get(`/api/v1/students/${autoStuId}/credentials`)
+      .set('Cookie', primaryCuratorCookies)
+      .expect(403);
+
+    await request(app.getHttpServer())
+      .get(`/api/v1/students/${autoStuId}/credentials`)
+      .set('Cookie', studentCookies)
+      .expect(403);
+
+    // Student can log in immediately with auto-generated password
+    await request(app.getHttpServer())
+      .post('/api/v1/auth/login')
+      .send({
+        email: autoStuEmail,
+        password: createdAutoStu.body.generatedCredentials.password,
+      })
+      .expect(200);
+
+    // Curator archives their own student, checks Archive Center, restores, and permanently deletes
+    await request(app.getHttpServer())
+      .post(`/api/v1/students/${autoStuId}/archive`)
+      .set('Cookie', primaryCuratorCookies)
+      .expect(200);
+
+    const curatorArchive = await request(app.getHttpServer())
+      .get('/api/v1/archive')
+      .set('Cookie', primaryCuratorCookies)
+      .expect(200);
+    expect(
+      (curatorArchive.body.students || []).some(
+        (s: { id: string }) => s.id === autoStuId,
+      ),
+    ).toBe(true);
+
+    await request(app.getHttpServer())
+      .post(`/api/v1/archive/students/${autoStuId}/restore`)
+      .set('Cookie', primaryCuratorCookies)
+      .expect(200);
+
+    await request(app.getHttpServer())
+      .delete(`/api/v1/students/${autoStuId}`)
+      .set('Cookie', primaryCuratorCookies)
+      .expect(200);
+
+    // 4. Auto-generated <=8-char password for Curator (firstName + lastName, capacity 50) + Admin-only credentials view + immediate login + permanent delete
+    const autoCurEmail = `auto_cur_${runTag}@wise.test`;
+    const createdAutoCur = await request(app.getHttpServer())
+      .post('/api/v1/curators')
+      .set('Cookie', adminCookies)
+      .send({
+        firstName: 'Марат',
+        lastName: 'Куратор',
+        email: autoCurEmail,
+        capacity: 50,
+      })
+      .expect(201);
+    expect(createdAutoCur.body.generatedCredentials).toBeDefined();
+    expect(createdAutoCur.body.generatedCredentials.password.length).toBeLessThanOrEqual(8);
+    expect(createdAutoCur.body.capacity).toBe(50);
+
+    const adminCurCreds = await request(app.getHttpServer())
+      .get(`/api/v1/curators/${createdAutoCur.body.id}/credentials`)
+      .set('Cookie', adminCookies)
+      .expect(200);
+    expect(adminCurCreds.body.password).toBe(
+      createdAutoCur.body.generatedCredentials.password,
+    );
+
+    await request(app.getHttpServer())
+      .get(`/api/v1/curators/${createdAutoCur.body.id}/credentials`)
+      .set('Cookie', primaryCuratorCookies)
+      .expect(403);
+
+    await request(app.getHttpServer())
+      .post('/api/v1/auth/login')
+      .send({
+        email: autoCurEmail,
+        password: createdAutoCur.body.generatedCredentials.password,
+      })
+      .expect(200);
+
+    await request(app.getHttpServer())
+      .delete(`/api/v1/curators/${createdAutoCur.body.id}`)
+      .set('Cookie', adminCookies)
+      .expect(200);
+
+    // 5. Group category creation & student filtering by groupCategory
+    const honorsGroup = await request(app.getHttpServer())
+      .post('/api/v1/students/groups')
+      .set('Cookie', adminCookies)
+      .send({
+        name: `Honors_${runTag}`,
+        category: 'Honors',
+        description: 'Honors cohort test',
+      })
+      .expect(201);
+    expect(honorsGroup.body.category).toBe('Honors');
+    createdGroupIds.push(honorsGroup.body.id);
+
+    await request(app.getHttpServer())
+      .get('/api/v1/students')
+      .query({ groupCategory: 'Honors' })
+      .set('Cookie', adminCookies)
+      .expect(200);
+
+    // 6. Student creates a custom university (cleaned up immediately)
+    const customUni = await request(app.getHttpServer())
+      .post('/api/v1/universities/custom')
+      .set('Cookie', studentCookies)
+      .send({
+        name: `Custom Test Uni ${runTag}`,
+        country: 'Japan',
+        city: 'Tokyo',
+      })
+      .expect(201);
+    expect(customUni.body.name).toBe(`Custom Test Uni ${runTag}`);
+    await prisma.university.delete({ where: { id: customUni.body.id } });
+
+    // 7. Real multipart binary file upload by Student & direct download by Primary Curator
+    const samplePayload = Buffer.from(`WISE real binary payload ${runTag}`, 'utf8');
+    const uploadRes = await request(app.getHttpServer())
+      .post('/api/v1/documents/upload')
+      .set('Cookie', studentCookies)
+      .field('title', `Essay Binary ${runTag}`)
+      .field('documentType', DocumentType.ESSAY)
+      .attach('file', samplePayload, {
+        filename: 'essay-draft.txt',
+        contentType: 'text/plain',
+      })
+      .expect(201);
+    expect(uploadRes.body.id).toBeDefined();
+
+    const downloadRes = await request(app.getHttpServer())
+      .get(`/api/v1/documents/${uploadRes.body.id}/download`)
+      .set('Cookie', primaryCuratorCookies)
+      .expect(200);
+    expect(downloadRes.text).toContain(`WISE real binary payload ${runTag}`);
+
+    // 8. Categorized individual student note + student CANNOT create notes (403) + student notification delivery
+    await request(app.getHttpServer())
+      .post(`/api/v1/notes/students/${studentId}`)
+      .set('Cookie', studentCookies)
+      .send({
+        category: 'General',
+        body: `Student should not create notes ${runTag}`,
+      })
+      .expect(403);
+
+    const catNote = await request(app.getHttpServer())
+      .post(`/api/v1/notes/students/${studentId}`)
+      .set('Cookie', primaryCuratorCookies)
+      .send({
+        category: 'Missed Meeting',
+        body: `Student missed check-in ${runTag}`,
+      })
+      .expect(201);
+    expect(catNote.body.category).toBe('Missed Meeting');
+
+    const sharedAfterNote = await request(app.getHttpServer())
+      .get(`/api/v1/notes/students/${studentId}/shared`)
+      .set('Cookie', studentCookies)
+      .expect(200);
+    expect(
+      sharedAfterNote.body.some(
+        (n: { id: string; category: string }) =>
+          n.id === catNote.body.id && n.category === 'Missed Meeting',
+      ),
+    ).toBe(true);
+
+    // Verify student received notification about the curator note
+    const studentNoteInbox = await request(app.getHttpServer())
+      .get('/api/v1/notifications')
+      .set('Cookie', studentCookies)
+      .expect(200);
+    const noteInboxItems =
+      studentNoteInbox.body.data || studentNoteInbox.body.items || [];
+    expect(
+      noteInboxItems.some(
+        (n: { relatedEntityType?: string; relatedEntityId?: string; title?: string }) =>
+          n.relatedEntityType === 'CuratorNote' &&
+          n.relatedEntityId === catNote.body.id &&
+          String(n.title || '').includes('[Missed Meeting]'),
+      ),
+    ).toBe(true);
+
+    // 8b. Curator creates an admin-only note -> Admin sees & gets notified; Student does NOT see & gets NO notification
+    const adminOnlyByCurator = await request(app.getHttpServer())
+      .post(`/api/v1/notes/students/${studentId}`)
+      .set('Cookie', primaryCuratorCookies)
+      .send({
+        category: 'Late',
+        body: `Escalation for Admin only ${runTag}`,
+        adminOnly: true,
+      })
+      .expect(201);
+    expect(adminOnlyByCurator.body.adminOnly).toBe(true);
+
+    const adminInboxAfterNote = await request(app.getHttpServer())
+      .get('/api/v1/notifications')
+      .set('Cookie', adminCookies)
+      .expect(200);
+    const adminInboxItems =
+      adminInboxAfterNote.body.data || adminInboxAfterNote.body.items || [];
+    expect(
+      adminInboxItems.some(
+        (n: { relatedEntityId?: string; title?: string }) =>
+          n.relatedEntityId === adminOnlyByCurator.body.id &&
+          String(n.title || '').includes('Admin-only'),
+      ),
+    ).toBe(true);
+
+    // 8c. Admin creates a curator-only note -> Curator sees & gets notified; Student does NOT see & gets NO notification
+    const curatorOnlyByAdmin = await request(app.getHttpServer())
+      .post(`/api/v1/notes/students/${studentId}`)
+      .set('Cookie', adminCookies)
+      .send({
+        category: 'Reminder',
+        body: `Private note for Curator only ${runTag}`,
+        curatorOnly: true,
+      })
+      .expect(201);
+    expect(curatorOnlyByAdmin.body.curatorOnly).toBe(true);
+
+    const curatorNotesAfter = await request(app.getHttpServer())
+      .get(`/api/v1/notes/students/${studentId}/shared`)
+      .set('Cookie', primaryCuratorCookies)
+      .expect(200);
+    expect(
+      curatorNotesAfter.body.some(
+        (n: { id: string; curatorOnly: boolean }) =>
+          n.id === curatorOnlyByAdmin.body.id && n.curatorOnly === true,
+      ),
+    ).toBe(true);
+
+    const curatorInboxAfterNote = await request(app.getHttpServer())
+      .get('/api/v1/notifications')
+      .set('Cookie', primaryCuratorCookies)
+      .expect(200);
+    const curatorInboxItems =
+      curatorInboxAfterNote.body.data || curatorInboxAfterNote.body.items || [];
+    expect(
+      curatorInboxItems.some(
+        (n: { relatedEntityId?: string; title?: string }) =>
+          n.relatedEntityId === curatorOnlyByAdmin.body.id &&
+          String(n.title || '').includes('Curator-only'),
+      ),
+    ).toBe(true);
+
+    // Verify Student sees NEITHER admin-only NOR curator-only notes AND received NO notifications for either
+    const studentSharedConfidentialCheck = await request(app.getHttpServer())
+      .get(`/api/v1/notes/students/${studentId}/shared`)
+      .set('Cookie', studentCookies)
+      .expect(200);
+    expect(
+      studentSharedConfidentialCheck.body.some(
+        (n: { id: string }) =>
+          n.id === adminOnlyByCurator.body.id || n.id === curatorOnlyByAdmin.body.id,
+      ),
+    ).toBe(false);
+
+    const studentInboxConfidentialCheck = await request(app.getHttpServer())
+      .get('/api/v1/notifications')
+      .set('Cookie', studentCookies)
+      .expect(200);
+    const studentInboxConfidentialItems =
+      studentInboxConfidentialCheck.body.data ||
+      studentInboxConfidentialCheck.body.items ||
+      [];
+    expect(
+      studentInboxConfidentialItems.some(
+        (n: { relatedEntityId?: string }) =>
+          n.relatedEntityId === adminOnlyByCurator.body.id ||
+          n.relatedEntityId === curatorOnlyByAdmin.body.id,
+      ),
+    ).toBe(false);
+
+    // 9. Admin Send Announcement with NEW_PLAN_VERSION ALWAYS arrives in student inbox (even with goalReviewRequests=false)
+    const annRes = await request(app.getHttpServer())
+      .post('/api/v1/notifications/broadcasts')
+      .set('Cookie', adminCookies)
+      .send({
+        eventType: 'NEW_PLAN_VERSION',
+        title: `Important Notice ${runTag}`,
+        message: 'Check your deadlines for this week.',
+        recipientScope: 'INDIVIDUAL_STUDENT',
+        targetStudentId: studentId,
+      })
+      .expect(201);
+    expect(annRes.body.totalRecipients).toBe(1);
+
+    const studentInbox = await request(app.getHttpServer())
+      .get('/api/v1/notifications')
+      .set('Cookie', studentCookies)
+      .expect(200);
+    const inboxItems = studentInbox.body.data || studentInbox.body.items || [];
+    expect(
+      inboxItems.some(
+        (n: { title: string }) => n.title === `Important Notice ${runTag}`,
+      ),
+    ).toBe(true);
+
+    // 10. Goal weight serializes as a real number (never NaN / raw Decimal object)
+    const goalRes = await request(app.getHttpServer())
+      .post(`/api/v1/goals/students/${studentId}`)
+      .set('Cookie', primaryCuratorCookies)
+      .send({
+        title: `Numeric Weight Goal ${runTag}`,
+        weight: 25,
+      })
+      .expect(201);
+    const createdGoal = goalRes.body.goal || goalRes.body;
+    expect(typeof createdGoal.weight).toBe('number');
+    expect(createdGoal.weight).toBe(25);
+    await prisma.goalHistory.deleteMany({ where: { goalId: createdGoal.id } });
+    await prisma.goal.delete({ where: { id: createdGoal.id } });
+
+    // 11. Deadlines real-date filters (upcomingOnly & todayOnly) & summary.upcoming
+    const dlUpcoming = await request(app.getHttpServer())
+      .get('/api/v1/deadlines')
+      .query({ upcomingOnly: 'true' })
+      .set('Cookie', studentCookies)
+      .expect(200);
+    expect(typeof dlUpcoming.body.summary.upcoming).toBe('number');
+    expect(typeof dlUpcoming.body.summary.today).toBe('number');
+  });
 });

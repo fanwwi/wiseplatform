@@ -5,6 +5,7 @@ import {
   Archive,
   CheckCircle2,
   ClipboardList,
+  Download,
   ExternalLink,
   History,
   Lock,
@@ -20,12 +21,14 @@ import {
 
 import styles from "../../app/admin/Admin.module.css";
 import { Modal, StatusBadge } from "../../app/admin/components/AdminUI";
+import WiseSelect from "../common/WiseSelect";
 import { useLanguage } from "../../i18n/LanguageContext";
 import {
   ASSIGNMENT_STATUS_OPTIONS,
   PRIORITY_OPTIONS,
 } from "../../lib/apiMappers";
 import { assignmentsApi } from "../../lib/services/assignmentsApi";
+import { documentsApi } from "../../lib/services/documentsApi";
 import { goalsApi } from "../../lib/services/goalsApi";
 
 function defaultDatePlusDays(days = 7) {
@@ -263,12 +266,12 @@ export default function StudentAssignmentsPanel({
     setBusy(true);
     setModalError("");
     try {
-      const res = await assignmentsApi.createReview(reviewTarget.id, {
+      await assignmentsApi.createReview(reviewTarget.id, {
         decision,
         feedback: reviewFeedback,
         submissionId: reviewTarget.latestSubmission?.id,
       });
-      if (res.assignment) setReviewTarget(res.assignment);
+      setReviewTarget(null);
       setReviewFeedback("");
       notify(
         decision === "APPROVED"
@@ -528,23 +531,6 @@ export default function StudentAssignmentsPanel({
           <form className={styles.formStack} onSubmit={handleCreateSubmit}>
             {modalError && <div style={{ color: "#b91c1c", fontSize: 13 }}>{modalError}</div>}
 
-            {templates.length > 0 && (
-              <div className={styles.formField}>
-                <label>{tr("Load from Template (optional)", "Из шаблона (необязательно)")}</label>
-                <select
-                  value={createForm.templateId}
-                  onChange={(e) => handleSelectTemplate(e.target.value)}
-                >
-                  <option value="">{tr("— Custom assignment —", "— Произвольное задание —")}</option>
-                  {templates.map((t) => (
-                    <option key={t.id} value={t.id}>
-                      {t.title} ({t.category}, {t.defaultDays}d)
-                    </option>
-                  ))}
-                </select>
-              </div>
-            )}
-
             <div className={styles.formField}>
               <label>{tr("Title *", "Название *")}</label>
               <input
@@ -558,30 +544,25 @@ export default function StudentAssignmentsPanel({
             <div className={styles.formGrid}>
               <div className={styles.formField}>
                 <label>{tr("Category", "Категория")}</label>
-                <select
+                <WiseSelect
                   value={createForm.categoryId}
-                  onChange={(e) => setCreateForm((p) => ({ ...p, categoryId: e.target.value }))}
-                >
-                  <option value="">{tr("General", "Общая")}</option>
-                  {categories.map((c) => (
-                    <option key={c.id} value={c.id}>
-                      {c.name}
-                    </option>
-                  ))}
-                </select>
+                  onChange={(val) => setCreateForm((p) => ({ ...p, categoryId: val }))}
+                  options={[
+                    { value: "", label: tr("General", "Общая") },
+                    ...categories.map((c) => ({ value: c.id, label: c.name })),
+                  ]}
+                />
               </div>
               <div className={styles.formField}>
                 <label>{tr("Priority", "Приоритет")}</label>
-                <select
+                <WiseSelect
                   value={createForm.priority}
-                  onChange={(e) => setCreateForm((p) => ({ ...p, priority: e.target.value }))}
-                >
-                  {PRIORITY_OPTIONS.map((o) => (
-                    <option key={o.value} value={o.value}>
-                      {translateStatus(o.label)}
-                    </option>
-                  ))}
-                </select>
+                  onChange={(val) => setCreateForm((p) => ({ ...p, priority: val }))}
+                  options={PRIORITY_OPTIONS.map((o) => ({
+                    value: o.value,
+                    label: translateStatus(o.label),
+                  }))}
+                />
               </div>
             </div>
 
@@ -597,17 +578,14 @@ export default function StudentAssignmentsPanel({
               </div>
               <div className={styles.formField}>
                 <label>{tr("Link to Goal", "Связать с целью")}</label>
-                <select
+                <WiseSelect
                   value={createForm.goalId}
-                  onChange={(e) => setCreateForm((p) => ({ ...p, goalId: e.target.value }))}
-                >
-                  <option value="">{tr("No linked goal", "Без привязки к цели")}</option>
-                  {goals.map((g) => (
-                    <option key={g.id} value={g.id}>
-                      {g.title} ({g.stage})
-                    </option>
-                  ))}
-                </select>
+                  onChange={(val) => setCreateForm((p) => ({ ...p, goalId: val }))}
+                  options={[
+                    { value: "", label: tr("No linked goal", "Без привязки к цели") },
+                    ...goals.map((g) => ({ value: g.id, label: `${g.title} (${g.stage})` })),
+                  ]}
+                />
               </div>
             </div>
 
@@ -684,16 +662,14 @@ export default function StudentAssignmentsPanel({
               </div>
               <div className={styles.formField}>
                 <label>{tr("Status", "Статус")}</label>
-                <select
+                <WiseSelect
                   value={editForm.status}
-                  onChange={(e) => setEditForm((p) => ({ ...p, status: e.target.value }))}
-                >
-                  {ASSIGNMENT_STATUS_OPTIONS.map((o) => (
-                    <option key={o.value} value={o.value}>
-                      {translateStatus(o.label)}
-                    </option>
-                  ))}
-                </select>
+                  onChange={(val) => setEditForm((p) => ({ ...p, status: val }))}
+                  options={ASSIGNMENT_STATUS_OPTIONS.map((o) => ({
+                    value: o.value,
+                    label: translateStatus(o.label),
+                  }))}
+                />
               </div>
             </div>
             <div className={styles.formField}>
@@ -802,11 +778,24 @@ export default function StudentAssignmentsPanel({
                         )}
                         {sub.attachments.length > 0 && (
                           <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginTop: 6 }}>
-                            {sub.attachments.map((att) => (
-                              <span key={att.id} className={`${styles.badge} ${styles.badgeBlue}`}>
-                                <Paperclip size={11} /> {att.fileName} ({att.size})
-                              </span>
-                            ))}
+                            {sub.attachments.map((att) =>
+                              att.documentId ? (
+                                <a
+                                  key={att.id}
+                                  href={documentsApi.getDirectDownloadUrl(att.documentId)}
+                                  target="_blank"
+                                  rel="noreferrer"
+                                  className={`${styles.badge} ${styles.badgeBlue}`}
+                                  style={{ textDecoration: "none", display: "inline-flex", alignItems: "center", gap: 4 }}
+                                >
+                                  <Download size={11} /> {att.fileName} ({att.size})
+                                </a>
+                              ) : (
+                                <span key={att.id} className={`${styles.badge} ${styles.badgeBlue}`}>
+                                  <Paperclip size={11} /> {att.fileName} ({att.size})
+                                </span>
+                              ),
+                            )}
                           </div>
                         )}
                       </div>

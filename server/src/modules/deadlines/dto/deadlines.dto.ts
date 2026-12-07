@@ -49,6 +49,18 @@ export class ListDeadlinesQueryDto extends PaginationQueryDto {
   @IsOptional()
   @Transform(({ value }) => value === 'true' || value === true)
   @IsBoolean()
+  upcomingOnly?: boolean;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @Transform(({ value }) => value === 'true' || value === true)
+  @IsBoolean()
+  todayOnly?: boolean;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @Transform(({ value }) => value === 'true' || value === true)
+  @IsBoolean()
   urgentOnly?: boolean;
 
   @ApiPropertyOptional({ format: 'date-time' })

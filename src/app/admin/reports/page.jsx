@@ -1,124 +1,121 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import {
+  AlertTriangle,
   BarChart3,
-  Download,
-  TrendingUp,
-  Users,
   CheckCircle2,
-  AlertCircle,
-  Globe2,
-  CalendarDays,
+  Clock3,
+  Download,
+  FileText,
+  RefreshCw,
+  Target,
+  Users,
 } from "lucide-react";
 
 import styles from "../Admin.module.css";
-import { useAdmin } from "../context/AdminContext";
-import { StatusBadge } from "../components/AdminUI";
 import { useLanguage } from "../../../i18n/LanguageContext";
+import { reportsApi } from "../../../lib/services/reportsApi";
+import { settingsApi } from "../../../lib/services/settingsApi";
+import { curatorsApi } from "../../../lib/services/curatorsApi";
+import WiseSelect from "../../../components/common/WiseSelect";
 
 export default function AdminReportsPage() {
-  const { students, curators, assignments, settings, showToast } = useAdmin();
   const { tr } = useLanguage();
 
-  const [cycleFilter, setCycleFilter] = useState("All Cycles");
-  const [groupFilter, setGroupFilter] = useState("All Groups");
+  const [analytics, setAnalytics] = useState(null);
+  const [cycles, setCycles] = useState([]);
+  const [curators, setCurators] = useState([]);
 
-  const scopedStudents = useMemo(() => {
-    return students.filter((s) => {
-      const matchesCycle =
-        cycleFilter === "All Cycles" || s.cycle === cycleFilter;
-      const matchesGroup =
-        groupFilter === "All Groups" || s.group === groupFilter;
-      return matchesCycle && matchesGroup;
+  const [filters, setFilters] = useState({
+    from: "",
+    to: "",
+    admissionCycleId: "",
+    country: "",
+    curatorId: "",
+    studentStatus: "",
+  });
+
+  const [loading, setLoading] = useState(true);
+  const [exporting, setExporting] = useState(false);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    let active = true;
+    Promise.all([
+      settingsApi.getReference().catch(() => null),
+      curatorsApi.list({ limit: 100 }).catch(() => ({ data: [] })),
+    ]).then(([ref, curRes]) => {
+      if (!active) return;
+      setCycles(ref?.cycles || []);
+      setCurators(curRes?.data || []);
     });
-  }, [students, cycleFilter, groupFilter]);
+    return () => {
+      active = false;
+    };
+  }, []);
 
-  const scopedStudentIds = useMemo(
-    () => new Set(scopedStudents.map((s) => s.id)),
-    [scopedStudents],
-  );
+  const [reloadTick, setReloadTick] = useState(0);
+  const loadAnalytics = useCallback(() => {
+    setLoading(true);
+    setReloadTick((t) => t + 1);
+  }, []);
 
-  const scopedAssignments = useMemo(() => {
-    return assignments.filter(
-      (a) =>
-        !a.archived &&
-        (a.assignedStudentIds.length === 0 ||
-          a.assignedStudentIds.some((id) => scopedStudentIds.has(id))),
-    );
-  }, [assignments, scopedStudentIds]);
+  useEffect(() => {
+    let active = true;
+    reportsApi
+      .getAnalytics(filters)
+      .then((data) => {
+        if (!active) return;
+        setAnalytics(data);
+        setError("");
+      })
+      .catch((err) => {
+        if (!active) return;
+        setError(
+          err instanceof Error
+            ? err.message
+            : tr("Failed to load platform analytics.", "Не удалось загрузить аналитику."),
+        );
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [filters, reloadTick, tr]);
 
-  const avgProgress = useMemo(() => {
-    if (scopedStudents.length === 0) return 0;
-    return Math.round(
-      scopedStudents.reduce((acc, s) => acc + s.progress, 0) /
-        scopedStudents.length,
-    );
-  }, [scopedStudents]);
+  const handleExportCsv = async () => {
+    setExporting(true);
+    try {
+      const csvText = await reportsApi.exportCsv(filters);
+      const blob = new Blob([csvText], { type: "text/csv;charset=utf-8;" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `wise-analytics-${new Date().toISOString().slice(0, 10)}.csv`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : tr("Export failed.", "Ошибка экспорта."));
+    } finally {
+      setExporting(false);
+    }
+  };
 
-  const completedAssignments = scopedAssignments.filter(
-    (a) => a.status === "Approved" || a.status === "Completed",
-  ).length;
-  const overdueAssignmentsList = scopedAssignments.filter(
-    (a) => a.status === "Overdue",
-  );
-  const completionRate = scopedAssignments.length
-    ? Math.round((completedAssignments / scopedAssignments.length) * 100)
-    : 0;
-
-  const progressBands = useMemo(() => {
-    const total = scopedStudents.length || 1;
-    return [
-      {
-        label: tr("75% – 100% (On Track)", "75% – 100% (По графику)"),
-        color: "#199565",
-        count: scopedStudents.filter((s) => s.progress >= 75).length,
-      },
-      {
-        label: tr("50% – 74% (Steady)", "50% – 74% (Стабильно)"),
-        color: "#1769ea",
-        count: scopedStudents.filter((s) => s.progress >= 50 && s.progress < 75)
-          .length,
-      },
-      {
-        label: tr("0% – 49% (Needs Support)", "0% – 49% (Нужна поддержка)"),
-        color: "#dc9227",
-        count: scopedStudents.filter((s) => s.progress < 50).length,
-      },
-    ].map((b) => ({
-      ...b,
-      percent: Math.round((b.count / total) * 100),
-    }));
-  }, [scopedStudents, tr]);
-
-  const countryBreakdown = useMemo(() => {
-    const map = {};
-    scopedStudents.forEach((s) => {
-      map[s.targetCountry] = (map[s.targetCountry] || 0) + 1;
+  const resetFilters = () => {
+    setFilters({
+      from: "",
+      to: "",
+      admissionCycleId: "",
+      country: "",
+      curatorId: "",
+      studentStatus: "",
     });
-    const total = scopedStudents.length || 1;
-    return Object.entries(map)
-      .map(([country, count]) => ({
-        country,
-        count,
-        percent: Math.round((count / total) * 100),
-      }))
-      .sort((a, b) => b.count - a.count);
-  }, [scopedStudents]);
-
-  const cycleStats = useMemo(() => {
-    return settings.cycles.map((cyc) => {
-      const list = students.filter((s) => s.cycle === cyc.name);
-      const avg = list.length
-        ? Math.round(list.reduce((sum, s) => sum + s.progress, 0) / list.length)
-        : 0;
-      return {
-        ...cyc,
-        studentCount: list.length,
-        avgProgress: avg,
-      };
-    });
-  }, [settings.cycles, students]);
+  };
 
   return (
     <div>
@@ -126,337 +123,319 @@ export default function AdminReportsPage() {
         <div>
           <div className={styles.eyebrow}>
             <span className={styles.eyebrowDot} />
-            {tr("ANALYTICS & INSIGHTS", "АНАЛИТИКА И ОТЧЁТЫ")}
+            {tr("LIVE PLATFORM ANALYTICS", "ЖИВАЯ АНАЛИТИКА ПЛАТФОРМЫ")}
           </div>
-          <h1>{tr("Reports", "Отчёты")}</h1>
+          <h1>{tr("Reports & Analytics", "Отчёты и аналитика")}</h1>
           <p>
             {tr(
-              "Analyze student progress, assignment completion, overdue risk, curator workload, and cycle statistics.",
-              "Анализируйте прогресс студентов, выполнение заданий, просрочки, нагрузку кураторов и статистику циклов.",
+              "Real-time PostgreSQL aggregations across students, curators, assignment timeliness, deadlines, and goal completion.",
+              "Аналитика в реальном времени из PostgreSQL по студентам, кураторам, срокам сдачи заданий, дедлайнам и целям.",
             )}
           </p>
         </div>
 
-        <div className={styles.headerActions}>
-          <select
-            aria-label={tr("Filter by admission cycle", "Фильтр по циклу поступления")}
-            className={styles.selectInput}
-            value={cycleFilter}
-            onChange={(e) => setCycleFilter(e.target.value)}
-          >
-            <option value="All Cycles">{tr("All Cycles", "Все циклы")}</option>
-            {settings.cycles.map((c) => (
-              <option key={c.id} value={c.name}>
-                {c.name}
-              </option>
-            ))}
-          </select>
-
-          <select
-            aria-label={tr("Filter by student group", "Фильтр по группе")}
-            className={styles.selectInput}
-            value={groupFilter}
-            onChange={(e) => setGroupFilter(e.target.value)}
-          >
-            <option value="All Groups">{tr("All Groups", "Все группы")}</option>
-            {settings.groups.map((g) => (
-              <option key={g.id} value={g.name}>
-                {g.name}
-              </option>
-            ))}
-          </select>
-
+        <div className={`${styles.headerActions} ${styles.noPrint}`}>
           <button
             type="button"
             className={styles.secondaryButton}
-            onClick={() =>
-              showToast(
-                tr(
-                  `Demo export: PDF summary prepared for ${cycleFilter}`,
-                  `Демо-экспорт: PDF-отчёт подготовлен (${cycleFilter})`,
-                ),
-              )
-            }
+            onClick={loadAnalytics}
+            disabled={loading}
           >
-            <Download size={15} />
-            {tr("Export PDF", "Экспорт PDF")}
+            <RefreshCw size={14} /> {tr("Refresh", "Обновить")}
           </button>
-
+          <button
+            type="button"
+            className={styles.secondaryButton}
+            onClick={() => window.print()}
+            disabled={loading || !analytics}
+          >
+            <FileText size={14} />
+            {tr("Download PDF", "Скачать PDF")}
+          </button>
           <button
             type="button"
             className={styles.primaryButton}
-            onClick={() =>
-              showToast(
-                tr(
-                  `Demo export: CSV dataset prepared for ${cycleFilter}`,
-                  `Демо-экспорт: CSV-выгрузка подготовлена (${cycleFilter})`,
-                ),
-              )
-            }
+            onClick={handleExportCsv}
+            disabled={exporting}
           >
-            <Download size={15} />
-            {tr("Export CSV", "Экспорт CSV")}
+            <Download size={14} />
+            {exporting ? tr("Exporting...", "Экспорт...") : tr("Export CSV", "Экспорт CSV")}
           </button>
         </div>
       </section>
 
-      <section className={styles.statsGrid4}>
-        <div className={styles.statCard}>
-          <div className={`${styles.statIcon} ${styles.primary}`}>
-            <Users size={20} />
+      {/* Filters bar */}
+      <section className={`${styles.panel} ${styles.noPrint}`} style={{ marginBottom: 18 }}>
+        <div
+          style={{
+            display: "grid",
+            gridTemplateColumns: "repeat(auto-fit, minmax(155px, 1fr))",
+            gap: 10,
+            alignItems: "end",
+          }}
+        >
+          <div className={styles.formGroup} style={{ margin: 0 }}>
+            <label>{tr("From Date", "Дата с")}</label>
+            <input
+              type="date"
+              value={filters.from}
+              onChange={(e) => setFilters((f) => ({ ...f, from: e.target.value }))}
+            />
           </div>
-          <div className={styles.statInfo}>
-            <span>{tr("Students in Scope", "Студентов в выборке")}</span>
-            <strong>{scopedStudents.length}</strong>
+          <div className={styles.formGroup} style={{ margin: 0 }}>
+            <label>{tr("To Date", "Дата по")}</label>
+            <input
+              type="date"
+              value={filters.to}
+              onChange={(e) => setFilters((f) => ({ ...f, to: e.target.value }))}
+            />
           </div>
-        </div>
-        <div className={styles.statCard}>
-          <div className={`${styles.statIcon} ${styles.success}`}>
-            <TrendingUp size={20} />
+          <div className={styles.formGroup} style={{ margin: 0 }}>
+            <label>{tr("Admission Cycle", "Цикл")}</label>
+            <WiseSelect
+              value={filters.admissionCycleId}
+              onChange={(val) =>
+                setFilters((f) => ({ ...f, admissionCycleId: val }))
+              }
+              options={[
+                { value: "", label: tr("All Cycles", "Все циклы") },
+                ...cycles.map((c) => ({ value: c.id, label: c.name })),
+              ]}
+            />
           </div>
-          <div className={styles.statInfo}>
-            <span>{tr("Student Progress (Avg)", "Средний прогресс")}</span>
-            <strong>{avgProgress}%</strong>
+          <div className={styles.formGroup} style={{ margin: 0 }}>
+            <label>{tr("Curator", "Куратор")}</label>
+            <WiseSelect
+              value={filters.curatorId}
+              onChange={(val) => setFilters((f) => ({ ...f, curatorId: val }))}
+              options={[
+                { value: "", label: tr("All Curators", "Все кураторы") },
+                ...curators.map((c) => ({ value: c.id, label: c.name })),
+              ]}
+            />
           </div>
-        </div>
-        <div className={styles.statCard}>
-          <div className={`${styles.statIcon} ${styles.purple}`}>
-            <CheckCircle2 size={20} />
+          <div className={styles.formGroup} style={{ margin: 0 }}>
+            <label>{tr("Target Country", "Страна")}</label>
+            <input
+              type="text"
+              placeholder={tr("e.g., USA", "Напр., USA")}
+              value={filters.country}
+              onChange={(e) => setFilters((f) => ({ ...f, country: e.target.value }))}
+            />
           </div>
-          <div className={styles.statInfo}>
-            <span>{tr("Assignment Completion", "Выполнение заданий")}</span>
-            <strong>{completionRate}%</strong>
+          <div className={styles.formGroup} style={{ margin: 0 }}>
+            <label>{tr("Student Status", "Статус")}</label>
+            <WiseSelect
+              value={filters.studentStatus}
+              onChange={(val) =>
+                setFilters((f) => ({ ...f, studentStatus: val }))
+              }
+              options={[
+                { value: "", label: tr("All", "Все") },
+                { value: "ACTIVE", label: tr("Active", "Активные") },
+                { value: "ARCHIVED", label: tr("Archived", "Архив") },
+              ]}
+            />
           </div>
-        </div>
-        <div className={styles.statCard}>
-          <div className={`${styles.statIcon} ${styles.danger}`}>
-            <AlertCircle size={20} />
-          </div>
-          <div className={styles.statInfo}>
-            <span>{tr("Overdue Assignments", "Просроченные задания")}</span>
-            <strong>{overdueAssignmentsList.length}</strong>
-          </div>
+          <button type="button" className={styles.secondaryButton} onClick={resetFilters}>
+            {tr("Reset", "Сбросить")}
+          </button>
         </div>
       </section>
 
-      <div className={styles.twoColGrid} style={{ marginBottom: 20 }}>
-        {/* Student Progress */}
-        <section className={styles.panel}>
-          <div className={styles.panelHeader}>
-            <div>
-              <h2>{tr("Student Progress", "Прогресс студентов")}</h2>
-              <p>{tr("Distribution across readiness tiers", "Распределение по уровням готовности")}</p>
-            </div>
-            <BarChart3 size={18} color="#1769ea" />
-          </div>
+      {error && (
+        <div style={{ marginBottom: 14, padding: "10px 14px", borderRadius: 10, background: "#fef2f2", color: "#b91c1c", fontSize: 13 }}>
+          {error}
+        </div>
+      )}
 
-          <div className={styles.barChartRow}>
-            {progressBands.map((band) => (
-              <div className={styles.barChartItem} key={band.label}>
-                <div className={styles.barChartHead}>
-                  <span>{band.label}</span>
-                  <strong>
-                    {band.count} ({band.percent}%)
-                  </strong>
-                </div>
-                <div className={styles.barChartTrack}>
-                  <div
-                    className={styles.barChartFill}
-                    style={{
-                      width: `${band.percent}%`,
-                      background: band.color,
-                    }}
-                  />
+      {loading || !analytics ? (
+        <section className={styles.panel}>
+          <div className={styles.emptyState}>
+            <BarChart3 size={30} />
+            <h3>{tr("Calculating live PostgreSQL metrics...", "Загружаем метрики из PostgreSQL...")}</h3>
+          </div>
+        </section>
+      ) : (
+        <>
+          <section className={styles.statsGrid4}>
+            <div className={styles.statCard}>
+              <div className={`${styles.statIcon} ${styles.primary}`}>
+                <Users size={20} />
+              </div>
+              <div className={styles.statInfo}>
+                <span>{tr("Active Students", "Активные студенты")}</span>
+                <strong>{analytics.students.active}</strong>
+                <small style={{ color: "#64748b", fontSize: 11.5 }}>
+                  {analytics.students.total} {tr("total", "всего")} · {analytics.students.unassigned}{" "}
+                  {tr("unassigned", "без куратора")}
+                </small>
+              </div>
+            </div>
+
+            <div className={styles.statCard}>
+              <div className={`${styles.statIcon} ${styles.success}`}>
+                <CheckCircle2 size={20} />
+              </div>
+              <div className={styles.statInfo}>
+                <span>{tr("On-Time Submissions", "Сдача в срок")}</span>
+                <strong>{analytics.submissions.onTimeRatePercent}%</strong>
+                <small style={{ color: "#64748b", fontSize: 11.5 }}>
+                  {analytics.submissions.onTime} / {analytics.submissions.total} ·{" "}
+                  {tr("avg", "сред.")} {analytics.submissions.averageAttemptsBeforeApproval}{" "}
+                  {tr("attempts", "попыток")}
+                </small>
+              </div>
+            </div>
+
+            <div className={styles.statCard}>
+              <div className={`${styles.statIcon} ${styles.danger}`}>
+                <AlertTriangle size={20} />
+              </div>
+              <div className={styles.statInfo}>
+                <span>{tr("Overdue Tasks / Deadlines", "Просрочки")}</span>
+                <strong>
+                  {analytics.assignments.overdue} / {analytics.deadlines.overdue}
+                </strong>
+                <small style={{ color: "#64748b", fontSize: 11.5 }}>
+                  {analytics.assignments.awaitingReview} {tr("awaiting review", "на проверке")} ·{" "}
+                  {analytics.issues.open} {tr("open issues", "откр. проблем")}
+                </small>
+              </div>
+            </div>
+
+            <div className={styles.statCard}>
+              <div className={`${styles.statIcon} ${styles.purple}`}>
+                <Target size={20} />
+              </div>
+              <div className={styles.statInfo}>
+                <span>{tr("Goal Completion", "Выполнение целей")}</span>
+                <strong>{analytics.goals.completionRatePercent}%</strong>
+                <small style={{ color: "#64748b", fontSize: 11.5 }}>
+                  {analytics.goals.completed} / {analytics.goals.total} ·{" "}
+                  {tr("avg progress", "ср. прогресс")} {analytics.students.averageProgressPercent}%
+                </small>
+              </div>
+            </div>
+          </section>
+
+          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 18, marginTop: 18 }}>
+            {/* Assignment status breakdown */}
+            <section className={styles.panel}>
+              <div className={styles.panelHeader}>
+                <div>
+                  <h2>{tr("Assignments by Status", "Задания по статусам")}</h2>
+                  <p>{tr("Total assignments matching filters", "Всего заданий")}: {analytics.assignments.total}</p>
                 </div>
               </div>
-            ))}
-          </div>
-        </section>
-
-        {/* Students by Country */}
-        <section className={styles.panel}>
-          <div className={styles.panelHeader}>
-            <div>
-              <h2>{tr("Students by Country", "Студенты по странам")}</h2>
-              <p>{tr("Target admissions countries in selected scope", "Целевые страны поступления в выбранной выборке")}</p>
-            </div>
-            <Globe2 size={18} color="#1769ea" />
-          </div>
-
-          {countryBreakdown.length === 0 ? (
-            <p style={{ fontSize: 13, color: "#7d8ba0" }}>
-              {tr("No students match the selected filters.", "Нет студентов по выбранным фильтрам.")}
-            </p>
-          ) : (
-            <div className={styles.barChartRow}>
-              {countryBreakdown.map((row) => (
-                <div className={styles.barChartItem} key={row.country}>
-                  <div className={styles.barChartHead}>
-                    <span>{row.country}</span>
-                    <strong>
-                      {row.count} {tr("students", "студ.")} ({row.percent}%)
-                    </strong>
-                  </div>
-                  <div className={styles.barChartTrack}>
-                    <div
-                      className={styles.barChartFill}
-                      style={{ width: `${row.percent}%`, background: "#1769ea" }}
-                    />
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
-        </section>
-      </div>
-
-      <div className={styles.twoColGrid} style={{ marginBottom: 20 }}>
-        {/* Curator Workload */}
-        <section className={styles.panelFlush}>
-          <div className={styles.panelHeader} style={{ padding: "20px 22px 0" }}>
-            <div>
-              <h2>{tr("Curator Workload", "Нагрузка кураторов")}</h2>
-              <p>{tr("Assigned capacity utilization per mentor", "Загрузка по лимиту студентов на каждого куратора")}</p>
-            </div>
-          </div>
-
-          <div className={styles.tableWrap}>
-            <table className={styles.table}>
-              <thead>
-                <tr>
-                  <th>{tr("Curator", "Куратор")}</th>
-                  <th>{tr("Assigned", "Назначено")}</th>
-                  <th>{tr("Capacity", "Лимит")}</th>
-                  <th>{tr("Utilization", "Загрузка")}</th>
-                </tr>
-              </thead>
-              <tbody>
-                {curators.map((cur) => {
-                  const count = students.filter(
-                    (s) => s.curatorId === cur.id && s.status === "Active",
-                  ).length;
-                  const pct = Math.min(
-                    100,
-                    Math.round((count / (cur.capacity || 1)) * 100),
-                  );
+              <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+                {Object.entries(analytics.assignments.byStatus || {}).map(([status, count]) => {
+                  const pct =
+                    analytics.assignments.total > 0
+                      ? Math.round((count / analytics.assignments.total) * 100)
+                      : 0;
                   return (
-                    <tr key={cur.id}>
-                      <td>
-                        <strong>{cur.name}</strong>
-                      </td>
-                      <td>{count}</td>
-                      <td>{cur.capacity}</td>
-                      <td>
-                        <div className={styles.progressMiniWrap}>
-                          <div className={styles.progressMiniTrack}>
-                            <div
-                              className={styles.progressMiniFill}
-                              style={{ width: `${pct}%` }}
-                            />
-                          </div>
-                          <span className={styles.progressMiniLabel}>
-                            {pct}%
-                          </span>
-                        </div>
-                      </td>
-                    </tr>
+                    <div key={status}>
+                      <div style={{ display: "flex", justifyContent: "space-between", fontSize: 13, marginBottom: 4 }}>
+                        <span>{status}</span>
+                        <strong>{count} ({pct}%)</strong>
+                      </div>
+                      <div style={{ height: 8, background: "#f1f5f9", borderRadius: 999, overflow: "hidden" }}>
+                        <div style={{ width: `${pct}%`, height: "100%", background: "#2563eb" }} />
+                      </div>
+                    </div>
                   );
                 })}
-              </tbody>
-            </table>
-          </div>
-        </section>
+              </div>
+            </section>
 
-        {/* Admission Cycle Statistics */}
-        <section className={styles.panelFlush}>
-          <div className={styles.panelHeader} style={{ padding: "20px 22px 0" }}>
-            <div>
-              <h2>{tr("Admission Cycle Statistics", "Статистика по циклам поступления")}</h2>
-              <p>{tr("Cohort enrollment and average progress by cycle", "Количество студентов и средний прогресс по циклам")}</p>
+            {/* Target Countries & Deadlines Health */}
+            <section className={styles.panel}>
+              <div className={styles.panelHeader}>
+                <div>
+                  <h2>{tr("Students by Target Country & Deadlines", "Студенты по странам и дедлайны")}</h2>
+                  <p>
+                    <Clock3 size={12} style={{ verticalAlign: "middle", marginRight: 4 }} />
+                    {analytics.deadlines.upcomingNext7Days} {tr("due within 7 days", "на ближайшие 7 дней")} ·{" "}
+                    {analytics.deadlines.rescheduled} {tr("rescheduled", "перенесено")}
+                  </p>
+                </div>
+              </div>
+              {(analytics.students.byCountry || []).length === 0 ? (
+                <p style={{ color: "#64748b", fontSize: 13 }}>
+                  {tr("No student country data for selected filters.", "Нет данных по странам.")}
+                </p>
+              ) : (
+                <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+                  {analytics.students.byCountry.map((row) => {
+                    const pct =
+                      analytics.students.active > 0
+                        ? Math.round((row.count / analytics.students.active) * 100)
+                        : 0;
+                    return (
+                      <div key={row.country}>
+                        <div style={{ display: "flex", justifyContent: "space-between", fontSize: 13, marginBottom: 4 }}>
+                          <span>{row.country}</span>
+                          <strong>{row.count} ({pct}%)</strong>
+                        </div>
+                        <div style={{ height: 8, background: "#f1f5f9", borderRadius: 999, overflow: "hidden" }}>
+                          <div style={{ width: `${pct}%`, height: "100%", background: "#0ea5e9" }} />
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </section>
+          </div>
+
+          {/* Curator Workload Table */}
+          <section className={styles.panelFlush} style={{ marginTop: 18 }}>
+            <div style={{ padding: "16px 20px", borderBottom: "1px solid #eef2f7" }}>
+              <h2 style={{ margin: 0, fontSize: 16 }}>
+                {tr("Curator Workload & Review Performance", "Загрузка и эффективность кураторов")}
+              </h2>
             </div>
-            <CalendarDays size={18} color="#1769ea" />
-          </div>
-
-          <div className={styles.tableWrap}>
-            <table className={styles.table}>
-              <thead>
-                <tr>
-                  <th>{tr("Cycle", "Цикл")}</th>
-                  <th>{tr("Students", "Студенты")}</th>
-                  <th>{tr("Avg Progress", "Сред. прогресс")}</th>
-                  <th>{tr("Status", "Статус")}</th>
-                </tr>
-              </thead>
-              <tbody>
-                {cycleStats.map((cyc) => (
-                  <tr key={cyc.id}>
-                    <td>
-                      <strong>{cyc.name}</strong>
-                    </td>
-                    <td>{cyc.studentCount}</td>
-                    <td>{cyc.avgProgress}%</td>
-                    <td>
-                      <StatusBadge value={cyc.status} />
-                    </td>
+            <div className={styles.tableWrap}>
+              <table className={styles.table}>
+                <thead>
+                  <tr>
+                    <th>{tr("Curator", "Куратор")}</th>
+                    <th>{tr("Students / Capacity", "Студентов / Лимит")}</th>
+                    <th>{tr("Utilization", "Загрузка")}</th>
+                    <th>{tr("Awaiting Review", "На проверке")}</th>
+                    <th>{tr("Overdue", "Просрочено")}</th>
+                    <th>{tr("Approved / Total", "Одобрено / Всего")}</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </section>
-      </div>
-
-      {/* Overdue Assignments Breakdown */}
-      <section className={styles.panelFlush}>
-        <div className={styles.panelHeader} style={{ padding: "20px 22px 0" }}>
-          <div>
-            <h2>{tr("Overdue Assignments Breakdown", "Разбивка просроченных заданий")}</h2>
-            <p>{tr("Tasks requiring immediate escalation", "Задания, требующие срочного внимания")}</p>
-          </div>
-        </div>
-
-        {overdueAssignmentsList.length === 0 ? (
-          <div className={styles.emptyState}>
-            <CheckCircle2 size={28} color="#199565" />
-            <h3>{tr("Zero overdue assignments", "Просроченных заданий нет")}</h3>
-            <p>{tr("All tracked assignments in this filter scope are on schedule.", "Все задания в выбранном фильтре выполняются по графику.")}</p>
-          </div>
-        ) : (
-          <div className={styles.tableWrap}>
-            <table className={styles.table}>
-              <thead>
-                <tr>
-                  <th>{tr("Assignment", "Задание")}</th>
-                  <th>{tr("Category", "Категория")}</th>
-                  <th>{tr("Students", "Студенты")}</th>
-                  <th>{tr("Deadline", "Дедлайн")}</th>
-                  <th>{tr("Priority", "Приоритет")}</th>
-                </tr>
-              </thead>
-              <tbody>
-                {overdueAssignmentsList.map((a) => (
-                  <tr key={a.id}>
-                    <td>
-                      <strong>{a.title}</strong>
-                    </td>
-                    <td>{a.category}</td>
-                    <td>
-                      {a.assignedStudentIds
-                        .map((id) => students.find((s) => s.id === id)?.name)
-                        .filter(Boolean)
-                        .join(", ")}
-                    </td>
-                    <td>{a.deadline}</td>
-                    <td>
-                      <StatusBadge value={a.priority} />
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </section>
+                </thead>
+                <tbody>
+                  {(analytics.curators || []).map((c) => (
+                    <tr key={c.curatorId}>
+                      <td>
+                        <div style={{ fontWeight: 650 }}>{c.name}</div>
+                        <div style={{ fontSize: 11.5, color: "#64748b" }}>{c.email}</div>
+                      </td>
+                      <td>
+                        <strong>{c.primaryStudents}</strong> / {c.maxStudents}
+                      </td>
+                      <td>
+                        <strong>{c.utilizationPercent}%</strong>
+                      </td>
+                      <td>{c.awaitingReview}</td>
+                      <td style={{ color: c.overdueAssignments > 0 ? "#dc2626" : "inherit", fontWeight: 600 }}>
+                        {c.overdueAssignments}
+                      </td>
+                      <td>
+                        {c.approvedAssignments} / {c.totalAssignments}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </section>
+        </>
+      )}
     </div>
   );
 }

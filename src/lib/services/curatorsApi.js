@@ -37,11 +37,21 @@ export const curatorsApi = {
     return mapCurator(raw);
   },
 
+  async getCredentials(curatorId) {
+    return apiClient.get(`/curators/${curatorId}/credentials`);
+  },
+
   async create(payload) {
     const body = cleanPayload({
       email: payload.email?.trim().toLowerCase(),
       password: payload.password,
-      fullName: payload.fullName?.trim(),
+      firstName: payload.firstName?.trim(),
+      lastName: payload.lastName?.trim(),
+      fullName:
+        payload.fullName?.trim() ||
+        [payload.firstName?.trim(), payload.lastName?.trim()]
+          .filter(Boolean)
+          .join(" "),
       phone: payload.phone?.trim(),
       specialization: payload.specialization?.trim(),
       region: payload.region?.trim(),
@@ -55,7 +65,11 @@ export const curatorsApi = {
       timezone: payload.timezone,
     });
     const raw = await apiClient.post("/curators", body);
-    return mapCurator(raw);
+    const mapped = mapCurator(raw);
+    return {
+      ...mapped,
+      generatedCredentials: raw?.generatedCredentials || null,
+    };
   },
 
   async update(curatorId, payload) {
@@ -81,6 +95,10 @@ export const curatorsApi = {
   async archive(curatorId) {
     const raw = await apiClient.post(`/curators/${curatorId}/archive`);
     return mapCurator(raw);
+  },
+
+  async delete(curatorId) {
+    return apiClient.delete(`/curators/${curatorId}`);
   },
 
   async assignStudents(curatorId, { studentIds, assignmentRole = "PRIMARY", reason }) {

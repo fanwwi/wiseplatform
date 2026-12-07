@@ -22,6 +22,11 @@ import {
   buildPaginatedResponse,
   deriveInitials,
 } from '../../common/utils/pagination.util';
+import {
+  decryptGeneratedPassword,
+  encryptGeneratedPassword,
+  generateReadablePassword,
+} from '../../common/utils/password-generator.util';
 import { PrismaService } from '../../prisma/prisma.service';
 import { AuthService } from '../auth/auth.service';
 import { AssignStudentsToCuratorDto } from './dto/assign-students-to-curator.dto';
@@ -67,7 +72,20 @@ export class CuratorsService {
       throw new BadRequestException(`Invalid IANA timezone "${timezone}".`);
     }
 
-    const passwordHash = await this.authService.hashPassword(dto.password);
+    const resolvedFullName = (
+      dto.fullName?.trim() ||
+      [dto.firstName, dto.lastName].filter(Boolean).join(' ').trim()
+    );
+    if (!resolvedFullName) {
+      throw new BadRequestException('Curator full name (or first & last name) is required.');
+    }
+
+    const plainPassword =
+      dto.password && dto.password.trim().length > 0
+        ? dto.password.trim()
+        : generateReadablePassword(dto.firstName || resolvedFullName);
+    const passwordHash = await this.authService.hashPassword(plainPassword);
+    const encryptedGeneratedPassword = encryptGeneratedPassword(plainPassword);
 
     return this.prisma.$transaction(async (tx) => {
       const existing = await tx.user.findUnique({
@@ -84,9 +102,10 @@ export class CuratorsService {
         data: {
           email: dto.email,
           passwordHash,
+          encryptedGeneratedPassword,
           role: UserRole.CURATOR,
-          fullName: dto.fullName.trim(),
-          initials: deriveInitials(dto.fullName),
+          fullName: resolvedFullName,
+          initials: deriveInitials(resolvedFullName),
           phone: dto.phone ?? null,
           locale: dto.locale ?? SupportedLocale.EN,
           timezone,
@@ -113,7 +132,7 @@ export class CuratorsService {
           userId: createdUser.id,
           specialization: dto.specialization ?? null,
           region: dto.region ?? null,
-          capacity: dto.capacity ?? 8,
+          capacity: dto.capacity ?? 50,
           status: dto.status ?? CuratorStatus.ACTIVE,
           bio: dto.bio ?? null,
         },
@@ -134,7 +153,15 @@ export class CuratorsService {
         },
       });
 
-      return createdCurator;
+      return {
+        ...createdCurator,
+        generatedCredentials: {
+          email: createdUser.email,
+          password: plainPassword,
+          fullName: createdUser.fullName,
+          role: UserRole.CURATOR,
+        },
+      };
     });
   }
 
@@ -831,5 +858,166 @@ export class CuratorsService {
       overdueAssignmentsCount,
       students,
     };
+  }
+
+  async getCuratorCredentials(actor: AuthenticatedUser, curatorId: string) {
+    if (actor.role !== UserRole.ADMIN) {
+      throw new ForbiddenException('Only Admin can view curator passwords.');
+    }
+    const curator = await this.prisma.curatorProfile.findUnique({
+      where: { id: curatorId },
+      include: {
+        user: {
+          select: {
+            email: true,
+            fullName: true,
+            role: true,
+            encryptedGeneratedPassword: true,
+          },
+        },
+      },
+    });
+    if (!curator) {
+      throw new NotFoundException(`Curator "${curatorId}" not found.`);
+    }
+    const password = decryptGeneratedPassword(
+      curator.user.encryptedGeneratedPassword,
+    );
+    return {
+      curatorId: curator.id,
+      email: curator.user.email,
+      fullName: curator.user.fullName,
+      role: curator.user.role,
+      password,
+      hasStoredPassword: Boolean(password),
+    };
+  }
+
+  async restoreCurator(actor: AuthenticatedUser, curatorId: string) {
+    if (actor.role !== UserRole.ADMIN) {
+      throw new ForbiddenException('Only Admin can restore archived curators.');
+    }
+    const existing = await this.prisma.curatorProfile.findUnique({
+      where: { id: curatorId },
+      include: { user: { select: { id: true, fullName: true } } },
+    });
+    if (!existing) {
+      throw new NotFoundException(`Curator "${curatorId}" not found.`);
+    }
+    return this.prisma.$transaction(async (tx) => {
+      await tx.user.update({
+        where: { id: existing.userId },
+        data: { archivedAt: null, isActive: true },
+      });
+      const restored = await tx.curatorProfile.update({
+        where: { id: curatorId },
+        data: { archivedAt: null, status: CuratorStatus.ACTIVE },
+        include: { user: { select: SAFE_CURATOR_USER_SELECT } },
+      });
+      await tx.activityLog.create({
+        data: {
+          actorUserId: actor.id,
+          curatorId,
+          category: 'system',
+          actionType: 'CURATOR_RESTORED',
+          actionDescription: `${actor.fullName} restored curator ${existing.user.fullName}`,
+          entityType: 'curator_profile',
+          entityId: curatorId,
+        },
+      });
+      return restored;
+    });
+  }
+
+  async deleteCurator(actor: AuthenticatedUser, curatorId: string) {
+    if (actor.role !== UserRole.ADMIN) {
+      throw new ForbiddenException('Only Admin can permanently delete curators.');
+    }
+
+    return this.prisma.$transaction(async (tx) => {
+      const existing = await tx.curatorProfile.findUnique({
+        where: { id: curatorId },
+        include: { user: { select: { id: true, fullName: true, email: true } } },
+      });
+      if (!existing) {
+        throw new NotFoundException(`Curator "${curatorId}" not found.`);
+      }
+
+      const uid = existing.userId;
+
+      await tx.curatorStudentAssignment.deleteMany({
+        where: { OR: [{ curatorId }, { assignedById: uid }] },
+      });
+      await tx.goal.updateMany({
+        where: { curatorId },
+        data: { curatorId: null },
+      });
+      await tx.studentAssignment.updateMany({
+        where: { curatorId },
+        data: { curatorId: null },
+      });
+      await tx.reviewComment.deleteMany({ where: { authorId: uid } });
+      await tx.assignmentReview.deleteMany({ where: { reviewerId: uid } });
+      await tx.curatorNote.deleteMany({ where: { authorId: uid } });
+      await tx.studentIssueHistory.deleteMany({ where: { changedById: uid } });
+      await tx.studentIssue.deleteMany({ where: { reportedById: uid } });
+      await tx.deadlineHistory.deleteMany({ where: { changedById: uid } });
+      await tx.deadline.deleteMany({ where: { createdById: uid } });
+      await tx.goalHistory.deleteMany({ where: { changedById: uid } });
+      await tx.goal.updateMany({
+        where: { createdById: uid },
+        data: { createdById: actor.id },
+      });
+      await tx.assignmentDistributionBatch.updateMany({
+        where: { assignedById: uid },
+        data: { assignedById: actor.id },
+      });
+      await tx.studentAssignment.updateMany({
+        where: { assignedById: uid },
+        data: { assignedById: actor.id },
+      });
+      await tx.assignmentTemplateVersion.updateMany({
+        where: { createdById: uid },
+        data: { createdById: actor.id },
+      });
+      await tx.assignmentTemplate.updateMany({
+        where: { createdById: uid },
+        data: { createdById: actor.id },
+      });
+      await tx.resource.updateMany({
+        where: { createdById: uid },
+        data: { createdById: actor.id },
+      });
+      await tx.document.updateMany({
+        where: { uploadedById: uid },
+        data: { uploadedById: actor.id },
+      });
+      await tx.studentInvitation.deleteMany({ where: { invitedById: uid } });
+      await tx.notificationBroadcast.deleteMany({ where: { senderUserId: uid } });
+      await tx.notification.deleteMany({
+        where: { OR: [{ recipientUserId: uid }, { senderUserId: uid }] },
+      });
+      await tx.refreshToken.deleteMany({ where: { userId: uid } });
+      await tx.activityLog.updateMany({
+        where: { OR: [{ actorUserId: uid }, { curatorId }] },
+        data: { actorUserId: null, curatorId: null },
+      });
+
+      await tx.curatorProfile.delete({ where: { id: curatorId } });
+      await tx.user.delete({ where: { id: uid } });
+
+      await tx.activityLog.create({
+        data: {
+          actorUserId: actor.id,
+          category: 'system',
+          actionType: 'CURATOR_DELETED',
+          actionDescription: `${actor.fullName} permanently deleted curator ${existing.user.fullName} (${existing.user.email})`,
+          entityType: 'curator_profile',
+          entityId: curatorId,
+        },
+      });
+
+      return { deleted: true, id: curatorId };
+    });
   }
 }

@@ -147,6 +147,15 @@ describe('WISE Phase 3 — Academic Profiles, Goals, Universities, Applications 
   afterAll(async () => {
     if (prisma) {
       await cleanupTestUsersByTag(prisma, tag);
+      await prisma.universityProgram.deleteMany({
+        where: { university: { name: { contains: tag } } },
+      });
+      await prisma.university.deleteMany({
+        where: { name: { contains: tag } },
+      });
+      await prisma.admissionCycle.deleteMany({
+        where: { name: { contains: tag } },
+      });
     }
     if (app) await app.close();
   });

@@ -3,34 +3,58 @@ import {
   ExecutionContext,
   Injectable,
   NestInterceptor,
+  StreamableFile,
 } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
 import { Observable } from 'rxjs';
 import { map } from 'rxjs/operators';
 
-function normalizeResponseValue(value: unknown): unknown {
+function isPrismaDecimal(value: unknown): value is { toNumber: () => number } {
+  if (!value || typeof value !== 'object') return false;
+  if (Prisma.Decimal.isDecimal(value)) return true;
+  const obj = value as Record<string, unknown>;
+  return (
+    typeof obj.toNumber === 'function' &&
+    typeof obj.s === 'number' &&
+    typeof obj.e === 'number' &&
+    Array.isArray(obj.d)
+  );
+}
+
+function normalizeResponseValue(
+  value: unknown,
+  seen = new WeakSet<object>(),
+): unknown {
   if (typeof value === 'bigint') {
     const asNumber = Number(value);
     return Number.isSafeInteger(asNumber) ? asNumber : value.toString();
   }
-  if (value instanceof Date || value === null || value === undefined) {
+  if (
+    value === null ||
+    value === undefined ||
+    value instanceof Date ||
+    value instanceof StreamableFile ||
+    Buffer.isBuffer(value)
+  ) {
     return value;
   }
+  if (isPrismaDecimal(value)) {
+    return value.toNumber();
+  }
   if (Array.isArray(value)) {
-    return value.map(normalizeResponseValue);
+    if (seen.has(value)) return undefined;
+    seen.add(value);
+    return value.map((item) => normalizeResponseValue(item, seen));
   }
   if (typeof value === 'object') {
-    // Handle Prisma Decimal objects cleanly
-    if (
-      'toNumber' in (value as Record<string, unknown>) &&
-      typeof (value as { toNumber?: unknown }).toNumber === 'function' &&
-      (value as { constructor?: { name?: string } }).constructor?.name === 'Decimal'
-    ) {
-      return (value as { toNumber: () => number }).toNumber();
+    if (seen.has(value as object)) {
+      return undefined;
     }
+    seen.add(value as object);
 
     const result: Record<string, unknown> = {};
     for (const [key, entry] of Object.entries(value as Record<string, unknown>)) {
-      result[key] = normalizeResponseValue(entry);
+      result[key] = normalizeResponseValue(entry, seen);
     }
     return result;
   }

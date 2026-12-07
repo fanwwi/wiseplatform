@@ -29,14 +29,17 @@ import {
 
 import styles from "../Admin.module.css";
 import { ConfirmDialog, Modal, StatusBadge } from "../components/AdminUI";
+import WiseSelect from "../../../components/common/WiseSelect";
 import { useLanguage } from "../../../i18n/LanguageContext";
 import {
   ASSIGNMENT_STATUS_OPTIONS,
   PRIORITY_OPTIONS,
 } from "../../../lib/apiMappers";
 import { assignmentsApi } from "../../../lib/services/assignmentsApi";
+import { documentsApi } from "../../../lib/services/documentsApi";
 import { studentsApi } from "../../../lib/services/studentsApi";
 import { goalsApi } from "../../../lib/services/goalsApi";
+import AssignmentDistributionWizard from "../../../components/phase5/AssignmentDistributionWizard";
 
 const PAGE_SIZE = 20;
 
@@ -152,8 +155,10 @@ function AdminAssignmentsContent() {
     defaultDays: 7,
   });
 
-  // Distribute modal
+  // Distribute modal & 5-step Distribution Wizard
   const [showDistributeModal, setShowDistributeModal] = useState(false);
+  const [showWizard, setShowWizard] = useState(false);
+  const [wizardTemplate, setWizardTemplate] = useState(null);
   const [distForm, setDistForm] = useState({
     templateId: "",
     title: "",
@@ -611,12 +616,12 @@ function AdminAssignmentsContent() {
     setBusy(true);
     setModalError("");
     try {
-      const res = await assignmentsApi.createReview(reviewTarget.id, {
+      await assignmentsApi.createReview(reviewTarget.id, {
         decision,
         feedback: reviewFeedback,
         submissionId: reviewTarget.latestSubmission?.id,
       });
-      if (res.assignment) setReviewTarget(res.assignment);
+      setReviewTarget(null);
       setReviewFeedback("");
       setFeedback({
         type: "success",
@@ -703,13 +708,13 @@ function AdminAssignmentsContent() {
         <div>
           <div className={styles.eyebrow}>
             <span className={styles.eyebrowDot} />
-            {tr("ASSIGNMENTS, TEMPLATES & REVIEWS", "ЗАДАНИЯ, ШАБЛОНЫ И ПРОВЕРКИ")}
+            {tr("ASSIGNMENTS & REVIEWS", "ЗАДАНИЯ И ПРОВЕРКИ")}
           </div>
-          <h1>{tr("Assignments Library", "Библиотека заданий")}</h1>
+          <h1>{tr("Assignments", "Задания")}</h1>
           <p>
             {tr(
-              "Create versioned templates, distribute tasks to students or groups, and review preserved submission attempts.",
-              "Создавайте версионируемые шаблоны, распределяйте задания студентам и проверяйте все попытки сдачи.",
+              "Assign tasks directly to everyone, selected students, or groups, organize categories, and review submissions.",
+              "Назначайте задания всем студентам, выбранным студентам или группам, управляйте категориями и проверяйте работы.",
             )}
           </p>
         </div>
@@ -727,29 +732,13 @@ function AdminAssignmentsContent() {
           </button>
           <button
             type="button"
-            className={styles.secondaryButton}
+            className={styles.primaryButton}
             onClick={() => {
-              setShowArchived((v) => !v);
-              setTasksPage(1);
-              setTemplatesPage(1);
+              setWizardTemplate(null);
+              setShowWizard(true);
             }}
           >
-            <Archive size={14} />
-            {showArchived ? tr("Hide Archived", "Скрыть архив") : tr("Include Archived", "Показать архив")}
-          </button>
-          <button
-            type="button"
-            className={styles.secondaryButton}
-            onClick={() => openTemplateModal(null)}
-          >
-            <FolderPlus size={14} /> {tr("New Template", "Новый шаблон")}
-          </button>
-          <button
-            type="button"
-            className={styles.primaryButton}
-            onClick={() => openDistributeWizard(null)}
-          >
-            <Plus size={15} /> {tr("Assign Task", "Назначить задание")}
+            <Send size={15} /> {tr("Assign Task", "Назначить задание")}
           </button>
         </div>
       </section>
@@ -838,15 +827,6 @@ function AdminAssignmentsContent() {
         <button
           type="button"
           role="tab"
-          aria-selected={activeTab === "templates"}
-          className={`${styles.tabButton} ${activeTab === "templates" ? styles.tabButtonActive : ""}`}
-          onClick={() => setActiveTab("templates")}
-        >
-          {tr("Templates Library", "Библиотека шаблонов")} ({templatesMeta.total})
-        </button>
-        <button
-          type="button"
-          role="tab"
           aria-selected={activeTab === "history"}
           className={`${styles.tabButton} ${activeTab === "history" ? styles.tabButtonActive : ""}`}
           onClick={() => setActiveTab("history")}
@@ -886,21 +866,19 @@ function AdminAssignmentsContent() {
             </div>
 
             <div className={styles.controlsRight}>
-              <select
-                className={styles.selectInput}
+              <WiseSelect
+                ariaLabel={tr("Filter by category", "Фильтр по категории")}
                 value={categoryFilter}
-                onChange={(e) => {
-                  setCategoryFilter(e.target.value);
+                onChange={(val) => {
+                  setCategoryFilter(val);
                   setTasksPage(1);
                 }}
-              >
-                <option value="">{tr("All Categories", "Все категории")}</option>
-                {categories.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.name}
-                  </option>
-                ))}
-              </select>
+                options={[
+                  { value: "", label: tr("All Categories", "Все категории") },
+                  ...categories.map((c) => ({ value: c.id, label: c.name })),
+                ]}
+                style={{ minWidth: 165 }}
+              />
               <div className={styles.searchInputWrap}>
                 <Search size={15} />
                 <input
@@ -1081,14 +1059,44 @@ function AdminAssignmentsContent() {
       {/* TAB 2: TEMPLATES LIBRARY */}
       {activeTab === "templates" && (
         <section className={styles.panelFlush}>
-          <div className={styles.toolbar}>
-            <span style={{ fontSize: 12.5, color: "#475569" }}>
-              {tr(
-                "Editing a template creates a new version snapshot and never modifies already assigned student tasks.",
-                "Редактирование шаблона создаёт новую версию и не изменяет уже назначенные задания студентов.",
-              )}
-            </span>
+          <div className={styles.toolbar} style={{ flexWrap: "wrap", gap: 10 }}>
+            <div className={styles.filterGroup} style={{ flexWrap: "wrap" }}>
+              <button
+                type="button"
+                className={`${styles.filterPill} ${!categoryFilter ? styles.filterPillActive : ""}`}
+                onClick={() => setCategoryFilter("")}
+              >
+                {tr("All Categories", "Все категории")} ({templates.length})
+              </button>
+              {categories.map((c) => (
+                <button
+                  key={c.id}
+                  type="button"
+                  className={`${styles.filterPill} ${categoryFilter === c.id ? styles.filterPillActive : ""}`}
+                  onClick={() => setCategoryFilter(c.id)}
+                >
+                  {c.name}
+                </button>
+              ))}
+            </div>
             <div className={styles.controlsRight}>
+              <button
+                type="button"
+                className={styles.secondaryButton}
+                onClick={() => {
+                  setModalError("");
+                  setShowCategoryModal(true);
+                }}
+              >
+                <Tag size={14} /> {tr("New Category", "Новая категория")}
+              </button>
+              <button
+                type="button"
+                className={styles.primaryButton}
+                onClick={() => openTemplateModal(null)}
+              >
+                <Plus size={14} /> {tr("New Template", "Новый шаблон")}
+              </button>
               <div className={styles.searchInputWrap}>
                 <Search size={15} />
                 <input
@@ -1108,101 +1116,126 @@ function AdminAssignmentsContent() {
             <div className={styles.emptyState}>
               <h3>{tr("Loading templates...", "Загрузка шаблонов...")}</h3>
             </div>
-          ) : templates.length === 0 ? (
+          ) : templates.filter((t) => !categoryFilter || t.categoryId === categoryFilter).length === 0 ? (
             <div className={styles.emptyState}>
               <FolderPlus size={28} />
-              <h3>{tr("No templates yet", "Шаблонов пока нет")}</h3>
+              <h3>{tr("No templates in this category", "В этой категории пока нет шаблонов")}</h3>
               <button type="button" className={styles.primaryButton} onClick={() => openTemplateModal(null)}>
-                <Plus size={14} /> {tr("Create First Template", "Создать первый шаблон")}
+                <Plus size={14} /> {tr("Create Template", "Создать шаблон")}
               </button>
             </div>
           ) : (
-            <div className={styles.tableWrap}>
-              <table className={styles.table}>
-                <thead>
-                  <tr>
-                    <th>{tr("Template", "Шаблон")}</th>
-                    <th>{tr("Category", "Категория")}</th>
-                    <th>{tr("Priority", "Приоритет")}</th>
-                    <th>{tr("Default Window", "Срок")}</th>
-                    <th>{tr("Version", "Версия")}</th>
-                    <th style={{ textAlign: "right" }}>{tr("Actions", "Действия")}</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {templates.map((tpl) => (
-                    <tr key={tpl.id} style={{ opacity: tpl.isArchived ? 0.65 : 1 }}>
-                      <td>
-                        <strong>{tpl.title}</strong>
-                        {tpl.description && (
-                          <div style={{ fontSize: 12, color: "#64748b", marginTop: 2 }}>
-                            {tpl.description}
-                          </div>
-                        )}
-                      </td>
-                      <td>{tpl.category}</td>
-                      <td>
-                        <StatusBadge value={tpl.priority} />
-                      </td>
-                      <td>{tpl.defaultDays} {tr("days", "дн.")}</td>
-                      <td>
+            <div
+              style={{
+                display: "grid",
+                gridTemplateColumns: "repeat(auto-fill, minmax(310px, 1fr))",
+                gap: 14,
+                padding: 18,
+              }}
+            >
+              {templates
+                .filter((t) => !categoryFilter || t.categoryId === categoryFilter)
+                .map((tpl) => (
+                  <article
+                    key={tpl.id}
+                    style={{
+                      border: "1px solid #e6edf7",
+                      borderRadius: 16,
+                      padding: 16,
+                      background: tpl.isArchived ? "#f8fafc" : "#ffffff",
+                      opacity: tpl.isArchived ? 0.72 : 1,
+                      display: "flex",
+                      flexDirection: "column",
+                      justifyContent: "space-between",
+                      gap: 12,
+                      boxShadow: "0 4px 14px rgba(15, 23, 42, 0.03)",
+                    }}
+                  >
+                    <div>
+                      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, marginBottom: 8 }}>
                         <span className={`${styles.badge} ${styles.badgeBlue}`}>
-                          v{tpl.currentVersion}
+                          <Tag size={11} style={{ marginRight: 4 }} />
+                          {tpl.category || tr("General", "Общая")}
                         </span>
-                      </td>
-                      <td>
-                        <div className={styles.rowActions} style={{ justifyContent: "flex-end" }}>
-                          {!tpl.isArchived && (
-                            <button
-                              type="button"
-                              className={styles.smallButton}
-                              onClick={() => openDistributeWizard(tpl)}
-                            >
-                              <Send size={12} /> {tr("Assign", "Назначить")}
-                            </button>
-                          )}
+                        <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
+                          <StatusBadge value={tpl.priority} />
+                          <span className={`${styles.badge} ${styles.badgeMuted}`}>
+                            v{tpl.currentVersion}
+                          </span>
+                        </div>
+                      </div>
+                      <h3 style={{ margin: "0 0 6px", fontSize: 15.5, fontWeight: 700, color: "#172b4d" }}>
+                        {tpl.title}
+                      </h3>
+                      <p style={{ margin: 0, fontSize: 13, color: "#64748b", lineHeight: 1.45 }}>
+                        {tpl.description || tr("Reusable admissions task template.", "Готовый шаблон задания для студентов.")}
+                      </p>
+                    </div>
+
+                    <div
+                      style={{
+                        display: "flex",
+                        justifyContent: "space-between",
+                        alignItems: "center",
+                        paddingTop: 10,
+                        borderTop: "1px solid #eef2f7",
+                        gap: 8,
+                        flexWrap: "wrap",
+                      }}
+                    >
+                      <span style={{ fontSize: 12, color: "#64748b", display: "inline-flex", alignItems: "center", gap: 4 }}>
+                        <Clock size={12} /> {tpl.defaultDays} {tr("days window", "дн. на выполнение")}
+                      </span>
+                      <div className={styles.rowActions}>
+                        {!tpl.isArchived && (
+                          <button
+                            type="button"
+                            className={styles.smallButton}
+                            onClick={() => openDistributeWizard(tpl)}
+                          >
+                            <Send size={12} /> {tr("Assign", "Выдать")}
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          className={styles.iconActionBtn}
+                          onClick={() => handleDuplicateTemplate(tpl)}
+                          title={tr("Duplicate", "Копировать")}
+                        >
+                          <Copy size={13} />
+                        </button>
+                        {!tpl.isArchived && (
                           <button
                             type="button"
                             className={styles.iconActionBtn}
-                            onClick={() => handleDuplicateTemplate(tpl)}
-                            title={tr("Duplicate", "Копировать")}
+                            onClick={() => openTemplateModal(tpl)}
+                            title={tr("Edit", "Редактировать")}
                           >
-                            <Copy size={13} />
+                            <Pencil size={13} />
                           </button>
-                          {!tpl.isArchived && (
-                            <button
-                              type="button"
-                              className={styles.iconActionBtn}
-                              onClick={() => openTemplateModal(tpl)}
-                              title={tr("Edit", "Редактировать")}
-                            >
-                              <Pencil size={13} />
-                            </button>
-                          )}
-                          <button
-                            type="button"
-                            className={`${styles.iconActionBtn} ${!tpl.isArchived ? styles.iconActionDanger : ""}`}
-                            onClick={() =>
-                              setConfirmAction({
-                                kind: "template",
-                                item: tpl,
-                                restore: tpl.isArchived,
-                              })
-                            }
-                            title={
-                              tpl.isArchived
-                                ? tr("Restore", "Восстановить")
-                                : tr("Archive", "Архивировать")
-                            }
-                          >
-                            {tpl.isArchived ? <RotateCcw size={13} /> : <Archive size={13} />}
-                          </button>
-                        </div>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+                        )}
+                        <button
+                          type="button"
+                          className={`${styles.iconActionBtn} ${!tpl.isArchived ? styles.iconActionDanger : ""}`}
+                          onClick={() =>
+                            setConfirmAction({
+                              kind: "template",
+                              item: tpl,
+                              restore: tpl.isArchived,
+                            })
+                          }
+                          title={
+                            tpl.isArchived
+                              ? tr("Restore", "Восстановить")
+                              : tr("Archive", "Архивировать")
+                          }
+                        >
+                          {tpl.isArchived ? <RotateCcw size={13} /> : <Archive size={13} />}
+                        </button>
+                      </div>
+                    </div>
+                  </article>
+                ))}
             </div>
           )}
         </section>
@@ -1655,16 +1688,14 @@ function AdminAssignmentsContent() {
               </div>
               <div className={styles.formField}>
                 <label>{tr("Status", "Статус")}</label>
-                <select
+                <WiseSelect
                   value={editForm.status}
-                  onChange={(e) => setEditForm((p) => ({ ...p, status: e.target.value }))}
-                >
-                  {ASSIGNMENT_STATUS_OPTIONS.map((o) => (
-                    <option key={o.value} value={o.value}>
-                      {translateStatus(o.label)}
-                    </option>
-                  ))}
-                </select>
+                  onChange={(val) => setEditForm((p) => ({ ...p, status: val }))}
+                  options={ASSIGNMENT_STATUS_OPTIONS.map((o) => ({
+                    value: o.value,
+                    label: translateStatus(o.label),
+                  }))}
+                />
               </div>
             </div>
             <div className={styles.formField}>
@@ -1765,11 +1796,25 @@ function AdminAssignmentsContent() {
                         )}
                         {sub.attachments.length > 0 && (
                           <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginTop: 6 }}>
-                            {sub.attachments.map((att) => (
-                              <span key={att.id} className={`${styles.badge} ${styles.badgeBlue}`}>
-                                <Paperclip size={11} /> {att.fileName} ({att.size})
-                              </span>
-                            ))}
+                            {sub.attachments.map((att) =>
+                              att.documentId ? (
+                                <a
+                                  key={att.id}
+                                  href={documentsApi.getDirectDownloadUrl(att.documentId)}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className={`${styles.badge} ${styles.badgeBlue}`}
+                                  style={{ textDecoration: "none", cursor: "pointer" }}
+                                  title={tr("Download attached file", "Скачать прикреплённый файл")}
+                                >
+                                  <Paperclip size={11} /> {att.fileName} ({att.size}) ↓
+                                </a>
+                              ) : (
+                                <span key={att.id} className={`${styles.badge} ${styles.badgeBlue}`}>
+                                  <Paperclip size={11} /> {att.fileName} ({att.size})
+                                </span>
+                              ),
+                            )}
                           </div>
                         )}
                       </div>
@@ -1947,6 +1992,25 @@ function AdminAssignmentsContent() {
           onConfirm={handleConfirmArchiveRestore}
         />
       )}
+      <AssignmentDistributionWizard
+        open={showWizard}
+        onClose={() => setShowWizard(false)}
+        role="ADMIN"
+        templates={templates}
+        categories={categories}
+        students={activeStudents}
+        initialTemplate={wizardTemplate}
+        onSuccess={(res) => {
+          setFeedback({
+            type: "success",
+            text: tr(
+              `Distributed ${res.assignedCount} assignment(s)${res.skippedDuplicatesCount ? ` (${res.skippedDuplicatesCount} duplicate(s) skipped)` : ""}.`,
+              `Выдано заданий: ${res.assignedCount}${res.skippedDuplicatesCount ? ` (пропущено дубликатов: ${res.skippedDuplicatesCount})` : ""}.`,
+            ),
+          });
+          reloadAll();
+        }}
+      />
     </div>
   );
 }

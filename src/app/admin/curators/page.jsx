@@ -22,6 +22,8 @@ import {
   RefreshCw,
   ShieldAlert,
   X,
+  Trash2,
+  KeyRound,
 } from "lucide-react";
 
 import styles from "../Admin.module.css";
@@ -30,17 +32,19 @@ import { useLanguage } from "../../../i18n/LanguageContext";
 import { curatorsApi } from "../../../lib/services/curatorsApi";
 import { studentsApi } from "../../../lib/services/studentsApi";
 import { mapUiStatusToCuratorEnum } from "../../../lib/apiMappers";
+import CredentialsRevealModal from "../../../components/common/CredentialsRevealModal";
+import WiseSelect from "../../../components/common/WiseSelect";
 
 const PAGE_LIMIT = 15;
 
 const emptyCuratorForm = {
-  fullName: "",
+  firstName: "",
+  lastName: "",
   email: "",
-  password: "",
   phone: "",
   specialization: "",
   region: "USA & Canada",
-  capacity: 8,
+  capacity: 50,
   bio: "",
   status: "ACTIVE",
 };
@@ -83,13 +87,14 @@ export default function AdminCuratorsPage() {
   const [activeStudents, setActiveStudents] = useState([]);
   const [assignLoading, setAssignLoading] = useState(false);
   const [selectedStudentIds, setSelectedStudentIds] = useState([]);
-  const [assignmentRole, setAssignmentRole] = useState("PRIMARY");
   const [assignReason, setAssignReason] = useState("");
   const [assignSubmitting, setAssignSubmitting] = useState(false);
 
-  // Status toggle & Archive confirmations
+  // Status toggle, Archive & Permanent Delete confirmations
   const [confirmStatusToggle, setConfirmStatusToggle] = useState(null);
   const [confirmArchive, setConfirmArchive] = useState(null);
+  const [confirmDelete, setConfirmDelete] = useState(null);
+  const [createdCredentials, setCreatedCredentials] = useState(null);
 
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -195,14 +200,15 @@ export default function AdminCuratorsPage() {
 
   function openEdit(curator) {
     setModalError("");
+    const parts = String(curator.fullName || "").trim().split(/\s+/);
     setForm({
-      fullName: curator.fullName || "",
+      firstName: parts[0] || "",
+      lastName: parts.slice(1).join(" ") || "",
       email: curator.email || "",
-      password: "",
       phone: curator.phone || "",
       specialization: curator.specialization || "",
       region: curator.region || "",
-      capacity: curator.capacity ?? 8,
+      capacity: curator.capacity ?? 50,
       bio: curator.bio || "",
       status: curator.rawStatus || "ACTIVE",
     });
@@ -212,15 +218,18 @@ export default function AdminCuratorsPage() {
 
   async function handleSaveCurator(e) {
     e.preventDefault();
-    if (!form.fullName.trim()) return;
-    if (!editTarget && (!form.email.trim() || !form.password)) return;
+    const fullName = [form.firstName.trim(), form.lastName.trim()]
+      .filter(Boolean)
+      .join(" ");
+    if (!fullName) return;
+    if (!editTarget && !form.email.trim()) return;
 
     setSubmitting(true);
     setModalError("");
     try {
       if (editTarget) {
         await curatorsApi.update(editTarget.id, {
-          fullName: form.fullName,
+          fullName,
           phone: form.phone,
           specialization: form.specialization,
           region: form.region,
@@ -231,24 +240,28 @@ export default function AdminCuratorsPage() {
         setEditTarget(null);
         setFeedback({
           type: "success",
-          text: tr(`Curator ${form.fullName} updated.`, `Куратор ${form.fullName} обновлён.`),
+          text: tr(`Curator ${fullName} updated.`, `Куратор ${fullName} обновлён.`),
         });
       } else {
-        await curatorsApi.create({
-          fullName: form.fullName,
+        const created = await curatorsApi.create({
+          firstName: form.firstName,
+          lastName: form.lastName,
+          fullName,
           email: form.email,
-          password: form.password,
           phone: form.phone,
           specialization: form.specialization,
           region: form.region,
-          capacity: Number(form.capacity),
+          capacity: Number(form.capacity) || 50,
           status: form.status,
           bio: form.bio,
         });
         setShowAddModal(false);
+        if (created?.generatedCredentials) {
+          setCreatedCredentials(created.generatedCredentials);
+        }
         setFeedback({
           type: "success",
-          text: tr(`Curator ${form.fullName} created.`, `Куратор ${form.fullName} создан.`),
+          text: tr(`Curator ${fullName} created.`, `Куратор ${fullName} создан.`),
         });
       }
       await refreshAll();
@@ -260,6 +273,36 @@ export default function AdminCuratorsPage() {
       );
     } finally {
       setSubmitting(false);
+    }
+  }
+
+  async function handleViewCredentials(curator) {
+    try {
+      const creds = await curatorsApi.getCredentials(curator.id);
+      if (!creds?.password) {
+        setFeedback({
+          type: "error",
+          text: tr(
+            `No stored auto-generated password for ${curator.name} (created before credential storage).`,
+            `Для ${curator.name} нет сохранённого автопароля (создан ранее).`,
+          ),
+        });
+        return;
+      }
+      setCreatedCredentials({
+        email: creds.email,
+        password: creds.password,
+        fullName: creds.fullName,
+        role: "CURATOR",
+      });
+    } catch (err) {
+      setFeedback({
+        type: "error",
+        text:
+          err instanceof Error
+            ? err.message
+            : tr("Could not load curator password.", "Не удалось загрузить пароль куратора."),
+      });
     }
   }
 
@@ -292,7 +335,6 @@ export default function AdminCuratorsPage() {
     setModalError("");
     setAssignTarget(curator);
     setSelectedStudentIds([]);
-    setAssignmentRole("PRIMARY");
     setAssignReason("");
     setAssignLoading(true);
     try {
@@ -322,7 +364,7 @@ export default function AdminCuratorsPage() {
     try {
       const res = await curatorsApi.assignStudents(assignTarget.id, {
         studentIds: selectedStudentIds,
-        assignmentRole,
+        assignmentRole: "PRIMARY",
         reason: assignReason || undefined,
       });
       setAssignTarget(null);
@@ -397,6 +439,31 @@ export default function AdminCuratorsPage() {
     }
   }
 
+  async function handleDeleteConfirm() {
+    if (!confirmDelete) return;
+    try {
+      await curatorsApi.delete(confirmDelete.id);
+      setFeedback({
+        type: "success",
+        text: tr(
+          `Curator ${confirmDelete.name} permanently deleted.`,
+          `Куратор ${confirmDelete.name} удалён навсегда.`,
+        ),
+      });
+      setConfirmDelete(null);
+      await refreshAll();
+    } catch (err) {
+      setFeedback({
+        type: "error",
+        text:
+          err instanceof Error
+            ? err.message
+            : tr("Could not delete curator.", "Не удалось удалить куратора."),
+      });
+      setConfirmDelete(null);
+    }
+  }
+
   return (
     <div>
       <section className={styles.pageHeader}>
@@ -408,8 +475,8 @@ export default function AdminCuratorsPage() {
           <h1>{tr("Curators", "Кураторы")}</h1>
           <p>
             {tr(
-              "Manage curator accounts, monitor real workload utilization, and assign Primary or Secondary student rosters.",
-              "Управляйте аккаунтами кураторов, отслеживайте реальную нагрузку и назначайте студентов как основных или дополнительных.",
+              "Manage curator accounts, monitor real workload utilization, view credentials, and assign student rosters.",
+              "Управляйте аккаунтами кураторов, отслеживайте нагрузку, просматривайте доступы и назначайте студентов.",
             )}
           </p>
         </div>
@@ -514,22 +581,23 @@ export default function AdminCuratorsPage() {
           </div>
 
           <div className={styles.controlsRight}>
-            <select
-              aria-label={tr("Sort curators", "Сортировка")}
-              className={styles.selectInput}
+            <WiseSelect
+              ariaLabel={tr("Sort curators", "Сортировка")}
               value={`${sortBy}:${sortOrder}`}
-              onChange={(e) => {
-                const [field, order] = e.target.value.split(":");
+              onChange={(val) => {
+                const [field, order] = val.split(":");
                 setSortBy(field);
                 setSortOrder(order);
                 setPage(1);
               }}
-            >
-              <option value="createdAt:desc">{tr("Newest first", "Сначала новые")}</option>
-              <option value="fullName:asc">{tr("Name A–Z", "Имя А–Я")}</option>
-              <option value="capacity:desc">{tr("Highest capacity", "По лимиту")}</option>
-              <option value="rating:desc">{tr("Highest rating", "По рейтингу")}</option>
-            </select>
+              options={[
+                { value: "createdAt:desc", label: tr("Newest first", "Сначала новые") },
+                { value: "fullName:asc", label: tr("Name A–Z", "Имя А–Я") },
+                { value: "capacity:desc", label: tr("Highest capacity", "По лимиту") },
+                { value: "rating:desc", label: tr("Highest rating", "По рейтингу") },
+              ]}
+              style={{ minWidth: 165 }}
+            />
 
             <div className={styles.searchInputWrap}>
               <Search size={15} />
@@ -581,7 +649,7 @@ export default function AdminCuratorsPage() {
                   <tr>
                     <th>{tr("Name", "Имя")}</th>
                     <th>{tr("Email & Region", "Email и регион")}</th>
-                    <th>{tr("Primary / Capacity", "Основных / Лимит")}</th>
+                    <th>{tr("Students / Capacity", "Студентов / Лимит")}</th>
                     <th>{tr("Workload", "Нагрузка")}</th>
                     <th>{tr("Avg Progress", "Ср. прогресс")}</th>
                     <th>{tr("Status", "Статус")}</th>
@@ -612,11 +680,6 @@ export default function AdminCuratorsPage() {
                         <td>
                           <div>
                             <strong>{wl.activePrimaryCount ?? 0}</strong> / {curator.capacity}
-                            {(wl.activeSecondaryCount ?? 0) > 0 && (
-                              <span style={{ display: "block", fontSize: 11.5, color: "#64748b" }}>
-                                +{wl.activeSecondaryCount} {tr("secondary", "доп.")}
-                              </span>
-                            )}
                           </div>
                         </td>
                         <td>
@@ -651,6 +714,15 @@ export default function AdminCuratorsPage() {
                               onClick={() => openViewCurator(curator)}
                             >
                               <Eye size={14} />
+                            </button>
+                            <button
+                              type="button"
+                              className={styles.iconActionBtn}
+                              title={tr("View login password (Admin only)", "Посмотреть пароль (только админ)")}
+                              aria-label={tr(`View password for ${curator.name}`, `Посмотреть пароль ${curator.name}`)}
+                              onClick={() => handleViewCredentials(curator)}
+                            >
+                              <KeyRound size={14} />
                             </button>
                             {!curator.isArchived && (
                               <>
@@ -698,6 +770,15 @@ export default function AdminCuratorsPage() {
                                 </button>
                               </>
                             )}
+                            <button
+                              type="button"
+                              className={`${styles.iconActionBtn} ${styles.iconActionDanger}`}
+                              title={tr("Delete curator permanently", "Удалить куратора навсегда")}
+                              aria-label={tr(`Delete ${curator.name}`, `Удалить ${curator.name}`)}
+                              onClick={() => setConfirmDelete(curator)}
+                            >
+                              <Trash2 size={14} />
+                            </button>
                           </div>
                         </td>
                       </tr>
@@ -785,41 +866,59 @@ export default function AdminCuratorsPage() {
 
             <div className={styles.formGrid}>
               <div className={styles.formField}>
-                <label>{tr("Full Name *", "Полное имя *")}</label>
+                <label>{tr("First Name *", "Имя *")}</label>
                 <input
                   required
-                  value={form.fullName}
-                  onChange={(e) => setForm((p) => ({ ...p, fullName: e.target.value }))}
-                  placeholder={tr("e.g. Laura White", "напр. Лаура Уайт")}
+                  value={form.firstName}
+                  onChange={(e) => setForm((p) => ({ ...p, firstName: e.target.value }))}
+                  placeholder={tr("e.g. Laura", "напр. Лаура")}
                 />
               </div>
               <div className={styles.formField}>
-                <label>{tr("Email *", "Email *")}</label>
+                <label>{tr("Last Name *", "Фамилия *")}</label>
                 <input
-                  type="email"
                   required
-                  disabled={Boolean(editTarget)}
-                  value={form.email}
-                  onChange={(e) => setForm((p) => ({ ...p, email: e.target.value }))}
-                  placeholder="curator@wise.edu"
+                  value={form.lastName}
+                  onChange={(e) => setForm((p) => ({ ...p, lastName: e.target.value }))}
+                  placeholder={tr("e.g. White", "напр. Уайт")}
                 />
               </div>
             </div>
 
+            <div className={styles.formField}>
+              <label>{tr("Email *", "Email *")}</label>
+              <input
+                type="email"
+                required
+                disabled={Boolean(editTarget)}
+                value={form.email}
+                onChange={(e) => setForm((p) => ({ ...p, email: e.target.value }))}
+                placeholder="curator@wise.edu"
+              />
+            </div>
+
             {!editTarget && (
-              <div className={styles.formField}>
-                <label>{tr("Initial Password *", "Начальный пароль *")}</label>
-                <input
-                  type="password"
-                  required
-                  minLength={10}
-                  value={form.password}
-                  onChange={(e) => setForm((p) => ({ ...p, password: e.target.value }))}
-                  placeholder={tr(
-                    "Min 10 chars, uppercase + lowercase + number",
-                    "Мин. 10 символов, заглавная, строчная буква и цифра",
+              <div
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  gap: 10,
+                  marginBottom: 12,
+                  padding: "10px 12px",
+                  borderRadius: 10,
+                  background: "#eff6ff",
+                  border: "1px solid #bfdbfe",
+                  color: "#1e40af",
+                  fontSize: 12.5,
+                }}
+              >
+                <KeyRound size={15} style={{ flexShrink: 0 }} />
+                <span>
+                  {tr(
+                    "An 8-character password (from name + digits + symbol) will be auto-generated right after you click Add Curator. You can copy or screenshot it immediately.",
+                    "8-символьный пароль (имя + цифры + символ) сгенерируется автоматически после нажатия «Добавить куратора». Вы сможете сразу его скопировать или заскринить.",
                   )}
-                />
+                </span>
               </div>
             )}
 
@@ -863,14 +962,17 @@ export default function AdminCuratorsPage() {
 
             <div className={styles.formField}>
               <label>{tr("Status", "Статус")}</label>
-              <select
+              <WiseSelect
                 value={form.status}
-                onChange={(e) => setForm((p) => ({ ...p, status: e.target.value }))}
-              >
-                <option value="ACTIVE">{translateStatus("Active")}</option>
-                <option value="ON_LEAVE">{translateStatus("On Leave")}</option>
-                {editTarget && <option value="INACTIVE">{translateStatus("Inactive")}</option>}
-              </select>
+                onChange={(val) => setForm((p) => ({ ...p, status: val }))}
+                options={[
+                  { value: "ACTIVE", label: translateStatus("Active") },
+                  { value: "ON_LEAVE", label: translateStatus("On Leave") },
+                  ...(editTarget
+                    ? [{ value: "INACTIVE", label: translateStatus("Inactive") }]
+                    : []),
+                ]}
+              />
             </div>
 
             <div className={styles.formField}>
@@ -1030,8 +1132,8 @@ export default function AdminCuratorsPage() {
         <Modal
           title={tr(`Assign Students — ${assignTarget.name}`, `Назначить студентов — ${assignTarget.name}`)}
           subtitle={tr(
-            "Select one or more active students to assign as Primary or Secondary curator.",
-            "Выберите одного или нескольких студентов для назначения основным или дополнительным куратором.",
+            "Select one or more active students to assign to this curator.",
+            "Выберите одного или нескольких активных студентов для закрепления за этим куратором.",
           )}
           onClose={() => setAssignTarget(null)}
         >
@@ -1041,28 +1143,13 @@ export default function AdminCuratorsPage() {
             </div>
           )}
 
-          <div className={styles.formGrid}>
-            <div className={styles.formField}>
-              <label>{tr("Assignment Role", "Роль назначения")}</label>
-              <select
-                value={assignmentRole}
-                onChange={(e) => {
-                  setAssignmentRole(e.target.value);
-                  setSelectedStudentIds([]);
-                }}
-              >
-                <option value="PRIMARY">{tr("PRIMARY (Full access, counts toward capacity)", "PRIMARY (Полный доступ)")}</option>
-                <option value="SECONDARY">{tr("SECONDARY (Read-only advisory)", "SECONDARY (Только чтение)")}</option>
-              </select>
-            </div>
-            <div className={styles.formField}>
-              <label>{tr("Reason (optional)", "Причина (необязательно)")}</label>
-              <input
-                value={assignReason}
-                onChange={(e) => setAssignReason(e.target.value)}
-                placeholder={tr("e.g. Cohort balancing", "напр. Балансировка нагрузки")}
-              />
-            </div>
+          <div className={styles.formField}>
+            <label>{tr("Reason (optional)", "Причина (необязательно)")}</label>
+            <input
+              value={assignReason}
+              onChange={(e) => setAssignReason(e.target.value)}
+              placeholder={tr("e.g. Cohort balancing", "напр. Балансировка нагрузки")}
+            />
           </div>
 
           {assignLoading ? (
@@ -1079,10 +1166,7 @@ export default function AdminCuratorsPage() {
                 const alreadyAssignedRole = stu.curatorAssignments?.find(
                   (a) => a.curatorId === assignTarget.id && a.isActive,
                 )?.assignmentRole;
-                const disabled =
-                  assignmentRole === "SECONDARY"
-                    ? Boolean(alreadyAssignedRole)
-                    : alreadyAssignedRole === "PRIMARY";
+                const disabled = alreadyAssignedRole === "PRIMARY";
                 const checked = selectedStudentIds.includes(stu.id);
 
                 return (
@@ -1187,6 +1271,26 @@ export default function AdminCuratorsPage() {
           onConfirm={handleArchiveConfirm}
         />
       )}
+
+      {/* Permanent Delete Curator Confirmation */}
+      {confirmDelete && (
+        <ConfirmDialog
+          title={tr("Delete Curator Permanently?", "Удалить куратора навсегда?")}
+          message={tr(
+            `Permanently deleting ${confirmDelete.name} (${confirmDelete.email}) will remove their curator profile and user account from PostgreSQL. Students remain intact.`,
+            `Удаление ${confirmDelete.name} (${confirmDelete.email}) навсегда удалит профиль и аккаунт куратора из базы данных. Студенты при этом сохраняются.`,
+          )}
+          confirmLabel={tr("Delete Permanently", "Удалить навсегда")}
+          danger
+          onCancel={() => setConfirmDelete(null)}
+          onConfirm={handleDeleteConfirm}
+        />
+      )}
+
+      <CredentialsRevealModal
+        credentials={createdCredentials}
+        onClose={() => setCreatedCredentials(null)}
+      />
     </div>
   );
 }

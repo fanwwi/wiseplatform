@@ -3,6 +3,7 @@ import {
   mapCuratorAssignment,
   mapInvitation,
   mapStudentDetail,
+  mapStudentGroup,
   mapStudentListItem,
   normalizePaginatedResponse,
 } from "../apiMappers.js";
@@ -32,6 +33,7 @@ export const studentsApi = {
         status: params.status || undefined,
         admissionCycleId: params.admissionCycleId || undefined,
         groupId: params.groupId || undefined,
+        groupCategory: params.groupCategory || undefined,
         curatorId: params.curatorId || undefined,
         unassignedOnly: params.unassignedOnly ? true : undefined,
         targetCountry: params.targetCountry || undefined,
@@ -47,10 +49,20 @@ export const studentsApi = {
     return mapStudentDetail(raw);
   },
 
+  async getCredentials(studentId) {
+    return apiClient.get(`/students/${studentId}/credentials`);
+  },
+
   async create(payload) {
     const body = cleanPayload({
       email: payload.email?.trim().toLowerCase(),
-      fullName: payload.fullName?.trim(),
+      firstName: payload.firstName?.trim(),
+      lastName: payload.lastName?.trim(),
+      fullName:
+        payload.fullName?.trim() ||
+        [payload.firstName?.trim(), payload.lastName?.trim()]
+          .filter(Boolean)
+          .join(" "),
       phone: payload.phone?.trim(),
       locale: payload.locale,
       timezone: payload.timezone,
@@ -70,6 +82,11 @@ export const studentsApi = {
       admissionCycleId: payload.admissionCycleId || undefined,
       groupId: payload.groupId || undefined,
       primaryCuratorId: payload.primaryCuratorId || undefined,
+      autoGeneratePassword:
+        payload.autoGeneratePassword !== undefined
+          ? Boolean(payload.autoGeneratePassword)
+          : undefined,
+      password: payload.password || undefined,
       sendInvitation: Boolean(payload.sendInvitation),
       gpa: payload.gpa?.trim(),
       gradingScale: payload.gradingScale?.trim(),
@@ -77,6 +94,7 @@ export const studentsApi = {
       ieltsScore: payload.ieltsScore?.trim(),
       toeflScore: payload.toeflScore?.trim(),
       attentionReason: payload.attentionReason?.trim(),
+      initialNote: payload.initialNote?.trim(),
     });
 
     const response = await apiClient.post("/students", body);
@@ -85,6 +103,7 @@ export const studentsApi = {
       invitation: response?.invitation
         ? mapInvitation(response.invitation)
         : null,
+      generatedCredentials: response?.generatedCredentials || null,
     };
   },
 
@@ -128,6 +147,75 @@ export const studentsApi = {
     return mapStudentListItem(raw);
   },
 
+  async restore(studentId) {
+    const raw = await apiClient.post(`/students/${studentId}/restore`);
+    return mapStudentListItem(raw);
+  },
+
+  async delete(studentId) {
+    return apiClient.delete(`/students/${studentId}`);
+  },
+
+  // --- Student Groups ---
+
+  async listGroups({ includeArchived = false } = {}, options = {}) {
+    const list = await apiClient.get("/students/groups", {
+      signal: options.signal,
+      query: includeArchived ? { includeArchived: true } : undefined,
+    });
+    return Array.isArray(list) ? list.map(mapStudentGroup).filter(Boolean) : [];
+  },
+
+  async createGroup(payload) {
+    const body = cleanPayload({
+      name: payload.name?.trim(),
+      category: payload.category?.trim() || "General",
+      description: payload.description?.trim(),
+    });
+    const raw = await apiClient.post("/students/groups", body);
+    if (Array.isArray(payload.studentIds) && payload.studentIds.length > 0 && raw?.id) {
+      const withMembers = await apiClient.post(
+        `/students/groups/${raw.id}/members`,
+        { studentIds: payload.studentIds },
+      );
+      return mapStudentGroup(withMembers);
+    }
+    return mapStudentGroup(raw);
+  },
+
+  async updateGroup(groupId, payload) {
+    const body = cleanPayload({
+      name: payload.name?.trim(),
+      category: payload.category?.trim(),
+      description: payload.description !== undefined ? payload.description : undefined,
+    });
+    const raw = await apiClient.patch(`/students/groups/${groupId}`, body);
+    return mapStudentGroup(raw);
+  },
+
+  async archiveGroup(groupId) {
+    return apiClient.post(`/students/groups/${groupId}/archive`);
+  },
+
+  async addGroupMembers(groupId, studentIds) {
+    const raw = await apiClient.post(`/students/groups/${groupId}/members`, {
+      studentIds,
+    });
+    return mapStudentGroup(raw);
+  },
+
+  async removeGroupMember(groupId, studentId) {
+    const raw = await apiClient.delete(
+      `/students/groups/${groupId}/members/${studentId}`,
+    );
+    return mapStudentGroup(raw);
+  },
+
+  async getGroupHistory(groupId) {
+    const list = await apiClient.get(`/students/groups/${groupId}/history`);
+    return Array.isArray(list) ? list : [];
+  },
+
   async assignPrimaryCurator(studentId, payload) {
     const body = cleanPayload({
       curatorId: payload.curatorId,
@@ -167,14 +255,24 @@ export const studentsApi = {
     return Array.isArray(list) ? list.map(mapCuratorAssignment) : [];
   },
 
-  async createNote(studentId, { body, adminOnly = false }) {
+  async createNote(
+    studentId,
+    { body, category = "General", adminOnly = false, curatorOnly = false },
+  ) {
     return apiClient.post(`/notes/students/${studentId}`, {
       body: body.trim(),
+      category: category || "General",
       ...(adminOnly ? { adminOnly: true } : {}),
+      ...(curatorOnly ? { curatorOnly: true } : {}),
     });
   },
 
+  async listSharedNotes(studentId) {
+    const list = await apiClient.get(`/notes/students/${studentId}/shared`);
+    return Array.isArray(list) ? list : [];
+  },
+
   async getSettingsReference() {
-    return apiClient.get("/settings");
+    return apiClient.get("/settings/reference");
   },
 };

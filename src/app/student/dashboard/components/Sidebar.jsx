@@ -8,8 +8,10 @@ import {
   UserRound,
   ClipboardList,
   GraduationCap,
+  CalendarClock,
   BookOpen,
   MessageCircle,
+  HelpCircle,
   LogOut,
   X,
   ChevronRight,
@@ -18,7 +20,7 @@ import {
 import styles from "../Dashboard.module.css";
 import { useLanguage } from "../../../../i18n/LanguageContext";
 import { useAuth } from "../../../providers/AuthProvider";
-import { getInitials } from "../../../admin/context/AdminContext";
+import { getInitials } from "../../../../lib/formatters";
 
 export default function Sidebar({ isOpen, onClose }) {
   const pathname = usePathname();
@@ -45,6 +47,11 @@ export default function Sidebar({ isOpen, onClose }) {
           href: "/student/universities",
           icon: GraduationCap,
         },
+        {
+          label: t("nav.deadlines"),
+          href: "/student/deadlines",
+          icon: CalendarClock,
+        },
       ],
     },
     {
@@ -55,9 +62,14 @@ export default function Sidebar({ isOpen, onClose }) {
       title: t("nav.communication"),
       items: [
         {
-          label: t("nav.messagesNotifications"),
-          href: "/student/messages",
+          label: t("nav.notifications"),
+          href: "/student/notifications",
           icon: MessageCircle,
+        },
+        {
+          label: t("nav.helpSupport", "Help & Curator"),
+          href: "/student/help",
+          icon: HelpCircle,
         },
       ],
     },

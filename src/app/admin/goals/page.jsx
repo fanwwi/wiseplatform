@@ -21,6 +21,7 @@ import {
 
 import styles from "../Admin.module.css";
 import { Modal, StatusBadge } from "../components/AdminUI";
+import WiseSelect from "../../../components/common/WiseSelect";
 import { useLanguage } from "../../../i18n/LanguageContext";
 import {
   GOAL_STAGE_OPTIONS,
@@ -340,13 +341,13 @@ export default function AdminGoalsPage() {
         <div>
           <div className={styles.eyebrow}>
             <span className={styles.eyebrowDot} />
-            {tr("WEIGHTED ROADMAPS & MILESTONES", "ВЗВЕШЕННЫЕ ПЛАНЫ И ВЕХИ")}
+            {tr("WEIGHTED ROADMAPS & MILESTONES", "ПЛАНЫ ПОСТУПЛЕНИЯ И ЭТАПЫ")}
           </div>
           <h1>{tr("Goals & Plans", "Цели и планы")}</h1>
           <p>
             {tr(
               "Live PostgreSQL goals, weighted admission roadmaps, milestones, and completion approvals.",
-              "Актуальные цели поступления, веса, вехи и подтверждение выполнения из PostgreSQL.",
+              "Актуальные цели поступления, приоритеты, этапы и подтверждение выполнения.",
             )}
           </p>
         </div>
@@ -444,47 +445,41 @@ export default function AdminGoalsPage() {
       <section className={styles.panelFlush}>
         <div className={styles.toolbar}>
           <div className={styles.filterGroup}>
-            <select
-              aria-label={tr("Filter by student", "Фильтр по студенту")}
-              className={styles.selectInput}
+            <WiseSelect
+              ariaLabel={tr("Filter by student", "Фильтр по студенту")}
               value={studentFilter}
-              onChange={(e) => setStudentFilter(e.target.value)}
-            >
-              <option value="All">{tr("All students", "Все студенты")}</option>
-              {students.map((s) => (
-                <option key={s.id} value={s.id}>
-                  {s.name}
-                </option>
-              ))}
-            </select>
+              onChange={setStudentFilter}
+              options={[
+                { value: "All", label: tr("All students", "Все студенты") },
+                ...students.map((s) => ({ value: s.id, label: s.name })),
+              ]}
+              style={{ minWidth: 160 }}
+            />
 
-            <select
-              aria-label={tr("Filter by status", "Фильтр по статусу")}
-              className={styles.selectInput}
+            <WiseSelect
+              ariaLabel={tr("Filter by status", "Фильтр по статусу")}
               value={statusFilter}
-              onChange={(e) => setStatusFilter(e.target.value)}
-            >
-              <option value="All">{tr("All statuses", "Все статусы")}</option>
-              {GOAL_STATUS_OPTIONS.map((o) => (
-                <option key={o.value} value={o.value}>
-                  {translateStatus(o.label)}
-                </option>
-              ))}
-            </select>
+              onChange={setStatusFilter}
+              options={[
+                { value: "All", label: tr("All statuses", "Все статусы") },
+                ...GOAL_STATUS_OPTIONS.map((o) => ({
+                  value: o.value,
+                  label: translateStatus(o.label),
+                })),
+              ]}
+              style={{ minWidth: 155 }}
+            />
 
-            <select
-              aria-label={tr("Filter by stage", "Фильтр по этапу")}
-              className={styles.selectInput}
+            <WiseSelect
+              ariaLabel={tr("Filter by stage", "Фильтр по этапу")}
               value={stageFilter}
-              onChange={(e) => setStageFilter(e.target.value)}
-            >
-              <option value="All">{tr("All stages", "Все этапы")}</option>
-              {GOAL_STAGE_OPTIONS.map((o) => (
-                <option key={o.value} value={o.value}>
-                  {o.label}
-                </option>
-              ))}
-            </select>
+              onChange={setStageFilter}
+              options={[
+                { value: "All", label: tr("All stages", "Все этапы") },
+                ...GOAL_STAGE_OPTIONS.map((o) => ({ value: o.value, label: o.label })),
+              ]}
+              style={{ minWidth: 150 }}
+            />
           </div>
 
           <div className={styles.controlsRight}>
@@ -542,7 +537,7 @@ export default function AdminGoalsPage() {
                     <td>
                       <strong>{g.title}</strong>
                       <div style={{ fontSize: 12, color: "#64748b" }}>
-                        {tr("Milestones", "Вехи")}:{" "}
+                        {tr("Milestones", "Этапы")}:{" "}
                         {g.milestones.filter((m) => m.completed).length}/{g.milestones.length}
                         {g.targetDate ? ` · ${g.targetDate}` : ""}
                       </div>
@@ -583,7 +578,7 @@ export default function AdminGoalsPage() {
                           onClick={() => setViewGoal(g)}
                         >
                           <Eye size={13} />
-                          {tr("Milestones", "Вехи")}
+                          {tr("Milestones", "Этапы")}
                         </button>
                         <button
                           type="button"
@@ -661,17 +656,15 @@ export default function AdminGoalsPage() {
             {!modalMode.editing && (
               <div className={styles.formField}>
                 <label>{tr("Student *", "Студент *")}</label>
-                <select
-                  required
+                <WiseSelect
                   value={form.studentId}
-                  onChange={(e) => setForm((p) => ({ ...p, studentId: e.target.value }))}
-                >
-                  {students.map((s) => (
-                    <option key={s.id} value={s.id}>
-                      {s.name} ({s.email})
-                    </option>
-                  ))}
-                </select>
+                  onChange={(val) => setForm((p) => ({ ...p, studentId: val }))}
+                  options={students.map((s) => ({
+                    value: s.id,
+                    label: s.name,
+                    sublabel: s.email,
+                  }))}
+                />
               </div>
             )}
             <div className={styles.formField}>
@@ -693,29 +686,19 @@ export default function AdminGoalsPage() {
             <div className={styles.formGrid}>
               <div className={styles.formField}>
                 <label>{tr("Stage", "Этап")}</label>
-                <select
+                <WiseSelect
                   value={form.stage}
-                  onChange={(e) => setForm((p) => ({ ...p, stage: e.target.value }))}
-                >
-                  {GOAL_STAGE_OPTIONS.map((o) => (
-                    <option key={o.value} value={o.value}>
-                      {o.label}
-                    </option>
-                  ))}
-                </select>
+                  onChange={(val) => setForm((p) => ({ ...p, stage: val }))}
+                  options={GOAL_STAGE_OPTIONS.map((o) => ({ value: o.value, label: o.label }))}
+                />
               </div>
               <div className={styles.formField}>
                 <label>{tr("Priority", "Приоритет")}</label>
-                <select
+                <WiseSelect
                   value={form.priority}
-                  onChange={(e) => setForm((p) => ({ ...p, priority: e.target.value }))}
-                >
-                  {PRIORITY_OPTIONS.map((o) => (
-                    <option key={o.value} value={o.value}>
-                      {o.label}
-                    </option>
-                  ))}
-                </select>
+                  onChange={(val) => setForm((p) => ({ ...p, priority: val }))}
+                  options={PRIORITY_OPTIONS.map((o) => ({ value: o.value, label: o.label }))}
+                />
               </div>
               <div className={styles.formField}>
                 <label>{tr("Weight (1–100) *", "Вес (1–100) *")}</label>
@@ -740,21 +723,19 @@ export default function AdminGoalsPage() {
             {modalMode.editing && modalMode.editing.rawStatus !== "COMPLETED" && (
               <div className={styles.formField}>
                 <label>{tr("Status", "Статус")}</label>
-                <select
+                <WiseSelect
                   value={form.status}
-                  onChange={(e) => setForm((p) => ({ ...p, status: e.target.value }))}
-                >
-                  {GOAL_STATUS_OPTIONS.filter((o) => o.value !== "COMPLETED").map((o) => (
-                    <option key={o.value} value={o.value}>
-                      {o.label}
-                    </option>
-                  ))}
-                </select>
+                  onChange={(val) => setForm((p) => ({ ...p, status: val }))}
+                  options={GOAL_STATUS_OPTIONS.filter((o) => o.value !== "COMPLETED").map((o) => ({
+                    value: o.value,
+                    label: o.label,
+                  }))}
+                />
               </div>
             )}
             {!modalMode.editing && (
               <div className={styles.formField}>
-                <label>{tr("Milestones (one per line)", "Вехи (по одной на строку)")}</label>
+                <label>{tr("Milestones (one per line)", "Этапы (по одному на строку)")}</label>
                 <textarea
                   rows={3}
                   value={form.milestonesText}
@@ -791,10 +772,10 @@ export default function AdminGoalsPage() {
               <p style={{ margin: 0, fontSize: 13.5, color: "#475569" }}>{viewGoal.description}</p>
             )}
             <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-              <strong style={{ fontSize: 13 }}>{tr("Milestones", "Вехи")}</strong>
+              <strong style={{ fontSize: 13 }}>{tr("Milestones", "Этапы")}</strong>
               {viewGoal.milestones.length === 0 ? (
                 <p style={{ margin: 0, fontSize: 13, color: "#94a3b8" }}>
-                  {tr("No milestones yet.", "Вех пока нет.")}
+                  {tr("No milestones yet.", "Этапов пока нет.")}
                 </p>
               ) : (
                 viewGoal.milestones.map((m) => (
@@ -829,7 +810,7 @@ export default function AdminGoalsPage() {
                       type="button"
                       className={styles.iconActionBtn}
                       onClick={() => handleArchiveMilestone(viewGoal, m)}
-                      title={tr("Remove milestone", "Удалить веху")}
+                      title={tr("Remove milestone", "Удалить этап")}
                     >
                       <Trash2 size={12} />
                     </button>
@@ -841,7 +822,7 @@ export default function AdminGoalsPage() {
               <input
                 value={newMilestoneTitle}
                 onChange={(e) => setNewMilestoneTitle(e.target.value)}
-                placeholder={tr("Add a new milestone...", "Новая веха...")}
+                placeholder={tr("Add a new milestone...", "Новый этап...")}
                 style={{ flex: 1, padding: "8px 10px", borderRadius: 8, border: "1px solid #dbe3ef" }}
               />
               <button type="submit" className={styles.primaryButton}>

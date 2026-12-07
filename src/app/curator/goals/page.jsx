@@ -21,6 +21,7 @@ import {
 
 import styles from "../../admin/Admin.module.css";
 import { Modal, StatusBadge } from "../../admin/components/AdminUI";
+import WiseSelect from "../../../components/common/WiseSelect";
 import { useLanguage } from "../../../i18n/LanguageContext";
 import {
   GOAL_STAGE_OPTIONS,
@@ -426,18 +427,19 @@ export default function CuratorGoalsPage() {
       <section className={styles.panelFlush}>
         <div className={styles.toolbar}>
           <div className={styles.filterGroup}>
-            <select
-              className={styles.selectInput}
+            <WiseSelect
+              ariaLabel={tr("Filter by status", "Фильтр по статусу")}
               value={statusFilter}
-              onChange={(e) => setStatusFilter(e.target.value)}
-            >
-              <option value="All">{tr("All statuses", "Все статусы")}</option>
-              {GOAL_STATUS_OPTIONS.map((o) => (
-                <option key={o.value} value={o.value}>
-                  {translateStatus(o.label)}
-                </option>
-              ))}
-            </select>
+              onChange={setStatusFilter}
+              options={[
+                { value: "All", label: tr("All statuses", "Все статусы") },
+                ...GOAL_STATUS_OPTIONS.map((o) => ({
+                  value: o.value,
+                  label: translateStatus(o.label),
+                })),
+              ]}
+              style={{ minWidth: 165 }}
+            />
           </div>
           <div className={styles.controlsRight}>
             <div className={styles.searchInputWrap}>
@@ -539,7 +541,7 @@ export default function CuratorGoalsPage() {
                             }}
                           >
                             <Eye size={13} />
-                            {tr("Milestones", "Вехи")}
+                            {tr("Milestones", "Этапы")}
                           </button>
                           <button
                             type="button"
@@ -634,18 +636,16 @@ export default function CuratorGoalsPage() {
             {modalError && <div style={{ color: "#b91c1c", fontSize: 13 }}>{modalError}</div>}
             {!modalMode.editing && (
               <div className={styles.formField}>
-                <label>{tr("Primary Student *", "Основной студент *")}</label>
-                <select
-                  required
+                <label>{tr("Student *", "Студент *")}</label>
+                <WiseSelect
                   value={form.studentId}
-                  onChange={(e) => setForm((p) => ({ ...p, studentId: e.target.value }))}
-                >
-                  {primaryStudents.map((s) => (
-                    <option key={s.id} value={s.id}>
-                      {s.name} ({s.email})
-                    </option>
-                  ))}
-                </select>
+                  onChange={(val) => setForm((p) => ({ ...p, studentId: val }))}
+                  options={primaryStudents.map((s) => ({
+                    value: s.id,
+                    label: s.name,
+                    sublabel: s.email,
+                  }))}
+                />
               </div>
             )}
             <div className={styles.formField}>
@@ -667,29 +667,19 @@ export default function CuratorGoalsPage() {
             <div className={styles.formGrid}>
               <div className={styles.formField}>
                 <label>{tr("Stage", "Этап")}</label>
-                <select
+                <WiseSelect
                   value={form.stage}
-                  onChange={(e) => setForm((p) => ({ ...p, stage: e.target.value }))}
-                >
-                  {GOAL_STAGE_OPTIONS.map((o) => (
-                    <option key={o.value} value={o.value}>
-                      {o.label}
-                    </option>
-                  ))}
-                </select>
+                  onChange={(val) => setForm((p) => ({ ...p, stage: val }))}
+                  options={GOAL_STAGE_OPTIONS.map((o) => ({ value: o.value, label: o.label }))}
+                />
               </div>
               <div className={styles.formField}>
                 <label>{tr("Priority", "Приоритет")}</label>
-                <select
+                <WiseSelect
                   value={form.priority}
-                  onChange={(e) => setForm((p) => ({ ...p, priority: e.target.value }))}
-                >
-                  {PRIORITY_OPTIONS.map((o) => (
-                    <option key={o.value} value={o.value}>
-                      {o.label}
-                    </option>
-                  ))}
-                </select>
+                  onChange={(val) => setForm((p) => ({ ...p, priority: val }))}
+                  options={PRIORITY_OPTIONS.map((o) => ({ value: o.value, label: o.label }))}
+                />
               </div>
               <div className={styles.formField}>
                 <label>{tr("Weight (1–100) *", "Вес (1–100) *")}</label>
@@ -779,10 +769,10 @@ export default function CuratorGoalsPage() {
               <p style={{ margin: 0, fontSize: 13.5, color: "#475569" }}>{viewGoal.description}</p>
             )}
             <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-              <strong style={{ fontSize: 13 }}>{tr("Milestones", "Вехи")}</strong>
+              <strong style={{ fontSize: 13 }}>{tr("Milestones", "Этапы")}</strong>
               {viewGoal.milestones.length === 0 ? (
                 <p style={{ margin: 0, fontSize: 13, color: "#94a3b8" }}>
-                  {tr("No milestones yet.", "Вех пока нет.")}
+                  {tr("No milestones yet.", "Этапов пока нет.")}
                 </p>
               ) : (
                 viewGoal.milestones.map((m) => (
@@ -819,7 +809,7 @@ export default function CuratorGoalsPage() {
                         type="button"
                         className={styles.iconActionBtn}
                         onClick={() => handleArchiveMilestone(viewGoal, m)}
-                        title={tr("Remove milestone", "Удалить веху")}
+                        title={tr("Remove milestone", "Удалить этап")}
                       >
                         <Trash2 size={12} />
                       </button>
@@ -833,7 +823,7 @@ export default function CuratorGoalsPage() {
                 <input
                   value={newMilestoneTitle}
                   onChange={(e) => setNewMilestoneTitle(e.target.value)}
-                  placeholder={tr("Add a new milestone...", "Новая веха...")}
+                  placeholder={tr("Add a new milestone...", "Новый этап...")}
                   style={{ flex: 1, padding: "8px 10px", borderRadius: 8, border: "1px solid #dbe3ef" }}
                 />
                 <button type="submit" className={styles.primaryButton}>

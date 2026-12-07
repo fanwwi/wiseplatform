@@ -289,34 +289,6 @@ export default function CuratorDashboardPage() {
           )}
         </section>
 
-        <section className={styles.panel}>
-          <div className={styles.panelHeader}>
-            <div>
-              <h2>{tr("Recent Activity", "Последняя активность")}</h2>
-              <p>{tr("Curator-scoped audit log events.", "События по вашим студентам.")}</p>
-            </div>
-            <History size={18} color="#1769ea" />
-          </div>
-
-          {activities.length === 0 ? (
-            <div className={styles.emptyState}>
-              <AlertCircle size={22} />
-              <p>{tr("No recent activity yet.", "Событий пока нет.")}</p>
-            </div>
-          ) : (
-            <div className={styles.listStack}>
-              {activities.map((a) => (
-                <div key={a.id} className={styles.listRow}>
-                  <div>
-                    <strong style={{ fontSize: 13.5 }}>{a.description}</strong>
-                    <div style={{ fontSize: 12, color: "#64748b" }}>{a.category}</div>
-                  </div>
-                  <span style={{ fontSize: 12, color: "#94a3b8" }}>{a.date}</span>
-                </div>
-              ))}
-            </div>
-          )}
-        </section>
       </div>
     </div>
   );

@@ -2,13 +2,15 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { useEffect, useState } from "react";
 import { Menu, Bell } from "lucide-react";
 
 import styles from "../Dashboard.module.css";
 import LanguageSwitcher from "../../../../components/common/LanguageSwitcher";
 import { useLanguage } from "../../../../i18n/LanguageContext";
 import { useAuth } from "../../../providers/AuthProvider";
-import { getInitials } from "../../../admin/context/AdminContext";
+import { getInitials } from "../../../../lib/formatters";
+import { notificationsApi } from "../../../../lib/services/notificationsApi";
 
 const pathTitleKeys = {
   "/student": "nav.myProfile",
@@ -16,15 +18,50 @@ const pathTitleKeys = {
   "/student/profile": "nav.myProfile",
   "/student/assignments": "nav.assignments",
   "/student/universities": "nav.universities",
+  "/student/deadlines": "nav.deadlines",
   "/student/resources": "nav.resources",
   "/student/messages": "nav.notifications",
+  "/student/notifications": "nav.notifications",
+  "/student/help": "nav.helpSupport",
 };
 
 export default function Header({ onMenuClick }) {
   const pathname = usePathname();
-  const { t } = useLanguage();
-  const { user } = useAuth();
-  const currentTitle = t(pathTitleKeys[pathname] || "nav.dashboard");
+  const { t, tr } = useLanguage();
+  const { user, isAuthenticated } = useAuth();
+  const [unreadCount, setUnreadCount] = useState(0);
+
+  useEffect(() => {
+    if (!isAuthenticated) return;
+    let active = true;
+    const fetchUnread = () => {
+      notificationsApi
+        .getUnreadCount()
+        .then((count) => {
+          if (active) setUnreadCount(count);
+        })
+        .catch(() => {});
+    };
+    fetchUnread();
+    const handleUpdated = (event) => {
+      if (typeof event?.detail?.unreadCount === "number") {
+        setUnreadCount(event.detail.unreadCount);
+      } else {
+        fetchUnread();
+      }
+    };
+    window.addEventListener("wise:notifications-updated", handleUpdated);
+    return () => {
+      active = false;
+      window.removeEventListener("wise:notifications-updated", handleUpdated);
+    };
+  }, [isAuthenticated, pathname]);
+
+  const titleKey = pathTitleKeys[pathname] || "nav.dashboard";
+  const currentTitle =
+    titleKey === "nav.helpSupport"
+      ? tr("Help & Support", "Помощь и поддержка")
+      : t(titleKey);
   const displayName = user?.fullName || user?.email || t("common.student");
   const displayInitials = user?.initials || getInitials(displayName) || "ST";
 
@@ -51,12 +88,34 @@ export default function Header({ onMenuClick }) {
         <LanguageSwitcher compact />
 
         <Link
-          href="/student/messages"
+          href="/student/notifications"
           className={styles.headerIconButton}
           aria-label={t("nav.notifications")}
+          style={{ position: "relative" }}
         >
           <Bell size={20} />
-          <span className={styles.notificationDot} />
+          {unreadCount > 0 && (
+            <span
+              style={{
+                position: "absolute",
+                top: 4,
+                right: 4,
+                minWidth: 16,
+                height: 16,
+                padding: "0 4px",
+                borderRadius: 999,
+                background: "#ef4444",
+                color: "#fff",
+                fontSize: 10,
+                fontWeight: 700,
+                display: "inline-flex",
+                alignItems: "center",
+                justifyContent: "center",
+              }}
+            >
+              {unreadCount > 99 ? "99+" : unreadCount}
+            </span>
+          )}
         </Link>
 
         <div className={styles.headerDivider} />

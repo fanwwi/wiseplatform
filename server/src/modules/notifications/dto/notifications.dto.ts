@@ -27,6 +27,16 @@ export class ListNotificationsQueryDto extends PaginationQueryDto {
   @IsBoolean()
   isRead?: boolean;
 
+  @ApiPropertyOptional()
+  @IsOptional()
+  @Transform(({ value }) =>
+    value === undefined || value === ''
+      ? undefined
+      : value === 'true' || value === true,
+  )
+  @IsBoolean()
+  unreadOnly?: boolean;
+
   @ApiPropertyOptional({ enum: NotificationEventType })
   @IsOptional()
   @IsEnum(NotificationEventType)

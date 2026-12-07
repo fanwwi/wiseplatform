@@ -23,24 +23,34 @@ export class CreateCuratorDto {
   @IsEmail()
   email!: string;
 
-  @ApiProperty({
-    example: 'CuratorPass123!',
-    description: 'Initial password (min 10 chars, upper + lower + digit)',
+  @ApiPropertyOptional({
+    example: 'Sara482!',
+    description:
+      'Optional initial password (if omitted, an 8-character password from name + digits + symbol is auto-generated)',
   })
+  @IsOptional()
   @IsString()
-  @MinLength(10)
+  @MinLength(6)
   @MaxLength(128)
-  @Matches(/^(?=.*[a-z])(?=.*[A-Z])(?=.*\d).+$/, {
-    message:
-      'Password must contain at least one uppercase letter, one lowercase letter, and one number.',
-  })
-  password!: string;
+  password?: string;
 
-  @ApiProperty({ example: 'Sarah Johnson' })
+  @ApiPropertyOptional({ example: 'Sarah Johnson' })
+  @IsOptional()
   @IsString()
-  @IsNotEmpty()
   @MaxLength(150)
-  fullName!: string;
+  fullName?: string;
+
+  @ApiPropertyOptional({ example: 'Sarah' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(75)
+  firstName?: string;
+
+  @ApiPropertyOptional({ example: 'Johnson' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(75)
+  lastName?: string;
 
   @ApiPropertyOptional({ example: '+1 (617) 555-0142' })
   @IsOptional()
@@ -60,7 +70,7 @@ export class CreateCuratorDto {
   @MaxLength(120)
   region?: string;
 
-  @ApiPropertyOptional({ default: 8, minimum: 1, maximum: 50 })
+  @ApiPropertyOptional({ default: 50, minimum: 1, maximum: 50 })
   @IsOptional()
   @Transform(({ value }) => (value === undefined ? undefined : Number(value)))
   @IsInt()
