@@ -7,6 +7,7 @@ import {
   CheckCircle2,
   Clock3,
   Eye,
+  History,
   Lock,
   Pencil,
   Plus,
@@ -14,6 +15,7 @@ import {
   RotateCcw,
   Search,
   Target,
+  Trash2,
   X,
 } from "lucide-react";
 
@@ -62,6 +64,7 @@ export default function AdminGoalsPage() {
   const [modalMode, setModalMode] = useState(null); // { editing: null | goal }
   const [form, setForm] = useState(emptyForm);
   const [viewGoal, setViewGoal] = useState(null);
+  const [historyModal, setHistoryModal] = useState(null); // { goal, items, loading }
   const [reviewModal, setReviewModal] = useState(null); // { goal, decision }
   const [reviewFeedback, setReviewFeedback] = useState("");
   const [newMilestoneTitle, setNewMilestoneTitle] = useState("");
@@ -290,6 +293,31 @@ export default function AdminGoalsPage() {
       reload();
     } catch (err) {
       setFeedback({ type: "error", text: err instanceof Error ? err.message : "Failed." });
+    }
+  }
+
+  async function handleArchiveMilestone(goal, milestone) {
+    try {
+      await goalsApi.archiveMilestone(goal.id, milestone.id);
+      const updated = await goalsApi.getById(goal.id);
+      setViewGoal({
+        ...updated,
+        studentName: goal.studentName,
+        studentEmail: goal.studentEmail,
+      });
+      reload();
+    } catch (err) {
+      setFeedback({ type: "error", text: err instanceof Error ? err.message : "Failed." });
+    }
+  }
+
+  async function openHistory(goal) {
+    setHistoryModal({ goal, items: [], loading: true });
+    try {
+      const items = await goalsApi.getHistory(goal.id);
+      setHistoryModal({ goal, items, loading: false });
+    } catch {
+      setHistoryModal({ goal, items: [], loading: false });
     }
   }
 
@@ -557,6 +585,14 @@ export default function AdminGoalsPage() {
                           <Eye size={13} />
                           {tr("Milestones", "Вехи")}
                         </button>
+                        <button
+                          type="button"
+                          className={styles.iconActionBtn}
+                          onClick={() => openHistory(g)}
+                          title={tr("Goal history", "История цели")}
+                        >
+                          <History size={14} />
+                        </button>
                         {g.rawStatus !== "COMPLETED" && (
                           <button
                             type="button"
@@ -762,19 +798,42 @@ export default function AdminGoalsPage() {
                 </p>
               ) : (
                 viewGoal.milestones.map((m) => (
-                  <label
+                  <div
                     key={m.id}
-                    style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 13.5, cursor: "pointer" }}
+                    style={{
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "space-between",
+                      gap: 8,
+                    }}
                   >
-                    <input
-                      type="checkbox"
-                      checked={m.completed}
-                      onChange={() => handleToggleMilestone(viewGoal, m)}
-                    />
-                    <span style={{ textDecoration: m.completed ? "line-through" : "none" }}>
-                      {m.title}
-                    </span>
-                  </label>
+                    <label
+                      style={{
+                        display: "flex",
+                        alignItems: "center",
+                        gap: 8,
+                        fontSize: 13.5,
+                        cursor: "pointer",
+                      }}
+                    >
+                      <input
+                        type="checkbox"
+                        checked={m.completed}
+                        onChange={() => handleToggleMilestone(viewGoal, m)}
+                      />
+                      <span style={{ textDecoration: m.completed ? "line-through" : "none" }}>
+                        {m.title}
+                      </span>
+                    </label>
+                    <button
+                      type="button"
+                      className={styles.iconActionBtn}
+                      onClick={() => handleArchiveMilestone(viewGoal, m)}
+                      title={tr("Remove milestone", "Удалить веху")}
+                    >
+                      <Trash2 size={12} />
+                    </button>
+                  </div>
                 ))
               )}
             </div>
@@ -825,6 +884,53 @@ export default function AdminGoalsPage() {
               </button>
             </div>
           </form>
+        </Modal>
+      )}
+
+      {historyModal && (
+        <Modal
+          title={`${tr("Goal History", "История цели")}: ${historyModal.goal.title}`}
+          onClose={() => setHistoryModal(null)}
+        >
+          {historyModal.loading ? (
+            <p>{tr("Loading history...", "Загрузка истории...")}</p>
+          ) : historyModal.items.length === 0 ? (
+            <p style={{ color: "#64748b", fontSize: 13.5 }}>
+              {tr("No history entries yet.", "Записей истории пока нет.")}
+            </p>
+          ) : (
+            <div className={styles.listStack}>
+              {historyModal.items.map((h) => (
+                <div key={h.id} className={styles.listItem}>
+                  <div>
+                    <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                      <strong>
+                        v{h.planVersion} · {h.action}
+                      </strong>
+                      {h.previousStatus && h.newStatus && h.previousStatus !== h.newStatus && (
+                        <span className={`${styles.badge} ${styles.badgeBlue}`}>
+                          {h.previousStatus} → {h.newStatus}
+                        </span>
+                      )}
+                    </div>
+                    {h.feedback && (
+                      <p style={{ margin: "4px 0 0", fontSize: 13, color: "#475569" }}>
+                        {h.feedback}
+                      </p>
+                    )}
+                    <span style={{ fontSize: 11.5, color: "#94a3b8" }}>
+                      {[
+                        h.changedByName || "",
+                        h.createdAt ? new Date(h.createdAt).toLocaleString() : "",
+                      ]
+                        .filter(Boolean)
+                        .join(" · ")}
+                    </span>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
         </Modal>
       )}
     </div>

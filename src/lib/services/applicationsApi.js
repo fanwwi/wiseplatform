@@ -110,7 +110,7 @@ export const applicationsApi = {
         : [];
     return {
       requirements: list.map(mapApplicationRequirement),
-      requirementProgress: raw?.requirementProgress || null,
+      requirementProgress: raw?.progress || raw?.requirementProgress || null,
     };
   },
 
@@ -132,19 +132,33 @@ export const applicationsApi = {
     return mapApplicationRequirement(raw?.requirement || raw);
   },
 
-  async updateRequirement(applicationId, requirementId, payload) {
+  async updateRequirement(
+    applicationId,
+    requirementId,
+    payload,
+    { isStudent = false } = {},
+  ) {
+    const allowedStatus =
+      payload.status &&
+      payload.status !== "COMPLETED" &&
+      (!isStudent || payload.status !== "WAIVED")
+        ? payload.status
+        : undefined;
+
     const body = cleanPayload({
-      title: payload.title?.trim(),
       description: payload.description?.trim(),
-      requirementType: payload.requirementType || undefined,
-      status:
-        payload.status && payload.status !== "COMPLETED"
-          ? payload.status
-          : undefined,
-      dueAt: toIsoDate(payload.dueAt),
-      responsibleName: payload.responsibleName?.trim(),
+      status: allowedStatus,
       documentId: payload.documentId || undefined,
       notes: payload.notes?.trim(),
+      ...(!isStudent
+        ? {
+            title: payload.title?.trim(),
+            requirementType: payload.requirementType || undefined,
+            dueAt: toIsoDate(payload.dueAt),
+            responsibleUserId: payload.responsibleUserId || undefined,
+            responsibleName: payload.responsibleName?.trim(),
+          }
+        : {}),
     });
     const raw = await apiClient.patch(
       `/applications/${applicationId}/requirements/${requirementId}`,

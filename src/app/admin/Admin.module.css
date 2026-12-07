@@ -1093,7 +1093,8 @@
   white-space: nowrap;
 }
 
-.badgeSuccess {
+.badgeSuccess,
+.badgeGreen {
   background: #eaf8f1;
   color: #178657;
 }
@@ -1103,7 +1104,8 @@
   color: #1769ea;
 }
 
-.badgeWarning {
+.badgeWarning,
+.badgeYellow {
   background: #fff5e6;
   color: #c97d14;
 }
@@ -1113,7 +1115,8 @@
   color: #d94a4a;
 }
 
-.badgeMuted {
+.badgeMuted,
+.badgeGray {
   background: #f1f4f9;
   color: #6c7b90;
 }
@@ -1148,6 +1151,21 @@
 .listRow:last-child {
   padding-bottom: 0;
   border-bottom: 0;
+}
+
+.listItem {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 14px;
+  border: 1px solid #e7edf6;
+  border-radius: 10px;
+  background: #fafcff;
+}
+
+.listStack > .listItem + .listItem {
+  margin-top: 8px;
 }
 
 .deadlineDate {
@@ -1383,6 +1401,16 @@
   background: #f3f6fa;
   color: #6e7b8e;
   cursor: pointer;
+}
+
+.formStack {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.formStack .formField {
+  margin-bottom: 0;
 }
 
 .formGrid {
@@ -1827,7 +1855,17 @@
   .statsGrid4,
   .statsGrid3,
   .cardsGrid3,
-  .formGrid {
+  .formStack {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.formStack .formField {
+  margin-bottom: 0;
+}
+
+.formGrid {
     grid-template-columns: 1fr;
   }
 

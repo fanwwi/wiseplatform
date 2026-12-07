@@ -397,6 +397,33 @@ export function mapSchool(raw) {
   };
 }
 
+export function mapAcademicRecordHistoryEntry(raw) {
+  if (!raw) return null;
+  const term = raw.term || raw.previousTerm || "";
+  const gpa = raw.gpa || raw.previousGpa || "";
+  const classRank = raw.classRank || raw.previousClassRank || "";
+  return {
+    id: raw.id,
+    term,
+    previousTerm: term,
+    academicYear: raw.academicYear || "",
+    gpa,
+    previousGpa: gpa,
+    gradingScale: raw.gradingScale || "",
+    classRank,
+    previousClassRank: classRank,
+    rawVerificationStatus: raw.verificationStatus || null,
+    verificationStatus: raw.verificationStatus
+      ? VERIFICATION_STATUS_TO_UI[raw.verificationStatus] || raw.verificationStatus
+      : null,
+    changeReason: raw.changeReason || "",
+    changedById: raw.changedById || raw.changedBy?.id || null,
+    changedByName: raw.changedBy?.fullName || null,
+    changedByRole: raw.changedBy?.role || null,
+    createdAt: raw.createdAt || null,
+  };
+}
+
 export function mapAcademicRecord(raw) {
   if (!raw) return null;
   return {
@@ -415,16 +442,7 @@ export function mapAcademicRecord(raw) {
       "Pending",
     verifiedAt: raw.verifiedAt || null,
     history: Array.isArray(raw.history)
-      ? raw.history.map((h) => ({
-          id: h.id,
-          previousTerm: h.previousTerm || "",
-          previousGpa: h.previousGpa || "",
-          previousClassRank: h.previousClassRank || "",
-          changeReason: h.changeReason || "",
-          changedById: h.changedById || null,
-          changedByName: h.changedBy?.fullName || null,
-          createdAt: h.createdAt || null,
-        }))
+      ? raw.history.map(mapAcademicRecordHistoryEntry).filter(Boolean)
       : [],
     createdAt: raw.createdAt || null,
     updatedAt: raw.updatedAt || null,
@@ -553,6 +571,46 @@ export function mapGoal(raw) {
     milestones,
     createdAt: raw.createdAt || null,
     updatedAt: raw.updatedAt || null,
+  };
+}
+
+export const GOAL_HISTORY_ACTION_TO_UI = {
+  CREATED: "Created",
+  UPDATED: "Updated",
+  SUBMITTED_FOR_REVIEW: "Submitted for Review",
+  APPROVED: "Approved",
+  REVISION_REQUESTED: "Revision Requested",
+  ARCHIVED: "Archived",
+};
+
+export function mapGoalHistoryEntry(raw) {
+  if (!raw) return null;
+  const rawAction = raw.actionType || raw.action || "";
+  return {
+    id: raw.id,
+    goalId: raw.goalId || null,
+    planVersion: Number(raw.planVersion ?? 1),
+    rawAction,
+    action: GOAL_HISTORY_ACTION_TO_UI[rawAction] || rawAction || "Updated",
+    previousStatus: raw.previousStatus
+      ? GOAL_STATUS_TO_UI[raw.previousStatus] || raw.previousStatus
+      : null,
+    newStatus: raw.newStatus
+      ? GOAL_STATUS_TO_UI[raw.newStatus] || raw.newStatus
+      : null,
+    previousWeight:
+      raw.previousWeight !== undefined && raw.previousWeight !== null
+        ? Number(raw.previousWeight)
+        : null,
+    newWeight:
+      raw.newWeight !== undefined && raw.newWeight !== null
+        ? Number(raw.newWeight)
+        : null,
+    feedback: raw.feedback || raw.note || "",
+    changedById: raw.changedById || raw.changedBy?.id || null,
+    changedByName: raw.changedBy?.fullName || null,
+    changedByRole: raw.changedBy?.role || null,
+    createdAt: raw.createdAt || null,
   };
 }
 

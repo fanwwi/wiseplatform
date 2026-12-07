@@ -121,8 +121,9 @@ export const universitiesApi = {
     return mapUniversityProgram(raw);
   },
 
-  async listCycles({ includeArchived = false } = {}) {
+  async listCycles({ includeArchived = false } = {}, options = {}) {
     const list = await apiClient.get("/universities/cycles", {
+      signal: options.signal,
       query: includeArchived ? { includeArchived: true } : undefined,
     });
     return Array.isArray(list) ? list.map(mapAdmissionCycle) : [];

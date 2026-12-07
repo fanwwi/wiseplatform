@@ -107,7 +107,7 @@ function StudentProfileContent() {
         <Header onMenuClick={() => setSidebarOpen(true)} />
 
         <div className={dashStyles.dashboardContent}>
-          {loading && !student ? (
+          {(authLoading || (Boolean(studentId) && loading)) && !student ? (
             <div className={adminStyles.panel}>
               <div className={adminStyles.emptyState}>
                 <UserRound size={28} />

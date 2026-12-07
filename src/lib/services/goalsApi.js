@@ -1,5 +1,9 @@
 import { apiClient } from "../apiClient.js";
-import { mapGoal, mapGoalMilestone } from "../apiMappers.js";
+import {
+  mapGoal,
+  mapGoalHistoryEntry,
+  mapGoalMilestone,
+} from "../apiMappers.js";
 
 function cleanPayload(obj) {
   const cleaned = {};
@@ -141,7 +145,9 @@ export const goalsApi = {
 
   async getHistory(goalId) {
     const list = await apiClient.get(`/goals/${goalId}/history`);
-    return Array.isArray(list) ? list : [];
+    return Array.isArray(list)
+      ? list.map(mapGoalHistoryEntry).filter(Boolean)
+      : [];
   },
 
   // --- Milestones (Admin & Primary Curator only) ---

@@ -6,6 +6,8 @@ import {
   Archive,
   CheckCircle2,
   Clock3,
+  Eye,
+  History,
   Lock,
   Pencil,
   Plus,
@@ -13,6 +15,7 @@ import {
   RotateCcw,
   Search,
   Target,
+  Trash2,
   X,
 } from "lucide-react";
 
@@ -61,6 +64,9 @@ export default function CuratorGoalsPage() {
   const [form, setForm] = useState(emptyForm);
   const [reviewModal, setReviewModal] = useState(null);
   const [reviewFeedback, setReviewFeedback] = useState("");
+  const [viewGoal, setViewGoal] = useState(null);
+  const [newMilestoneTitle, setNewMilestoneTitle] = useState("");
+  const [historyModal, setHistoryModal] = useState(null);
   const [busy, setBusy] = useState(false);
   const [modalError, setModalError] = useState("");
 
@@ -237,6 +243,70 @@ export default function CuratorGoalsPage() {
       setModalError(err instanceof Error ? err.message : "Failed.");
     } finally {
       setBusy(false);
+    }
+  }
+
+  async function handleToggleMilestone(goal, milestone) {
+    if (goal.assignmentRole !== "PRIMARY") return;
+    try {
+      await goalsApi.updateMilestone(goal.id, milestone.id, {
+        isCompleted: !milestone.isCompleted,
+      });
+      const updated = await goalsApi.getById(goal.id);
+      setViewGoal({
+        ...updated,
+        studentName: goal.studentName,
+        assignmentRole: goal.assignmentRole,
+      });
+      reload();
+    } catch (err) {
+      setFeedback({ type: "error", text: err instanceof Error ? err.message : "Failed." });
+    }
+  }
+
+  async function handleAddMilestone(e) {
+    e.preventDefault();
+    if (!viewGoal || viewGoal.assignmentRole !== "PRIMARY" || !newMilestoneTitle.trim()) {
+      return;
+    }
+    try {
+      await goalsApi.addMilestone(viewGoal.id, { title: newMilestoneTitle });
+      setNewMilestoneTitle("");
+      const updated = await goalsApi.getById(viewGoal.id);
+      setViewGoal({
+        ...updated,
+        studentName: viewGoal.studentName,
+        assignmentRole: viewGoal.assignmentRole,
+      });
+      reload();
+    } catch (err) {
+      setFeedback({ type: "error", text: err instanceof Error ? err.message : "Failed." });
+    }
+  }
+
+  async function handleArchiveMilestone(goal, milestone) {
+    if (goal.assignmentRole !== "PRIMARY") return;
+    try {
+      await goalsApi.archiveMilestone(goal.id, milestone.id);
+      const updated = await goalsApi.getById(goal.id);
+      setViewGoal({
+        ...updated,
+        studentName: goal.studentName,
+        assignmentRole: goal.assignmentRole,
+      });
+      reload();
+    } catch (err) {
+      setFeedback({ type: "error", text: err instanceof Error ? err.message : "Failed." });
+    }
+  }
+
+  async function openHistory(goal) {
+    setHistoryModal({ goal, items: [], loading: true });
+    try {
+      const items = await goalsApi.getHistory(goal.id);
+      setHistoryModal({ goal, items, loading: false });
+    } catch {
+      setHistoryModal({ goal, items: [], loading: false });
     }
   }
 
@@ -460,6 +530,25 @@ export default function CuratorGoalsPage() {
                       </td>
                       <td>
                         <div className={styles.rowActions} style={{ justifyContent: "flex-end" }}>
+                          <button
+                            type="button"
+                            className={styles.smallButton}
+                            onClick={() => {
+                              setNewMilestoneTitle("");
+                              setViewGoal(g);
+                            }}
+                          >
+                            <Eye size={13} />
+                            {tr("Milestones", "Вехи")}
+                          </button>
+                          <button
+                            type="button"
+                            className={styles.iconActionBtn}
+                            onClick={() => openHistory(g)}
+                            title={tr("Goal history", "История цели")}
+                          >
+                            <History size={14} />
+                          </button>
                           {isPrimary ? (
                             <>
                               {g.rawStatus !== "COMPLETED" && (
@@ -665,6 +754,142 @@ export default function CuratorGoalsPage() {
               </button>
             </div>
           </form>
+        </Modal>
+      )}
+
+      {viewGoal && (
+        <Modal
+          title={`${viewGoal.title} — ${viewGoal.studentName || ""}`}
+          onClose={() => setViewGoal(null)}
+        >
+          <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+            <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
+              <StatusBadge value={viewGoal.status} />
+              <span className={`${styles.badge} ${styles.badgeBlue}`}>{viewGoal.stage}</span>
+              <span className={`${styles.badge} ${styles.badgeGray}`}>
+                {tr("Weight", "Вес")}: {viewGoal.weight}
+              </span>
+              {viewGoal.assignmentRole !== "PRIMARY" && (
+                <span className={`${styles.badge} ${styles.badgeGray}`}>
+                  <Lock size={11} /> {tr("Read-only", "Только чтение")}
+                </span>
+              )}
+            </div>
+            {viewGoal.description && (
+              <p style={{ margin: 0, fontSize: 13.5, color: "#475569" }}>{viewGoal.description}</p>
+            )}
+            <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+              <strong style={{ fontSize: 13 }}>{tr("Milestones", "Вехи")}</strong>
+              {viewGoal.milestones.length === 0 ? (
+                <p style={{ margin: 0, fontSize: 13, color: "#94a3b8" }}>
+                  {tr("No milestones yet.", "Вех пока нет.")}
+                </p>
+              ) : (
+                viewGoal.milestones.map((m) => (
+                  <div
+                    key={m.id}
+                    style={{
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "space-between",
+                      gap: 8,
+                    }}
+                  >
+                    <label
+                      style={{
+                        display: "flex",
+                        alignItems: "center",
+                        gap: 8,
+                        fontSize: 13.5,
+                        cursor: viewGoal.assignmentRole === "PRIMARY" ? "pointer" : "default",
+                      }}
+                    >
+                      <input
+                        type="checkbox"
+                        checked={m.completed}
+                        disabled={viewGoal.assignmentRole !== "PRIMARY"}
+                        onChange={() => handleToggleMilestone(viewGoal, m)}
+                      />
+                      <span style={{ textDecoration: m.completed ? "line-through" : "none" }}>
+                        {m.title}
+                      </span>
+                    </label>
+                    {viewGoal.assignmentRole === "PRIMARY" && (
+                      <button
+                        type="button"
+                        className={styles.iconActionBtn}
+                        onClick={() => handleArchiveMilestone(viewGoal, m)}
+                        title={tr("Remove milestone", "Удалить веху")}
+                      >
+                        <Trash2 size={12} />
+                      </button>
+                    )}
+                  </div>
+                ))
+              )}
+            </div>
+            {viewGoal.assignmentRole === "PRIMARY" && (
+              <form onSubmit={handleAddMilestone} style={{ display: "flex", gap: 8 }}>
+                <input
+                  value={newMilestoneTitle}
+                  onChange={(e) => setNewMilestoneTitle(e.target.value)}
+                  placeholder={tr("Add a new milestone...", "Новая веха...")}
+                  style={{ flex: 1, padding: "8px 10px", borderRadius: 8, border: "1px solid #dbe3ef" }}
+                />
+                <button type="submit" className={styles.primaryButton}>
+                  <Plus size={14} />
+                  {tr("Add", "Добавить")}
+                </button>
+              </form>
+            )}
+          </div>
+        </Modal>
+      )}
+
+      {historyModal && (
+        <Modal
+          title={`${tr("Goal History", "История цели")}: ${historyModal.goal.title}`}
+          onClose={() => setHistoryModal(null)}
+        >
+          {historyModal.loading ? (
+            <p>{tr("Loading history...", "Загрузка истории...")}</p>
+          ) : historyModal.items.length === 0 ? (
+            <p style={{ color: "#64748b", fontSize: 13.5 }}>
+              {tr("No history entries yet.", "Записей истории пока нет.")}
+            </p>
+          ) : (
+            <div className={styles.listStack}>
+              {historyModal.items.map((h) => (
+                <div key={h.id} className={styles.listItem}>
+                  <div>
+                    <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                      <strong>
+                        v{h.planVersion} · {h.action}
+                      </strong>
+                      {h.previousStatus && h.newStatus && h.previousStatus !== h.newStatus && (
+                        <span className={`${styles.badge} ${styles.badgeBlue}`}>
+                          {h.previousStatus} → {h.newStatus}
+                        </span>
+                      )}
+                    </div>
+                    {h.feedback && (
+                      <p style={{ margin: "4px 0 0", fontSize: 13, color: "#475569" }}>
+                        {h.feedback}
+                      </p>
+                    )}
+                    <span style={{ fontSize: 11.5, color: "#94a3b8" }}>
+                      {[
+                        h.changedByName || "",
+                        h.createdAt ? new Date(h.createdAt).toLocaleString() : "",
+                      ]
+                        .filter(Boolean)
+                        .join(" · ")}
+                    </span>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
         </Modal>
       )}
     </div>

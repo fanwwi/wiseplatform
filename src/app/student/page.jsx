@@ -50,6 +50,7 @@ export default function StudentSelfProfilePage() {
   const [showEditModal, setShowEditModal] = useState(false);
   const [editSaving, setEditSaving] = useState(false);
   const [editError, setEditError] = useState("");
+  const [profileNotice, setProfileNotice] = useState("");
   const [editForm, setEditForm] = useState({
     fullName: "",
     phone: "",
@@ -118,6 +119,9 @@ export default function StudentSelfProfilePage() {
     try {
       await studentsApi.update(studentId, editForm);
       setShowEditModal(false);
+      setProfileNotice(
+        tr("Personal profile updated.", "Личный профиль обновлён."),
+      );
       reload();
     } catch (err) {
       setEditError(
@@ -137,7 +141,7 @@ export default function StudentSelfProfilePage() {
         <Header onMenuClick={() => setSidebarOpen(true)} />
 
         <div className={dashStyles.dashboardContent}>
-          {loading && !student ? (
+          {(authLoading || (Boolean(studentId) && loading)) && !student ? (
             <div className={adminStyles.panel}>
               <div className={adminStyles.emptyState}>
                 <UserRound size={28} />
@@ -164,6 +168,32 @@ export default function StudentSelfProfilePage() {
             </div>
           ) : (
             <div style={{ display: "flex", flexDirection: "column", gap: 20 }}>
+              {profileNotice && (
+                <div
+                  role="status"
+                  style={{
+                    padding: "11px 16px",
+                    borderRadius: 12,
+                    fontSize: 13.5,
+                    fontWeight: 500,
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "space-between",
+                    background: "#ecfdf5",
+                    color: "#065f46",
+                    border: "1px solid #a7f3d0",
+                  }}
+                >
+                  <span>{profileNotice}</span>
+                  <button
+                    type="button"
+                    onClick={() => setProfileNotice("")}
+                    style={{ background: "none", border: 0, cursor: "pointer", color: "inherit" }}
+                  >
+                    ✕
+                  </button>
+                </div>
+              )}
               {/* Profile Hero Card */}
               <section className={adminStyles.panel}>
                 <div

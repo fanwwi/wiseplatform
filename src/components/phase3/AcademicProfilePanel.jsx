@@ -38,13 +38,16 @@ import { academicProfileApi } from "../../lib/services/academicProfileApi";
 export default function AcademicProfilePanel({
   studentId,
   mode = "admin",
+  readOnly = false,
   onUpdated,
 }) {
   const { tr } = useLanguage();
+  const isReadOnly = readOnly || mode === "secondary-curator";
   const canWrite =
-    mode === "admin" || mode === "primary-curator" || mode === "student";
-  const canVerify = mode === "admin" || mode === "primary-curator";
-  const isReadOnly = mode === "secondary-curator";
+    !isReadOnly &&
+    (mode === "admin" || mode === "primary-curator" || mode === "student");
+  const canVerify =
+    !isReadOnly && (mode === "admin" || mode === "primary-curator");
 
   const [profile, setProfile] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -1205,16 +1208,32 @@ export default function AcademicProfilePanel({
               {historyModal.items.map((h) => (
                 <div key={h.id} className={styles.listItem}>
                   <div>
-                    <strong>
-                      {h.previousTerm} — GPA: {h.previousGpa}
-                    </strong>
+                    <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                      <strong>
+                        {h.term || tr("Previous snapshot", "Предыдущая версия")}
+                        {h.academicYear ? ` (${h.academicYear})` : ""} — GPA: {h.gpa || "—"}
+                      </strong>
+                      {h.classRank && (
+                        <span className={`${styles.badge} ${styles.badgeGray}`}>
+                          {tr("Rank", "Рейтинг")}: {h.classRank}
+                        </span>
+                      )}
+                      {h.verificationStatus && (
+                        <StatusBadge value={h.verificationStatus} />
+                      )}
+                    </div>
                     {h.changeReason && (
                       <p style={{ margin: "4px 0 0", fontSize: 13, color: "#475569" }}>
                         {h.changeReason}
                       </p>
                     )}
                     <span style={{ fontSize: 11.5, color: "#94a3b8" }}>
-                      {h.createdAt ? new Date(h.createdAt).toLocaleString() : ""}
+                      {[
+                        h.changedByName || "",
+                        h.createdAt ? new Date(h.createdAt).toLocaleString() : "",
+                      ]
+                        .filter(Boolean)
+                        .join(" · ")}
                     </span>
                   </div>
                 </div>

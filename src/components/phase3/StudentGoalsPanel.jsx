@@ -50,12 +50,14 @@ const emptyGoalForm = {
 export default function StudentGoalsPanel({
   studentId,
   mode = "admin",
+  readOnly = false,
   onProgressChanged,
 }) {
   const { tr } = useLanguage();
-  const canManage = mode === "admin" || mode === "primary-curator";
-  const isStudent = mode === "student";
-  const isReadOnly = mode === "secondary-curator";
+  const isReadOnly = readOnly || mode === "secondary-curator";
+  const canManage =
+    !isReadOnly && (mode === "admin" || mode === "primary-curator");
+  const isStudent = !isReadOnly && mode === "student";
 
   const [goals, setGoals] = useState([]);
   const [weightedProgress, setWeightedProgress] = useState(0);
@@ -948,17 +950,35 @@ export default function StudentGoalsPanel({
               {historyModal.items.map((h) => (
                 <div key={h.id} className={styles.listItem}>
                   <div>
-                    <strong>
-                      v{h.planVersion} · {h.action}
-                    </strong>
-                    {h.note && (
+                    <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                      <strong>
+                        v{h.planVersion} · {h.action}
+                      </strong>
+                      {h.previousStatus && h.newStatus && h.previousStatus !== h.newStatus && (
+                        <span className={`${styles.badge} ${styles.badgeBlue}`}>
+                          {h.previousStatus} → {h.newStatus}
+                        </span>
+                      )}
+                      {h.previousWeight !== null &&
+                        h.newWeight !== null &&
+                        h.previousWeight !== h.newWeight && (
+                          <span className={`${styles.badge} ${styles.badgeGray}`}>
+                            {tr("Weight", "Вес")}: {h.previousWeight}% → {h.newWeight}%
+                          </span>
+                        )}
+                    </div>
+                    {h.feedback && (
                       <p style={{ margin: "4px 0 0", fontSize: 13, color: "#475569" }}>
-                        {h.note}
+                        {h.feedback}
                       </p>
                     )}
                     <span style={{ fontSize: 11.5, color: "#94a3b8" }}>
-                      {h.changedBy?.fullName || ""} ·{" "}
-                      {h.createdAt ? new Date(h.createdAt).toLocaleString() : ""}
+                      {[
+                        h.changedByName || "",
+                        h.createdAt ? new Date(h.createdAt).toLocaleString() : "",
+                      ]
+                        .filter(Boolean)
+                        .join(" · ")}
                     </span>
                   </div>
                 </div>

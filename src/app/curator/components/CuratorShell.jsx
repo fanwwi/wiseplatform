@@ -3,7 +3,7 @@
 import Link from "next/link";
 import Image from "next/image";
 import { usePathname, useRouter } from "next/navigation";
-import { Suspense, useEffect, useMemo, useState } from "react";
+import { Suspense, useEffect, useState } from "react";
 import {
   LayoutDashboard,
   Users,
@@ -49,13 +49,8 @@ function CuratorShellContent({ children }) {
   const pathname = usePathname();
   const router = useRouter();
   const {
-    students,
-    assignments,
-    deadlines,
-    notifications,
     toast,
     showToast,
-    currentCurator,
   } = useAdmin();
   const { user, isAuthenticated, isLoading, logout } = useAuth();
   const { t } = useLanguage();
@@ -74,65 +69,11 @@ function CuratorShellContent({ children }) {
     }
   }, [isLoading, isAuthenticated, user, router]);
 
-  const myStudents = useMemo(() => {
-    if (!currentCurator) return [];
-    return students.filter((s) => s.curatorId === currentCurator.id);
-  }, [students, currentCurator]);
-
-  const myStudentIds = useMemo(
-    () => new Set(myStudents.map((s) => s.id)),
-    [myStudents],
-  );
-
-  const myPendingReviewsCount = useMemo(
-    () =>
-      assignments.filter(
-        (a) =>
-          !a.archived &&
-          (a.curatorId === currentCurator?.id ||
-            myStudentIds.has(a.studentId)) &&
-          ["Submitted", "Under Review", "Revision Required"].includes(a.status),
-      ).length,
-    [assignments, currentCurator, myStudentIds],
-  );
-
-  const myOverdueCount = useMemo(
-    () =>
-      assignments.filter(
-        (a) =>
-          !a.archived &&
-          a.status === "Overdue" &&
-          (a.curatorId === currentCurator?.id ||
-            myStudentIds.has(a.studentId)),
-      ).length,
-    [assignments, currentCurator, myStudentIds],
-  );
-
-  const myUpcomingDeadlinesCount = useMemo(
-    () =>
-      deadlines.filter((d) => !d.completed && myStudentIds.has(d.studentId))
-        .length,
-    [deadlines, myStudentIds],
-  );
-
-  const myUnreadNotificationsCount = useMemo(
-    () =>
-      notifications.filter(
-        (n) =>
-          !n.read &&
-          (n.targetRole === "Curator" ||
-            n.curatorId === currentCurator?.id ||
-            (n.studentId && myStudentIds.has(n.studentId))),
-      ).length,
-    [notifications, currentCurator, myStudentIds],
-  );
-
   if (
     isLoading ||
     !isAuthenticated ||
     !user ||
-    user.role !== ROLES.CURATOR ||
-    !currentCurator
+    user.role !== ROLES.CURATOR
   ) {
     return null;
   }
@@ -150,14 +91,11 @@ function CuratorShellContent({ children }) {
           label: t("nav.myStudents"),
           href: "/curator/students",
           icon: Users,
-          badge: myStudents.filter((s) => s.status === "Active").length || null,
         },
         {
           label: t("nav.assignmentsReviews"),
           href: "/curator/assignments",
           icon: ClipboardList,
-          badge: myPendingReviewsCount + myOverdueCount || null,
-          urgent: myOverdueCount > 0,
         },
         {
           label: t("nav.goalsPlans"),
@@ -168,7 +106,6 @@ function CuratorShellContent({ children }) {
           label: t("nav.deadlines"),
           href: "/curator/deadlines",
           icon: CalendarClock,
-          badge: myUpcomingDeadlinesCount || null,
         },
       ],
     },
@@ -179,8 +116,6 @@ function CuratorShellContent({ children }) {
           label: t("nav.notifications"),
           href: "/curator/notifications",
           icon: Bell,
-          badge: myUnreadNotificationsCount || null,
-          urgent: myUnreadNotificationsCount > 0,
         },
         {
           label: t("nav.myProfileSettings"),
@@ -197,7 +132,9 @@ function CuratorShellContent({ children }) {
       ? t("nav.assignedStudentProfile")
       : t("nav.dashboard");
 
-  const initials = currentCurator.initials || getInitials(currentCurator.name);
+  const curatorName = user.fullName || user.email || t("common.curator");
+  const curatorSub = user.email || t("common.curator");
+  const initials = user.initials || getInitials(curatorName) || "CR";
 
   async function handleConfirmLogout() {
     setShowLogoutModal(false);
@@ -298,10 +235,8 @@ function CuratorShellContent({ children }) {
             <div className={styles.userAvatar}>{initials}</div>
 
             <div className={styles.userInfo}>
-              <span className={styles.userName}>{currentCurator.name}</span>
-              <span className={styles.userRole}>
-                {currentCurator.specialization}
-              </span>
+              <span className={styles.userName}>{curatorName}</span>
+              <span className={styles.userRole}>{curatorSub}</span>
             </div>
 
             <button
@@ -346,9 +281,6 @@ function CuratorShellContent({ children }) {
               title={t("nav.notifications")}
             >
               <Bell size={19} />
-              {myUnreadNotificationsCount > 0 && (
-                <span className={styles.notificationDot} />
-              )}
             </Link>
 
             <div className={styles.headerDivider} />
@@ -357,7 +289,7 @@ function CuratorShellContent({ children }) {
               <div className={styles.headerAvatar}>{initials}</div>
 
               <div className={styles.headerProfileInfo}>
-                <span>{currentCurator.name}</span>
+                <span>{curatorName}</span>
                 <small>{t("common.curator")}</small>
               </div>
             </Link>
@@ -411,7 +343,7 @@ function CuratorShellContent({ children }) {
             >
               <ShieldCheck size={18} color="#1769ea" />
               <span>
-                {t("curatorShell.signedInAs")} {currentCurator.email}
+                {t("curatorShell.signedInAs")} {curatorSub}
               </span>
             </div>
 

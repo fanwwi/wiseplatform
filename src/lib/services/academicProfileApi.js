@@ -1,6 +1,7 @@
 import { apiClient } from "../apiClient.js";
 import {
   mapAcademicRecord,
+  mapAcademicRecordHistoryEntry,
   mapFullAcademicProfile,
   mapSchool,
   mapStudentActivity,
@@ -135,7 +136,9 @@ export const academicProfileApi = {
     const list = await apiClient.get(
       `/students/${studentId}/academic/records/${recordId}/history`,
     );
-    return Array.isArray(list) ? list : [];
+    return Array.isArray(list)
+      ? list.map(mapAcademicRecordHistoryEntry).filter(Boolean)
+      : [];
   },
 
   async archiveRecord(studentId, recordId) {

@@ -211,6 +211,9 @@ export default function AdminDashboardPage() {
     }
   }
 
+  const activeCurators = curators.filter(
+    (c) => c.rawStatus === "ACTIVE" && !c.isArchived,
+  );
   const attentionStudents = activeStudents.filter(
     (s) => !s.curatorId || !s.accountActivated || Boolean(s.attentionReason),
   );
@@ -288,6 +291,12 @@ export default function AdminDashboardPage() {
               `Real-time PostgreSQL metrics · ${catalogStats.universities} catalog universities · ${catalogStats.cycles} admission cycle(s).`,
               `Реальные данные из PostgreSQL · вузов в каталоге: ${catalogStats.universities} · циклов поступления: ${catalogStats.cycles}.`,
             )}
+            {domainMetrics.totalActiveStudents > domainMetrics.coveredStudents
+              ? ` ${tr(
+                  `(Goal & application totals reflect the first ${domainMetrics.coveredStudents} of ${domainMetrics.totalActiveStudents} active students.)`,
+                  `(Сводка по целям и заявкам охватывает первые ${domainMetrics.coveredStudents} из ${domainMetrics.totalActiveStudents} активных студентов.)`,
+                )}`
+              : ""}
           </p>
         </div>
 
@@ -444,13 +453,13 @@ export default function AdminDashboardPage() {
                         .join(" · ")}
                     </div>
                   </div>
-                  {!s.curatorId && curators.length > 0 && (
+                  {!s.curatorId && activeCurators.length > 0 && (
                     <button
                       type="button"
                       className={styles.smallButton}
                       onClick={() => {
                         setAssignModalStudent(s);
-                        setSelectedCuratorId(curators[0]?.id || "");
+                        setSelectedCuratorId(activeCurators[0]?.id || "");
                       }}
                     >
                       <UserPlus size={13} />
@@ -506,7 +515,7 @@ export default function AdminDashboardPage() {
                 value={selectedCuratorId}
                 onChange={(e) => setSelectedCuratorId(e.target.value)}
               >
-                {curators.map((c) => (
+                {activeCurators.map((c) => (
                   <option key={c.id} value={c.id}>
                     {c.name} ({c.workload.activePrimaryCount}/{c.capacity})
                   </option>

@@ -18,6 +18,7 @@ import Sidebar from "../dashboard/components/Sidebar";
 import Header from "../dashboard/components/Header";
 import styles from "./Universities.module.css";
 import adminStyles from "../../admin/Admin.module.css";
+import { Modal } from "../../admin/components/AdminUI";
 import { useAuth } from "../../providers/AuthProvider";
 import { useLanguage } from "../../../i18n/LanguageContext";
 import { universitiesApi } from "../../../lib/services/universitiesApi";
@@ -52,6 +53,7 @@ export default function UniversitiesPage() {
   const [catalogLoading, setCatalogLoading] = useState(false);
   const [catalogError, setCatalogError] = useState("");
   const [catalogReloadTick, setCatalogReloadTick] = useState(0);
+  const [selectedUniversity, setSelectedUniversity] = useState(null);
 
   useEffect(() => {
     const trimmed = searchInput.trim();
@@ -70,31 +72,45 @@ export default function UniversitiesPage() {
   }, []);
 
   useEffect(() => {
+    if (activeTab !== "catalog" || cycles.length > 0) return;
+    let active = true;
+    const controller = new AbortController();
+
+    universitiesApi
+      .listCycles({}, { signal: controller.signal })
+      .then((cycleList) => {
+        if (active && !controller.signal.aborted) setCycles(cycleList);
+      })
+      .catch(() => {});
+
+    return () => {
+      active = false;
+      controller.abort();
+    };
+  }, [activeTab, cycles.length]);
+
+  useEffect(() => {
     if (activeTab !== "catalog") return;
     let active = true;
     const controller = new AbortController();
 
     async function loadCatalog() {
       try {
-        const [uniRes, cycleList] = await Promise.all([
-          universitiesApi.list(
-            {
-              page: catalogPage,
-              limit: CATALOG_PAGE_SIZE,
-              search: debouncedSearch || undefined,
-              country: countryFilter || undefined,
-              financialAidAvailable: aidOnly ? true : undefined,
-              sortBy: "name",
-              sortOrder: "asc",
-            },
-            { signal: controller.signal },
-          ),
-          universitiesApi.listCycles(),
-        ]);
+        const uniRes = await universitiesApi.list(
+          {
+            page: catalogPage,
+            limit: CATALOG_PAGE_SIZE,
+            search: debouncedSearch || undefined,
+            country: countryFilter || undefined,
+            financialAidAvailable: aidOnly ? true : undefined,
+            sortBy: "name",
+            sortOrder: "asc",
+          },
+          { signal: controller.signal },
+        );
         if (!active || controller.signal.aborted) return;
         setCatalog(uniRes.data);
         setCatalogMeta(uniRes.meta);
-        setCycles(cycleList);
         setCatalogError("");
       } catch (err) {
         if (!active || controller.signal.aborted) return;
@@ -323,7 +339,14 @@ export default function UniversitiesPage() {
                             </div>
                           )}
                         </div>
-                        <div className={styles.cardActions}>
+                        <div className={styles.cardActions} style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+                          <button
+                            type="button"
+                            className={adminStyles.smallButton}
+                            onClick={() => setSelectedUniversity(u)}
+                          >
+                            {tr("Details & Programs", "Подробнее и программы")}
+                          </button>
                           {u.website ? (
                             <a
                               href={u.website}
@@ -331,14 +354,10 @@ export default function UniversitiesPage() {
                               rel="noopener noreferrer"
                               className={styles.websiteLink}
                             >
-                              {tr("University website", "Сайт университета")}
-                              <ExternalLink size={15} />
+                              {tr("Website", "Сайт")}
+                              <ExternalLink size={14} />
                             </a>
-                          ) : (
-                            <span className={styles.websiteLink}>
-                              {tr("No website listed", "Сайт не указан")}
-                            </span>
-                          )}
+                          ) : null}
                         </div>
                       </article>
                     ))}
@@ -383,6 +402,119 @@ export default function UniversitiesPage() {
             </section>
           )}
         </div>
+
+        {selectedUniversity && (
+          <Modal
+            title={selectedUniversity.name}
+            onClose={() => setSelectedUniversity(null)}
+          >
+            <div className={adminStyles.formStack}>
+              <div style={{ fontSize: 13, color: "#64748b" }}>
+                {[
+                  selectedUniversity.location || selectedUniversity.country,
+                  selectedUniversity.universityType,
+                ]
+                  .filter(Boolean)
+                  .join(" · ")}
+              </div>
+
+              {selectedUniversity.description && (
+                <p style={{ margin: 0, fontSize: 13.5, color: "#334155", lineHeight: 1.5 }}>
+                  {selectedUniversity.description}
+                </p>
+              )}
+
+              <div className={adminStyles.listStack}>
+                {selectedUniversity.tuitionInfo && (
+                  <div className={adminStyles.listRow}>
+                    <span style={{ color: "#64748b", fontSize: 13 }}>{tr("Tuition", "Обучение")}</span>
+                    <strong style={{ fontSize: 13 }}>{selectedUniversity.tuitionInfo}</strong>
+                  </div>
+                )}
+                {selectedUniversity.applicationFee && (
+                  <div className={adminStyles.listRow}>
+                    <span style={{ color: "#64748b", fontSize: 13 }}>{tr("Application Fee", "Взнос за подачу")}</span>
+                    <strong style={{ fontSize: 13 }}>{selectedUniversity.applicationFee}</strong>
+                  </div>
+                )}
+                <div className={adminStyles.listRow}>
+                  <span style={{ color: "#64748b", fontSize: 13 }}>{tr("Financial Aid", "Финпомощь")}</span>
+                  <strong style={{ fontSize: 13 }}>
+                    {selectedUniversity.financialAidAvailable
+                      ? selectedUniversity.financialAidInfo || tr("Available", "Доступна")
+                      : tr("Not specified", "Не указано")}
+                  </strong>
+                </div>
+                {selectedUniversity.englishProficiencyReq && (
+                  <div className={adminStyles.listRow}>
+                    <span style={{ color: "#64748b", fontSize: 13 }}>{tr("English Proficiency", "Английский")}</span>
+                    <strong style={{ fontSize: 13 }}>{selectedUniversity.englishProficiencyReq}</strong>
+                  </div>
+                )}
+                {selectedUniversity.standardizedTestPolicy && (
+                  <div className={adminStyles.listRow}>
+                    <span style={{ color: "#64748b", fontSize: 13 }}>{tr("Test Policy", "Тесты")}</span>
+                    <strong style={{ fontSize: 13 }}>{selectedUniversity.standardizedTestPolicy}</strong>
+                  </div>
+                )}
+              </div>
+
+              {selectedUniversity.programs?.length > 0 && (
+                <div>
+                  <h4 style={{ margin: "6px 0 8px", fontSize: 13.5, color: "#142c4c" }}>
+                    {tr("Available Programs", "Программы")} ({selectedUniversity.programs.length})
+                  </h4>
+                  <div className={adminStyles.listStack}>
+                    {selectedUniversity.programs.map((prog) => (
+                      <div key={prog.id} className={adminStyles.listItem}>
+                        <div>
+                          <strong style={{ fontSize: 13 }}>{prog.name}</strong>
+                          <div style={{ fontSize: 12, color: "#64748b", marginTop: 2 }}>
+                            {[
+                              prog.degreeLevel,
+                              prog.major,
+                              prog.applicationDeadlineAt
+                                ? `${tr("Deadline", "Дедлайн")}: ${prog.applicationDeadlineAt}`
+                                : "",
+                            ]
+                              .filter(Boolean)
+                              .join(" · ")}
+                          </div>
+                          {prog.admissionRequirements && (
+                            <p style={{ margin: "4px 0 0", fontSize: 12, color: "#475569" }}>
+                              {prog.admissionRequirements}
+                            </p>
+                          )}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              <div className={adminStyles.modalActions}>
+                {selectedUniversity.website && (
+                  <a
+                    href={selectedUniversity.website}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className={adminStyles.secondaryButton}
+                  >
+                    {tr("Open Website", "Открыть сайт")}
+                    <ExternalLink size={14} />
+                  </a>
+                )}
+                <button
+                  type="button"
+                  className={adminStyles.primaryButton}
+                  onClick={() => setSelectedUniversity(null)}
+                >
+                  {tr("Close", "Закрыть")}
+                </button>
+              </div>
+            </div>
+          </Modal>
+        )}
       </main>
     </div>
   );

@@ -115,6 +115,8 @@ export default function CuratorDashboardPage() {
     };
   }, [authLoading, curatorId, reloadTick, tr]);
 
+  const effectiveLoading = authLoading || (Boolean(curatorId) && loading);
+
   return (
     <div>
       <section className={styles.pageHeader}>
@@ -142,7 +144,7 @@ export default function CuratorDashboardPage() {
             type="button"
             className={styles.secondaryButton}
             onClick={reload}
-            disabled={loading}
+            disabled={effectiveLoading}
           >
             <RefreshCw size={14} />
             {tr("Refresh", "Обновить")}
@@ -248,7 +250,9 @@ export default function CuratorDashboardPage() {
             <div className={styles.listStack}>
               {assignedRows.map((row) => {
                 const s = row.student;
-                return (
+                const effectiveLoading = authLoading || (Boolean(curatorId) && loading);
+
+  return (
                   <div key={row.assignmentId} className={styles.listRow}>
                     <div>
                       <div style={{ display: "flex", alignItems: "center", gap: 8 }}>

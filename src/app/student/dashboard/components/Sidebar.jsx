@@ -39,7 +39,6 @@ export default function Sidebar({ isOpen, onClose }) {
           label: t("nav.assignments"),
           href: "/student/assignments",
           icon: ClipboardList,
-          badge: 3,
         },
         {
           label: t("nav.universities"),
@@ -59,7 +58,6 @@ export default function Sidebar({ isOpen, onClose }) {
           label: t("nav.messagesNotifications"),
           href: "/student/messages",
           icon: MessageCircle,
-          badge: 2,
         },
       ],
     },

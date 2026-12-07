@@ -74,6 +74,7 @@ export default function StudentDashboard() {
     };
   }, [authLoading, studentId, reloadTick, tr]);
 
+  const isEffectiveLoading = authLoading || (Boolean(studentId) && loading);
   const completedGoalsCount = goalsData.goals.filter(
     (g) => g.rawStatus === "COMPLETED",
   ).length;
@@ -187,7 +188,7 @@ export default function StudentDashboard() {
               </div>
 
               <div className={styles.progressPercentage}>
-                {loading ? "…" : `${goalsData.weightedProgressPercent}%`}
+                {isEffectiveLoading ? "…" : `${goalsData.weightedProgressPercent}%`}
               </div>
             </div>
 
@@ -223,7 +224,7 @@ export default function StudentDashboard() {
                   </div>
                   <div className={styles.statInfo}>
                     <span>{item.label}</span>
-                    <strong>{loading ? "…" : item.value}</strong>
+                    <strong>{isEffectiveLoading ? "…" : item.value}</strong>
                   </div>
                   <ArrowUpRight size={17} className={styles.statArrow} />
                 </Link>

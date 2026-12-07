@@ -43,13 +43,15 @@ import { universitiesApi } from "../../lib/services/universitiesApi";
 export default function StudentApplicationsPanel({
   studentId,
   mode = "admin",
+  readOnly = false,
   onUpdated,
 }) {
   const { tr } = useLanguage();
-  const canManage = mode === "admin" || mode === "primary-curator";
-  const isAdmin = mode === "admin";
-  const isStudent = mode === "student";
-  const isReadOnly = mode === "secondary-curator";
+  const isReadOnly = readOnly || mode === "secondary-curator";
+  const canManage =
+    !isReadOnly && (mode === "admin" || mode === "primary-curator");
+  const isAdmin = !isReadOnly && mode === "admin";
+  const isStudent = !isReadOnly && mode === "student";
 
   const [applications, setApplications] = useState([]);
   const [catalog, setCatalog] = useState([]);
@@ -114,6 +116,22 @@ export default function StudentApplicationsPanel({
   // Review requirement modal (Admin & Primary Curator)
   const [reviewReqModal, setReviewReqModal] = useState(null); // { appId, req, decision }
   const [reviewReqFeedback, setReviewReqFeedback] = useState("");
+
+  // Submit requirement modal (Student / Primary Curator / Admin)
+  const [submitReqModal, setSubmitReqModal] = useState(null); // { appId, req }
+  const [submitReqNotes, setSubmitReqNotes] = useState("");
+
+  // Edit requirement modal
+  const [editReqModal, setEditReqModal] = useState(null); // { appId, req }
+  const [editReqForm, setEditReqForm] = useState({
+    title: "",
+    requirementType: "ESSAY",
+    status: "PENDING",
+    dueAt: "",
+    responsibleName: "",
+    description: "",
+    notes: "",
+  });
 
   const [busy, setBusy] = useState(false);
   const [modalError, setModalError] = useState("");
@@ -323,17 +341,93 @@ export default function StudentApplicationsPanel({
     }
   }
 
-  async function handleSubmitRequirement(appId, req) {
+  function openSubmitRequirementModal(appId, req) {
+    setModalError("");
+    setSubmitReqNotes(req.notes || "");
+    setSubmitReqModal({ appId, req });
+  }
+
+  async function handleSubmitRequirement(e) {
+    e.preventDefault();
+    if (!submitReqModal) return;
+    setBusy(true);
+    setModalError("");
     try {
-      await applicationsApi.submitRequirement(appId, req.id, {});
+      await applicationsApi.submitRequirement(
+        submitReqModal.appId,
+        submitReqModal.req.id,
+        { notes: submitReqNotes },
+      );
+      const title = submitReqModal.req.title;
+      setSubmitReqModal(null);
+      setSubmitReqNotes("");
       notify(
         tr(
-          `Submitted "${req.title}" for curator review.`,
-          `Требование «${req.title}» отправлено на проверку.`,
+          `Submitted "${title}" for curator review.`,
+          `Требование «${title}» отправлено на проверку.`,
         ),
       );
     } catch (err) {
-      setFeedback({ type: "error", text: err instanceof Error ? err.message : "Failed." });
+      setModalError(err instanceof Error ? err.message : "Failed.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function openEditRequirementModal(appId, req) {
+    setModalError("");
+    setEditReqForm({
+      title: req.title || "",
+      requirementType: req.rawRequirementType || "OTHER",
+      status: req.rawStatus || "PENDING",
+      dueAt: req.dueAt || "",
+      responsibleName: req.responsibleName || "",
+      description: req.description || "",
+      notes: req.notes || "",
+    });
+    setEditReqModal({ appId, req });
+  }
+
+  async function handleUpdateRequirement(e) {
+    e.preventDefault();
+    if (!editReqModal) return;
+    setBusy(true);
+    setModalError("");
+    try {
+      const payload = isStudent
+        ? {
+            description: editReqForm.description,
+            notes: editReqForm.notes,
+            status:
+              editReqForm.status === "PENDING" ||
+              editReqForm.status === "IN_PROGRESS"
+                ? editReqForm.status
+                : undefined,
+          }
+        : {
+            title: editReqForm.title,
+            requirementType: editReqForm.requirementType,
+            dueAt: editReqForm.dueAt,
+            responsibleName: editReqForm.responsibleName,
+            description: editReqForm.description,
+            notes: editReqForm.notes,
+            status:
+              editReqForm.status && editReqForm.status !== "COMPLETED"
+                ? editReqForm.status
+                : undefined,
+          };
+      await applicationsApi.updateRequirement(
+        editReqModal.appId,
+        editReqModal.req.id,
+        payload,
+        { isStudent },
+      );
+      setEditReqModal(null);
+      notify(tr("Requirement updated.", "Требование обновлено."));
+    } catch (err) {
+      setModalError(err instanceof Error ? err.message : "Failed.");
+    } finally {
+      setBusy(false);
     }
   }
 
@@ -670,6 +764,7 @@ export default function StudentApplicationsPanel({
                               {[
                                 req.dueAt ? `${tr("Due", "Срок")}: ${req.dueAt}` : "",
                                 req.responsibleName ? `${tr("Owner", "Отв.")}: ${req.responsibleName}` : "",
+                                req.notes ? `${tr("Notes", "Заметка")}: ${req.notes}` : "",
                                 req.reviewFeedback ? `${tr("Feedback", "Отзыв")}: ${req.reviewFeedback}` : "",
                               ]
                                 .filter(Boolean)
@@ -685,12 +780,23 @@ export default function StudentApplicationsPanel({
                                 <button
                                   type="button"
                                   className={styles.smallButton}
-                                  onClick={() => handleSubmitRequirement(app.id, req)}
+                                  onClick={() => openSubmitRequirementModal(app.id, req)}
                                 >
                                   <Send size={12} />
                                   {tr("Submit", "Отправить")}
                                 </button>
                               )}
+
+                            {(canManage || (isStudent && req.rawStatus !== "COMPLETED" && req.rawStatus !== "WAIVED")) && (
+                              <button
+                                type="button"
+                                className={styles.iconActionBtn}
+                                onClick={() => openEditRequirementModal(app.id, req)}
+                                title={tr("Edit requirement", "Редактировать требование")}
+                              >
+                                <Pencil size={12} />
+                              </button>
+                            )}
 
                             {canManage && req.rawStatus === "SUBMITTED" && (
                               <>
@@ -1224,6 +1330,143 @@ export default function StudentApplicationsPanel({
               </button>
               <button type="submit" className={styles.primaryButton} disabled={busy}>
                 {busy ? tr("Submitting...", "Отправка...") : tr("Confirm", "Подтвердить")}
+              </button>
+            </div>
+          </form>
+        </Modal>
+      )}
+
+      {/* Submit Requirement Modal */}
+      {submitReqModal && (
+        <Modal
+          title={tr("Submit Requirement for Review", "Отправить требование на проверку")}
+          onClose={() => setSubmitReqModal(null)}
+        >
+          <form className={styles.formStack} onSubmit={handleSubmitRequirement}>
+            {modalError && <div style={{ color: "#b91c1c", fontSize: 13 }}>{modalError}</div>}
+            <p style={{ margin: 0, fontSize: 13.5, color: "#475569" }}>
+              <strong>{submitReqModal.req.title}</strong>
+            </p>
+            <div className={styles.formField}>
+              <label>{tr("Submission Notes (optional)", "Комментарий к отправке (необязательно)")}</label>
+              <textarea
+                rows={3}
+                value={submitReqNotes}
+                onChange={(e) => setSubmitReqNotes(e.target.value)}
+                placeholder={tr(
+                  "Add notes or links for your curator...",
+                  "Добавьте пояснения для куратора...",
+                )}
+              />
+            </div>
+            <div className={styles.modalActions}>
+              <button type="button" className={styles.secondaryButton} onClick={() => setSubmitReqModal(null)}>
+                {tr("Cancel", "Отмена")}
+              </button>
+              <button type="submit" className={styles.primaryButton} disabled={busy}>
+                {busy ? tr("Submitting...", "Отправка...") : tr("Submit for Review", "Отправить на проверку")}
+              </button>
+            </div>
+          </form>
+        </Modal>
+      )}
+
+      {/* Edit Requirement Modal */}
+      {editReqModal && (
+        <Modal
+          title={tr("Edit Requirement", "Редактировать требование")}
+          onClose={() => setEditReqModal(null)}
+        >
+          <form className={styles.formStack} onSubmit={handleUpdateRequirement}>
+            {modalError && <div style={{ color: "#b91c1c", fontSize: 13 }}>{modalError}</div>}
+            {canManage && (
+              <>
+                <div className={styles.formField}>
+                  <label>{tr("Title *", "Название *")}</label>
+                  <input
+                    required
+                    value={editReqForm.title}
+                    onChange={(e) => setEditReqForm((p) => ({ ...p, title: e.target.value }))}
+                  />
+                </div>
+                <div className={styles.formGrid}>
+                  <div className={styles.formField}>
+                    <label>{tr("Requirement Type", "Тип требования")}</label>
+                    <select
+                      value={editReqForm.requirementType}
+                      onChange={(e) =>
+                        setEditReqForm((p) => ({ ...p, requirementType: e.target.value }))
+                      }
+                    >
+                      {REQUIREMENT_TYPE_OPTIONS.map((o) => (
+                        <option key={o.value} value={o.value}>
+                          {o.label}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div className={styles.formField}>
+                    <label>{tr("Due Date", "Срок")}</label>
+                    <input
+                      type="date"
+                      value={editReqForm.dueAt}
+                      onChange={(e) => setEditReqForm((p) => ({ ...p, dueAt: e.target.value }))}
+                    />
+                  </div>
+                </div>
+                <div className={styles.formGrid}>
+                  <div className={styles.formField}>
+                    <label>{tr("Responsible Person", "Ответственный")}</label>
+                    <input
+                      value={editReqForm.responsibleName}
+                      onChange={(e) =>
+                        setEditReqForm((p) => ({ ...p, responsibleName: e.target.value }))
+                      }
+                    />
+                  </div>
+                  <div className={styles.formField}>
+                    <label>{tr("Status", "Статус")}</label>
+                    <select
+                      value={editReqForm.status}
+                      onChange={(e) => setEditReqForm((p) => ({ ...p, status: e.target.value }))}
+                    >
+                      <option value="PENDING">{tr("Pending", "Ожидает")}</option>
+                      <option value="IN_PROGRESS">{tr("In Progress", "В процессе")}</option>
+                      <option value="SUBMITTED">{tr("Submitted", "Отправлено")}</option>
+                      <option value="WAIVED">{tr("Waived", "Освобождено")}</option>
+                    </select>
+                  </div>
+                </div>
+              </>
+            )}
+            {isStudent && (
+              <div className={styles.formField}>
+                <label>{tr("Progress Status", "Статус работы")}</label>
+                <select
+                  value={
+                    editReqForm.status === "IN_PROGRESS" ? "IN_PROGRESS" : "PENDING"
+                  }
+                  onChange={(e) => setEditReqForm((p) => ({ ...p, status: e.target.value }))}
+                >
+                  <option value="PENDING">{tr("Pending", "Ожидает")}</option>
+                  <option value="IN_PROGRESS">{tr("In Progress", "В процессе")}</option>
+                </select>
+              </div>
+            )}
+            <div className={styles.formField}>
+              <label>{tr("Notes", "Заметки")}</label>
+              <textarea
+                rows={3}
+                value={editReqForm.notes}
+                onChange={(e) => setEditReqForm((p) => ({ ...p, notes: e.target.value }))}
+              />
+            </div>
+            <div className={styles.modalActions}>
+              <button type="button" className={styles.secondaryButton} onClick={() => setEditReqModal(null)}>
+                {tr("Cancel", "Отмена")}
+              </button>
+              <button type="submit" className={styles.primaryButton} disabled={busy}>
+                {busy ? tr("Saving...", "Сохранение...") : tr("Save", "Сохранить")}
               </button>
             </div>
           </form>

@@ -55,8 +55,6 @@ function AdminShellContent({ children }) {
   const pathname = usePathname();
   const router = useRouter();
   const {
-    metrics,
-    settings,
     toast,
     showToast,
   } = useAdmin();
@@ -93,11 +91,6 @@ function AdminShellContent({ children }) {
           label: t("nav.students"),
           href: "/admin/students",
           icon: Users,
-          badge:
-            metrics.studentsWithoutCuratorCount > 0
-              ? metrics.studentsWithoutCuratorCount
-              : null,
-          urgent: metrics.studentsWithoutCuratorCount > 0,
         },
         {
           label: t("nav.curators"),
@@ -113,10 +106,6 @@ function AdminShellContent({ children }) {
           label: t("nav.assignments"),
           href: "/admin/assignments",
           icon: ClipboardList,
-          badge:
-            metrics.pendingAssignmentsCount + metrics.overdueAssignmentsCount ||
-            null,
-          urgent: metrics.overdueAssignmentsCount > 0,
         },
         {
           label: t("nav.goalsPlans"),
@@ -132,7 +121,6 @@ function AdminShellContent({ children }) {
           label: t("nav.deadlines"),
           href: "/admin/deadlines",
           icon: CalendarClock,
-          badge: metrics.upcomingDeadlinesCount || null,
         },
       ],
     },
@@ -143,8 +131,6 @@ function AdminShellContent({ children }) {
           label: t("nav.notifications"),
           href: "/admin/notifications",
           icon: Bell,
-          badge: metrics.unreadNotificationsCount || null,
-          urgent: metrics.unreadNotificationsCount > 0,
         },
         {
           label: t("nav.reports"),
@@ -165,8 +151,8 @@ function AdminShellContent({ children }) {
     : pathname.startsWith("/admin/students/")
       ? t("nav.studentProfile")
       : t("nav.dashboard");
-  const adminName = user.fullName || settings.adminName;
-  const adminEmail = user.email || settings.adminEmail;
+  const adminName = user.fullName || "Platform Administrator";
+  const adminEmail = user.email || "";
   const adminInitials = user.initials || getInitials(adminName) || "AD";
 
   async function handleConfirmLogout() {
@@ -269,7 +255,7 @@ function AdminShellContent({ children }) {
 
             <div className={styles.userInfo}>
               <span className={styles.userName}>{adminName}</span>
-              <span className={styles.userRole}>{settings.adminRole}</span>
+              <span className={styles.userRole}>{t("common.admin")}</span>
             </div>
 
             <button
@@ -314,9 +300,6 @@ function AdminShellContent({ children }) {
               title={t("nav.notifications")}
             >
               <Bell size={19} />
-              {metrics.unreadNotificationsCount > 0 && (
-                <span className={styles.notificationDot} />
-              )}
             </Link>
 
             <div className={styles.headerDivider} />
@@ -326,7 +309,7 @@ function AdminShellContent({ children }) {
 
               <div className={styles.headerProfileInfo}>
                 <span>{adminName}</span>
-                <small>{settings.adminRole}</small>
+                <small>{t("common.admin")}</small>
               </div>
             </Link>
           </div>

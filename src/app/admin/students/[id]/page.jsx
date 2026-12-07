@@ -380,7 +380,7 @@ export default function AdminStudentProfilePage() {
     }
   }
 
-  if (loading) {
+  if (loading && !student) {
     return (
       <div className={styles.panel}>
         <div className={styles.emptyState}>
@@ -996,6 +996,7 @@ export default function AdminStudentProfilePage() {
         <AcademicProfilePanel
           studentId={student.id}
           mode="admin"
+          readOnly={student.isArchived}
           onUpdated={loadAll}
         />
       )}
@@ -1005,6 +1006,7 @@ export default function AdminStudentProfilePage() {
         <StudentGoalsPanel
           studentId={student.id}
           mode="admin"
+          readOnly={student.isArchived}
           onProgressChanged={loadAll}
         />
       )}
@@ -1110,6 +1112,7 @@ export default function AdminStudentProfilePage() {
         <StudentApplicationsPanel
           studentId={student.id}
           mode="admin"
+          readOnly={student.isArchived}
           onUpdated={loadAll}
         />
       )}

@@ -178,7 +178,7 @@ export default function CuratorProfilePage() {
     }
   }
 
-  if (loading && !curator) {
+  if ((authLoading || (Boolean(curatorId) && loading)) && !curator) {
     return (
       <div className={adminStyles.panel}>
         <div className={adminStyles.emptyState}>
@@ -383,7 +383,7 @@ export default function CuratorProfilePage() {
             </div>
           </section>
 
-          <div className={styles.twoColGrid || adminStyles.cardsGrid2}>
+          <div className={adminStyles.twoColGrid}>
             <section className={adminStyles.panel}>
               <div className={adminStyles.panelHeader}>
                 <div>

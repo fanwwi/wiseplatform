@@ -212,7 +212,7 @@ export default function CuratorStudentProfilePage() {
     }
   }
 
-  if (loading) {
+  if (loading && !student) {
     return (
       <div className={styles.panel}>
         <div className={styles.emptyState}>
@@ -503,6 +503,7 @@ export default function CuratorStudentProfilePage() {
         <AcademicProfilePanel
           studentId={student.id}
           mode={isPrimaryCurator ? "primary-curator" : "secondary-curator"}
+          readOnly={student.isArchived}
           onUpdated={loadProfile}
         />
       )}
@@ -512,6 +513,7 @@ export default function CuratorStudentProfilePage() {
         <StudentGoalsPanel
           studentId={student.id}
           mode={isPrimaryCurator ? "primary-curator" : "secondary-curator"}
+          readOnly={student.isArchived}
           onProgressChanged={loadProfile}
         />
       )}
@@ -619,6 +621,7 @@ export default function CuratorStudentProfilePage() {
         <StudentApplicationsPanel
           studentId={student.id}
           mode={isPrimaryCurator ? "primary-curator" : "secondary-curator"}
+          readOnly={student.isArchived}
           onUpdated={loadProfile}
         />
       )}
