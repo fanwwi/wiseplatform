@@ -13,6 +13,7 @@ import {
 } from '@prisma/client';
 import { createHash, randomBytes } from 'crypto';
 import { AuthenticatedUser } from '../../common/interfaces/authenticated-user.interface';
+import { OwnershipService } from '../../common/services/ownership.service';
 import { MailService } from '../../mail/mail.service';
 import { PrismaService } from '../../prisma/prisma.service';
 import { AuthService } from '../auth/auth.service';
@@ -25,6 +26,7 @@ export class InvitationsService {
     private readonly configService: ConfigService,
     private readonly authService: AuthService,
     private readonly mailService: MailService,
+    private readonly ownershipService: OwnershipService,
   ) {}
 
   private hashToken(rawToken: string): string {
@@ -45,6 +47,7 @@ export class InvitationsService {
     studentId: string,
     expiresInHours?: number,
   ) {
+    await this.ownershipService.assertCanWriteStudent(actor, studentId, false);
     const ttlHours =
       expiresInHours ??
       this.configService.get<number>('INVITATION_EXPIRES_IN_HOURS', 72);
@@ -182,7 +185,10 @@ export class InvitationsService {
     };
   }
 
-  async listForStudent(studentId: string) {
+  async listForStudent(studentId: string, actor?: AuthenticatedUser) {
+    if (actor) {
+      await this.ownershipService.assertCanReadStudent(actor, studentId);
+    }
     const exists = await this.prisma.studentProfile.findUnique({
       where: { id: studentId },
       select: { id: true },

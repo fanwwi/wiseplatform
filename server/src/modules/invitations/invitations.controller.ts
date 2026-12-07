@@ -34,10 +34,11 @@ export class InvitationsController {
   constructor(private readonly invitationsService: InvitationsService) {}
 
   @Post('students/:studentId/invitations')
-  @Roles(UserRole.ADMIN)
+  @Roles(UserRole.ADMIN, UserRole.CURATOR)
   @ApiCookieAuth(AUTH_COOKIE_NAMES.ACCESS_TOKEN)
   @ApiOperation({
-    summary: 'Create and email a secure student activation invitation (Admin only; requires Primary Curator)',
+    summary:
+      'Create and email a secure student activation invitation (Admin or active Primary Curator)',
   })
   @ApiResponse({ status: 201, description: 'Invitation created and dispatched' })
   createForStudent(
@@ -53,13 +54,17 @@ export class InvitationsController {
   }
 
   @Get('students/:studentId/invitations')
-  @Roles(UserRole.ADMIN)
+  @Roles(UserRole.ADMIN, UserRole.CURATOR)
   @ApiCookieAuth(AUTH_COOKIE_NAMES.ACCESS_TOKEN)
   @ApiOperation({
-    summary: 'List invitation history for a student (Admin only; never exposes token hashes)',
+    summary:
+      'List invitation history for a student (Admin or assigned Curator; never exposes token hashes)',
   })
-  listForStudent(@Param('studentId', ParseUUIDPipe) studentId: string) {
-    return this.invitationsService.listForStudent(studentId);
+  listForStudent(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('studentId', ParseUUIDPipe) studentId: string,
+  ) {
+    return this.invitationsService.listForStudent(studentId, user);
   }
 
   @Public()

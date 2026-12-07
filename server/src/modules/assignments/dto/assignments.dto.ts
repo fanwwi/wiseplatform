@@ -1,7 +1,9 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import {
   AssignmentStatus,
+  GoalStage,
   PriorityLevel,
+  ResourceVisibility,
   ReviewDecision,
 } from '@prisma/client';
 import { Transform, Type } from 'class-transformer';
@@ -39,6 +41,9 @@ export class UpdateAssignmentCategoryDto {
   name!: string;
 }
 
+export const ASSIGNMENT_TYPES = ['CORE', 'RECOMMENDED', 'CONDITIONAL'] as const;
+export type AssignmentTemplateType = (typeof ASSIGNMENT_TYPES)[number];
+
 export class ListAssignmentTemplatesQueryDto extends PaginationQueryDto {
   @ApiPropertyOptional()
   @IsOptional()
@@ -55,6 +60,43 @@ export class ListAssignmentTemplatesQueryDto extends PaginationQueryDto {
   @IsOptional()
   @IsEnum(PriorityLevel)
   priority?: PriorityLevel;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  @MaxLength(100)
+  country?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  @MaxLength(80)
+  educationLevel?: string;
+
+  @ApiPropertyOptional({ enum: GoalStage })
+  @IsOptional()
+  @IsEnum(GoalStage)
+  programStage?: GoalStage;
+
+  @ApiPropertyOptional({ enum: ASSIGNMENT_TYPES })
+  @IsOptional()
+  @IsIn(ASSIGNMENT_TYPES)
+  assignmentType?: AssignmentTemplateType;
+
+  @ApiPropertyOptional({ enum: ResourceVisibility })
+  @IsOptional()
+  @IsEnum(ResourceVisibility)
+  visibility?: ResourceVisibility;
+
+  @ApiPropertyOptional({ enum: ['updatedAt', 'title', 'priority', 'defaultDays'] })
+  @IsOptional()
+  @IsIn(['updatedAt', 'title', 'priority', 'defaultDays'])
+  sortBy?: 'updatedAt' | 'title' | 'priority' | 'defaultDays' = 'updatedAt';
+
+  @ApiPropertyOptional({ enum: ['asc', 'desc'] })
+  @IsOptional()
+  @IsIn(['asc', 'desc'])
+  sortOrder?: 'asc' | 'desc' = 'desc';
 }
 
 export class CreateAssignmentTemplateDto {
@@ -64,16 +106,83 @@ export class CreateAssignmentTemplateDto {
   @MaxLength(200)
   title!: string;
 
+  @ApiPropertyOptional({ maxLength: 200 })
+  @IsOptional()
+  @IsString()
+  @MaxLength(200)
+  titleRu?: string;
+
   @ApiPropertyOptional({ maxLength: 5000 })
   @IsOptional()
   @IsString()
   @MaxLength(5000)
   description?: string;
 
+  @ApiPropertyOptional({ maxLength: 5000 })
+  @IsOptional()
+  @IsString()
+  @MaxLength(5000)
+  descriptionRu?: string;
+
+  @ApiPropertyOptional({ maxLength: 10000 })
+  @IsOptional()
+  @IsString()
+  @MaxLength(10000)
+  instructions?: string;
+
   @ApiPropertyOptional({ format: 'uuid' })
   @IsOptional()
   @IsUUID('4')
   categoryId?: string;
+
+  @ApiPropertyOptional({ type: [String] })
+  @IsOptional()
+  @IsArray()
+  @IsString({ each: true })
+  targetCountries?: string[];
+
+  @ApiPropertyOptional({ type: [String] })
+  @IsOptional()
+  @IsArray()
+  @IsString({ each: true })
+  educationLevels?: string[];
+
+  @ApiPropertyOptional({ enum: GoalStage })
+  @IsOptional()
+  @IsEnum(GoalStage)
+  programStage?: GoalStage;
+
+  @ApiPropertyOptional({ enum: ASSIGNMENT_TYPES, default: 'CORE' })
+  @IsOptional()
+  @IsIn(ASSIGNMENT_TYPES)
+  assignmentType?: AssignmentTemplateType;
+
+  @ApiPropertyOptional({ minimum: 5, maximum: 2000 })
+  @IsOptional()
+  @Transform(({ value }) =>
+    value === undefined || value === '' ? undefined : Number(value),
+  )
+  @IsInt()
+  @Min(5)
+  @Max(2000)
+  estimatedMinutes?: number;
+
+  @ApiPropertyOptional({ maxLength: 120 })
+  @IsOptional()
+  @IsString()
+  @MaxLength(120)
+  submissionFormat?: string;
+
+  @ApiPropertyOptional({ enum: ResourceVisibility, default: ResourceVisibility.PUBLISHED })
+  @IsOptional()
+  @IsEnum(ResourceVisibility)
+  visibility?: ResourceVisibility;
+
+  @ApiPropertyOptional({ type: [String] })
+  @IsOptional()
+  @IsArray()
+  @IsString({ each: true })
+  checklist?: string[];
 
   @ApiPropertyOptional({ enum: PriorityLevel, default: PriorityLevel.MEDIUM })
   @IsOptional()
@@ -99,16 +208,83 @@ export class UpdateAssignmentTemplateDto {
   @MaxLength(200)
   title?: string;
 
+  @ApiPropertyOptional({ maxLength: 200 })
+  @IsOptional()
+  @IsString()
+  @MaxLength(200)
+  titleRu?: string;
+
   @ApiPropertyOptional({ maxLength: 5000 })
   @IsOptional()
   @IsString()
   @MaxLength(5000)
   description?: string;
 
+  @ApiPropertyOptional({ maxLength: 5000 })
+  @IsOptional()
+  @IsString()
+  @MaxLength(5000)
+  descriptionRu?: string;
+
+  @ApiPropertyOptional({ maxLength: 10000 })
+  @IsOptional()
+  @IsString()
+  @MaxLength(10000)
+  instructions?: string;
+
   @ApiPropertyOptional({ format: 'uuid' })
   @IsOptional()
   @IsUUID('4')
   categoryId?: string;
+
+  @ApiPropertyOptional({ type: [String] })
+  @IsOptional()
+  @IsArray()
+  @IsString({ each: true })
+  targetCountries?: string[];
+
+  @ApiPropertyOptional({ type: [String] })
+  @IsOptional()
+  @IsArray()
+  @IsString({ each: true })
+  educationLevels?: string[];
+
+  @ApiPropertyOptional({ enum: GoalStage })
+  @IsOptional()
+  @IsEnum(GoalStage)
+  programStage?: GoalStage;
+
+  @ApiPropertyOptional({ enum: ASSIGNMENT_TYPES })
+  @IsOptional()
+  @IsIn(ASSIGNMENT_TYPES)
+  assignmentType?: AssignmentTemplateType;
+
+  @ApiPropertyOptional({ minimum: 5, maximum: 2000 })
+  @IsOptional()
+  @Transform(({ value }) =>
+    value === undefined || value === '' ? undefined : Number(value),
+  )
+  @IsInt()
+  @Min(5)
+  @Max(2000)
+  estimatedMinutes?: number;
+
+  @ApiPropertyOptional({ maxLength: 120 })
+  @IsOptional()
+  @IsString()
+  @MaxLength(120)
+  submissionFormat?: string;
+
+  @ApiPropertyOptional({ enum: ResourceVisibility })
+  @IsOptional()
+  @IsEnum(ResourceVisibility)
+  visibility?: ResourceVisibility;
+
+  @ApiPropertyOptional({ type: [String] })
+  @IsOptional()
+  @IsArray()
+  @IsString({ each: true })
+  checklist?: string[];
 
   @ApiPropertyOptional({ enum: PriorityLevel })
   @IsOptional()
@@ -256,6 +432,11 @@ export class DistributeAssignmentTargetDto {
   @MaxLength(3000)
   personalInstruction?: string;
 
+  @ApiPropertyOptional({ enum: PriorityLevel })
+  @IsOptional()
+  @IsEnum(PriorityLevel)
+  priority?: PriorityLevel;
+
   @ApiPropertyOptional({ format: 'uuid' })
   @IsOptional()
   @IsUUID('4')
@@ -263,6 +444,11 @@ export class DistributeAssignmentTargetDto {
 }
 
 export class DistributeAssignmentDto {
+  @ApiPropertyOptional({ enum: ['ALL', 'GROUPS', 'INDIVIDUAL'] })
+  @IsOptional()
+  @IsIn(['ALL', 'GROUPS', 'INDIVIDUAL'])
+  mode?: 'ALL' | 'GROUPS' | 'INDIVIDUAL';
+
   @ApiPropertyOptional({ format: 'uuid' })
   @IsOptional()
   @IsUUID('4')
@@ -311,6 +497,14 @@ export class DistributeAssignmentDto {
   @IsBoolean()
   allowResubmission?: boolean;
 
+  @ApiPropertyOptional({
+    default: true,
+    description: 'Skip students who already have an active duplicate assignment from the same template/title',
+  })
+  @IsOptional()
+  @IsBoolean()
+  skipDuplicates?: boolean;
+
   @ApiPropertyOptional({ maxLength: 200 })
   @IsOptional()
   @IsString()
@@ -321,6 +515,18 @@ export class DistributeAssignmentDto {
   @IsOptional()
   @IsUUID('4')
   groupId?: string;
+
+  @ApiPropertyOptional({ type: [String] })
+  @IsOptional()
+  @IsArray()
+  @IsUUID('4', { each: true })
+  groupIds?: string[];
+
+  @ApiPropertyOptional({ type: [String] })
+  @IsOptional()
+  @IsArray()
+  @IsUUID('4', { each: true })
+  excludeStudentIds?: string[];
 
   @ApiPropertyOptional({ type: [String] })
   @IsOptional()

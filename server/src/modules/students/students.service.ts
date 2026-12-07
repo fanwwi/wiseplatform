@@ -10,6 +10,7 @@ import {
   CuratorStatus,
   DigestFrequency,
   InvitationStatus,
+  NotificationEventType,
   Prisma,
   StudentStatus,
   SupportedLocale,
@@ -25,6 +26,7 @@ import {
 } from '../../common/utils/pagination.util';
 import { PrismaService } from '../../prisma/prisma.service';
 import { InvitationsService } from '../invitations/invitations.service';
+import { NotificationsService } from '../notifications/notifications.service';
 import {
   AssignPrimaryCuratorDto,
   AssignSecondaryCuratorDto,
@@ -58,11 +60,30 @@ export class StudentsService {
     private readonly prisma: PrismaService,
     private readonly ownershipService: OwnershipService,
     private readonly invitationsService: InvitationsService,
+    private readonly notificationsService: NotificationsService,
   ) {}
 
   async createStudent(actor: AuthenticatedUser, dto: CreateStudentDto) {
-    if (actor.role !== UserRole.ADMIN) {
-      throw new ForbiddenException('Only Admin can create student accounts.');
+    if (actor.role !== UserRole.ADMIN && actor.role !== UserRole.CURATOR) {
+      throw new ForbiddenException(
+        'Only Admin and active Curators can create student accounts.',
+      );
+    }
+
+    let resolvedPrimaryCuratorId = dto.primaryCuratorId ?? null;
+    if (actor.role === UserRole.CURATOR) {
+      if (!actor.curatorProfileId) {
+        throw new ForbiddenException('Curator profile is not linked.');
+      }
+      if (
+        dto.primaryCuratorId &&
+        dto.primaryCuratorId !== actor.curatorProfileId
+      ) {
+        throw new ForbiddenException(
+          'Curators can only onboard students assigned to themselves as Primary Curator.',
+        );
+      }
+      resolvedPrimaryCuratorId = actor.curatorProfileId;
     }
 
     const timezone = dto.timezone || 'UTC';
@@ -70,7 +91,7 @@ export class StudentsService {
       throw new BadRequestException(`Invalid IANA timezone "${timezone}".`);
     }
 
-    if (dto.sendInvitation && !dto.primaryCuratorId) {
+    if (dto.sendInvitation && !resolvedPrimaryCuratorId) {
       throw new BadRequestException(
         'primaryCuratorId is required when sendInvitation is true.',
       );
@@ -118,8 +139,8 @@ export class StudentsService {
         }
       }
 
-      if (dto.primaryCuratorId) {
-        await this.validateCuratorAvailableForPrimary(tx, dto.primaryCuratorId);
+      if (resolvedPrimaryCuratorId) {
+        await this.validateCuratorAvailableForPrimary(tx, resolvedPrimaryCuratorId);
       }
 
       const createdUser = await tx.user.create({
@@ -167,7 +188,7 @@ export class StudentsService {
           status: StudentStatus.ACTIVE,
           attentionReason:
             dto.attentionReason ??
-            (dto.primaryCuratorId ? null : 'No curator assigned'),
+            (resolvedPrimaryCuratorId ? null : 'No curator assigned'),
           academicProfile: {
             create: {
               gpa: dto.gpa ?? null,
@@ -187,14 +208,25 @@ export class StudentsService {
                 },
               }
             : {}),
-          ...(dto.primaryCuratorId
+          ...(resolvedPrimaryCuratorId
             ? {
                 curatorAssignments: {
                   create: {
-                    curatorId: dto.primaryCuratorId,
+                    curatorId: resolvedPrimaryCuratorId,
                     assignmentRole: CuratorAssignmentRole.PRIMARY,
                     isActive: true,
                     assignedById: actor.id,
+                  },
+                },
+              }
+            : {}),
+          ...(dto.initialNote?.trim()
+            ? {
+                curatorNotes: {
+                  create: {
+                    authorId: actor.id,
+                    body: dto.initialNote.trim(),
+                    adminOnly: false,
                   },
                 },
               }
@@ -225,7 +257,7 @@ export class StudentsService {
         data: {
           actorUserId: actor.id,
           studentId: createdStudent.id,
-          curatorId: dto.primaryCuratorId ?? null,
+          curatorId: resolvedPrimaryCuratorId,
           category: 'student',
           actionType: 'STUDENT_CREATED',
           actionDescription: `${actor.fullName} created student ${createdUser.fullName}`,
@@ -237,7 +269,7 @@ export class StudentsService {
       return createdStudent;
     });
 
-    if (dto.sendInvitation && dto.primaryCuratorId) {
+    if (dto.sendInvitation && resolvedPrimaryCuratorId) {
       const invitation = await this.invitationsService.createAndSendInvitation(
         actor,
         student.id,
@@ -524,6 +556,10 @@ export class StudentsService {
 
     return {
       ...student,
+      documents: student.documents.map((doc) => ({
+        ...doc,
+        fileSizeBytes: Number(doc.fileSizeBytes),
+      })),
       weightedProgressPercent,
     };
   }
@@ -819,7 +855,8 @@ export class StudentsService {
     }
 
     const now = new Date();
-    const { assignment, shouldInvite } = await this.prisma.$transaction(
+    const { assignment, curatorUserId, studentName, shouldInvite } =
+      await this.prisma.$transaction(
       async (tx) => {
         const student = await tx.studentProfile.findUnique({
           where: { id: studentId },
@@ -934,12 +971,26 @@ export class StudentsService {
 
         return {
           assignment: created,
+          curatorUserId: curator.userId,
+          studentName: student.user.fullName,
           shouldInvite: Boolean(
             dto.sendInvitationIfPending && isPendingActivation,
           ),
         };
       },
     );
+
+    await this.notificationsService.dispatch({
+      recipientUserId: curatorUserId,
+      senderUserId: actor.id,
+      eventType: NotificationEventType.NEW_PLAN_VERSION,
+      title: `New primary student assigned: ${studentName}`,
+      message: `${actor.fullName} assigned ${studentName} to you as Primary Curator.`,
+      relatedEntityType: 'StudentProfile',
+      relatedEntityId: studentId,
+      targetHref: `/curator/students/${studentId}`,
+      adminHref: `/admin/students/${studentId}`,
+    });
 
     if (shouldInvite) {
       const invitation = await this.invitationsService.createAndSendInvitation(
@@ -1114,6 +1165,287 @@ export class StudentsService {
         },
       },
       orderBy: [{ isActive: 'desc' }, { assignedAt: 'desc' }],
+    });
+  }
+
+  async restoreStudent(actor: AuthenticatedUser, studentId: string) {
+    if (actor.role !== UserRole.ADMIN) {
+      throw new ForbiddenException('Only Admin can restore archived students.');
+    }
+    const existing = await this.prisma.studentProfile.findUnique({
+      where: { id: studentId },
+      include: { user: { select: { id: true, fullName: true, passwordHash: true } } },
+    });
+    if (!existing) {
+      throw new NotFoundException(`Student "${studentId}" not found.`);
+    }
+
+    return this.prisma.$transaction(async (tx) => {
+      await tx.user.update({
+        where: { id: existing.userId },
+        data: {
+          archivedAt: null,
+          isActive: Boolean(existing.user.passwordHash),
+        },
+      });
+      const restored = await tx.studentProfile.update({
+        where: { id: studentId },
+        data: { archivedAt: null, status: StudentStatus.ACTIVE },
+        include: { user: { select: SAFE_USER_SELECT } },
+      });
+      await tx.activityLog.create({
+        data: {
+          actorUserId: actor.id,
+          studentId,
+          category: 'student',
+          actionType: 'STUDENT_RESTORED',
+          actionDescription: `${actor.fullName} restored student ${existing.user.fullName}`,
+          entityType: 'student_profile',
+          entityId: studentId,
+        },
+      });
+      return restored;
+    });
+  }
+
+  // ===========================================================================
+  // STUDENT GROUPS & MEMBERSHIP HISTORY
+  // ===========================================================================
+
+  async listGroups(actor: AuthenticatedUser) {
+    let allowedStudentIds: string[] | null = null;
+    if (actor.role === UserRole.CURATOR) {
+      if (!actor.curatorProfileId) return [];
+      allowedStudentIds = await this.ownershipService.getAssignedStudentIds(
+        actor.curatorProfileId,
+        false,
+      );
+    }
+
+    const groups = await this.prisma.studentGroup.findMany({
+      where: { archivedAt: null },
+      include: {
+        memberships: {
+          where: {
+            leftAt: null,
+            student: { archivedAt: null, status: StudentStatus.ACTIVE },
+            ...(allowedStudentIds ? { studentId: { in: allowedStudentIds } } : {}),
+          },
+          include: {
+            student: {
+              select: {
+                id: true,
+                major: true,
+                grade: true,
+                targetCountry: true,
+                user: { select: { id: true, fullName: true, email: true, initials: true } },
+              },
+            },
+          },
+          orderBy: { joinedAt: 'desc' },
+        },
+      },
+      orderBy: { name: 'asc' },
+    });
+
+    return groups.map((g) => ({
+      id: g.id,
+      name: g.name,
+      description: g.description,
+      memberCount: g.memberships.length,
+      members: g.memberships.map((m) => ({
+        membershipId: m.id,
+        studentId: m.studentId,
+        joinedAt: m.joinedAt,
+        isPrimary: m.isPrimary,
+        fullName: m.student.user.fullName,
+        email: m.student.user.email,
+        initials: m.student.user.initials,
+        major: m.student.major,
+        grade: m.student.grade,
+        targetCountry: m.student.targetCountry,
+      })),
+      createdAt: g.createdAt,
+      updatedAt: g.updatedAt,
+    }));
+  }
+
+  async createGroup(
+    actor: AuthenticatedUser,
+    dto: { name: string; description?: string },
+  ) {
+    const trimmed = dto.name.trim();
+    const existing = await this.prisma.studentGroup.findFirst({
+      where: { name: { equals: trimmed, mode: 'insensitive' } },
+    });
+    if (existing) {
+      throw new ConflictException(`Student group "${trimmed}" already exists.`);
+    }
+
+    return this.prisma.$transaction(async (tx) => {
+      const created = await tx.studentGroup.create({
+        data: {
+          name: trimmed,
+          description: dto.description?.trim() || null,
+        },
+      });
+      await tx.activityLog.create({
+        data: {
+          actorUserId: actor.id,
+          curatorId: actor.curatorProfileId,
+          category: 'group',
+          actionType: 'STUDENT_GROUP_CREATED',
+          actionDescription: `${actor.fullName} created student group "${created.name}"`,
+          entityType: 'student_group',
+          entityId: created.id,
+        },
+      });
+      return created;
+    });
+  }
+
+  async updateGroup(
+    actor: AuthenticatedUser,
+    groupId: string,
+    dto: { name?: string; description?: string },
+  ) {
+    const existing = await this.prisma.studentGroup.findFirst({
+      where: { id: groupId, archivedAt: null },
+    });
+    if (!existing) {
+      throw new NotFoundException(`Student group "${groupId}" not found.`);
+    }
+    if (dto.name) {
+      const dup = await this.prisma.studentGroup.findFirst({
+        where: {
+          id: { not: groupId },
+          name: { equals: dto.name.trim(), mode: 'insensitive' },
+        },
+      });
+      if (dup) {
+        throw new ConflictException(
+          `Student group "${dto.name.trim()}" already exists.`,
+        );
+      }
+    }
+    return this.prisma.studentGroup.update({
+      where: { id: groupId },
+      data: {
+        ...(dto.name !== undefined ? { name: dto.name.trim() } : {}),
+        ...(dto.description !== undefined
+          ? { description: dto.description.trim() || null }
+          : {}),
+      },
+    });
+  }
+
+  async archiveGroup(actor: AuthenticatedUser, groupId: string) {
+    const existing = await this.prisma.studentGroup.findUnique({
+      where: { id: groupId },
+    });
+    if (!existing) {
+      throw new NotFoundException(`Student group "${groupId}" not found.`);
+    }
+    return this.prisma.studentGroup.update({
+      where: { id: groupId },
+      data: { archivedAt: new Date() },
+    });
+  }
+
+  async addGroupMembers(
+    actor: AuthenticatedUser,
+    groupId: string,
+    studentIds: string[],
+  ) {
+    const group = await this.prisma.studentGroup.findFirst({
+      where: { id: groupId, archivedAt: null },
+    });
+    if (!group) {
+      throw new NotFoundException(`Student group "${groupId}" not found.`);
+    }
+
+    const uniqueIds = Array.from(new Set(studentIds));
+    for (const sid of uniqueIds) {
+      await this.ownershipService.assertCanWriteStudent(actor, sid, false);
+    }
+
+    return this.prisma.$transaction(async (tx) => {
+      let addedCount = 0;
+      for (const sid of uniqueIds) {
+        const existingActive = await tx.studentGroupMembership.findFirst({
+          where: { groupId, studentId: sid, leftAt: null },
+        });
+        if (!existingActive) {
+          await tx.studentGroupMembership.create({
+            data: { groupId, studentId: sid, isPrimary: false },
+          });
+          addedCount += 1;
+        }
+      }
+      await tx.activityLog.create({
+        data: {
+          actorUserId: actor.id,
+          curatorId: actor.curatorProfileId,
+          category: 'group',
+          actionType: 'STUDENT_GROUP_MEMBERS_ADDED',
+          actionDescription: `${actor.fullName} added ${addedCount} student(s) to group "${group.name}"`,
+          entityType: 'student_group',
+          entityId: groupId,
+        },
+      });
+      return { groupId, addedCount };
+    });
+  }
+
+  async removeGroupMember(
+    actor: AuthenticatedUser,
+    groupId: string,
+    studentId: string,
+  ) {
+    await this.ownershipService.assertCanWriteStudent(actor, studentId, false);
+    const activeMembership = await this.prisma.studentGroupMembership.findFirst({
+      where: { groupId, studentId, leftAt: null },
+    });
+    if (!activeMembership) {
+      throw new NotFoundException('Active group membership not found.');
+    }
+    return this.prisma.studentGroupMembership.update({
+      where: { id: activeMembership.id },
+      data: { leftAt: new Date() },
+    });
+  }
+
+  async getGroupHistory(actor: AuthenticatedUser, groupId: string) {
+    const group = await this.prisma.studentGroup.findUnique({
+      where: { id: groupId },
+    });
+    if (!group) {
+      throw new NotFoundException(`Student group "${groupId}" not found.`);
+    }
+
+    let allowedIds: string[] | null = null;
+    if (actor.role === UserRole.CURATOR) {
+      if (!actor.curatorProfileId) return [];
+      allowedIds = await this.ownershipService.getAssignedStudentIds(
+        actor.curatorProfileId,
+        false,
+      );
+    }
+
+    return this.prisma.studentGroupMembership.findMany({
+      where: {
+        groupId,
+        ...(allowedIds ? { studentId: { in: allowedIds } } : {}),
+      },
+      include: {
+        student: {
+          select: {
+            id: true,
+            user: { select: { fullName: true, email: true } },
+          },
+        },
+      },
+      orderBy: [{ joinedAt: 'desc' }],
     });
   }
 

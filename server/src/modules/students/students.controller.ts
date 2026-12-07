@@ -33,6 +33,11 @@ import {
   UnassignCuratorDto,
 } from './dto/assign-curator.dto';
 import { CreateStudentDto } from './dto/create-student.dto';
+import {
+  CreateStudentGroupDto,
+  ManageGroupMembersDto,
+  UpdateStudentGroupDto,
+} from './dto/groups.dto';
 import { ListStudentsQueryDto } from './dto/list-students-query.dto';
 import { UpdateStudentDto } from './dto/update-student.dto';
 import { StudentsService } from './students.service';
@@ -47,8 +52,11 @@ export class StudentsController {
   constructor(private readonly studentsService: StudentsService) {}
 
   @Post()
-  @Roles(UserRole.ADMIN)
-  @ApiOperation({ summary: 'Create a new student profile and inactive user account (Admin only)' })
+  @Roles(UserRole.ADMIN, UserRole.CURATOR)
+  @ApiOperation({
+    summary:
+      'Create a new student profile and inactive user account (Admin or active Curator; Curator is auto-assigned as Primary Curator)',
+  })
   @ApiResponse({ status: 201, description: 'Student created' })
   create(
     @CurrentUser() user: AuthenticatedUser,
@@ -67,6 +75,93 @@ export class StudentsController {
     @Query() query: ListStudentsQueryDto,
   ) {
     return this.studentsService.findVisibleStudents(user, query);
+  }
+
+  // =========================================================================
+  // STUDENT GROUPS (must be registered before :studentId)
+  // =========================================================================
+
+  @Get('groups')
+  @Roles(UserRole.ADMIN, UserRole.CURATOR)
+  @ApiOperation({
+    summary:
+      'List active student groups with role-scoped active members (Admin: all; Curator: own assigned students)',
+  })
+  listGroups(@CurrentUser() user: AuthenticatedUser) {
+    return this.studentsService.listGroups(user);
+  }
+
+  @Post('groups')
+  @Roles(UserRole.ADMIN, UserRole.CURATOR)
+  @ApiOperation({ summary: 'Create a student group (Admin & Curator)' })
+  createGroup(
+    @CurrentUser() user: AuthenticatedUser,
+    @Body() dto: CreateStudentGroupDto,
+  ) {
+    return this.studentsService.createGroup(user, dto);
+  }
+
+  @Patch('groups/:groupId')
+  @Roles(UserRole.ADMIN, UserRole.CURATOR)
+  @ApiOperation({ summary: 'Update a student group name or description' })
+  updateGroup(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('groupId', ParseUUIDPipe) groupId: string,
+    @Body() dto: UpdateStudentGroupDto,
+  ) {
+    return this.studentsService.updateGroup(user, groupId, dto);
+  }
+
+  @Post('groups/:groupId/archive')
+  @HttpCode(HttpStatus.OK)
+  @Roles(UserRole.ADMIN)
+  @ApiOperation({ summary: 'Archive a student group (Admin only)' })
+  archiveGroup(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('groupId', ParseUUIDPipe) groupId: string,
+  ) {
+    return this.studentsService.archiveGroup(user, groupId);
+  }
+
+  @Post('groups/:groupId/members')
+  @HttpCode(HttpStatus.OK)
+  @Roles(UserRole.ADMIN, UserRole.CURATOR)
+  @ApiOperation({
+    summary:
+      'Add students to a group (Admin: any active student; Curator: own Primary assigned students only)',
+  })
+  addGroupMembers(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('groupId', ParseUUIDPipe) groupId: string,
+    @Body() dto: ManageGroupMembersDto,
+  ) {
+    return this.studentsService.addGroupMembers(user, groupId, dto.studentIds);
+  }
+
+  @Delete('groups/:groupId/members/:studentId')
+  @Roles(UserRole.ADMIN, UserRole.CURATOR)
+  @ApiOperation({
+    summary:
+      'Remove a student from a group while preserving membership history (Admin or Primary Curator)',
+  })
+  removeGroupMember(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('groupId', ParseUUIDPipe) groupId: string,
+    @Param('studentId', ParseUUIDPipe) studentId: string,
+  ) {
+    return this.studentsService.removeGroupMember(user, groupId, studentId);
+  }
+
+  @Get('groups/:groupId/history')
+  @Roles(UserRole.ADMIN, UserRole.CURATOR)
+  @ApiOperation({
+    summary: 'Get student group membership history (role-scoped)',
+  })
+  getGroupHistory(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('groupId', ParseUUIDPipe) groupId: string,
+  ) {
+    return this.studentsService.getGroupHistory(user, groupId);
   }
 
   @Get(':studentId')
@@ -109,6 +204,17 @@ export class StudentsController {
     @Param('studentId', ParseUUIDPipe) studentId: string,
   ) {
     return this.studentsService.archiveStudent(user, studentId);
+  }
+
+  @Post(':studentId/restore')
+  @HttpCode(HttpStatus.OK)
+  @Roles(UserRole.ADMIN)
+  @ApiOperation({ summary: 'Restore an archived student account (Admin only)' })
+  restore(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('studentId', ParseUUIDPipe) studentId: string,
+  ) {
+    return this.studentsService.restoreStudent(user, studentId);
   }
 
   @Put(':studentId/primary-curator')

@@ -138,9 +138,9 @@ export class AssignmentsController {
   }
 
   @Post('templates')
-  @Roles(UserRole.ADMIN)
+  @Roles(UserRole.ADMIN, UserRole.CURATOR)
   @ApiOperation({
-    summary: 'Create a versioned assignment template (Admin only)',
+    summary: 'Create a versioned assignment template (Admin & authorized Curator)',
   })
   createTemplate(
     @CurrentUser() user: AuthenticatedUser,
@@ -217,6 +217,20 @@ export class AssignmentsController {
     @Query() query: PaginationQueryDto,
   ) {
     return this.assignmentsService.findDistributions(user, query.page, query.limit);
+  }
+
+  @Post('distribute/preview')
+  @HttpCode(HttpStatus.OK)
+  @Roles(UserRole.ADMIN, UserRole.CURATOR)
+  @ApiOperation({
+    summary:
+      'Preview distribution across Mode A (ALL), Mode B (GROUPS), or Mode C (INDIVIDUAL) with duplicate & exclusion summary',
+  })
+  previewDistribution(
+    @CurrentUser() user: AuthenticatedUser,
+    @Body() dto: DistributeAssignmentDto,
+  ) {
+    return this.assignmentsService.previewDistribution(user, dto);
   }
 
   @Post('distribute')

@@ -1,25 +1,487 @@
-import { Injectable } from '@nestjs/common';
+import {
+  ForbiddenException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
+import {
+  CuratorAssignmentRole,
+  NotificationEventType,
+  Prisma,
+  StudentStatus,
+  UserRole,
+} from '@prisma/client';
 import { AuthenticatedUser } from '../../common/interfaces/authenticated-user.interface';
 import { OwnershipService } from '../../common/services/ownership.service';
+import { computeDaysLateUtc } from '../../common/utils/date-time.util';
+import { buildPaginatedResponse } from '../../common/utils/pagination.util';
 import { PrismaService } from '../../prisma/prisma.service';
+import { NotificationsService } from '../notifications/notifications.service';
+import {
+  CreateDeadlineDto,
+  ListDeadlinesQueryDto,
+  RescheduleDeadlineDto,
+  UpdateDeadlineDto,
+} from './dto/deadlines.dto';
+
+const SAFE_USER = {
+  id: true,
+  fullName: true,
+  email: true,
+  role: true,
+} as const;
+
+const DEADLINE_INCLUDE = {
+  student: {
+    select: {
+      id: true,
+      userId: true,
+      user: { select: SAFE_USER },
+    },
+  },
+  assignment: { select: { id: true, title: true, status: true } },
+  goal: { select: { id: true, title: true } },
+  application: {
+    select: {
+      id: true,
+      university: { select: { id: true, name: true } },
+    },
+  },
+  createdBy: { select: SAFE_USER },
+  history: {
+    include: { changedBy: { select: SAFE_USER } },
+    orderBy: { changedAt: 'desc' as const },
+  },
+} satisfies Prisma.DeadlineInclude;
 
 @Injectable()
 export class DeadlinesService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly ownershipService: OwnershipService,
+    private readonly notificationsService: NotificationsService,
   ) {}
+
+  private enrichDeadline<
+    T extends {
+      currentDueAt: Date;
+      isCompleted: boolean;
+      actualCompletedAt: Date | null;
+      studentId: string;
+    },
+  >(dl: T, assignmentRole: CuratorAssignmentRole | null = null) {
+    const now = new Date();
+    const reference = dl.actualCompletedAt ?? now;
+    const daysLate = dl.isCompleted
+      ? dl.actualCompletedAt
+        ? computeDaysLateUtc(dl.currentDueAt, dl.actualCompletedAt)
+        : 0
+      : computeDaysLateUtc(dl.currentDueAt, reference);
+    return {
+      ...dl,
+      isOverdue: !dl.isCompleted && dl.currentDueAt.getTime() < now.getTime(),
+      daysLate,
+      assignmentRole,
+    };
+  }
+
+  async findAll(actor: AuthenticatedUser, query: ListDeadlinesQueryDto) {
+    let curatorRoleMap: Map<string, CuratorAssignmentRole> | null = null;
+    const scopeWhere: Prisma.DeadlineWhereInput = { archivedAt: null };
+
+    if (actor.role === UserRole.STUDENT) {
+      if (!actor.studentProfileId) {
+        return {
+          ...buildPaginatedResponse([], 0, query.page ?? 1, query.limit ?? 20),
+          summary: { total: 0, overdue: 0, upcoming7d: 0, completed: 0 },
+        };
+      }
+      scopeWhere.studentId = actor.studentProfileId;
+    } else if (actor.role === UserRole.CURATOR) {
+      if (!actor.curatorProfileId) {
+        return {
+          ...buildPaginatedResponse([], 0, query.page ?? 1, query.limit ?? 20),
+          summary: { total: 0, overdue: 0, upcoming7d: 0, completed: 0 },
+        };
+      }
+      curatorRoleMap = await this.ownershipService.getAssignedStudentRoleMap(
+        actor.curatorProfileId,
+      );
+      const assignedIds = Array.from(curatorRoleMap.keys());
+      if (assignedIds.length === 0) {
+        return {
+          ...buildPaginatedResponse([], 0, query.page ?? 1, query.limit ?? 20),
+          summary: { total: 0, overdue: 0, upcoming7d: 0, completed: 0 },
+        };
+      }
+      if (query.studentId) {
+        if (!curatorRoleMap.has(query.studentId)) {
+          throw new ForbiddenException(
+            'You do not have permission to view deadlines for this student.',
+          );
+        }
+        scopeWhere.studentId = query.studentId;
+      } else {
+        scopeWhere.studentId = { in: assignedIds };
+      }
+    } else if (query.studentId) {
+      scopeWhere.studentId = query.studentId;
+    }
+
+    const now = new Date();
+    const in7Days = new Date(now.getTime() + 7 * 24 * 60 * 60 * 1000);
+
+    const filterWhere: Prisma.DeadlineWhereInput = {
+      ...scopeWhere,
+      ...(query.category
+        ? { category: { equals: query.category, mode: 'insensitive' } }
+        : {}),
+      ...(query.completed !== undefined ? { isCompleted: query.completed } : {}),
+      ...(query.urgentOnly ? { isUrgent: true } : {}),
+      ...(query.overdueOnly
+        ? { isCompleted: false, currentDueAt: { lt: now } }
+        : {}),
+      ...(query.from || query.to
+        ? {
+            currentDueAt: {
+              ...(query.from ? { gte: new Date(query.from) } : {}),
+              ...(query.to ? { lte: new Date(query.to) } : {}),
+            },
+          }
+        : {}),
+      ...(query.search?.trim()
+        ? {
+            OR: [
+              { title: { contains: query.search.trim(), mode: 'insensitive' } },
+              { category: { contains: query.search.trim(), mode: 'insensitive' } },
+              {
+                student: {
+                  user: {
+                    fullName: {
+                      contains: query.search.trim(),
+                      mode: 'insensitive',
+                    },
+                  },
+                },
+              },
+            ],
+          }
+        : {}),
+    };
+
+    const page = query.page ?? 1;
+    const limit = query.limit ?? 50;
+
+    const [rows, total, totalScoped, overdueCount, upcoming7dCount, completedCount] =
+      await Promise.all([
+        this.prisma.deadline.findMany({
+          where: filterWhere,
+          include: DEADLINE_INCLUDE,
+          orderBy: [{ isCompleted: 'asc' }, { currentDueAt: 'asc' }, { id: 'asc' }],
+          skip: (page - 1) * limit,
+          take: limit,
+        }),
+        this.prisma.deadline.count({ where: filterWhere }),
+        this.prisma.deadline.count({ where: scopeWhere }),
+        this.prisma.deadline.count({
+          where: { ...scopeWhere, isCompleted: false, currentDueAt: { lt: now } },
+        }),
+        this.prisma.deadline.count({
+          where: {
+            ...scopeWhere,
+            isCompleted: false,
+            currentDueAt: { gte: now, lte: in7Days },
+          },
+        }),
+        this.prisma.deadline.count({
+          where: { ...scopeWhere, isCompleted: true },
+        }),
+      ]);
+
+    const enriched = rows.map((r) =>
+      this.enrichDeadline(
+        r,
+        curatorRoleMap ? (curatorRoleMap.get(r.studentId) ?? null) : null,
+      ),
+    );
+
+    return {
+      ...buildPaginatedResponse(enriched, total, page, limit),
+      summary: {
+        total: totalScoped,
+        overdue: overdueCount,
+        upcoming7d: upcoming7dCount,
+        completed: completedCount,
+      },
+    };
+  }
 
   async findByStudent(actor: AuthenticatedUser, studentId: string) {
     await this.ownershipService.assertCanReadStudent(actor, studentId);
-    return this.prisma.deadline.findMany({
+    const assignmentRole =
+      actor.role === UserRole.CURATOR && actor.curatorProfileId
+        ? await this.ownershipService.getActiveCuratorAssignmentRole(
+            actor.curatorProfileId,
+            studentId,
+          )
+        : null;
+
+    const rows = await this.prisma.deadline.findMany({
       where: { studentId, archivedAt: null },
-      include: {
-        history: {
-          orderBy: { changedAt: 'desc' },
-        },
-      },
+      include: DEADLINE_INCLUDE,
       orderBy: { currentDueAt: 'asc' },
+    });
+
+    return rows.map((r) => this.enrichDeadline(r, assignmentRole));
+  }
+
+  async findById(actor: AuthenticatedUser, deadlineId: string) {
+    const dl = await this.prisma.deadline.findUnique({
+      where: { id: deadlineId },
+      include: DEADLINE_INCLUDE,
+    });
+    if (!dl || (dl.archivedAt && actor.role !== UserRole.ADMIN)) {
+      throw new NotFoundException(`Deadline "${deadlineId}" not found.`);
+    }
+    await this.ownershipService.assertCanReadStudent(actor, dl.studentId);
+    const assignmentRole =
+      actor.role === UserRole.CURATOR && actor.curatorProfileId
+        ? await this.ownershipService.getActiveCuratorAssignmentRole(
+            actor.curatorProfileId,
+            dl.studentId,
+          )
+        : null;
+    return this.enrichDeadline(dl, assignmentRole);
+  }
+
+  async create(actor: AuthenticatedUser, dto: CreateDeadlineDto) {
+    await this.ownershipService.assertCanWriteStudent(actor, dto.studentId, false);
+    const student = await this.prisma.studentProfile.findFirst({
+      where: {
+        id: dto.studentId,
+        archivedAt: null,
+        status: StudentStatus.ACTIVE,
+      },
+      select: { id: true, userId: true },
+    });
+    if (!student) {
+      throw new NotFoundException(`Active student "${dto.studentId}" not found.`);
+    }
+
+    const dueAt = new Date(dto.dueAt);
+
+    const created = await this.prisma.$transaction(async (tx) => {
+      const dl = await tx.deadline.create({
+        data: {
+          studentId: dto.studentId,
+          createdById: actor.id,
+          title: dto.title.trim(),
+          category: dto.category.trim(),
+          initialDueAt: dueAt,
+          currentDueAt: dueAt,
+          isUrgent: Boolean(dto.isUrgent),
+          notes: dto.notes?.trim() || null,
+          goalId: dto.goalId ?? null,
+          applicationId: dto.applicationId ?? null,
+        },
+        include: DEADLINE_INCLUDE,
+      });
+
+      await tx.activityLog.create({
+        data: {
+          actorUserId: actor.id,
+          studentId: dto.studentId,
+          curatorId: actor.curatorProfileId,
+          category: 'deadline',
+          actionType: 'DEADLINE_CREATED',
+          actionDescription: `${actor.fullName} set deadline "${dl.title}" (${dueAt.toISOString().slice(0, 10)})`,
+          entityType: 'deadline',
+          entityId: dl.id,
+        },
+      });
+
+      return dl;
+    });
+
+    await this.notificationsService.dispatch({
+      recipientUserId: student.userId,
+      senderUserId: actor.id,
+      eventType: NotificationEventType.DEADLINE_REMINDER,
+      title: `New Deadline: ${created.title}`,
+      message: `A deadline "${created.title}" has been set for ${dueAt.toISOString().slice(0, 10)}.`,
+      relatedEntityType: 'deadline',
+      relatedEntityId: created.id,
+      targetHref: '/student/deadlines',
+      adminHref: '/admin/deadlines',
+      sendEmail: true,
+    });
+
+    return this.enrichDeadline(created);
+  }
+
+  async update(
+    actor: AuthenticatedUser,
+    deadlineId: string,
+    dto: UpdateDeadlineDto,
+  ) {
+    const existing = await this.prisma.deadline.findUnique({
+      where: { id: deadlineId },
+    });
+    if (!existing || existing.archivedAt) {
+      throw new NotFoundException(`Deadline "${deadlineId}" not found.`);
+    }
+    await this.ownershipService.assertCanWriteStudent(
+      actor,
+      existing.studentId,
+      false,
+    );
+
+    const now = new Date();
+    const updated = await this.prisma.$transaction(async (tx) => {
+      const dl = await tx.deadline.update({
+        where: { id: deadlineId },
+        data: {
+          ...(dto.title !== undefined ? { title: dto.title.trim() } : {}),
+          ...(dto.category !== undefined ? { category: dto.category.trim() } : {}),
+          ...(dto.isUrgent !== undefined ? { isUrgent: dto.isUrgent } : {}),
+          ...(dto.notes !== undefined ? { notes: dto.notes.trim() || null } : {}),
+          ...(dto.isCompleted !== undefined
+            ? {
+                isCompleted: dto.isCompleted,
+                actualCompletedAt: dto.isCompleted ? now : null,
+              }
+            : {}),
+        },
+        include: DEADLINE_INCLUDE,
+      });
+
+      await tx.activityLog.create({
+        data: {
+          actorUserId: actor.id,
+          studentId: existing.studentId,
+          curatorId: actor.curatorProfileId,
+          category: 'deadline',
+          actionType: 'DEADLINE_UPDATED',
+          actionDescription: `${actor.fullName} updated deadline "${dl.title}"`,
+          entityType: 'deadline',
+          entityId: dl.id,
+        },
+      });
+
+      return dl;
+    });
+
+    return this.enrichDeadline(updated);
+  }
+
+  async reschedule(
+    actor: AuthenticatedUser,
+    deadlineId: string,
+    dto: RescheduleDeadlineDto,
+  ) {
+    const existing = await this.prisma.deadline.findUnique({
+      where: { id: deadlineId },
+      include: { student: { select: { userId: true } } },
+    });
+    if (!existing || existing.archivedAt) {
+      throw new NotFoundException(`Deadline "${deadlineId}" not found.`);
+    }
+    // Students CANNOT modify curator-set deadlines (allowStudentSelf = false)
+    await this.ownershipService.assertCanWriteStudent(
+      actor,
+      existing.studentId,
+      false,
+    );
+
+    const newDueAt = new Date(dto.newDueAt);
+    const reason = dto.reason.trim();
+    const wasOverdue =
+      !existing.isCompleted && existing.currentDueAt.getTime() < Date.now();
+
+    const updated = await this.prisma.$transaction(async (tx) => {
+      await tx.deadlineHistory.create({
+        data: {
+          deadlineId: existing.id,
+          assignmentId: existing.assignmentId,
+          previousDueAt: existing.currentDueAt,
+          newDueAt,
+          reason,
+          changedById: actor.id,
+        },
+      });
+
+      await tx.deadline.update({
+        where: { id: deadlineId },
+        data: {
+          currentDueAt: newDueAt,
+          rescheduleCount: { increment: 1 },
+          historicalOverdue: existing.historicalOverdue || wasOverdue,
+          notes: reason,
+        },
+      });
+
+      if (existing.assignmentId) {
+        await tx.studentAssignment.update({
+          where: { id: existing.assignmentId },
+          data: {
+            currentDeadlineAt: newDueAt,
+            rescheduleCount: { increment: 1 },
+          },
+        });
+      }
+
+      await tx.activityLog.create({
+        data: {
+          actorUserId: actor.id,
+          studentId: existing.studentId,
+          curatorId: actor.curatorProfileId,
+          category: 'deadline',
+          actionType: 'DEADLINE_RESCHEDULED',
+          actionDescription: `${actor.fullName} rescheduled "${existing.title}" to ${newDueAt.toISOString().slice(0, 10)}: ${reason}`,
+          entityType: 'deadline',
+          entityId: existing.id,
+        },
+      });
+
+      return tx.deadline.findUniqueOrThrow({
+        where: { id: deadlineId },
+        include: DEADLINE_INCLUDE,
+      });
+    });
+
+    await this.notificationsService.dispatch({
+      recipientUserId: existing.student.userId,
+      senderUserId: actor.id,
+      eventType: NotificationEventType.DEADLINE_CHANGED,
+      title: `Deadline Rescheduled: ${updated.title}`,
+      message: `New due date: ${newDueAt.toISOString().slice(0, 10)}. Reason: ${reason}`,
+      relatedEntityType: 'deadline',
+      relatedEntityId: updated.id,
+      targetHref: updated.assignmentId
+        ? '/student/assignments'
+        : '/student/deadlines',
+      adminHref: '/admin/deadlines',
+      sendEmail: true,
+    });
+
+    return this.enrichDeadline(updated);
+  }
+
+  async archive(actor: AuthenticatedUser, deadlineId: string) {
+    const existing = await this.prisma.deadline.findUnique({
+      where: { id: deadlineId },
+    });
+    if (!existing || existing.archivedAt) {
+      throw new NotFoundException(`Deadline "${deadlineId}" not found.`);
+    }
+    await this.ownershipService.assertCanWriteStudent(
+      actor,
+      existing.studentId,
+      false,
+    );
+
+    return this.prisma.deadline.update({
+      where: { id: deadlineId },
+      data: { archivedAt: new Date() },
     });
   }
 }

@@ -1,15 +1,54 @@
-import { Injectable } from '@nestjs/common';
+import {
+  BadRequestException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import { UserRole } from '@prisma/client';
+import { AuthenticatedUser } from '../../common/interfaces/authenticated-user.interface';
+import { isValidIanaTimezone } from '../../common/utils/date-time.util';
+import { MailService } from '../../mail/mail.service';
 import { PrismaService } from '../../prisma/prisma.service';
+import { StorageService } from '../../storage/storage.service';
+import { UpdateSystemSettingsDto } from './dto/settings.dto';
 
 @Injectable()
 export class SettingsService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly configService: ConfigService,
+    private readonly mailService: MailService,
+    private readonly storageService: StorageService,
+  ) {}
+
+  getRuntimeStatus() {
+    const mailProvider = this.mailService.getProviderName();
+    const smtpConfigured =
+      mailProvider === 'smtp' &&
+      Boolean(this.configService.get<string>('SMTP_HOST'));
+    const redisEnabled = Boolean(
+      this.configService.get<boolean>('REDIS_ENABLED', false),
+    );
+    return {
+      mailProvider,
+      smtpConfigured,
+      devMailboxEnabled: Boolean(
+        this.configService.get<boolean>('DEV_MAILBOX_ENABLED', false),
+      ),
+      storageProvider: this.storageService.getProviderName(),
+      storageConfigured: this.storageService.isConfigured(),
+      redisEnabled,
+      nodeEnv: this.configService.get<string>('NODE_ENV', 'development'),
+    };
+  }
 
   async getSystemSettings() {
     const [settings, cycles, groups, assignmentCategories, resourceCategories] =
       await Promise.all([
-        this.prisma.systemSetting.findUnique({
+        this.prisma.systemSetting.upsert({
           where: { id: 'default' },
+          create: { id: 'default' },
+          update: {},
           include: { defaultCycle: true },
         }),
         this.prisma.admissionCycle.findMany({
@@ -18,6 +57,9 @@ export class SettingsService {
         }),
         this.prisma.studentGroup.findMany({
           where: { archivedAt: null },
+          include: {
+            _count: { select: { memberships: { where: { leftAt: null } } } },
+          },
           orderBy: { name: 'asc' },
         }),
         this.prisma.assignmentCategory.findMany({
@@ -36,6 +78,160 @@ export class SettingsService {
       groups,
       assignmentCategories,
       resourceCategories,
+      runtime: this.getRuntimeStatus(),
+    };
+  }
+
+  async getReferenceData(actor: AuthenticatedUser) {
+    const groupWhere =
+      actor.role === UserRole.ADMIN
+        ? { archivedAt: null }
+        : actor.role === UserRole.CURATOR
+          ? { archivedAt: null }
+          : {
+              archivedAt: null,
+              memberships: {
+                some: {
+                  studentId: actor.studentProfileId ?? undefined,
+                  leftAt: null,
+                },
+              },
+            };
+
+    const [settings, cycles, groups, assignmentCategories, resourceCategories] =
+      await Promise.all([
+        this.prisma.systemSetting.findUnique({
+          where: { id: 'default' },
+          select: {
+            platformName: true,
+            defaultCycleId: true,
+            defaultTimezone: true,
+          },
+        }),
+        this.prisma.admissionCycle.findMany({
+          where: { archivedAt: null },
+          orderBy: { name: 'desc' },
+        }),
+        this.prisma.studentGroup.findMany({
+          where: groupWhere,
+          include: {
+            _count: { select: { memberships: { where: { leftAt: null } } } },
+          },
+          orderBy: { name: 'asc' },
+        }),
+        this.prisma.assignmentCategory.findMany({
+          where: { archivedAt: null },
+          orderBy: { name: 'asc' },
+        }),
+        this.prisma.resourceCategory.findMany({
+          where: { archivedAt: null },
+          orderBy: { name: 'asc' },
+        }),
+      ]);
+
+    return {
+      platformName: settings?.platformName ?? 'WISE Admissions Platform',
+      defaultCycleId: settings?.defaultCycleId ?? null,
+      defaultTimezone: settings?.defaultTimezone ?? 'UTC',
+      cycles,
+      groups,
+      assignmentCategories,
+      resourceCategories,
+    };
+  }
+
+  async updateSystemSettings(
+    actor: AuthenticatedUser,
+    dto: UpdateSystemSettingsDto,
+  ) {
+    if (dto.defaultTimezone && !isValidIanaTimezone(dto.defaultTimezone)) {
+      throw new BadRequestException(
+        `Invalid IANA timezone "${dto.defaultTimezone}".`,
+      );
+    }
+
+    if (dto.defaultCycleId) {
+      const cycle = await this.prisma.admissionCycle.findFirst({
+        where: { id: dto.defaultCycleId, archivedAt: null },
+      });
+      if (!cycle) {
+        throw new NotFoundException(
+          `Admission cycle "${dto.defaultCycleId}" not found.`,
+        );
+      }
+    }
+
+    const updated = await this.prisma.$transaction(async (tx) => {
+      const setting = await tx.systemSetting.upsert({
+        where: { id: 'default' },
+        create: {
+          id: 'default',
+          platformName: dto.platformName ?? 'WISE Admissions Platform',
+          defaultCycleId: dto.defaultCycleId ?? null,
+          defaultTimezone: dto.defaultTimezone ?? 'UTC',
+          autoDeadlineReminders: dto.autoDeadlineReminders ?? true,
+          deadlineReminderDaysBefore: dto.deadlineReminderDaysBefore ?? 3,
+          escalateOverdueTasks: dto.escalateOverdueTasks ?? true,
+          allowStudentSelfArchive: dto.allowStudentSelfArchive ?? false,
+          requireCuratorApproval: dto.requireCuratorApproval ?? true,
+          notifyOnSubmission: dto.notifyOnSubmission ?? true,
+          ...(dto.digestFrequency ? { digestFrequency: dto.digestFrequency } : {}),
+          updatedById: actor.id,
+        },
+        update: {
+          ...(dto.platformName !== undefined
+            ? { platformName: dto.platformName }
+            : {}),
+          ...(dto.defaultCycleId !== undefined
+            ? { defaultCycleId: dto.defaultCycleId }
+            : {}),
+          ...(dto.defaultTimezone !== undefined
+            ? { defaultTimezone: dto.defaultTimezone }
+            : {}),
+          ...(dto.autoDeadlineReminders !== undefined
+            ? { autoDeadlineReminders: dto.autoDeadlineReminders }
+            : {}),
+          ...(dto.deadlineReminderDaysBefore !== undefined
+            ? { deadlineReminderDaysBefore: dto.deadlineReminderDaysBefore }
+            : {}),
+          ...(dto.escalateOverdueTasks !== undefined
+            ? { escalateOverdueTasks: dto.escalateOverdueTasks }
+            : {}),
+          ...(dto.allowStudentSelfArchive !== undefined
+            ? { allowStudentSelfArchive: dto.allowStudentSelfArchive }
+            : {}),
+          ...(dto.requireCuratorApproval !== undefined
+            ? { requireCuratorApproval: dto.requireCuratorApproval }
+            : {}),
+          ...(dto.notifyOnSubmission !== undefined
+            ? { notifyOnSubmission: dto.notifyOnSubmission }
+            : {}),
+          ...(dto.digestFrequency !== undefined
+            ? { digestFrequency: dto.digestFrequency }
+            : {}),
+          updatedById: actor.id,
+        },
+        include: { defaultCycle: true },
+      });
+
+      await tx.activityLog.create({
+        data: {
+          actorUserId: actor.id,
+          category: 'settings',
+          actionType: 'SYSTEM_SETTINGS_UPDATED',
+          actionDescription: `System settings updated by ${actor.fullName}.`,
+          entityType: 'SystemSetting',
+          entityId: 'default',
+          metadata: dto as object,
+        },
+      });
+
+      return setting;
+    });
+
+    return {
+      settings: updated,
+      runtime: this.getRuntimeStatus(),
     };
   }
 }

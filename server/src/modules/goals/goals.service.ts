@@ -8,6 +8,7 @@ import {
   GoalHistoryAction,
   GoalStage,
   GoalStatus,
+  NotificationEventType,
   PriorityLevel,
   Prisma,
 } from '@prisma/client';
@@ -15,6 +16,7 @@ import { AuthenticatedUser } from '../../common/interfaces/authenticated-user.in
 import { OwnershipService } from '../../common/services/ownership.service';
 import { calculateWeightedGoalProgress } from '../../common/utils/goal-progress.util';
 import { PrismaService } from '../../prisma/prisma.service';
+import { NotificationsService } from '../notifications/notifications.service';
 import {
   CreateGoalDto,
   CreateMilestoneDto,
@@ -31,6 +33,7 @@ export class GoalsService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly ownershipService: OwnershipService,
+    private readonly notificationsService: NotificationsService,
   ) {}
 
   private async recalculateStudentProgress(
@@ -112,10 +115,10 @@ export class GoalsService {
   ) {
     await this.ownershipService.assertCanWriteStudent(actor, studentId, false);
 
-    return this.prisma.$transaction(async (tx) => {
+    const result = await this.prisma.$transaction(async (tx) => {
       const student = await tx.studentProfile.findUnique({
         where: { id: studentId },
-        select: { id: true, archivedAt: true },
+        select: { id: true, userId: true, archivedAt: true },
       });
       if (!student || student.archivedAt) {
         throw new NotFoundException(`Active student "${studentId}" not found.`);
@@ -197,8 +200,25 @@ export class GoalsService {
         },
       });
 
-      return { goal, weightedProgressPercent };
+      return { goal, weightedProgressPercent, studentUserId: student.userId };
     });
+
+    await this.notificationsService.dispatch({
+      recipientUserId: result.studentUserId,
+      senderUserId: actor.id,
+      eventType: NotificationEventType.NEW_GOAL,
+      title: `New goal assigned: ${result.goal.title}`,
+      message: `${actor.fullName} added a new admission goal "${result.goal.title}".`,
+      relatedEntityType: 'Goal',
+      relatedEntityId: result.goal.id,
+      targetHref: '/student/goals',
+      adminHref: `/admin/students/${studentId}`,
+    });
+
+    return {
+      goal: result.goal,
+      weightedProgressPercent: result.weightedProgressPercent,
+    };
   }
 
   async updateGoal(
@@ -493,7 +513,11 @@ export class GoalsService {
     const isApproved = dto.decision === GoalReviewDecision.APPROVED;
     const now = new Date();
 
-    return this.prisma.$transaction(async (tx) => {
+    const result = await this.prisma.$transaction(async (tx) => {
+      const student = await tx.studentProfile.findUnique({
+        where: { id: existing.studentId },
+        select: { userId: true },
+      });
       const updated = await tx.goal.update({
         where: { id: goalId },
         data: {
@@ -548,8 +572,37 @@ export class GoalsService {
         },
       });
 
-      return { goal: updated, weightedProgressPercent };
+      return {
+        goal: updated,
+        weightedProgressPercent,
+        studentUserId: student?.userId ?? null,
+      };
     });
+
+    if (result.studentUserId) {
+      await this.notificationsService.dispatch({
+        recipientUserId: result.studentUserId,
+        senderUserId: actor.id,
+        eventType: isApproved
+          ? NotificationEventType.NEW_PLAN_VERSION
+          : NotificationEventType.REVISION_REQUIRED,
+        title: isApproved
+          ? `Goal approved: ${result.goal.title}`
+          : `Goal revision requested: ${result.goal.title}`,
+        message: dto.feedback
+          ? `${actor.fullName}: ${dto.feedback}`
+          : `${actor.fullName} ${isApproved ? 'approved' : 'requested revisions on'} your goal "${result.goal.title}".`,
+        relatedEntityType: 'Goal',
+        relatedEntityId: result.goal.id,
+        targetHref: '/student/goals',
+        adminHref: `/admin/students/${existing.studentId}`,
+      });
+    }
+
+    return {
+      goal: result.goal,
+      weightedProgressPercent: result.weightedProgressPercent,
+    };
   }
 
   async getGoalHistory(actor: AuthenticatedUser, goalId: string) {

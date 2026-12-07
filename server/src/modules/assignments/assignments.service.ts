@@ -11,6 +11,7 @@ import {
   NotificationEventType,
   Prisma,
   PriorityLevel,
+  ResourceVisibility,
   ReviewDecision,
   StudentStatus,
   UserRole,
@@ -252,12 +253,37 @@ export class AssignmentsService {
       ...(includeArchived ? {} : { archivedAt: null }),
       ...(query.categoryId ? { categoryId: query.categoryId } : {}),
       ...(query.priority ? { priority: query.priority } : {}),
+      ...(query.programStage ? { programStage: query.programStage } : {}),
+      ...(query.assignmentType ? { assignmentType: query.assignmentType } : {}),
+      ...(query.visibility
+        ? { visibility: query.visibility }
+        : actor.role === UserRole.CURATOR
+          ? {
+              OR: [
+                { visibility: ResourceVisibility.PUBLISHED },
+                { createdById: actor.id },
+              ],
+            }
+          : {}),
+      ...(query.country?.trim()
+        ? { targetCountries: { has: query.country.trim() } }
+        : {}),
+      ...(query.educationLevel?.trim()
+        ? { educationLevels: { has: query.educationLevel.trim() } }
+        : {}),
       ...(query.search?.trim()
         ? {
             OR: [
               { title: { contains: query.search.trim(), mode: 'insensitive' } },
+              { titleRu: { contains: query.search.trim(), mode: 'insensitive' } },
               {
                 description: {
+                  contains: query.search.trim(),
+                  mode: 'insensitive',
+                },
+              },
+              {
+                descriptionRu: {
                   contains: query.search.trim(),
                   mode: 'insensitive',
                 },
@@ -274,6 +300,8 @@ export class AssignmentsService {
 
     const page = query.page ?? 1;
     const limit = query.limit ?? 20;
+    const sortBy = query.sortBy ?? 'updatedAt';
+    const sortOrder = query.sortOrder ?? 'desc';
 
     const [rows, total] = await Promise.all([
       this.prisma.assignmentTemplate.findMany({
@@ -288,7 +316,7 @@ export class AssignmentsService {
             },
           },
         },
-        orderBy: [{ updatedAt: 'desc' }, { id: 'asc' }],
+        orderBy: [{ [sortBy]: sortOrder }, { id: 'asc' }],
         skip: (page - 1) * limit,
         take: limit,
       }),
@@ -350,9 +378,22 @@ export class AssignmentsService {
       const template = await tx.assignmentTemplate.create({
         data: {
           title: dto.title.trim(),
+          titleRu: dto.titleRu?.trim() || null,
           description: dto.description?.trim() || null,
+          descriptionRu: dto.descriptionRu?.trim() || null,
+          instructions: dto.instructions?.trim() || null,
           categoryId: resolvedCategoryId,
           createdById: actor.id,
+          targetCountries: dto.targetCountries ?? [],
+          educationLevels: dto.educationLevels ?? [],
+          programStage: dto.programStage ?? null,
+          assignmentType: dto.assignmentType ?? 'CORE',
+          estimatedMinutes: dto.estimatedMinutes ?? null,
+          submissionFormat: dto.submissionFormat?.trim() || null,
+          visibility: dto.visibility ?? ResourceVisibility.PUBLISHED,
+          checklist: dto.checklist
+            ? (dto.checklist as Prisma.InputJsonValue)
+            : undefined,
           priority: dto.priority ?? PriorityLevel.MEDIUM,
           defaultDays: dto.defaultDays ?? 7,
           currentVersion: 1,
@@ -415,10 +456,43 @@ export class AssignmentsService {
         where: { id: templateId },
         data: {
           ...(dto.title !== undefined ? { title: dto.title.trim() } : {}),
+          ...(dto.titleRu !== undefined
+            ? { titleRu: dto.titleRu.trim() || null }
+            : {}),
           ...(dto.description !== undefined
             ? { description: dto.description.trim() || null }
             : {}),
+          ...(dto.descriptionRu !== undefined
+            ? { descriptionRu: dto.descriptionRu.trim() || null }
+            : {}),
+          ...(dto.instructions !== undefined
+            ? { instructions: dto.instructions.trim() || null }
+            : {}),
           ...(dto.categoryId !== undefined ? { categoryId: dto.categoryId } : {}),
+          ...(dto.targetCountries !== undefined
+            ? { targetCountries: dto.targetCountries }
+            : {}),
+          ...(dto.educationLevels !== undefined
+            ? { educationLevels: dto.educationLevels }
+            : {}),
+          ...(dto.programStage !== undefined
+            ? { programStage: dto.programStage }
+            : {}),
+          ...(dto.assignmentType !== undefined
+            ? { assignmentType: dto.assignmentType }
+            : {}),
+          ...(dto.estimatedMinutes !== undefined
+            ? { estimatedMinutes: dto.estimatedMinutes }
+            : {}),
+          ...(dto.submissionFormat !== undefined
+            ? { submissionFormat: dto.submissionFormat.trim() || null }
+            : {}),
+          ...(dto.visibility !== undefined
+            ? { visibility: dto.visibility }
+            : {}),
+          ...(dto.checklist !== undefined
+            ? { checklist: dto.checklist as Prisma.InputJsonValue }
+            : {}),
           ...(dto.priority !== undefined ? { priority: dto.priority } : {}),
           ...(dto.defaultDays !== undefined
             ? { defaultDays: dto.defaultDays }
@@ -915,10 +989,10 @@ export class AssignmentsService {
   }
 
   // ===========================================================================
-  // BULK DISTRIBUTION & BATCH HISTORY
+  // BULK DISTRIBUTION (MODES A / B / C), PREVIEW & BATCH HISTORY
   // ===========================================================================
 
-  async distributeAssignment(
+  private async resolveDistributionPlan(
     actor: AuthenticatedUser,
     dto: DistributeAssignmentDto,
   ) {
@@ -950,7 +1024,7 @@ export class AssignmentsService {
     const resolvedDescription =
       dto.description !== undefined
         ? dto.description.trim() || null
-        : (template?.description ?? null);
+        : (template?.instructions ?? template?.description ?? null);
     const resolvedCategoryId = dto.categoryId ?? template?.categoryId ?? null;
     const resolvedPriority =
       dto.priority ?? template?.priority ?? PriorityLevel.MEDIUM;
@@ -959,63 +1033,120 @@ export class AssignmentsService {
       await this.ensureCategoryExists(resolvedCategoryId);
     }
 
-    // Build deduplicated target student map
+    const excludeSet = new Set(dto.excludeStudentIds ?? []);
     const targetMap = new Map<
       string,
-      { deadlineAt?: string; personalInstruction?: string; goalId?: string }
+      {
+        deadlineAt?: string;
+        personalInstruction?: string;
+        priority?: PriorityLevel;
+        goalId?: string;
+      }
     >();
 
-    if (dto.groupId) {
+    // Determine Curator PRIMARY scope when actor is CURATOR
+    let curatorPrimaryIds: string[] | null = null;
+    if (actor.role === UserRole.CURATOR) {
+      if (!actor.curatorProfileId) {
+        throw new ForbiddenException('Curator profile is not linked.');
+      }
+      curatorPrimaryIds = await this.ownershipService.getAssignedStudentIds(
+        actor.curatorProfileId,
+        true,
+      );
+    }
+
+    // MODE A: Assign to Everyone within permitted scope
+    if (dto.mode === 'ALL') {
+      const eligible = await this.prisma.studentProfile.findMany({
+        where: {
+          archivedAt: null,
+          status: StudentStatus.ACTIVE,
+          ...(curatorPrimaryIds ? { id: { in: curatorPrimaryIds } } : {}),
+        },
+        select: { id: true },
+      });
+      for (const s of eligible) {
+        targetMap.set(s.id, {});
+      }
+    }
+
+    // MODE B: Assign to One or More Groups
+    const allGroupIds = Array.from(
+      new Set([
+        ...(dto.groupId ? [dto.groupId] : []),
+        ...(dto.groupIds ?? []),
+      ]),
+    );
+    if (allGroupIds.length > 0) {
       const memberships = await this.prisma.studentGroupMembership.findMany({
         where: {
-          groupId: dto.groupId,
-          student: { archivedAt: null, status: StudentStatus.ACTIVE },
+          groupId: { in: allGroupIds },
+          leftAt: null,
+          student: {
+            archivedAt: null,
+            status: StudentStatus.ACTIVE,
+            ...(curatorPrimaryIds ? { id: { in: curatorPrimaryIds } } : {}),
+          },
         },
         select: { studentId: true },
       });
       for (const m of memberships) {
-        targetMap.set(m.studentId, {});
+        if (!targetMap.has(m.studentId)) targetMap.set(m.studentId, {});
       }
     }
 
+    // MODE C: Individual students / per-student overrides
     if (dto.studentIds) {
       for (const id of dto.studentIds) {
         if (!targetMap.has(id)) targetMap.set(id, {});
       }
     }
-
     if (dto.targets) {
       for (const t of dto.targets) {
         targetMap.set(t.studentId, {
           deadlineAt: t.deadlineAt,
           personalInstruction: t.personalInstruction,
+          priority: t.priority,
           goalId: t.goalId,
         });
       }
     }
 
-    const targetStudentIds = Array.from(targetMap.keys());
-    if (targetStudentIds.length === 0) {
+    // Apply explicit exclusions
+    const excludedStudents: Array<{ studentId: string; reason: string }> = [];
+    for (const excludedId of excludeSet) {
+      if (targetMap.has(excludedId)) {
+        targetMap.delete(excludedId);
+        excludedStudents.push({
+          studentId: excludedId,
+          reason: 'Excluded manually by distributor',
+        });
+      }
+    }
+
+    const candidateIds = Array.from(targetMap.keys());
+    if (candidateIds.length === 0) {
       throw new BadRequestException(
-        'Select at least one active student or student group to distribute this assignment.',
+        'No eligible active students selected for distribution.',
       );
     }
 
-    // Enforce RBAC for EVERY target student before creating any rows
-    for (const studentId of targetStudentIds) {
+    // Enforce RBAC for EVERY target student
+    for (const studentId of candidateIds) {
       await this.ownershipService.assertCanWriteStudent(actor, studentId, false);
     }
 
     const students = await this.prisma.studentProfile.findMany({
       where: {
-        id: { in: targetStudentIds },
+        id: { in: candidateIds },
         archivedAt: null,
         status: StudentStatus.ACTIVE,
       },
       select: {
         id: true,
         userId: true,
-        user: { select: { fullName: true } },
+        user: { select: { fullName: true, email: true } },
         curatorAssignments: {
           where: { isActive: true, assignmentRole: CuratorAssignmentRole.PRIMARY },
           select: { curatorId: true },
@@ -1024,36 +1155,56 @@ export class AssignmentsService {
       },
     });
 
-    if (students.length !== targetStudentIds.length) {
+    if (students.length !== candidateIds.length) {
       throw new BadRequestException(
         'One or more target students do not exist or are archived.',
       );
     }
 
-    // Validate any specified goals belong to the respective student
-    for (const studentId of targetStudentIds) {
-      const perTarget = targetMap.get(studentId);
-      const goalId = perTarget?.goalId ?? dto.goalId;
-      if (goalId && targetStudentIds.length === 1) {
-        await this.ensureGoalBelongsToStudent(goalId, studentId);
-      } else if (perTarget?.goalId) {
-        await this.ensureGoalBelongsToStudent(perTarget.goalId, studentId);
-      }
-    }
+    // Detect potential duplicate active assignments
+    const existingDuplicates = await this.prisma.studentAssignment.findMany({
+      where: {
+        studentId: { in: candidateIds },
+        archivedAt: null,
+        ...(template
+          ? {
+              OR: [
+                { templateId: template.id },
+                { title: { equals: resolvedTitle, mode: 'insensitive' } },
+              ],
+            }
+          : { title: { equals: resolvedTitle, mode: 'insensitive' } }),
+      },
+      select: {
+        id: true,
+        studentId: true,
+        status: true,
+        title: true,
+      },
+    });
+
+    const dupByStudent = new Map(existingDuplicates.map((d) => [d.studentId, d]));
+    const studentById = new Map(students.map((s) => [s.id, s]));
+
+    const duplicates = existingDuplicates.map((d) => ({
+      studentId: d.studentId,
+      studentName: studentById.get(d.studentId)?.user.fullName || '',
+      existingAssignmentId: d.id,
+      existingStatus: d.status,
+      title: d.title,
+    }));
+
+    const skipDuplicates = dto.skipDuplicates !== false;
+    const finalTargetIds = skipDuplicates
+      ? candidateIds.filter((id) => !dupByStudent.has(id))
+      : candidateIds;
 
     const defaultDays = template?.defaultDays ?? 7;
     const fallbackDeadline = dto.defaultDeadlineAt
       ? new Date(dto.defaultDeadlineAt)
       : new Date(Date.now() + defaultDays * 24 * 60 * 60 * 1000);
 
-    const studentById = new Map(students.map((s) => [s.id, s]));
-    const targetLabel =
-      dto.targetLabel?.trim() ||
-      (students.length === 1
-        ? students[0].user.fullName
-        : `${students.length} students`);
-
-    const deadlinesList = targetStudentIds.map((id) => {
+    const deadlinesList = finalTargetIds.map((id) => {
       const override = targetMap.get(id)?.deadlineAt;
       return (override ? new Date(override) : fallbackDeadline)
         .toISOString()
@@ -1061,9 +1212,119 @@ export class AssignmentsService {
     });
     const uniqueDeadlines = Array.from(new Set(deadlinesList));
     const deadlineSummary =
-      uniqueDeadlines.length === 1
-        ? uniqueDeadlines[0]
-        : `${uniqueDeadlines.length} custom deadlines`;
+      uniqueDeadlines.length === 0
+        ? fallbackDeadline.toISOString().slice(0, 10)
+        : uniqueDeadlines.length === 1
+          ? uniqueDeadlines[0]
+          : `${uniqueDeadlines.length} custom deadlines`;
+
+    const customInstructionsCount = finalTargetIds.filter((id) =>
+      Boolean(targetMap.get(id)?.personalInstruction?.trim()),
+    ).length;
+
+    const targetLabel =
+      dto.targetLabel?.trim() ||
+      (dto.mode === 'ALL'
+        ? `All eligible students (${finalTargetIds.length})`
+        : finalTargetIds.length === 1
+          ? studentById.get(finalTargetIds[0])?.user.fullName || '1 student'
+          : `${finalTargetIds.length} students`);
+
+    return {
+      template,
+      resolvedTitle,
+      resolvedDescription,
+      resolvedCategoryId,
+      resolvedPriority,
+      fallbackDeadline,
+      deadlineSummary,
+      targetLabel,
+      targetMap,
+      studentById,
+      candidateIds,
+      finalTargetIds,
+      duplicates,
+      excludedStudents,
+      customInstructionsCount,
+      skipDuplicates,
+    };
+  }
+
+  async previewDistribution(
+    actor: AuthenticatedUser,
+    dto: DistributeAssignmentDto,
+  ) {
+    const plan = await this.resolveDistributionPlan(actor, dto);
+    return {
+      title: plan.resolvedTitle,
+      totalCandidateStudents: plan.candidateIds.length,
+      totalRecipients: plan.candidateIds.length,
+      willCreateCount: plan.finalTargetIds.length,
+      duplicateCount: plan.duplicates.length,
+      deadlineSummary: plan.deadlineSummary,
+      customInstructionsCount: plan.customInstructionsCount,
+      duplicates: plan.duplicates,
+      excludedStudents: plan.excludedStudents,
+      recipients: plan.finalTargetIds.map((id) => {
+        const s = plan.studentById.get(id)!;
+        const ov = plan.targetMap.get(id);
+        return {
+          studentId: id,
+          fullName: s.user.fullName,
+          studentName: s.user.fullName,
+          email: s.user.email,
+          deadlineAt: (ov?.deadlineAt
+            ? new Date(ov.deadlineAt)
+            : plan.fallbackDeadline
+          )
+            .toISOString()
+            .slice(0, 10),
+          hasCustomInstruction: Boolean(ov?.personalInstruction?.trim()),
+          hasCustomOverride: Boolean(
+            ov?.deadlineAt || ov?.personalInstruction?.trim() || ov?.priority,
+          ),
+          priority: ov?.priority ?? plan.resolvedPriority,
+        };
+      }),
+    };
+  }
+
+  async distributeAssignment(
+    actor: AuthenticatedUser,
+    dto: DistributeAssignmentDto,
+  ) {
+    const plan = await this.resolveDistributionPlan(actor, dto);
+    const {
+      template,
+      resolvedTitle,
+      resolvedDescription,
+      resolvedCategoryId,
+      resolvedPriority,
+      fallbackDeadline,
+      deadlineSummary,
+      targetLabel,
+      targetMap,
+      studentById,
+      finalTargetIds,
+      duplicates,
+    } = plan;
+
+    if (finalTargetIds.length === 0) {
+      throw new ConflictException(
+        'All selected students already have an active assignment for this task. Uncheck "Skip duplicates" to assign again.',
+      );
+    }
+
+    // Validate any specified goals belong to the respective student
+    for (const studentId of finalTargetIds) {
+      const perTarget = targetMap.get(studentId);
+      const goalId = perTarget?.goalId ?? dto.goalId;
+      if (goalId && finalTargetIds.length === 1) {
+        await this.ensureGoalBelongsToStudent(goalId, studentId);
+      } else if (perTarget?.goalId) {
+        await this.ensureGoalBelongsToStudent(perTarget.goalId, studentId);
+      }
+    }
 
     const templateVersionId = template?.versions[0]?.id ?? null;
 
@@ -1073,7 +1334,7 @@ export class AssignmentsService {
           templateId: template?.id ?? null,
           templateVersionId,
           assignedById: actor.id,
-          goalId: targetStudentIds.length === 1 ? (dto.goalId ?? null) : null,
+          goalId: finalTargetIds.length === 1 ? (dto.goalId ?? null) : null,
           targetLabel,
           deadlineSummary,
         },
@@ -1081,7 +1342,7 @@ export class AssignmentsService {
 
       const createdIds: string[] = [];
 
-      for (const studentId of targetStudentIds) {
+      for (const studentId of finalTargetIds) {
         const student = studentById.get(studentId)!;
         const override = targetMap.get(studentId) ?? {};
         const dueAt = override.deadlineAt
@@ -1091,9 +1352,10 @@ export class AssignmentsService {
           override.personalInstruction?.trim() ||
           dto.personalInstruction?.trim() ||
           null;
+        const itemPriority = override.priority ?? resolvedPriority;
         const linkedGoalId =
           override.goalId ??
-          (targetStudentIds.length === 1 ? (dto.goalId ?? null) : null);
+          (finalTargetIds.length === 1 ? (dto.goalId ?? null) : null);
         const curatorId =
           student.curatorAssignments[0]?.curatorId ??
           actor.curatorProfileId ??
@@ -1112,7 +1374,7 @@ export class AssignmentsService {
             title: resolvedTitle,
             description: resolvedDescription,
             personalInstruction: instruction,
-            priority: resolvedPriority,
+            priority: itemPriority,
             initialDeadlineAt: dueAt,
             currentDeadlineAt: dueAt,
             allowResubmission: dto.allowResubmission ?? true,
@@ -1131,7 +1393,7 @@ export class AssignmentsService {
             category: 'Assignment',
             initialDueAt: dueAt,
             currentDueAt: dueAt,
-            isUrgent: resolvedPriority === PriorityLevel.HIGH,
+            isUrgent: itemPriority === PriorityLevel.HIGH,
           },
         });
 
@@ -1182,6 +1444,8 @@ export class AssignmentsService {
       return {
         batch: fullBatch,
         assignedCount: assignments.length,
+        skippedDuplicatesCount: plan.skipDuplicates ? duplicates.length : 0,
+        duplicates,
         assignments,
       };
     });

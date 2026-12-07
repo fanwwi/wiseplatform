@@ -155,4 +155,13 @@ export class CreateStudentDto {
   @IsString()
   @MaxLength(250)
   attentionReason?: string;
+
+  @ApiPropertyOptional({
+    maxLength: 2000,
+    description: 'Initial internal note attached to the student profile upon onboarding',
+  })
+  @IsOptional()
+  @IsString()
+  @MaxLength(2000)
+  initialNote?: string;
 }

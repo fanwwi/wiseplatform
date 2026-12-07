@@ -1,9 +1,49 @@
-import { ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
-import { UserRole } from '@prisma/client';
+import {
+  BadRequestException,
+  ForbiddenException,
+  Injectable,
+  NotFoundException,
+  ServiceUnavailableException,
+} from '@nestjs/common';
+import {
+  DocumentType,
+  Prisma,
+  ResourceVisibility,
+  UserRole,
+  VerificationStatus,
+} from '@prisma/client';
+import { randomUUID } from 'crypto';
 import { AuthenticatedUser } from '../../common/interfaces/authenticated-user.interface';
 import { OwnershipService } from '../../common/services/ownership.service';
 import { PrismaService } from '../../prisma/prisma.service';
 import { StorageService } from '../../storage/storage.service';
+import {
+  ALLOWED_DOCUMENT_MIME_TYPES,
+  CreateDocumentDto,
+  ListDocumentsQueryDto,
+  MAX_DOCUMENT_SIZE_BYTES,
+  PresignUploadDto,
+  UpdateDocumentDto,
+} from './dto/documents.dto';
+
+const DOCUMENT_INCLUDE = {
+  student: {
+    select: {
+      id: true,
+      user: { select: { fullName: true, initials: true, email: true } },
+    },
+  },
+  uploadedBy: {
+    select: { id: true, fullName: true, role: true },
+  },
+  verifiedBy: {
+    select: { id: true, fullName: true, role: true },
+  },
+} satisfies Prisma.DocumentInclude;
+
+type DocumentWithRelations = Prisma.DocumentGetPayload<{
+  include: typeof DOCUMENT_INCLUDE;
+}>;
 
 @Injectable()
 export class DocumentsService {
@@ -13,12 +53,404 @@ export class DocumentsService {
     private readonly storageService: StorageService,
   ) {}
 
+  getStorageStatus() {
+    return {
+      configured: this.storageService.isConfigured(),
+      provider: this.storageService.getProviderName(),
+      maxFileSizeBytes: MAX_DOCUMENT_SIZE_BYTES,
+      allowedMimeTypes: [...ALLOWED_DOCUMENT_MIME_TYPES],
+    };
+  }
+
+  private assertSafeMimeType(mimeType: string) {
+    const normalized = mimeType.trim().toLowerCase();
+    if (
+      !(ALLOWED_DOCUMENT_MIME_TYPES as readonly string[]).includes(normalized)
+    ) {
+      throw new BadRequestException(
+        `Unsupported file MIME type "${mimeType}". Allowed types: PDF, Office documents, PNG/JPEG/WEBP images, TXT, CSV, or ZIP.`,
+      );
+    }
+    return normalized;
+  }
+
+  private serialize(doc: DocumentWithRelations) {
+    return {
+      ...doc,
+      fileSizeBytes: Number(doc.fileSizeBytes),
+      hasBinaryObject:
+        doc.storageProvider !== 'metadata-only' &&
+        this.storageService.isConfigured(),
+    };
+  }
+
+  async findAll(actor: AuthenticatedUser, query: ListDocumentsQueryDto) {
+    const page = query.page ?? 1;
+    const limit = query.limit ?? 20;
+    const skip = (page - 1) * limit;
+
+    const where: Prisma.DocumentWhereInput = {
+      ...(actor.role === UserRole.ADMIN && query.includeArchived
+        ? {}
+        : { archivedAt: null }),
+    };
+
+    if (query.documentType) where.documentType = query.documentType;
+    if (query.verificationStatus) {
+      where.verificationStatus = query.verificationStatus;
+    }
+
+    if (query.search) {
+      where.OR = [
+        { title: { contains: query.search, mode: 'insensitive' } },
+        { originalFileName: { contains: query.search, mode: 'insensitive' } },
+      ];
+    }
+
+    if (actor.role === UserRole.STUDENT) {
+      if (!actor.studentProfileId) {
+        return {
+          items: [],
+          meta: { page, limit, total: 0, totalPages: 0 },
+          storage: this.getStorageStatus(),
+        };
+      }
+      where.studentId = actor.studentProfileId;
+    } else if (actor.role === UserRole.CURATOR) {
+      if (!actor.curatorProfileId) {
+        return {
+          items: [],
+          meta: { page, limit, total: 0, totalPages: 0 },
+          storage: this.getStorageStatus(),
+        };
+      }
+      if (query.studentId) {
+        await this.ownershipService.assertCanReadStudent(actor, query.studentId);
+        where.studentId = query.studentId;
+      } else {
+        where.student = {
+          curatorAssignments: {
+            some: {
+              curatorId: actor.curatorProfileId,
+              unassignedAt: null,
+            },
+          },
+        };
+      }
+    } else if (query.studentId) {
+      where.studentId = query.studentId;
+    }
+
+    const [items, total] = await Promise.all([
+      this.prisma.document.findMany({
+        where,
+        include: DOCUMENT_INCLUDE,
+        orderBy: { uploadedAt: 'desc' },
+        skip,
+        take: limit,
+      }),
+      this.prisma.document.count({ where }),
+    ]);
+
+    return {
+      items: items.map((item) => this.serialize(item)),
+      meta: {
+        page,
+        limit,
+        total,
+        totalPages: total === 0 ? 0 : Math.ceil(total / limit),
+      },
+      storage: this.getStorageStatus(),
+    };
+  }
+
   async findByStudent(actor: AuthenticatedUser, studentId: string) {
     await this.ownershipService.assertCanReadStudent(actor, studentId);
-    return this.prisma.document.findMany({
+    const docs = await this.prisma.document.findMany({
       where: { studentId, archivedAt: null },
+      include: DOCUMENT_INCLUDE,
       orderBy: { uploadedAt: 'desc' },
     });
+    return docs.map((doc) => this.serialize(doc));
+  }
+
+  private async resolveTargetStudentForUpload(
+    actor: AuthenticatedUser,
+    studentId?: string,
+  ): Promise<string | null> {
+    if (actor.role === UserRole.STUDENT) {
+      if (!actor.studentProfileId) {
+        throw new ForbiddenException('Student profile is not linked.');
+      }
+      if (studentId && studentId !== actor.studentProfileId) {
+        throw new ForbiddenException(
+          'Students can only upload documents to their own profile.',
+        );
+      }
+      return actor.studentProfileId;
+    }
+
+    if (actor.role === UserRole.CURATOR) {
+      if (!studentId) {
+        throw new BadRequestException(
+          'Curators must specify a studentId when uploading a document.',
+        );
+      }
+      await this.ownershipService.assertCanWriteStudent(actor, studentId);
+      return studentId;
+    }
+
+    // ADMIN
+    if (studentId) {
+      await this.ownershipService.assertCanWriteStudent(actor, studentId);
+      return studentId;
+    }
+    return null;
+  }
+
+  async presignUpload(actor: AuthenticatedUser, dto: PresignUploadDto) {
+    const mimeType = this.assertSafeMimeType(dto.mimeType);
+    const resolvedStudentId = await this.resolveTargetStudentForUpload(
+      actor,
+      dto.studentId,
+    );
+
+    if (!this.storageService.isConfigured()) {
+      throw new ServiceUnavailableException(
+        'Private object storage (S3/R2) is not configured in this environment. Configure STORAGE_BUCKET, STORAGE_ACCESS_KEY, and STORAGE_SECRET_KEY to enable direct file uploads.',
+      );
+    }
+
+    const folder = dto.folder ?? 'documents';
+    const sanitizedName = dto.fileName
+      .replace(/[^a-zA-Z0-9._-]/g, '_')
+      .slice(0, 120);
+    const storageKey = resolvedStudentId
+      ? this.storageService.buildPrivateStudentObjectKey(
+          resolvedStudentId,
+          folder,
+          dto.fileName,
+        )
+      : `private/resources/${randomUUID()}-${sanitizedName}`;
+
+    const presigned = await this.storageService.getPresignedUploadUrl(
+      storageKey,
+      mimeType,
+    );
+
+    return {
+      storageKey,
+      provider: this.storageService.getProviderName(),
+      mimeType,
+      ...presigned,
+    };
+  }
+
+  async create(actor: AuthenticatedUser, dto: CreateDocumentDto) {
+    const mimeType = this.assertSafeMimeType(dto.mimeType);
+    const resolvedStudentId = await this.resolveTargetStudentForUpload(
+      actor,
+      dto.studentId,
+    );
+
+    const hasStorage = this.storageService.isConfigured() && Boolean(dto.storageKey);
+    const sanitizedName = dto.originalFileName
+      .replace(/[^a-zA-Z0-9._-]/g, '_')
+      .slice(0, 120);
+
+    const storageKey =
+      dto.storageKey?.trim() ||
+      (resolvedStudentId
+        ? `metadata/students/${resolvedStudentId}/${randomUUID()}-${sanitizedName}`
+        : `metadata/resources/${randomUUID()}-${sanitizedName}`);
+
+    const created = await this.prisma.$transaction(async (tx) => {
+      const doc = await tx.document.create({
+        data: {
+          studentId: resolvedStudentId,
+          uploadedById: actor.id,
+          title: dto.title,
+          documentType: dto.documentType ?? DocumentType.OTHER,
+          verificationStatus:
+            actor.role === UserRole.ADMIN
+              ? VerificationStatus.VERIFIED
+              : VerificationStatus.PENDING,
+          verifiedById: actor.role === UserRole.ADMIN ? actor.id : null,
+          verifiedAt: actor.role === UserRole.ADMIN ? new Date() : null,
+          originalFileName: dto.originalFileName,
+          mimeType,
+          fileSizeBytes: BigInt(dto.fileSizeBytes),
+          storageProvider: hasStorage
+            ? this.storageService.getProviderName()
+            : 'metadata-only',
+          storageKey,
+          checksumSha256: dto.checksumSha256 ?? null,
+        },
+        include: DOCUMENT_INCLUDE,
+      });
+
+      await tx.activityLog.create({
+        data: {
+          actorUserId: actor.id,
+          studentId: resolvedStudentId,
+          category: 'document',
+          actionType: 'DOCUMENT_CREATED',
+          actionDescription: `Document "${doc.title}" (${doc.originalFileName}) registered.`,
+          entityType: 'Document',
+          entityId: doc.id,
+          metadata: {
+            documentType: doc.documentType,
+            storageProvider: doc.storageProvider,
+            fileSizeBytes: dto.fileSizeBytes,
+          },
+        },
+      });
+
+      return doc;
+    });
+
+    return this.serialize(created);
+  }
+
+  async update(
+    actor: AuthenticatedUser,
+    documentId: string,
+    dto: UpdateDocumentDto,
+  ) {
+    const existing = await this.prisma.document.findFirst({
+      where: { id: documentId, archivedAt: null },
+    });
+
+    if (!existing) {
+      throw new NotFoundException(`Document "${documentId}" not found.`);
+    }
+
+    if (actor.role === UserRole.STUDENT) {
+      if (
+        !actor.studentProfileId ||
+        existing.studentId !== actor.studentProfileId
+      ) {
+        throw new ForbiddenException(
+          'You do not have permission to update this document.',
+        );
+      }
+      if (dto.verificationStatus !== undefined) {
+        throw new ForbiddenException(
+          'Students cannot change document verification status.',
+        );
+      }
+    } else if (actor.role === UserRole.CURATOR) {
+      if (!existing.studentId) {
+        throw new ForbiddenException(
+          'Only administrators can modify shared resource documents.',
+        );
+      }
+      await this.ownershipService.assertCanWriteStudent(
+        actor,
+        existing.studentId,
+      );
+    }
+
+    const updateData: Prisma.DocumentUpdateInput = {};
+    if (dto.title !== undefined) updateData.title = dto.title;
+    if (dto.documentType !== undefined) updateData.documentType = dto.documentType;
+    if (dto.verificationStatus !== undefined) {
+      updateData.verificationStatus = dto.verificationStatus;
+      if (
+        dto.verificationStatus === VerificationStatus.VERIFIED ||
+        dto.verificationStatus === VerificationStatus.REJECTED
+      ) {
+        updateData.verifiedBy = { connect: { id: actor.id } };
+        updateData.verifiedAt = new Date();
+      } else {
+        updateData.verifiedBy = { disconnect: true };
+        updateData.verifiedAt = null;
+      }
+    }
+
+    const updated = await this.prisma.$transaction(async (tx) => {
+      const doc = await tx.document.update({
+        where: { id: existing.id },
+        data: updateData,
+        include: DOCUMENT_INCLUDE,
+      });
+
+      await tx.activityLog.create({
+        data: {
+          actorUserId: actor.id,
+          studentId: existing.studentId,
+          category: 'document',
+          actionType:
+            dto.verificationStatus !== undefined
+              ? 'DOCUMENT_VERIFICATION_UPDATED'
+              : 'DOCUMENT_UPDATED',
+          actionDescription: `Document "${doc.title}" updated (${doc.verificationStatus}).`,
+          entityType: 'Document',
+          entityId: doc.id,
+        },
+      });
+
+      return doc;
+    });
+
+    return this.serialize(updated);
+  }
+
+  async archive(actor: AuthenticatedUser, documentId: string) {
+    const existing = await this.prisma.document.findFirst({
+      where: { id: documentId, archivedAt: null },
+    });
+
+    if (!existing) {
+      throw new NotFoundException(`Document "${documentId}" not found.`);
+    }
+
+    if (actor.role === UserRole.STUDENT) {
+      if (
+        !actor.studentProfileId ||
+        existing.studentId !== actor.studentProfileId
+      ) {
+        throw new ForbiddenException(
+          'You do not have permission to archive this document.',
+        );
+      }
+      if (existing.verificationStatus === VerificationStatus.VERIFIED) {
+        throw new ForbiddenException(
+          'Verified documents cannot be archived by students. Please ask your curator.',
+        );
+      }
+    } else if (actor.role === UserRole.CURATOR) {
+      if (!existing.studentId) {
+        throw new ForbiddenException(
+          'Only administrators can archive shared resource documents.',
+        );
+      }
+      await this.ownershipService.assertCanWriteStudent(
+        actor,
+        existing.studentId,
+      );
+    }
+
+    await this.prisma.$transaction(async (tx) => {
+      await tx.document.update({
+        where: { id: existing.id },
+        data: { archivedAt: new Date() },
+      });
+
+      await tx.activityLog.create({
+        data: {
+          actorUserId: actor.id,
+          studentId: existing.studentId,
+          category: 'document',
+          actionType: 'DOCUMENT_ARCHIVED',
+          actionDescription: `Document "${existing.title}" archived.`,
+          entityType: 'Document',
+          entityId: existing.id,
+        },
+      });
+    });
+
+    return { archived: true, id: existing.id };
   }
 
   /**
@@ -28,6 +460,20 @@ export class DocumentsService {
   async getPrivateDownloadUrl(actor: AuthenticatedUser, documentId: string) {
     const doc = await this.prisma.document.findFirst({
       where: { id: documentId, archivedAt: null },
+      include: {
+        resources: {
+          where: {
+            archivedAt: null,
+            visibility: ResourceVisibility.PUBLISHED,
+          },
+          select: {
+            id: true,
+            audienceType: true,
+            targetGroupId: true,
+            targetStudentId: true,
+          },
+        },
+      },
     });
 
     if (!doc) {
@@ -37,8 +483,44 @@ export class DocumentsService {
     if (doc.studentId) {
       await this.ownershipService.assertCanReadStudent(actor, doc.studentId);
     } else if (actor.role !== UserRole.ADMIN) {
-      throw new ForbiddenException(
-        'You do not have permission to download this document.',
+      // Allow read if attached to at least one published resource visible to actor
+      let hasResourceAccess = false;
+      if (actor.role === UserRole.CURATOR && doc.resources.length > 0) {
+        hasResourceAccess = true;
+      } else if (
+        actor.role === UserRole.STUDENT &&
+        actor.studentProfileId &&
+        doc.resources.length > 0
+      ) {
+        const memberships = await this.prisma.studentGroupMembership.findMany({
+          where: { studentId: actor.studentProfileId, leftAt: null },
+          select: { groupId: true },
+        });
+        const groupIds = new Set(memberships.map((m) => m.groupId));
+        hasResourceAccess = doc.resources.some(
+          (res) =>
+            res.audienceType === 'ALL_STUDENTS' ||
+            (res.audienceType === 'GROUP' &&
+              Boolean(res.targetGroupId) &&
+              groupIds.has(res.targetGroupId!)) ||
+            (res.audienceType === 'INDIVIDUAL_STUDENT' &&
+              res.targetStudentId === actor.studentProfileId),
+        );
+      }
+
+      if (!hasResourceAccess) {
+        throw new ForbiddenException(
+          'You do not have permission to download this document.',
+        );
+      }
+    }
+
+    if (
+      doc.storageProvider === 'metadata-only' ||
+      !this.storageService.isConfigured()
+    ) {
+      throw new ServiceUnavailableException(
+        'Binary file storage (S3/R2) is not configured for this document. Only document metadata is currently stored.',
       );
     }
 
@@ -53,4 +535,5 @@ export class DocumentsService {
       ...presigned,
     };
   }
+
 }
