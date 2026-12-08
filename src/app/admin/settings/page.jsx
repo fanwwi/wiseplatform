@@ -232,7 +232,7 @@ export default function AdminSettingsPage() {
           <p style={{ color: "#64748b" }}>{tr("Loading settings...", "Загрузка настроек...")}</p>
         </section>
       ) : (
-        <div style={{ display: "grid", gridTemplateColumns: "1.3fr 1fr", gap: 18, alignItems: "start" }}>
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(300px, 1fr))", gap: 18, alignItems: "start" }}>
           <section className={styles.panel}>
             <div className={styles.panelHeader}>
               <div>
@@ -363,7 +363,9 @@ export default function AdminSettingsPage() {
                       onClick={() =>
                         setForm((f) => ({ ...f, [toggle.key]: !Boolean(f[toggle.key]) }))
                       }
-                    />
+                    >
+                      <span className={styles.switchThumb} />
+                    </button>
                   </div>
                 );
               })}

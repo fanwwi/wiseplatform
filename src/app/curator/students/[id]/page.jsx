@@ -42,6 +42,7 @@ import StudentAssignmentsPanel from "../../../../components/phase4/StudentAssign
 import StudentDeadlinesPanel from "../../../../components/phase5/StudentDeadlinesPanel";
 import StudentDocumentsPanel from "../../../../components/phase5/StudentDocumentsPanel";
 import StudentNotesIssuesPanel from "../../../../components/phase5/StudentNotesIssuesPanel";
+import StudentDisciplineBar from "../../../../components/phase5/StudentDisciplineBar";
 
 const profileTabs = [
   { id: "overview", en: "Overview", ru: "Обзор", icon: UserRound },
@@ -397,6 +398,8 @@ export default function CuratorStudentProfilePage() {
 
       {/* OVERVIEW */}
       {activeTab === "overview" && (
+        <>
+        <StudentDisciplineBar studentId={student.id} />
         <div className={styles.twoColGrid}>
           <section className={styles.panel}>
             <div className={styles.panelHeader}>
@@ -487,6 +490,7 @@ export default function CuratorStudentProfilePage() {
             </div>
           </section>
         </div>
+        </>
       )}
 
       {/* ACADEMIC PROFILE (LIVE PHASE 3) */}

@@ -243,7 +243,7 @@ export class GoalsService {
       );
     }
 
-    return this.prisma.$transaction(async (tx) => {
+    const result = await this.prisma.$transaction(async (tx) => {
       const nextVersion = existing.planVersion + 1;
 
       const updated = await tx.goal.update({
@@ -291,6 +291,7 @@ export class GoalsService {
           newStatus: updated.status,
           previousWeight: existing.weight,
           newWeight: updated.weight,
+          feedback: dto.changeReason?.trim() || null,
           snapshot: {
             title: updated.title,
             category: updated.category,
@@ -298,6 +299,7 @@ export class GoalsService {
             priority: updated.priority,
             weight: Number(updated.weight),
             targetDate: updated.targetDate,
+            changeReason: dto.changeReason?.trim() || null,
           },
         },
       });
@@ -314,7 +316,9 @@ export class GoalsService {
           curatorId: actor.curatorProfileId,
           category: 'goal',
           actionType: 'GOAL_UPDATED',
-          actionDescription: `${actor.fullName} updated goal "${updated.title}" (plan v${nextVersion})`,
+          actionDescription: dto.changeReason?.trim()
+            ? `${actor.fullName} updated goal "${updated.title}" (plan v${nextVersion}): ${dto.changeReason.trim()}`
+            : `${actor.fullName} updated goal "${updated.title}" (plan v${nextVersion})`,
           entityType: 'goal',
           entityId: updated.id,
         },
@@ -322,6 +326,63 @@ export class GoalsService {
 
       return { goal: updated, weightedProgressPercent };
     });
+
+    // TZ §9 #13: Notify student & assigned primary curator(s) about roadmap/plan update
+    const studentInfo = await this.prisma.studentProfile.findUnique({
+      where: { id: existing.studentId },
+      select: {
+        userId: true,
+        user: { select: { fullName: true } },
+        curatorAssignments: {
+          where: { isActive: true, assignmentRole: 'PRIMARY' },
+          select: { curator: { select: { userId: true } } },
+        },
+      },
+    });
+    const reasonText = dto.changeReason?.trim()
+      ? ` Reason: ${dto.changeReason.trim()}`
+      : '';
+    const notifPromises: Promise<unknown>[] = [];
+    if (studentInfo?.userId && studentInfo.userId !== actor.id) {
+      notifPromises.push(
+        this.notificationsService.dispatch({
+          recipientUserId: studentInfo.userId,
+          senderUserId: actor.id,
+          eventType: NotificationEventType.NEW_PLAN_VERSION,
+          title: `Roadmap Updated: ${result.goal.title}`,
+          message: `Your goal "${result.goal.title}" was updated to plan v${result.goal.planVersion}.${reasonText}`,
+          relatedEntityType: 'goal',
+          relatedEntityId: result.goal.id,
+          targetHref: '/student?tab=goals',
+          adminHref: `/admin/students/${existing.studentId}`,
+          sendEmail: true,
+        }),
+      );
+    }
+    for (const ca of studentInfo?.curatorAssignments || []) {
+      const curatorUid = ca.curator?.userId;
+      if (curatorUid && curatorUid !== actor.id) {
+        notifPromises.push(
+          this.notificationsService.dispatch({
+            recipientUserId: curatorUid,
+            senderUserId: actor.id,
+            eventType: NotificationEventType.NEW_PLAN_VERSION,
+            title: `Student Roadmap Updated: ${studentInfo?.user?.fullName || 'Student'}`,
+            message: `${actor.fullName} updated goal "${result.goal.title}" to plan v${result.goal.planVersion}.${reasonText}`,
+            relatedEntityType: 'goal',
+            relatedEntityId: result.goal.id,
+            targetHref: `/curator/students/${existing.studentId}`,
+            adminHref: `/admin/students/${existing.studentId}`,
+            sendEmail: true,
+          }),
+        );
+      }
+    }
+    if (notifPromises.length > 0) {
+      await Promise.all(notifPromises);
+    }
+
+    return result;
   }
 
   async archiveGoal(actor: AuthenticatedUser, goalId: string) {
@@ -445,8 +506,8 @@ export class GoalsService {
       throw new ConflictException('Goal is already completed and approved.');
     }
 
-    return this.prisma.$transaction(async (tx) => {
-      const updated = await tx.goal.update({
+    const updated = await this.prisma.$transaction(async (tx) => {
+      const goalRow = await tx.goal.update({
         where: { id: goalId },
         data: {
           status: GoalStatus.READY_FOR_REVIEW,
@@ -465,14 +526,14 @@ export class GoalsService {
 
       await tx.goalHistory.create({
         data: {
-          goalId: updated.id,
-          planVersion: updated.planVersion,
+          goalId: goalRow.id,
+          planVersion: goalRow.planVersion,
           changedById: actor.id,
           actionType: GoalHistoryAction.SUBMITTED_FOR_REVIEW,
           previousStatus: existing.status,
-          newStatus: updated.status,
+          newStatus: goalRow.status,
           previousWeight: existing.weight,
-          newWeight: updated.weight,
+          newWeight: goalRow.weight,
           feedback: dto.studentProgressNote ?? null,
         },
       });
@@ -484,14 +545,46 @@ export class GoalsService {
           curatorId: existing.curatorId,
           category: 'goal',
           actionType: 'GOAL_SUBMITTED_FOR_REVIEW',
-          actionDescription: `${actor.fullName} submitted goal "${updated.title}" for review`,
+          actionDescription: `${actor.fullName} submitted goal "${goalRow.title}" for review`,
           entityType: 'goal',
-          entityId: updated.id,
+          entityId: goalRow.id,
         },
       });
 
-      return updated;
+      return goalRow;
     });
+
+    // Notify assigned Primary Curator(s) that the student submitted the goal for review
+    const primaryCurators = await this.prisma.curatorStudentAssignment.findMany({
+      where: {
+        studentId: existing.studentId,
+        isActive: true,
+        assignmentRole: 'PRIMARY',
+      },
+      select: { curator: { select: { userId: true } } },
+    });
+    if (primaryCurators.length > 0) {
+      await Promise.all(
+        primaryCurators
+          .filter((pc) => pc.curator.userId !== actor.id)
+          .map((pc) =>
+            this.notificationsService.dispatch({
+              recipientUserId: pc.curator.userId,
+              senderUserId: actor.id,
+              eventType: NotificationEventType.NEW_PLAN_VERSION,
+              title: `Goal Ready for Review: ${updated.title}`,
+              message: `${actor.fullName} submitted goal "${updated.title}" for your approval.`,
+              relatedEntityType: 'goal',
+              relatedEntityId: updated.id,
+              targetHref: `/curator/goals`,
+              adminHref: `/admin/goals`,
+              sendEmail: true,
+            }),
+          ),
+      );
+    }
+
+    return updated;
   }
 
   async reviewGoal(

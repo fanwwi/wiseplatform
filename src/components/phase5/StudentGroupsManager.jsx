@@ -221,7 +221,7 @@ export default function StudentGroupsManager({
           gap: 10,
         }}
       >
-        <div style={{ display: "grid", gridTemplateColumns: "1.2fr 1fr 1.2fr", gap: 10 }}>
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))", gap: 10 }}>
           <div className={styles.formGroup} style={{ margin: 0 }}>
             <label>{tr("Group Name *", "Название группы *")}</label>
             <input
@@ -301,7 +301,7 @@ export default function StudentGroupsManager({
         ))}
       </div>
 
-      <div style={{ display: "grid", gridTemplateColumns: "270px 1fr", gap: 16, minHeight: 280 }}>
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(240px, 1fr))", gap: 16, minHeight: 280 }}>
         {/* Left: Groups List */}
         <div
           style={{

@@ -50,6 +50,7 @@ export interface DispatchNotificationParams {
 @Injectable()
 export class NotificationsService implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(NotificationsService.name);
+  private startupTimer: NodeJS.Timeout | null = null;
   private reminderTimer: NodeJS.Timeout | null = null;
 
   constructor(
@@ -63,18 +64,25 @@ export class NotificationsService implements OnModuleInit, OnModuleDestroy {
   onModuleInit(): void {
     const nodeEnv = this.configService.get<string>('NODE_ENV', 'development');
     if (nodeEnv === 'test') return;
-    // Run idempotent deadline reminder check every 15 minutes (unreffed so process exits cleanly)
-    this.reminderTimer = setInterval(() => {
+    // Run an initial idempotent scan shortly after boot, then every 15 minutes
+    const runSafe = () => {
       void this.runDeadlineReminders().catch((err) => {
         this.logger.warn(
           `Scheduled deadline reminder tick failed: ${err instanceof Error ? err.message : String(err)}`,
         );
       });
-    }, 15 * 60 * 1000);
+    };
+    this.startupTimer = setTimeout(runSafe, 15 * 1000);
+    this.startupTimer.unref();
+    this.reminderTimer = setInterval(runSafe, 15 * 60 * 1000);
     this.reminderTimer.unref();
   }
 
   onModuleDestroy(): void {
+    if (this.startupTimer) {
+      clearTimeout(this.startupTimer);
+      this.startupTimer = null;
+    }
     if (this.reminderTimer) {
       clearInterval(this.reminderTimer);
       this.reminderTimer = null;
@@ -136,7 +144,8 @@ export class NotificationsService implements OnModuleInit, OnModuleDestroy {
       // Explicit staff broadcasts (announcements) and individual curator/admin notes are always delivered in-app
       const isMandatoryDelivery =
         Boolean(params.broadcastId) ||
-        params.relatedEntityType === 'CuratorNote';
+        params.relatedEntityType === 'CuratorNote' ||
+        params.relatedEntityType === 'goal';
       const eventAllowed = isMandatoryDelivery
         ? true
         : this.isEventEnabledInPreferences(params.eventType, prefs);
@@ -223,7 +232,11 @@ export class NotificationsService implements OnModuleInit, OnModuleDestroy {
     for (let attempt = 1; attempt <= 2; attempt++) {
       try {
         await this.mailService.sendNotificationEmail(payload);
-        return providerName === 'smtp' ? 'SENT' : 'MEMORY';
+        return providerName === 'smtp'
+          ? 'SENT'
+          : providerName === 'console'
+            ? 'CONSOLE'
+            : 'MEMORY';
       } catch (err) {
         if (attempt === 2) {
           this.logger.warn(
@@ -599,9 +612,14 @@ export class NotificationsService implements OnModuleInit, OnModuleDestroy {
     }
 
     const now = new Date();
-    const hours3DaysMs = 72 * 60 * 60 * 1000;
+    const reminderDays = Math.min(
+      30,
+      Math.max(1, settings?.deadlineReminderDaysBefore ?? 3),
+    );
+    const reminderHorizonMs = reminderDays * 24 * 60 * 60 * 1000;
     const hours24Ms = 24 * 60 * 60 * 1000;
-    const horizon = new Date(now.getTime() + hours3DaysMs);
+    const horizon = new Date(now.getTime() + reminderHorizonMs);
+    const shouldAutoEscalateIssue = settings?.escalateOverdueTasks ?? true;
 
     const deadlines = await this.prisma.deadline.findMany({
       where: {
@@ -637,6 +655,17 @@ export class NotificationsService implements OnModuleInit, OnModuleDestroy {
     let sentOverdue = 0;
 
     for (const dl of deadlines) {
+      // TZ §6.2: If student already submitted on time and work is awaiting review or approved,
+      // never falsely flag as overdue or fire reminders!
+      if (
+        dl.assignment &&
+        (dl.assignment.status === AssignmentStatus.SUBMITTED ||
+          dl.assignment.status === AssignmentStatus.UNDER_REVIEW ||
+          dl.assignment.status === AssignmentStatus.APPROVED)
+      ) {
+        continue;
+      }
+
       const diffMs = dl.currentDueAt.getTime() - now.getTime();
       const dueDateKey = dl.currentDueAt.toISOString().slice(0, 10);
 
@@ -651,12 +680,54 @@ export class NotificationsService implements OnModuleInit, OnModuleDestroy {
         if (
           dl.assignment &&
           (dl.assignment.status === AssignmentStatus.ASSIGNED ||
-            dl.assignment.status === AssignmentStatus.IN_PROGRESS)
+            dl.assignment.status === AssignmentStatus.IN_PROGRESS ||
+            dl.assignment.status === AssignmentStatus.REVISION_REQUIRED)
         ) {
           await this.prisma.studentAssignment.update({
             where: { id: dl.assignment.id },
             data: { status: AssignmentStatus.OVERDUE },
           });
+        }
+
+        // Auto-create deduplicated OVERDUE_ESCALATION StudentIssue if enabled in SystemSetting
+        if (shouldAutoEscalateIssue) {
+          const existingIssue = await this.prisma.studentIssue.findFirst({
+            where: {
+              studentId: dl.studentId,
+              category: 'OVERDUE_ESCALATION',
+              archivedAt: null,
+              status: { in: ['OPEN', 'IN_PROGRESS'] },
+              ...(dl.assignmentId
+                ? { relatedAssignmentId: dl.assignmentId }
+                : { relatedDeadlineId: dl.id }),
+            },
+            select: { id: true },
+          });
+          if (!existingIssue) {
+            const reporterUserId =
+              dl.student.curatorAssignments[0]?.curator?.userId ??
+              (
+                await this.prisma.user.findFirst({
+                  where: { role: UserRole.ADMIN, isActive: true },
+                  select: { id: true },
+                })
+              )?.id;
+            if (reporterUserId) {
+              await this.prisma.studentIssue.create({
+                data: {
+                  studentId: dl.studentId,
+                  reportedById: reporterUserId,
+                  category: 'OVERDUE_ESCALATION',
+                  severity: 'HIGH',
+                  status: 'OPEN',
+                  title: `Missed deadline: ${dl.title}`.slice(0, 200),
+                  description: `Automatically recorded after deadline (${dueDateKey}) passed without submission.`,
+                  relatedAssignmentId: dl.assignmentId ?? null,
+                  relatedDeadlineId: dl.id,
+                },
+              });
+            }
+          }
         }
 
         const studentNotif = await this.dispatch({

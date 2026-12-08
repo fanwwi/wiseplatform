@@ -318,10 +318,13 @@ export class InvitationsService {
         invitation.expiresAt <= now
       ) {
         if (invitation.status === InvitationStatus.PENDING) {
-          await tx.studentInvitation.update({
-            where: { id: invitation.id },
-            data: { status: InvitationStatus.EXPIRED },
-          });
+          // Persist EXPIRED outside the rolled-back transaction
+          void this.prisma.studentInvitation
+            .update({
+              where: { id: invitation.id },
+              data: { status: InvitationStatus.EXPIRED },
+            })
+            .catch(() => undefined);
         }
         throw new GoneException('Invitation token has expired.');
       }

@@ -21,7 +21,7 @@ import { curatorsApi } from "../../../lib/services/curatorsApi";
 import WiseSelect from "../../../components/common/WiseSelect";
 
 export default function AdminReportsPage() {
-  const { tr } = useLanguage();
+  const { tr, translateStatus } = useLanguage();
 
   const [analytics, setAnalytics] = useState(null);
   const [cycles, setCycles] = useState([]);
@@ -319,7 +319,7 @@ export default function AdminReportsPage() {
             </div>
           </section>
 
-          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 18, marginTop: 18 }}>
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(280px, 1fr))", gap: 18, marginTop: 18 }}>
             {/* Assignment status breakdown */}
             <section className={styles.panel}>
               <div className={styles.panelHeader}>
@@ -337,7 +337,7 @@ export default function AdminReportsPage() {
                   return (
                     <div key={status}>
                       <div style={{ display: "flex", justifyContent: "space-between", fontSize: 13, marginBottom: 4 }}>
-                        <span>{status}</span>
+                        <span>{translateStatus(status)}</span>
                         <strong>{count} ({pct}%)</strong>
                       </div>
                       <div style={{ height: 8, background: "#f1f5f9", borderRadius: 999, overflow: "hidden" }}>

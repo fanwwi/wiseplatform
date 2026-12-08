@@ -201,9 +201,14 @@ export default function ResourcesWorkspace({ role = "ADMIN" }) {
   const handleToggleBookmark = async (item) => {
     try {
       await resourcesApi.toggleBookmark(item.id);
+      setReaderTarget((prev) =>
+        prev && prev.id === item.id
+          ? { ...prev, isBookmarked: !prev.isBookmarked }
+          : prev,
+      );
       await load();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed.");
+      setError(err instanceof Error ? err.message : tr("Failed to update bookmark.", "Не удалось обновить закладку."));
     }
   };
 

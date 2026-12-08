@@ -14,6 +14,7 @@ import {
   setAuthFailureHandler,
 } from "../../lib/apiClient";
 import { authApi } from "../../lib/services/authApi";
+import { setLocaleSyncAuthenticated } from "../../i18n/LanguageContext";
 
 const AuthContext = createContext(null);
 
@@ -43,6 +44,10 @@ export function AuthProvider({ children }) {
     setAuthFailureHandler(handleSessionExpired);
     return () => setAuthFailureHandler(null);
   }, [handleSessionExpired]);
+
+  useEffect(() => {
+    setLocaleSyncAuthenticated(Boolean(user), user?.locale);
+  }, [user]);
 
   const getCurrentUser = useCallback(async (options = {}) => {
     const profile = await authApi.getCurrentUser(options);

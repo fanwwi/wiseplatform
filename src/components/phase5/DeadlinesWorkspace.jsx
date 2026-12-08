@@ -525,75 +525,86 @@ export default function DeadlinesWorkspace({ role = "ADMIN" }) {
                 {tr("Next", "След.")} <ChevronRight size={14} />
               </button>
             </div>
-            <div
-              style={{
-                display: "grid",
-                gridTemplateColumns: "repeat(7, 1fr)",
-                gap: 6,
-              }}
-            >
-              {["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].map((d) => (
-                <div
-                  key={d}
-                  style={{ fontSize: 11.5, fontWeight: 700, color: "#64748b", textAlign: "center", padding: 4 }}
-                >
-                  {d}
-                </div>
-              ))}
-              {calendarDays.map((cell, idx) =>
-                !cell ? (
-                  <div key={`empty-${idx}`} style={{ minHeight: 86, background: "#f8fafc", borderRadius: 8 }} />
-                ) : (
+            <div style={{ overflowX: "auto", width: "100%" }}>
+              <div
+                style={{
+                  display: "grid",
+                  gridTemplateColumns: "repeat(7, minmax(74px, 1fr))",
+                  gap: 6,
+                  minWidth: 540,
+                }}
+              >
+                {[
+                  tr("Sun", "Вс"),
+                  tr("Mon", "Пн"),
+                  tr("Tue", "Вт"),
+                  tr("Wed", "Ср"),
+                  tr("Thu", "Чт"),
+                  tr("Fri", "Пт"),
+                  tr("Sat", "Сб"),
+                ].map((d) => (
                   <div
-                    key={cell.iso}
-                    style={{
-                      minHeight: 86,
-                      padding: 6,
-                      borderRadius: 8,
-                      border: "1px solid #e2e8f0",
-                      background: "#fff",
-                      display: "flex",
-                      flexDirection: "column",
-                      gap: 4,
-                    }}
+                    key={d}
+                    style={{ fontSize: 11.5, fontWeight: 700, color: "#64748b", textAlign: "center", padding: 4 }}
                   >
-                    <span style={{ fontSize: 11.5, fontWeight: 700, color: "#475569" }}>
-                      {cell.day}
-                    </span>
-                    {cell.deadlines.slice(0, 3).map((dl) => (
-                      <div
-                        key={dl.id}
-                        title={`${dl.title}${dl.studentName ? ` (${dl.studentName})` : ""}`}
-                        style={{
-                          fontSize: 10.5,
-                          padding: "2px 5px",
-                          borderRadius: 5,
-                          background: dl.isCompleted
-                            ? "#dcfce7"
-                            : dl.isOverdue
-                              ? "#fee2e2"
-                              : "#dbeafe",
-                          color: dl.isCompleted
-                            ? "#166534"
-                            : dl.isOverdue
-                              ? "#991b1b"
-                              : "#1e40af",
-                          overflow: "hidden",
-                          textOverflow: "ellipsis",
-                          whiteSpace: "nowrap",
-                        }}
-                      >
-                        {dl.title}
-                      </div>
-                    ))}
-                    {cell.deadlines.length > 3 && (
-                      <span style={{ fontSize: 10, color: "#64748b" }}>
-                        +{cell.deadlines.length - 3} more
-                      </span>
-                    )}
+                    {d}
                   </div>
-                ),
-              )}
+                ))}
+                {calendarDays.map((cell, idx) =>
+                  !cell ? (
+                    <div key={`empty-${idx}`} style={{ minHeight: 86, background: "#f8fafc", borderRadius: 8 }} />
+                  ) : (
+                    <div
+                      key={cell.iso}
+                      style={{
+                        minHeight: 86,
+                        padding: 6,
+                        borderRadius: 8,
+                        border: "1px solid #e2e8f0",
+                        background: "#fff",
+                        display: "flex",
+                        flexDirection: "column",
+                        gap: 4,
+                      }}
+                    >
+                      <span style={{ fontSize: 11.5, fontWeight: 700, color: "#475569" }}>
+                        {cell.day}
+                      </span>
+                      {cell.deadlines.slice(0, 3).map((dl) => (
+                        <div
+                          key={dl.id}
+                          title={`${dl.title}${dl.studentName ? ` (${dl.studentName})` : ""}`}
+                          style={{
+                            fontSize: 10.5,
+                            padding: "2px 5px",
+                            borderRadius: 5,
+                            background: dl.isCompleted
+                              ? "#dcfce7"
+                              : dl.isOverdue
+                                ? "#fee2e2"
+                                : "#dbeafe",
+                            color: dl.isCompleted
+                              ? "#166534"
+                              : dl.isOverdue
+                                ? "#991b1b"
+                                : "#1e40af",
+                            overflow: "hidden",
+                            textOverflow: "ellipsis",
+                            whiteSpace: "nowrap",
+                          }}
+                        >
+                          {dl.title}
+                        </div>
+                      ))}
+                      {cell.deadlines.length > 3 && (
+                        <span style={{ fontSize: 10, color: "#64748b" }}>
+                          +{cell.deadlines.length - 3} {tr("more", "ещё")}
+                        </span>
+                      )}
+                    </div>
+                  ),
+                )}
+              </div>
             </div>
           </div>
         ) : loading ? (

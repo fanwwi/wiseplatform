@@ -169,3 +169,27 @@ export class UpdateDocumentDto {
   @IsEnum(VerificationStatus)
   verificationStatus?: VerificationStatus;
 }
+
+export class UploadDocumentDto {
+  @ApiPropertyOptional({ format: 'uuid' })
+  @IsOptional()
+  @IsUUID()
+  studentId?: string;
+
+  @ApiPropertyOptional({ maxLength: 200 })
+  @IsOptional()
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
+  @IsString()
+  @MaxLength(200)
+  title?: string;
+
+  @ApiPropertyOptional({ enum: DocumentType, default: DocumentType.OTHER })
+  @IsOptional()
+  @IsEnum(DocumentType)
+  documentType?: DocumentType;
+
+  @ApiPropertyOptional({ enum: ['documents', 'submissions'], default: 'documents' })
+  @IsOptional()
+  @IsString()
+  folder?: 'documents' | 'submissions';
+}

@@ -342,8 +342,18 @@ export class AcademicProfileService {
         },
       });
 
-      const nextVerificationStatus =
-        dto.verificationStatus ?? existing.verificationStatus;
+      const studentModifiedVerified =
+        actor.role === UserRole.STUDENT &&
+        existing.verificationStatus === VerificationStatus.VERIFIED &&
+        (dto.term !== undefined ||
+          dto.academicYear !== undefined ||
+          dto.gpa !== undefined ||
+          dto.gradingScale !== undefined ||
+          dto.classRank !== undefined);
+
+      const nextVerificationStatus = studentModifiedVerified
+        ? VerificationStatus.PENDING
+        : (dto.verificationStatus ?? existing.verificationStatus);
 
       const updated = await tx.academicRecord.update({
         where: { id: recordId },
@@ -358,7 +368,7 @@ export class AcademicProfileService {
             : {}),
           ...(dto.classRank !== undefined ? { classRank: dto.classRank } : {}),
           ...(dto.notes !== undefined ? { notes: dto.notes } : {}),
-          ...(dto.verificationStatus !== undefined
+          ...(dto.verificationStatus !== undefined || studentModifiedVerified
             ? {
                 verificationStatus: nextVerificationStatus,
                 verifiedById:
@@ -520,6 +530,16 @@ export class AcademicProfileService {
     const nextScore = dto.score ?? existing.score;
     validateStandardizedTestScore(nextType, nextScore);
 
+    const studentModifiedVerifiedScore =
+      actor.role === UserRole.STUDENT &&
+      existing.isVerified &&
+      (dto.testType !== undefined ||
+        dto.name !== undefined ||
+        dto.score !== undefined ||
+        dto.maxScore !== undefined ||
+        dto.sectionScores !== undefined ||
+        dto.testDate !== undefined);
+
     return this.prisma.testScore.update({
       where: { id: testScoreId },
       data: {
@@ -532,13 +552,19 @@ export class AcademicProfileService {
           : {}),
         ...(dto.testDate !== undefined ? { testDate: new Date(dto.testDate) } : {}),
         ...(dto.notes !== undefined ? { notes: dto.notes } : {}),
-        ...(dto.isVerified !== undefined
+        ...(studentModifiedVerifiedScore
           ? {
-              isVerified: dto.isVerified,
-              verifiedById: dto.isVerified ? actor.id : null,
-              verifiedAt: dto.isVerified ? new Date() : null,
+              isVerified: false,
+              verifiedById: null,
+              verifiedAt: null,
             }
-          : {}),
+          : dto.isVerified !== undefined
+            ? {
+                isVerified: dto.isVerified,
+                verifiedById: dto.isVerified ? actor.id : null,
+                verifiedAt: dto.isVerified ? new Date() : null,
+              }
+            : {}),
       },
     });
   }

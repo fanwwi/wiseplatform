@@ -2,11 +2,29 @@
 
 import { createContext, useCallback, useContext, useEffect, useSyncExternalStore } from "react";
 import { statusTranslations, translations } from "./translations";
+import { authApi } from "../lib/services/authApi";
 
 const LANG_KEY = "wise_lang";
 const LanguageContext = createContext(null);
 
 let listeners = [];
+let authenticatedForLocaleSync = false;
+
+export function setLocaleSyncAuthenticated(isAuth, userLocale) {
+  authenticatedForLocaleSync = Boolean(isAuth);
+  if (isAuth && userLocale) {
+    const normalized = String(userLocale).toLowerCase() === "ru" ? "ru" : "en";
+    try {
+      if (typeof window !== "undefined" && window.localStorage.getItem(LANG_KEY) !== normalized) {
+        window.localStorage.setItem(LANG_KEY, normalized);
+        document.documentElement.lang = normalized;
+        emitLangChange();
+      }
+    } catch {
+      // ignore storage errors
+    }
+  }
+}
 
 function emitLangChange() {
   listeners.forEach((fn) => fn());
@@ -66,6 +84,11 @@ export function LanguageProvider({ children }) {
       // Ignore storage errors
     }
     emitLangChange();
+    if (authenticatedForLocaleSync) {
+      authApi
+        .updateMyPreferences({ locale: normalized.toUpperCase() })
+        .catch(() => undefined);
+    }
   }, []);
 
   const toggleLang = useCallback(() => {

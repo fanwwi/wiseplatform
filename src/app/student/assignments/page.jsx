@@ -215,6 +215,11 @@ export default function StudentAssignmentsPage() {
     if (!activeTask?.id || typeof window === "undefined") return;
     const key = `wise_assignment_draft_${activeTask.id}`;
     if (!textContent && !externalLink && !structuredSummary && !structuredHours) {
+      try {
+        window.localStorage.removeItem(key);
+      } catch {
+        // ignore storage errors
+      }
       return;
     }
     try {
@@ -589,6 +594,8 @@ export default function StudentAssignmentsPage() {
                 <div className={styles.assignmentList}>
                   {assignments.map((task) => {
                     const needsRevision = task.rawStatus === "REVISION_REQUIRED";
+                    const isOverdueTask = Boolean(task.isOverdue);
+                    const isAlert = needsRevision || isOverdueTask;
                     const isApproved = task.rawStatus === "APPROVED";
                     const attemptsCount = task.submissions.length;
                     return (
@@ -596,7 +603,7 @@ export default function StudentAssignmentsPage() {
                         key={task.id}
                         className={styles.assignmentCard}
                         style={
-                          needsRevision
+                          isAlert
                             ? { borderColor: "#f7b5b5", background: "#fffafa" }
                             : undefined
                         }
@@ -604,7 +611,7 @@ export default function StudentAssignmentsPage() {
                         <div
                           className={styles.assignmentIcon}
                           style={
-                            needsRevision
+                            isAlert
                               ? { background: "#fee2e2", color: "#dc2626" }
                               : undefined
                           }
@@ -617,6 +624,11 @@ export default function StudentAssignmentsPage() {
                             <h3>{task.title}</h3>
                             <StatusBadge value={task.status} />
                             <StatusBadge value={task.priority} />
+                            {isOverdueTask && task.rawStatus !== "OVERDUE" && (
+                              <span className={`${adminStyles.badge} ${adminStyles.badgeDanger}`}>
+                                {tr("Overdue", "Просрочено")}
+                              </span>
+                            )}
                             {needsRevision && (
                               <span className={`${adminStyles.badge} ${adminStyles.badgeDanger}`}>
                                 {tr("Action Needed", "Нужна доработка")}

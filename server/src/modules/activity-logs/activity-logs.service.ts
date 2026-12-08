@@ -27,7 +27,22 @@ export class ActivityLogsService {
 
     if (actor.role === UserRole.STUDENT && actor.studentProfileId) {
       return this.prisma.activityLog.findMany({
-        where: { studentId: actor.studentProfileId },
+        where: {
+          studentId: actor.studentProfileId,
+          actionType: {
+            notIn: [
+              'INTERNAL_NOTE_CREATED',
+              'STUDENT_ISSUE_LOGGED',
+              'STUDENT_ISSUE_UPDATED',
+              'STUDENT_ISSUE_ARCHIVED',
+              'CURATOR_ASSIGNED',
+              'CURATOR_UNASSIGNED',
+              'SECONDARY_CURATOR_ASSIGNED',
+              'SECONDARY_CURATOR_REMOVED',
+              'CREDENTIALS_VIEWED',
+            ],
+          },
+        },
         orderBy: { createdAt: 'desc' },
         take: safeLimit,
       });

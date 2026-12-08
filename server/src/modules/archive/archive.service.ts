@@ -6,6 +6,7 @@ import {
 } from '@nestjs/common';
 import { CuratorAssignmentRole, UserRole } from '@prisma/client';
 import { AuthenticatedUser } from '../../common/interfaces/authenticated-user.interface';
+import { calculateWeightedGoalProgress } from '../../common/utils/goal-progress.util';
 import { PrismaService } from '../../prisma/prisma.service';
 import { CuratorsService } from '../curators/curators.service';
 import { StudentsService } from '../students/students.service';
@@ -27,11 +28,24 @@ export class ArchiveService {
     private readonly curatorsService: CuratorsService,
   ) {}
 
+  private async recalculateStudentGoalProgress(studentId: string) {
+    const activeGoals = await this.prisma.goal.findMany({
+      where: { studentId, archivedAt: null },
+      select: { id: true, status: true, weight: true, archivedAt: true },
+    });
+    const weightedProgressPercent = calculateWeightedGoalProgress(activeGoals);
+    await this.prisma.studentProfile.update({
+      where: { id: studentId },
+      data: { cachedProgressPercent: weightedProgressPercent },
+    });
+  }
+
   private async getCuratorLinkedStudentIds(curatorProfileId: string): Promise<string[]> {
     const links = await this.prisma.curatorStudentAssignment.findMany({
       where: {
         curatorId: curatorProfileId,
         assignmentRole: CuratorAssignmentRole.PRIMARY,
+        isActive: true,
       },
       select: { studentId: true },
       distinct: ['studentId'],
@@ -126,11 +140,13 @@ export class ArchiveService {
           orderBy: { archivedAt: 'desc' },
           take: 100,
         }),
-        this.prisma.studentGroup.findMany({
-          where: { archivedAt: { not: null } },
-          orderBy: { archivedAt: 'desc' },
-          take: 100,
-        }),
+        isAdmin
+          ? this.prisma.studentGroup.findMany({
+              where: { archivedAt: { not: null } },
+              orderBy: { archivedAt: 'desc' },
+              take: 100,
+            })
+          : Promise.resolve([]),
       ]);
 
     return {
@@ -232,10 +248,12 @@ export class ArchiveService {
         const existing = await this.prisma.goal.findUnique({ where: { id } });
         if (!existing) throw new NotFoundException('Goal not found.');
         await this.assertCuratorOwnsStudentRecord(actor, existing.studentId);
-        return this.prisma.goal.update({
+        const restored = await this.prisma.goal.update({
           where: { id },
           data: { archivedAt: null },
         });
+        await this.recalculateStudentGoalProgress(existing.studentId);
+        return restored;
       }
       case 'resources': {
         const existing = await this.prisma.resource.findUnique({ where: { id } });
@@ -249,6 +267,9 @@ export class ArchiveService {
         });
       }
       case 'groups': {
+        if (actor.role !== UserRole.ADMIN) {
+          throw new ForbiddenException('Only Admin can restore archived student groups.');
+        }
         const existing = await this.prisma.studentGroup.findUnique({ where: { id } });
         if (!existing) throw new NotFoundException('Student group not found.');
         return this.prisma.studentGroup.update({
@@ -274,6 +295,9 @@ export class ArchiveService {
       case 'assignments': {
         const existing = await this.prisma.studentAssignment.findUnique({ where: { id } });
         if (!existing) throw new NotFoundException('Assignment not found.');
+        if (!existing.archivedAt) {
+          throw new BadRequestException('Only archived assignments can be permanently deleted via Archive Center.');
+        }
         await this.assertCuratorOwnsStudentRecord(actor, existing.studentId);
         await this.prisma.$transaction(async (tx) => {
           await tx.reviewComment.deleteMany({ where: { assignmentId: id } });
@@ -288,6 +312,9 @@ export class ArchiveService {
       case 'deadlines': {
         const existing = await this.prisma.deadline.findUnique({ where: { id } });
         if (!existing) throw new NotFoundException('Deadline not found.');
+        if (!existing.archivedAt) {
+          throw new BadRequestException('Only archived deadlines can be permanently deleted via Archive Center.');
+        }
         await this.assertCuratorOwnsStudentRecord(actor, existing.studentId);
         await this.prisma.$transaction(async (tx) => {
           await tx.deadlineHistory.deleteMany({ where: { deadlineId: id } });
@@ -298,6 +325,9 @@ export class ArchiveService {
       case 'goals': {
         const existing = await this.prisma.goal.findUnique({ where: { id } });
         if (!existing) throw new NotFoundException('Goal not found.');
+        if (!existing.archivedAt) {
+          throw new BadRequestException('Only archived goals can be permanently deleted via Archive Center.');
+        }
         await this.assertCuratorOwnsStudentRecord(actor, existing.studentId);
         await this.prisma.$transaction(async (tx) => {
           await tx.goalHistory.deleteMany({ where: { goalId: id } });
@@ -312,11 +342,15 @@ export class ArchiveService {
           });
           await tx.goal.delete({ where: { id } });
         });
+        await this.recalculateStudentGoalProgress(existing.studentId);
         return { deleted: true, id };
       }
       case 'resources': {
         const existing = await this.prisma.resource.findUnique({ where: { id } });
         if (!existing) throw new NotFoundException('Resource not found.');
+        if (!existing.archivedAt) {
+          throw new BadRequestException('Only archived resources can be permanently deleted via Archive Center.');
+        }
         if (actor.role !== UserRole.ADMIN && existing.createdById !== actor.id) {
           throw new ForbiddenException('You can only delete resources you created.');
         }
@@ -330,6 +364,9 @@ export class ArchiveService {
       case 'groups': {
         const existing = await this.prisma.studentGroup.findUnique({ where: { id } });
         if (!existing) throw new NotFoundException('Student group not found.');
+        if (!existing.archivedAt) {
+          throw new BadRequestException('Only archived student groups can be permanently deleted via Archive Center.');
+        }
         if (actor.role !== UserRole.ADMIN) {
           throw new ForbiddenException('Only Admin can permanently delete groups.');
         }

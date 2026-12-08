@@ -1,8 +1,20 @@
-const DEFAULT_API_URL = "http://localhost:4000/api/v1";
+function resolveApiBaseUrl() {
+  const fallback =
+    process.env.NODE_ENV === "production"
+      ? "/api/v1"
+      : "http://localhost:4000/api/v1";
+  const raw = (process.env.NEXT_PUBLIC_API_URL || fallback)
+    .trim()
+    .replace(/\/+$/, "");
+  if (!raw) return fallback;
+  // Auto-append /api/v1 if a bare backend origin URL was configured without prefix
+  if (/^https?:\/\/[^/]+$/i.test(raw)) {
+    return `${raw}/api/v1`;
+  }
+  return raw;
+}
 
-export const API_BASE_URL = (
-  process.env.NEXT_PUBLIC_API_URL || DEFAULT_API_URL
-).replace(/\/+$/, "");
+export const API_BASE_URL = resolveApiBaseUrl();
 
 const AUTH_NO_REFRESH_PATHS = new Set([
   "/auth/login",
@@ -30,7 +42,13 @@ export function setAuthFailureHandler(handler) {
 
 function buildUrl(path, query) {
   const normalizedPath = path.startsWith("/") ? path : `/${path}`;
-  const url = new URL(`${API_BASE_URL}${normalizedPath}`);
+  const raw = `${API_BASE_URL}${normalizedPath}`;
+  const url = /^https?:\/\//i.test(raw)
+    ? new URL(raw)
+    : new URL(
+        raw,
+        typeof window !== "undefined" ? window.location.origin : "http://localhost:3000",
+      );
 
   if (query && typeof query === "object") {
     for (const [key, value] of Object.entries(query)) {

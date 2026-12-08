@@ -12,9 +12,9 @@ Full-stack admissions advising & student progress management platform connecting
 | Backend API | NestJS 11, TypeScript, Prisma ORM 6, Swagger/OpenAPI 3.0, Helmet, Class-Validator | `server/src/` |
 | Database | PostgreSQL 16 (Prisma schema & SQL migrations) | `server/prisma/` |
 | Auth | HttpOnly JWT Access + Rotating Refresh Cookies (with reuse detection) & Bearer support | `server/src/modules/auth/` |
-| Storage | Private S3/R2-compatible presigned URLs (standby metadata mode when unconfigured) | `server/src/storage/` |
-| Email | Provider abstraction (`smtp`, `console`, `memory` for dev/tests) + retry tracking | `server/src/mail/` |
-| Background Jobs | Idempotent DB-backed dedupe (`ProcessedBackgroundEvent`) + optional Redis/BullMQ | `server/src/redis/` |
+| Storage | Private S3/R2-compatible presigned URLs (local private disk `server/uploads/private/` fallback for local dev; S3/R2 required in ephemeral prod) | `server/src/storage/` |
+| Email | Provider abstraction (`smtp`, `console`, `memory` for dev/tests) + 2-attempt retry tracking | `server/src/mail/` |
+| Background Jobs | In-process 15-min idempotent deadline scheduler (`ProcessedBackgroundEvent`) + optional Redis health/queue readiness | `server/src/modules/notifications/`, `server/src/redis/` |
 
 ---
 
@@ -29,10 +29,10 @@ Full-stack admissions advising & student progress management platform connecting
 
 ## 3. Core Modules & Portal Routes
 
-- **Public**: `/` (Landing + interactive FAQ), `/login`, `/activate` (single-use student invitation activation)
-- **Admin (`/admin/*`)**: `/admin/dashboard`, `/admin/students`, `/admin/students/[id]` (360° profile with Academic, Goals, Assignments, Deadlines, Documents, Universities, Issues, Notes, Curators, Invitations), `/admin/curators`, `/admin/assignments` (Library + 5-step Distribution Wizard + Reviews + History), `/admin/goals`, `/admin/deadlines` (List + Calendar + Reschedule Audit), `/admin/resources`, `/admin/notifications` (Inbox + Broadcasts + Preferences + Reminder Sweep), `/admin/reports` (Live PostgreSQL Analytics + CSV Export), `/admin/settings`
-- **Curator (`/curator/*`, `/profile/curator`)**: `/curator/dashboard`, `/curator/students` (Roster + Add Student Onboarding + Groups), `/curator/students/[id]`, `/curator/assignments` (Reviews + Templates + 5-step Distribution Wizard), `/curator/goals`, `/curator/deadlines`, `/curator/resources`, `/curator/notifications`, `/profile/curator`
-- **Student (`/student/*`)**: `/student/dashboard`, `/student` (My Profile & Academic Profile), `/student/assignments`, `/student/universities`, `/student/deadlines`, `/student/resources`, `/student/notifications` (and `/student/messages`), `/student/help`
+- **Public**: `/` (Landing + interactive FAQ), `/login` (Sign-in), `/activate` (single-use student invitation activation)
+- **Admin (`/admin/*`)**: `/admin/dashboard`, `/admin/students`, `/admin/students/[id]` (360° profile with Discipline Analytics, Academic, Goals, Assignments, Deadlines, Documents, Universities, Categorized Notes, Curators, Invitations), `/admin/curators`, `/admin/assignments` (Tasks + Distribution Wizard + Reviews + History), `/admin/goals`, `/admin/deadlines` (List + Calendar + Reschedule Audit), `/admin/resources`, `/admin/notifications` (Inbox + Broadcasts + Preferences + Reminder Sweep), `/admin/reports` (Live PostgreSQL Analytics + CSV/PDF Export), `/admin/archive` (Archive Center by Category), `/admin/settings`
+- **Curator (`/curator/*`, `/profile/curator`)**: `/curator/dashboard`, `/curator/students` (Roster + Add Student Onboarding + Groups), `/curator/students/[id]`, `/curator/assignments` (Reviews + Distribution Wizard), `/curator/goals`, `/curator/deadlines`, `/curator/resources`, `/curator/notifications`, `/curator/archive`, `/profile/curator`
+- **Student (`/student/*`)**: `/student/dashboard`, `/student` (My Profile, Discipline Analytics, Academic, Goals, Universities, Documents, Read-only Notes), `/student/profile`, `/student/assignments`, `/student/universities`, `/student/deadlines`, `/student/resources`, `/student/notifications` (and `/student/messages`), `/student/help`
 
 ---
 
@@ -98,7 +98,7 @@ Open two terminals:
 **Terminal 1 — Backend API (`http://localhost:4000/api/v1`, Swagger at `/api/v1/docs`):**
 ```powershell
 cd server
-npm run start:dev
+npm run dev
 ```
 
 **Terminal 2 — Frontend (`http://localhost:3000`):**
@@ -118,9 +118,9 @@ npm run dev
 
 ## 7. Email, Private File Storage & Redis Configuration
 
-- **Email Delivery:** Set `MAIL_PROVIDER=smtp` and configure `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `MAIL_FROM`. In local development/testing, `MAIL_PROVIDER=memory` records messages safely in memory without external SMTP credentials.
-- **Private S3/R2 Storage:** Configure `STORAGE_ENDPOINT`, `STORAGE_REGION`, `STORAGE_BUCKET`, `STORAGE_ACCESS_KEY`, `STORAGE_SECRET_KEY`. Files are never public — downloads always require ownership verification and short-lived presigned URLs. When unconfigured, the platform runs transparently in metadata-only standby mode.
-- **Redis / Queues:** Set `REDIS_ENABLED=true` with `REDIS_HOST`/`REDIS_PORT` in production if using distributed BullMQ workers. When `REDIS_ENABLED=false`, deadline reminders still run safely via DB-backed idempotency (`ProcessedBackgroundEvent`).
+- **Email Delivery:** Set `MAIL_PROVIDER=smtp` and configure `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `MAIL_FROM`. In local development/testing, `MAIL_PROVIDER=memory` records messages safely in memory without external SMTP credentials (strictly blocked when `NODE_ENV=production`).
+- **Private S3/R2 Storage:** Configure `STORAGE_ENDPOINT`, `STORAGE_REGION`, `STORAGE_BUCKET`, `STORAGE_ACCESS_KEY`, `STORAGE_SECRET_KEY`. Files are never public — downloads require ownership verification and short-lived presigned URLs. When S3/R2 is unconfigured locally, direct multipart uploads (`POST /documents/upload`) store binaries privately on local disk (`server/uploads/private/`) while `POST /documents/presign-upload` cleanly returns `503`. **In production on ephemeral hosts (Render/Fly/Railway), S3/R2 credentials are required.**
+- **Scheduler & Redis:** Deadline reminders (configurable N-day horizon, 24h warning, and overdue escalation with deduplicated `StudentIssue` logging) run automatically via an in-process timer (`NotificationsService.onModuleInit`: initial boot tick after 15s + every 15 minutes) backed by DB idempotency (`ProcessedBackgroundEvent`, safely retrying `FAILED` runs). `REDIS_ENABLED=true` enables Redis health diagnostics; no separate BullMQ worker process is required.
 
 ---
 
@@ -150,15 +150,20 @@ node --test src/lib/__tests__/*.test.mjs
 2. **Backend (Render / Railway / Fly.io / VPS behind HTTPS):**
    - Build command: `npm ci && npm run prisma:generate && npm run build`
    - Start command: `npm run start:prod`
-   - Set `NODE_ENV=production`, strong `JWT_ACCESS_SECRET` & `JWT_REFRESH_SECRET` (32+ chars), `FRONTEND_ORIGIN=https://your-frontend.vercel.app`, `COOKIE_SECURE=true`, `COOKIE_SAME_SITE=none` (for cross-site HTTPS cookies), `MAIL_PROVIDER=smtp`, `DEV_MAILBOX_ENABLED=false`, and S3/R2 credentials.
-3. **Frontend (Vercel):**
-   - Set `NEXT_PUBLIC_API_URL=https://api.your-domain.com/api/v1` in Vercel Project Settings.
+   - Set `NODE_ENV=production`, strong `JWT_ACCESS_SECRET` & `JWT_REFRESH_SECRET` (32+ chars), `CREDENTIAL_VAULT_SECRET` (16+ chars, dedicated AES-256-GCM key independent of JWT rotation), `FRONTEND_ORIGIN=https://your-frontend.vercel.app`, `INVITATION_ACTIVATION_URL_BASE=https://your-frontend.vercel.app/activate`, `SWAGGER_ENABLED=false`, `COOKIE_SECURE=true`, `COOKIE_SAME_SITE=none` (for cross-site HTTPS cookies; backend enforces Origin CSRF allowlist), `MAIL_PROVIDER=smtp`, `DEV_MAILBOX_ENABLED=false`, and S3/R2 credentials.
+3. **Frontend (Vercel) — Two Supported Cookie & URL Modes:**
+   - **Option A (Recommended — Same-Origin Proxy, zero third-party cookie / Safari ITP issues):**
+     - Vercel env: `NEXT_PUBLIC_API_URL=/api/v1` and `BACKEND_INTERNAL_URL=https://api.your-domain.com` (`next.config.mjs` automatically proxies `/api/v1/:path*` to `BACKEND_INTERNAL_URL`).
+     - Backend env: `FRONTEND_ORIGIN=https://your-frontend.vercel.app`, `COOKIE_SECURE=true`, `COOKIE_SAME_SITE=lax`.
+   - **Option B (Direct Cross-Origin HTTPS):**
+     - Vercel env: `NEXT_PUBLIC_API_URL=https://api.your-domain.com/api/v1`.
+     - Backend env: `FRONTEND_ORIGIN=https://your-frontend.vercel.app`, `COOKIE_SECURE=true`, `COOKIE_SAME_SITE=none`.
    - Deploy from main branch (`next build`).
 
 ---
 
 ## 10. Troubleshooting
 
-- **`EPERM` on `query_engine-windows.dll.node` during `prisma generate`:** Stop any running `npm run start:dev` backend terminal first so Windows releases the DLL handle, then re-run `npm run prisma:generate`.
+- **`EPERM` on `query_engine-windows.dll.node` during `prisma generate`:** Stop any running `npm run dev` backend terminal first so Windows releases the DLL handle, then re-run `npm run prisma:generate`.
 - **Cookie / CORS authentication issues:** Ensure `FRONTEND_ORIGIN` in `server/.env` matches the exact browser origin (e.g. `http://localhost:3000`) and `NEXT_PUBLIC_API_URL` uses the matching hostname (`localhost` vs `127.0.0.1`).
 - **PostgreSQL connection refused:** Verify Docker Desktop is running and `docker compose -f .\server\docker-compose.yml ps` reports `postgres` as `healthy`.

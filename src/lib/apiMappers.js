@@ -1026,6 +1026,11 @@ export function mapAssignment(raw) {
     priority: PRIORITY_TO_UI[raw.priority] || raw.priority || "Medium",
     rawStatus: raw.status || "ASSIGNED",
     status: ASSIGNMENT_STATUS_TO_UI[raw.status] || raw.status || "Assigned",
+    isOverdue:
+      raw.status === "OVERDUE" ||
+      (["ASSIGNED", "IN_PROGRESS", "REVISION_REQUIRED"].includes(raw.status) &&
+        Boolean(raw.currentDeadlineAt) &&
+        new Date(raw.currentDeadlineAt).getTime() < Date.now()),
     allowResubmission: raw.allowResubmission !== false,
     initialDeadlineAt: raw.initialDeadlineAt || null,
     originalDeadline: formatIsoDate(raw.initialDeadlineAt || raw.originalDeadlineAt),

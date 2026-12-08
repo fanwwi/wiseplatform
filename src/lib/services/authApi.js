@@ -48,4 +48,15 @@ export const authApi = {
   logout() {
     return apiClient.post("/auth/logout", undefined, { skipAuthRefresh: true });
   },
+
+  /**
+   * Persists language (EN/RU) & timezone preferences on the authenticated user record (TZ §3.3).
+   */
+  async updateMyPreferences({ locale, timezone }) {
+    const raw = await apiClient.patch("/auth/me/preferences", {
+      ...(locale ? { locale: String(locale).toUpperCase() } : {}),
+      ...(timezone ? { timezone } : {}),
+    });
+    return normalizeAuthUser(raw);
+  },
 };

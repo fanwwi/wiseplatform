@@ -230,3 +230,29 @@ test("assignmentsApi calls exact Phase 4.1 backend routes with credentials: incl
     },
   );
 });
+
+test("mapAssignment computes isOverdue accurately for past-due vs submitted assignments", () => {
+  const pastIso = new Date(Date.now() - 48 * 3600 * 1000).toISOString();
+  const futureIso = new Date(Date.now() + 48 * 3600 * 1000).toISOString();
+
+  const pastInProgress = mapAssignment({
+    id: "a1",
+    status: "IN_PROGRESS",
+    currentDeadlineAt: pastIso,
+  });
+  assert.equal(pastInProgress.isOverdue, true);
+
+  const pastSubmitted = mapAssignment({
+    id: "a2",
+    status: "SUBMITTED",
+    currentDeadlineAt: pastIso,
+  });
+  assert.equal(pastSubmitted.isOverdue, false);
+
+  const futureAssigned = mapAssignment({
+    id: "a3",
+    status: "ASSIGNED",
+    currentDeadlineAt: futureIso,
+  });
+  assert.equal(futureAssigned.isOverdue, false);
+});

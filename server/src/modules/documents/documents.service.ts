@@ -64,7 +64,10 @@ export class DocumentsService {
   private resolveLocalFilePath(storageKey: string): string {
     const normalized = storageKey.replace(/^\/+/, '').replace(/\.\./g, '_');
     const fullPath = path.resolve(this.localUploadsRoot, normalized);
-    if (!fullPath.startsWith(this.localUploadsRoot)) {
+    const rootWithSep = this.localUploadsRoot.endsWith(path.sep)
+      ? this.localUploadsRoot
+      : `${this.localUploadsRoot}${path.sep}`;
+    if (!fullPath.startsWith(rootWithSep)) {
       throw new ForbiddenException('Invalid storage key path.');
     }
     return fullPath;
@@ -283,8 +286,33 @@ export class DocumentsService {
       .replace(/[^a-zA-Z0-9._-]/g, '_')
       .slice(0, 120);
 
+    const rawKey = dto.storageKey?.trim();
+    if (rawKey) {
+      if (rawKey.includes('..') || rawKey.startsWith('/')) {
+        throw new BadRequestException('Invalid storage key.');
+      }
+      if (resolvedStudentId) {
+        const validPrefixes = [
+          `private/students/${resolvedStudentId}/`,
+          `metadata/students/${resolvedStudentId}/`,
+        ];
+        if (!validPrefixes.some((p) => rawKey.startsWith(p))) {
+          throw new BadRequestException(
+            'Storage key must be scoped to the target student private prefix.',
+          );
+        }
+      } else {
+        const validResourcePrefixes = ['private/resources/', 'metadata/resources/'];
+        if (!validResourcePrefixes.some((p) => rawKey.startsWith(p))) {
+          throw new BadRequestException(
+            'Storage key must be scoped to the private resources prefix.',
+          );
+        }
+      }
+    }
+
     const storageKey =
-      dto.storageKey?.trim() ||
+      rawKey ||
       (resolvedStudentId
         ? `metadata/students/${resolvedStudentId}/${randomUUID()}-${sanitizedName}`
         : `metadata/resources/${randomUUID()}-${sanitizedName}`);
@@ -362,6 +390,11 @@ export class DocumentsService {
       if (dto.verificationStatus !== undefined) {
         throw new ForbiddenException(
           'Students cannot change document verification status.',
+        );
+      }
+      if (existing.verificationStatus === VerificationStatus.VERIFIED) {
+        throw new ForbiddenException(
+          'Verified documents cannot be modified by students.',
         );
       }
     } else if (actor.role === UserRole.CURATOR) {
@@ -529,6 +562,7 @@ export class DocumentsService {
       .digest('hex');
 
     let storageProvider = 'local';
+    let writtenLocalPath: string | null = null;
     if (this.storageService.isConfigured()) {
       await this.storageService.uploadPrivateObject({
         key: storageKey,
@@ -540,45 +574,54 @@ export class DocumentsService {
       const targetPath = this.resolveLocalFilePath(storageKey);
       await fs.promises.mkdir(path.dirname(targetPath), { recursive: true });
       await fs.promises.writeFile(targetPath, file.buffer);
+      writtenLocalPath = targetPath;
     }
 
-    const created = await this.prisma.$transaction(async (tx) => {
-      const doc = await tx.document.create({
-        data: {
-          studentId: resolvedStudentId,
-          uploadedById: actor.id,
-          title: (meta.title || originalName).trim().slice(0, 200),
-          documentType: meta.documentType ?? DocumentType.OTHER,
-          verificationStatus:
-            actor.role === UserRole.ADMIN
-              ? VerificationStatus.VERIFIED
-              : VerificationStatus.PENDING,
-          verifiedById: actor.role === UserRole.ADMIN ? actor.id : null,
-          verifiedAt: actor.role === UserRole.ADMIN ? new Date() : null,
-          originalFileName: originalName.slice(0, 200),
-          mimeType,
-          fileSizeBytes: BigInt(file.size),
-          storageProvider,
-          storageKey,
-          checksumSha256,
-        },
-        include: DOCUMENT_INCLUDE,
-      });
+    let created;
+    try {
+      created = await this.prisma.$transaction(async (tx) => {
+        const doc = await tx.document.create({
+          data: {
+            studentId: resolvedStudentId,
+            uploadedById: actor.id,
+            title: (meta.title || originalName).trim().slice(0, 200),
+            documentType: meta.documentType ?? DocumentType.OTHER,
+            verificationStatus:
+              actor.role === UserRole.ADMIN
+                ? VerificationStatus.VERIFIED
+                : VerificationStatus.PENDING,
+            verifiedById: actor.role === UserRole.ADMIN ? actor.id : null,
+            verifiedAt: actor.role === UserRole.ADMIN ? new Date() : null,
+            originalFileName: originalName.slice(0, 200),
+            mimeType,
+            fileSizeBytes: BigInt(file.size),
+            storageProvider,
+            storageKey,
+            checksumSha256,
+          },
+          include: DOCUMENT_INCLUDE,
+        });
 
-      await tx.activityLog.create({
-        data: {
-          actorUserId: actor.id,
-          studentId: resolvedStudentId,
-          category: 'document',
-          actionType: 'DOCUMENT_UPLOADED',
-          actionDescription: `Document "${doc.title}" (${doc.originalFileName}) uploaded (${storageProvider}).`,
-          entityType: 'Document',
-          entityId: doc.id,
-        },
-      });
+        await tx.activityLog.create({
+          data: {
+            actorUserId: actor.id,
+            studentId: resolvedStudentId,
+            category: 'document',
+            actionType: 'DOCUMENT_UPLOADED',
+            actionDescription: `Document "${doc.title}" (${doc.originalFileName}) uploaded (${storageProvider}).`,
+            entityType: 'Document',
+            entityId: doc.id,
+          },
+        });
 
-      return doc;
-    });
+        return doc;
+      });
+    } catch (err) {
+      if (writtenLocalPath) {
+        await fs.promises.unlink(writtenLocalPath).catch(() => undefined);
+      }
+      throw err;
+    }
 
     return this.serialize(created);
   }

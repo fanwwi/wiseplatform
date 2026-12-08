@@ -1,10 +1,19 @@
 "use client";
 
+import { useEffect } from "react";
 import { AlertTriangle, X } from "lucide-react";
 import styles from "../Admin.module.css";
 import { useLanguage } from "../../../i18n/LanguageContext";
 
 export function Modal({ title, subtitle, onClose, maxWidth = 540, children }) {
+  useEffect(() => {
+    const onKeyDown = (e) => {
+      if (e.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [onClose]);
+
   return (
     <div
       className={styles.modalOverlay}
@@ -12,7 +21,13 @@ export function Modal({ title, subtitle, onClose, maxWidth = 540, children }) {
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className={styles.modal} style={{ maxWidth }}>
+      <div
+        className={styles.modal}
+        role="dialog"
+        aria-modal="true"
+        aria-label={typeof title === "string" ? title : "Modal dialog"}
+        style={{ maxWidth }}
+      >
         <div className={styles.modalHeader}>
           <div>
             <h2>{title}</h2>

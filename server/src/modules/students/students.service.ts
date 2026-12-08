@@ -127,7 +127,12 @@ export class StudentsService {
       ? dto.password?.trim() || generateReadablePassword(dto.firstName || resolvedFullName)
       : null;
     const hashedPassword = plainPassword
-      ? await argon2.hash(plainPassword)
+      ? await argon2.hash(plainPassword, {
+          type: argon2.argon2id,
+          memoryCost: 65536,
+          timeCost: 3,
+          parallelism: 1,
+        })
       : null;
     const encryptedGeneratedPassword = plainPassword
       ? encryptGeneratedPassword(plainPassword)
@@ -610,11 +615,130 @@ export class StudentsService {
 
     return {
       ...student,
+      ...(isStaff ? {} : { attentionReason: null }),
+      universityApplications: student.universityApplications.map((app) =>
+        isStaff ? app : { ...app, internalNotes: null },
+      ),
       documents: student.documents.map((doc) => ({
         ...doc,
         fileSizeBytes: Number(doc.fileSizeBytes),
       })),
       weightedProgressPercent,
+    };
+  }
+
+  async getStudentDisciplineAnalytics(
+    actor: AuthenticatedUser,
+    studentId: string,
+  ) {
+    await this.ownershipService.assertCanReadStudent(actor, studentId);
+    const now = new Date();
+
+    const [assignments, deadlines, submissions] = await Promise.all([
+      this.prisma.studentAssignment.findMany({
+        where: { studentId, archivedAt: null },
+        select: {
+          id: true,
+          status: true,
+          currentDeadlineAt: true,
+          revisionCount: true,
+          actualSubmittedAt: true,
+        },
+      }),
+      this.prisma.deadline.findMany({
+        where: { studentId, archivedAt: null },
+        select: {
+          id: true,
+          isCompleted: true,
+          currentDueAt: true,
+          rescheduleCount: true,
+          historicalOverdue: true,
+        },
+      }),
+      this.prisma.assignmentSubmission.findMany({
+        where: { studentId },
+        select: {
+          id: true,
+          assignmentId: true,
+          attemptNumber: true,
+          isLate: true,
+          daysLate: true,
+        },
+      }),
+    ]);
+
+    const totalWithDeadlines = assignments.length;
+    const activeIncompleteStatuses = new Set(['ASSIGNED', 'IN_PROGRESS', 'REVISION_REQUIRED', 'OVERDUE']);
+    const currentOverdueCount = assignments.filter(
+      (a) =>
+        a.status === 'OVERDUE' ||
+        (activeIncompleteStatuses.has(a.status) && a.currentDeadlineAt < now),
+    ).length;
+
+    const latestSubByAssignment = new Map<string, (typeof submissions)[number]>();
+    for (const sub of submissions) {
+      const prev = latestSubByAssignment.get(sub.assignmentId);
+      if (!prev || sub.attemptNumber > prev.attemptNumber) {
+        latestSubByAssignment.set(sub.assignmentId, sub);
+      }
+    }
+
+    let onTimeCount = 0;
+    let lateCount = 0;
+    let totalDelayDays = 0;
+    for (const sub of latestSubByAssignment.values()) {
+      if (sub.isLate || sub.daysLate > 0) {
+        lateCount += 1;
+        totalDelayDays += Math.max(0, sub.daysLate);
+      } else {
+        onTimeCount += 1;
+      }
+    }
+
+    const submittedAssignments = onTimeCount + lateCount;
+    const onTimeRatePercent =
+      submittedAssignments > 0
+        ? Math.round((onTimeCount / submittedAssignments) * 100)
+        : 100;
+    const averageDelayDays =
+      lateCount > 0 ? Number((totalDelayDays / lateCount).toFixed(1)) : 0;
+    const rescheduleCount = deadlines.reduce(
+      (sum, d) => sum + (d.rescheduleCount || 0),
+      0,
+    );
+    const revisionCount = assignments.reduce(
+      (sum, a) => sum + (a.revisionCount || 0),
+      0,
+    );
+
+    const approvedIds = new Set(
+      assignments.filter((a) => a.status === 'APPROVED').map((a) => a.id),
+    );
+    let approvedAttemptsSum = 0;
+    let approvedWithSubs = 0;
+    for (const aId of approvedIds) {
+      const latest = latestSubByAssignment.get(aId);
+      if (latest) {
+        approvedAttemptsSum += latest.attemptNumber;
+        approvedWithSubs += 1;
+      }
+    }
+    const averageAttemptsToApproval =
+      approvedWithSubs > 0
+        ? Number((approvedAttemptsSum / approvedWithSubs).toFixed(2))
+        : 0;
+
+    return {
+      studentId,
+      totalWithDeadlines,
+      onTimeCount,
+      lateCount,
+      currentOverdueCount,
+      averageDelayDays,
+      rescheduleCount,
+      revisionCount,
+      averageAttemptsToApproval,
+      onTimeRatePercent,
     };
   }
 
@@ -850,6 +974,17 @@ export class StudentsService {
     const password = decryptGeneratedPassword(
       student.user.encryptedGeneratedPassword,
     );
+    await this.prisma.activityLog.create({
+      data: {
+        actorUserId: actor.id,
+        studentId: student.id,
+        category: 'security',
+        actionType: 'CREDENTIALS_VIEWED',
+        actionDescription: `${actor.fullName} viewed generated credentials for ${student.user.fullName}`,
+        entityType: 'student_profile',
+        entityId: student.id,
+      },
+    });
     return {
       studentId: student.id,
       email: student.user.email,
@@ -1267,6 +1402,7 @@ export class StudentsService {
           studentId,
           curatorId: actor.curatorProfileId,
           assignmentRole: CuratorAssignmentRole.PRIMARY,
+          isActive: true,
         },
         select: { id: true },
       });
@@ -1375,10 +1511,39 @@ export class StudentsService {
     }));
   }
 
+  private async assertCanManageGroups(actor: AuthenticatedUser) {
+    if (actor.role === UserRole.ADMIN) return;
+    if (actor.role !== UserRole.CURATOR || !actor.curatorProfileId) {
+      throw new ForbiddenException('Only Admin or Primary Curators can manage student groups.');
+    }
+    const [primaryCount, secondaryCount] = await Promise.all([
+      this.prisma.curatorStudentAssignment.count({
+        where: {
+          curatorId: actor.curatorProfileId,
+          assignmentRole: CuratorAssignmentRole.PRIMARY,
+          isActive: true,
+        },
+      }),
+      this.prisma.curatorStudentAssignment.count({
+        where: {
+          curatorId: actor.curatorProfileId,
+          assignmentRole: CuratorAssignmentRole.SECONDARY,
+          isActive: true,
+        },
+      }),
+    ]);
+    if (secondaryCount > 0 && primaryCount === 0) {
+      throw new ForbiddenException(
+        'Secondary-only Curators cannot create or edit student groups.',
+      );
+    }
+  }
+
   async createGroup(
     actor: AuthenticatedUser,
     dto: { name: string; category?: string; description?: string },
   ) {
+    await this.assertCanManageGroups(actor);
     const trimmed = dto.name.trim();
     const category = dto.category?.trim() || 'General';
     const existing = await this.prisma.studentGroup.findFirst({
@@ -1416,6 +1581,7 @@ export class StudentsService {
     groupId: string,
     dto: { name?: string; category?: string; description?: string },
   ) {
+    await this.assertCanManageGroups(actor);
     const existing = await this.prisma.studentGroup.findFirst({
       where: { id: groupId, archivedAt: null },
     });
@@ -1459,6 +1625,7 @@ export class StudentsService {
           studentId,
           curatorId: actor.curatorProfileId,
           assignmentRole: CuratorAssignmentRole.PRIMARY,
+          isActive: true,
         },
         select: { id: true },
       });

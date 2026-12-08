@@ -7,6 +7,7 @@ import {
 } from '@nestjs/common';
 import {
   AudienceType,
+  CuratorAssignmentRole,
   LessonProgressStatus,
   NotificationEventType,
   Prisma,
@@ -427,6 +428,60 @@ export class ResourcesService {
     );
   }
 
+  private async validateAttachedDocument(
+    actor: AuthenticatedUser,
+    documentId: string | null | undefined,
+    audienceType: AudienceType,
+    targetStudentId?: string | null,
+  ) {
+    if (!documentId) return;
+    const doc = await this.prisma.document.findFirst({
+      where: { id: documentId, archivedAt: null },
+      select: { id: true, studentId: true, uploadedById: true },
+    });
+    if (!doc) {
+      throw new BadRequestException(`Referenced document "${documentId}" was not found.`);
+    }
+    if (doc.studentId) {
+      if (
+        audienceType !== AudienceType.INDIVIDUAL_STUDENT ||
+        targetStudentId !== doc.studentId
+      ) {
+        throw new ForbiddenException(
+          'Private student documents cannot be attached to shared or other students\' resources.',
+        );
+      }
+      if (actor.role === UserRole.CURATOR) {
+        await this.ownershipService.assertCanWriteStudent(actor, doc.studentId);
+      }
+    }
+  }
+
+  private async assertCuratorNotSecondaryOnly(actor: AuthenticatedUser) {
+    if (actor.role !== UserRole.CURATOR || !actor.curatorProfileId) return;
+    const [primaryCount, secondaryCount] = await Promise.all([
+      this.prisma.curatorStudentAssignment.count({
+        where: {
+          curatorId: actor.curatorProfileId,
+          assignmentRole: CuratorAssignmentRole.PRIMARY,
+          isActive: true,
+        },
+      }),
+      this.prisma.curatorStudentAssignment.count({
+        where: {
+          curatorId: actor.curatorProfileId,
+          assignmentRole: CuratorAssignmentRole.SECONDARY,
+          isActive: true,
+        },
+      }),
+    ]);
+    if (secondaryCount > 0 && primaryCount === 0) {
+      throw new ForbiddenException(
+        'Secondary-only Curators cannot publish shared resources.',
+      );
+    }
+  }
+
   async create(actor: AuthenticatedUser, dto: CreateResourceDto) {
     const category = await this.prisma.resourceCategory.findFirst({
       where: { id: dto.categoryId, archivedAt: null },
@@ -437,10 +492,19 @@ export class ResourcesService {
 
     const audienceType = dto.audienceType ?? AudienceType.ALL_STUDENTS;
     const visibility = dto.visibility ?? ResourceVisibility.PUBLISHED;
+    if (audienceType !== AudienceType.INDIVIDUAL_STUDENT) {
+      await this.assertCuratorNotSecondaryOnly(actor);
+    }
     await this.validateAudience(
       actor,
       audienceType,
       dto.targetGroupId,
+      dto.targetStudentId,
+    );
+    await this.validateAttachedDocument(
+      actor,
+      dto.documentId,
+      audienceType,
       dto.targetStudentId,
     );
 
@@ -516,7 +580,13 @@ export class ResourcesService {
         ? dto.targetStudentId
         : existing.targetStudentId;
 
+    if (nextAudience !== AudienceType.INDIVIDUAL_STUDENT) {
+      await this.assertCuratorNotSecondaryOnly(actor);
+    }
     await this.validateAudience(actor, nextAudience, nextGroupId, nextStudentId);
+    const nextDocId =
+      dto.documentId !== undefined ? dto.documentId : existing.documentId;
+    await this.validateAttachedDocument(actor, nextDocId, nextAudience, nextStudentId);
 
     const becamePublished =
       existing.visibility !== ResourceVisibility.PUBLISHED &&

@@ -83,7 +83,7 @@ export default function StudentHelpPage() {
             </div>
           </section>
 
-          <div style={{ display: "grid", gridTemplateColumns: "1.4fr 1fr", gap: 18, alignItems: "start" }}>
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(260px, 1fr))", gap: 18, alignItems: "start" }}>
             <section className={adminStyles.panel}>
               <div className={adminStyles.panelHeader}>
                 <div>

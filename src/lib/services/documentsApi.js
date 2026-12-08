@@ -55,24 +55,8 @@ export const documentsApi = {
     if (documentType) formData.append("documentType", documentType);
     if (folder) formData.append("folder", folder);
 
-    const response = await fetch(`${API_BASE_URL}/documents/upload`, {
-      method: "POST",
-      credentials: "include",
-      body: formData,
-    });
-    if (!response.ok) {
-      let msg = `Upload failed (${response.status})`;
-      try {
-        const err = await response.json();
-        if (err?.message) {
-          msg = Array.isArray(err.message) ? err.message.join(". ") : String(err.message);
-        }
-      } catch {
-        // ignore
-      }
-      throw new Error(msg);
-    }
-    const raw = await response.json();
+    // Route through apiClient so expired tokens automatically trigger single-flight 401 refresh
+    const raw = await apiClient.post("/documents/upload", formData);
     return mapDocument(raw);
   },
 

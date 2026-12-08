@@ -46,12 +46,27 @@ export class BackgroundEventService {
         error instanceof Prisma.PrismaClientKnownRequestError &&
         error.code === 'P2002'
       ) {
-        this.logger.debug(
-          `Skipping duplicate background event with key "${options.idempotencyKey}"`,
-        );
-        return { skipped: true };
+        // Allow safe retry ONLY if the previous attempt ended in FAILED status
+        const retried = await this.prisma.processedBackgroundEvent.updateMany({
+          where: {
+            idempotencyKey: options.idempotencyKey,
+            status: BackgroundEventStatus.FAILED,
+          },
+          data: {
+            status: BackgroundEventStatus.PROCESSING,
+            errorMessage: null,
+            payloadHash,
+          },
+        });
+        if (retried.count === 0) {
+          this.logger.debug(
+            `Skipping duplicate background event with key "${options.idempotencyKey}"`,
+          );
+          return { skipped: true };
+        }
+      } else {
+        throw error;
       }
-      throw error;
     }
 
     try {

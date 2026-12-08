@@ -18,7 +18,25 @@ async function bootstrap(): Promise<void> {
     'FRONTEND_ORIGIN',
     'http://localhost:3000',
   );
-  const swaggerEnabled = configService.get<boolean>('SWAGGER_ENABLED', true);
+  const nodeEnv = configService.get<string>('NODE_ENV', 'development');
+  const rawSwaggerEnv = process.env.SWAGGER_ENABLED;
+  const swaggerEnabled =
+    rawSwaggerEnv !== undefined
+      ? configService.get<boolean>('SWAGGER_ENABLED', false)
+      : nodeEnv !== 'production';
+
+  // Trust first reverse-proxy hop (Render / Railway / Fly / Nginx) so HTTPS Secure cookies & req.ip work accurately
+  const httpInstance = app.getHttpAdapter().getInstance() as {
+    set?: (key: string, val: unknown) => void;
+  };
+  if (typeof httpInstance?.set === 'function') {
+    httpInstance.set('trust proxy', 1);
+  }
+
+  const allowedOrigins = frontendOrigin
+    .split(',')
+    .map((origin) => origin.trim().replace(/\/+$/, ''))
+    .filter((origin) => Boolean(origin) && origin !== '*');
 
   app.setGlobalPrefix(apiPrefix);
 
@@ -29,11 +47,111 @@ async function bootstrap(): Promise<void> {
   );
   app.use(cookieParser());
 
+  // Lightweight CSRF Origin allowlist check for cookie-authenticated state-changing requests
+  app.use(
+    (
+      req: {
+        method?: string;
+        headers?: Record<string, string | string[] | undefined>;
+        cookies?: Record<string, string>;
+      },
+      res: { status: (code: number) => { json: (body: unknown) => void } },
+      next: () => void,
+    ) => {
+      const method = (req.method || 'GET').toUpperCase();
+      if (!['GET', 'HEAD', 'OPTIONS'].includes(method)) {
+        const originHeader = req.headers?.origin;
+        const rawOrigin = Array.isArray(originHeader)
+          ? originHeader[0]
+          : originHeader;
+        const normalizedOrigin = rawOrigin
+          ? rawOrigin.trim().replace(/\/+$/, '')
+          : '';
+        const hasAuthCookie = Boolean(
+          req.cookies?.[AUTH_COOKIE_NAMES.ACCESS_TOKEN] ||
+            req.cookies?.[AUTH_COOKIE_NAMES.REFRESH_TOKEN],
+        );
+        if (
+          normalizedOrigin &&
+          hasAuthCookie &&
+          !allowedOrigins.includes(normalizedOrigin)
+        ) {
+          res.status(403).json({
+            statusCode: 403,
+            message: 'Blocked cross-origin request.',
+          });
+          return;
+        }
+      }
+      next();
+    },
+  );
+
+  // Per-IP sliding-window rate limiter on auth & public token endpoints
+  if (nodeEnv !== 'test' && process.env.RATE_LIMIT_DISABLED !== 'true') {
+    const rateBuckets = new Map<string, number[]>();
+    const windowMs = 15 * 60 * 1000;
+    const maxAttempts = 30;
+    const sensitivePaths = new Set([
+      `/${apiPrefix}/auth/login`,
+      `/${apiPrefix}/auth/refresh`,
+      `/${apiPrefix}/invitations/verify`,
+      `/${apiPrefix}/invitations/activate`,
+    ]);
+    app.use(
+      (
+        req: { path?: string; ip?: string },
+        res: {
+          setHeader: (name: string, val: string) => void;
+          status: (code: number) => { json: (body: unknown) => void };
+        },
+        next: () => void,
+      ) => {
+        if (req.path && sensitivePaths.has(req.path)) {
+          const nowTs = Date.now();
+          const key = `${req.ip || 'unknown'}:${req.path}`;
+          const recent = (rateBuckets.get(key) || []).filter(
+            (ts) => nowTs - ts < windowMs,
+          );
+          if (recent.length >= maxAttempts) {
+            res.setHeader('Retry-After', String(Math.ceil(windowMs / 1000)));
+            res.status(429).json({
+              statusCode: 429,
+              message: 'Too many requests. Please wait a few minutes and try again.',
+            });
+            return;
+          }
+          recent.push(nowTs);
+          rateBuckets.set(key, recent);
+        }
+        next();
+      },
+    );
+  }
+
   app.enableCors({
-    origin: frontendOrigin.split(',').map((origin) => origin.trim()),
+    origin: (
+      origin: string | undefined,
+      callback: (err: Error | null, allow?: boolean) => void,
+    ) => {
+      // Allow same-origin / server-to-server / healthcheck calls with no Origin header
+      if (!origin) {
+        callback(null, true);
+        return;
+      }
+      const normalized = origin.trim().replace(/\/+$/, '');
+      if (allowedOrigins.includes(normalized)) {
+        callback(null, true);
+        return;
+      }
+      logger.warn(`Blocked CORS request from disallowed origin: ${origin}`);
+      callback(null, false);
+    },
     credentials: true,
     methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
-    allowedHeaders: ['Content-Type', 'Authorization'],
+    allowedHeaders: ['Content-Type', 'Authorization', 'X-Requested-With'],
+    exposedHeaders: ['Content-Disposition'],
+    maxAge: 86400,
   });
 
   app.useGlobalPipes(

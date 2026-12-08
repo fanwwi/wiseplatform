@@ -9,10 +9,12 @@ import {
   IsString,
   IsUrl,
   IsUUID,
+  Max,
   MaxLength,
   Min,
   ValidateNested,
 } from 'class-validator';
+import { MAX_DOCUMENT_SIZE_BYTES } from '../../documents/dto/documents.dto';
 
 export class SubmissionAttachmentInputDto {
   @ApiProperty({ maxLength: 255 })
@@ -27,10 +29,11 @@ export class SubmissionAttachmentInputDto {
   @MaxLength(120)
   mimeType!: string;
 
-  @ApiProperty({ minimum: 0 })
+  @ApiProperty({ minimum: 0, maximum: MAX_DOCUMENT_SIZE_BYTES })
   @Transform(({ value }) => Number(value))
   @IsInt()
   @Min(0)
+  @Max(MAX_DOCUMENT_SIZE_BYTES)
   fileSizeBytes!: number;
 
   @ApiPropertyOptional({ maxLength: 500 })

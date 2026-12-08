@@ -38,6 +38,7 @@ import {
   MAX_DOCUMENT_SIZE_BYTES,
   PresignUploadDto,
   UpdateDocumentDto,
+  UploadDocumentDto,
 } from './dto/documents.dto';
 
 @ApiTags('Documents')
@@ -106,12 +107,7 @@ export class DocumentsController {
       buffer: Buffer;
     },
     @Body()
-    body: {
-      studentId?: string;
-      title?: string;
-      documentType?: DocumentType;
-      folder?: 'documents' | 'submissions';
-    },
+    body: UploadDocumentDto,
   ) {
     return this.documentsService.uploadBinaryDocument(user, file, body || {});
   }
@@ -165,7 +161,15 @@ export class DocumentsController {
       'Content-Disposition',
       `attachment; filename*=UTF-8''${safeHeaderName}`,
     );
-    fs.createReadStream(result.filePath).pipe(res);
+    const stream = fs.createReadStream(result.filePath);
+    stream.on('error', () => {
+      if (!res.headersSent) {
+        res.status(500).json({ message: 'Failed to stream document file.' });
+      } else {
+        res.end();
+      }
+    });
+    stream.pipe(res);
   }
 
   @Get(':documentId/download-url')

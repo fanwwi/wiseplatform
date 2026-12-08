@@ -17,6 +17,7 @@ import {
 import { parseDurationToMs } from '../../common/utils/date-time.util';
 import { PrismaService } from '../../prisma/prisma.service';
 import { AUTH_COOKIE_NAMES } from './auth.constants';
+import { UpdateMyPreferencesDto } from './dto/auth-actions.dto';
 import { LoginDto } from './dto/login.dto';
 
 export interface AuthRequestMeta {
@@ -69,19 +70,29 @@ export class AuthService {
   }
 
   private getCookieBaseOptions(): CookieOptions {
-    const secure = this.configService.get<boolean>('COOKIE_SECURE', false);
+    const nodeEnv = this.configService.get<string>('NODE_ENV', 'development');
     const sameSite = this.configService.get<'lax' | 'strict' | 'none'>(
       'COOKIE_SAME_SITE',
       'lax',
     );
-    const domain = this.configService.get<string>('COOKIE_DOMAIN');
+    const configuredSecure = this.configService.get<boolean>(
+      'COOKIE_SECURE',
+      false,
+    );
+    // Browsers reject SameSite=None without Secure; production HTTPS cookies also default to Secure
+    const secure = Boolean(
+      configuredSecure || sameSite === 'none' || nodeEnv === 'production',
+    );
+    const domain = (
+      this.configService.get<string>('COOKIE_DOMAIN') || ''
+    ).trim();
 
     return {
       httpOnly: true,
       secure,
       sameSite,
       path: '/',
-      ...(domain && domain.length > 0 ? { domain } : {}),
+      ...(domain.length > 0 ? { domain } : {}),
     };
   }
 
@@ -360,7 +371,7 @@ export class AuthService {
 
     const nextTokenHash = this.hashToken(refreshToken);
 
-    await this.prisma.$transaction(async (tx) => {
+    const rotated = await this.prisma.$transaction(async (tx) => {
       await tx.refreshToken.create({
         data: {
           id: nextTokenId,
@@ -373,15 +384,32 @@ export class AuthService {
         },
       });
 
-      await tx.refreshToken.update({
-        where: { id: storedToken.id },
+      // Atomic conditional revoke prevents concurrent double-rotation race (TOCTOU)
+      const claimed = await tx.refreshToken.updateMany({
+        where: { id: storedToken.id, revokedAt: null },
         data: {
           revokedAt: new Date(),
           revokedReason: 'ROTATED',
           replacedByTokenId: nextTokenId,
         },
       });
+      if (claimed.count !== 1) {
+        // Concurrent reuse detected — revoke entire family outside rolled-back tx
+        return false;
+      }
+      return true;
     });
+
+    if (!rotated) {
+      await this.prisma.refreshToken.updateMany({
+        where: { familyId: storedToken.familyId, revokedAt: null },
+        data: {
+          revokedAt: new Date(),
+          revokedReason: 'TOKEN_REUSE_DETECTED',
+        },
+      });
+      throw new UnauthorizedException('Session revoked due to token reuse.');
+    }
 
     return {
       user: authUser,
@@ -465,5 +493,20 @@ export class AuthService {
       curatorProfileId: user.curatorProfile?.id ?? null,
       studentProfileId: user.studentProfile?.id ?? null,
     };
+  }
+
+  async updateMyPreferences(userId: string, dto: UpdateMyPreferencesDto) {
+    const data: { locale?: UpdateMyPreferencesDto['locale']; timezone?: string } = {};
+    if (dto.locale !== undefined) data.locale = dto.locale;
+    if (dto.timezone !== undefined && dto.timezone.trim()) {
+      data.timezone = dto.timezone.trim();
+    }
+    if (Object.keys(data).length > 0) {
+      await this.prisma.user.update({
+        where: { id: userId },
+        data,
+      });
+    }
+    return this.getCurrentUserProfile(userId);
   }
 }

@@ -126,7 +126,7 @@ function CheckIcon() {
 export default function LoginPage() {
   const router = useRouter();
   const { login, user, isAuthenticated, isLoading } = useAuth();
-  const { t, translateStatus } = useLanguage();
+  const { t, tr, translateStatus } = useLanguage();
   const [showPassword, setShowPassword] = useState(false);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -154,7 +154,10 @@ export default function LoginPage() {
     try {
       const result = await login(trimmedEmail, password);
       if (!result.ok || !result.user) {
-        setError(result.error || "Invalid email or password.");
+        setError(
+          result.error ||
+            tr("Invalid email or password.", "Неверный email или пароль."),
+        );
         return;
       }
 
@@ -240,7 +243,11 @@ export default function LoginPage() {
                   type="button"
                   className={styles.passwordToggle}
                   onClick={() => setShowPassword((prev) => !prev)}
-                  aria-label={showPassword ? "Hide password" : "Show password"}
+                  aria-label={
+                    showPassword
+                      ? tr("Hide password", "Скрыть пароль")
+                      : tr("Show password", "Показать пароль")
+                  }
                   aria-pressed={showPassword}
                 >
                   <EyeIcon visible={showPassword} />

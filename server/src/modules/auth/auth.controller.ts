@@ -4,6 +4,7 @@ import {
   Get,
   HttpCode,
   HttpStatus,
+  Patch,
   Post,
   Req,
   Res,
@@ -20,6 +21,7 @@ import { Public } from '../../common/decorators/public.decorator';
 import { AuthenticatedUser } from '../../common/interfaces/authenticated-user.interface';
 import { AUTH_COOKIE_NAMES } from './auth.constants';
 import { AuthService } from './auth.service';
+import { UpdateMyPreferencesDto } from './dto/auth-actions.dto';
 import { LoginDto } from './dto/login.dto';
 
 @ApiTags('Auth')
@@ -97,5 +99,15 @@ export class AuthController {
   @ApiResponse({ status: 401, description: 'Unauthorized' })
   async me(@CurrentUser() user: AuthenticatedUser) {
     return this.authService.getCurrentUserProfile(user.id);
+  }
+
+  @Patch('me/preferences')
+  @ApiCookieAuth(AUTH_COOKIE_NAMES.ACCESS_TOKEN)
+  @ApiOperation({ summary: 'Update current user language (EN/RU) and timezone preferences (TZ §3.3)' })
+  async updateMyPreferences(
+    @CurrentUser() user: AuthenticatedUser,
+    @Body() dto: UpdateMyPreferencesDto,
+  ) {
+    return this.authService.updateMyPreferences(user.id, dto);
   }
 }

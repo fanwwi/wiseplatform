@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   ForbiddenException,
   Injectable,
   NotFoundException,
@@ -76,9 +77,17 @@ export class DeadlinesService {
         ? computeDaysLateUtc(dl.currentDueAt, dl.actualCompletedAt)
         : 0
       : computeDaysLateUtc(dl.currentDueAt, reference);
+    const assignmentStatus = (dl as { assignment?: { status?: string } | null }).assignment?.status;
+    const isSubmittedAwaitingReview =
+      assignmentStatus === 'SUBMITTED' ||
+      assignmentStatus === 'UNDER_REVIEW' ||
+      assignmentStatus === 'APPROVED';
     return {
       ...dl,
-      isOverdue: !dl.isCompleted && dl.currentDueAt.getTime() < now.getTime(),
+      isOverdue:
+        !dl.isCompleted &&
+        !isSubmittedAwaitingReview &&
+        dl.currentDueAt.getTime() < now.getTime(),
       daysLate,
       assignmentRole,
     };
@@ -300,6 +309,29 @@ export class DeadlinesService {
       throw new NotFoundException(`Active student "${dto.studentId}" not found.`);
     }
 
+    if (dto.goalId) {
+      const goal = await this.prisma.goal.findFirst({
+        where: { id: dto.goalId, studentId: dto.studentId, archivedAt: null },
+        select: { id: true },
+      });
+      if (!goal) {
+        throw new BadRequestException(
+          `Goal "${dto.goalId}" does not belong to student "${dto.studentId}".`,
+        );
+      }
+    }
+    if (dto.applicationId) {
+      const app = await this.prisma.universityApplication.findFirst({
+        where: { id: dto.applicationId, studentId: dto.studentId, archivedAt: null },
+        select: { id: true },
+      });
+      if (!app) {
+        throw new BadRequestException(
+          `Application "${dto.applicationId}" does not belong to student "${dto.studentId}".`,
+        );
+      }
+    }
+
     const dueAt = new Date(dto.dueAt);
 
     const created = await this.prisma.$transaction(async (tx) => {
@@ -453,11 +485,19 @@ export class DeadlinesService {
       });
 
       if (existing.assignmentId) {
+        const linkedAssign = await tx.studentAssignment.findUnique({
+          where: { id: existing.assignmentId },
+          select: { status: true },
+        });
         await tx.studentAssignment.update({
           where: { id: existing.assignmentId },
           data: {
             currentDeadlineAt: newDueAt,
             rescheduleCount: { increment: 1 },
+            ...(linkedAssign?.status === 'OVERDUE' &&
+            newDueAt.getTime() > Date.now()
+              ? { status: 'IN_PROGRESS' }
+              : {}),
           },
         });
       }

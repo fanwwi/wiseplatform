@@ -388,7 +388,7 @@ function DirectAssignModalInner({
                       </span>
                     </span>
                     <span style={{ fontSize: 11.5, color: "#64748b" }}>
-                      {g.membersCount ?? (g.members || []).length} {tr("students", "студ.")}
+                      {g.memberCount ?? g.membersCount ?? (g.members || []).length} {tr("students", "студ.")}
                     </span>
                   </label>
                 );

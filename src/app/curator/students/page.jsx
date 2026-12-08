@@ -193,7 +193,10 @@ export default function CuratorStudentsPage() {
   }, [rows, cycleFilter, groupCategoryFilter, groupCategoryMap, search]);
 
   const primaryStudents = useMemo(
-    () => rows.filter((r) => r.student).map((r) => r.student),
+    () =>
+      rows
+        .filter((r) => r.student && r.assignmentRole === "PRIMARY")
+        .map((r) => r.student),
     [rows],
   );
 
@@ -533,22 +536,26 @@ export default function CuratorStudentsPage() {
                               <Eye size={13} />
                               {tr("Open Profile", "Профиль")}
                             </Link>
-                            <button
-                              type="button"
-                              className={`${styles.iconActionBtn} ${styles.iconActionDanger}`}
-                              title={tr("Archive student", "В архив")}
-                              onClick={() => setArchiveConfirm(stu)}
-                            >
-                              <Archive size={14} />
-                            </button>
-                            <button
-                              type="button"
-                              className={`${styles.iconActionBtn} ${styles.iconActionDanger}`}
-                              title={tr("Delete student permanently", "Удалить навсегда")}
-                              onClick={() => setDeleteConfirm(stu)}
-                            >
-                              <Trash2 size={14} />
-                            </button>
+                            {row.assignmentRole === "PRIMARY" && (
+                              <>
+                                <button
+                                  type="button"
+                                  className={`${styles.iconActionBtn} ${styles.iconActionDanger}`}
+                                  title={tr("Archive student", "В архив")}
+                                  onClick={() => setArchiveConfirm(stu)}
+                                >
+                                  <Archive size={14} />
+                                </button>
+                                <button
+                                  type="button"
+                                  className={`${styles.iconActionBtn} ${styles.iconActionDanger}`}
+                                  title={tr("Delete student permanently", "Удалить навсегда")}
+                                  onClick={() => setDeleteConfirm(stu)}
+                                >
+                                  <Trash2 size={14} />
+                                </button>
+                              </>
+                            )}
                           </div>
                         </td>
                       </tr>

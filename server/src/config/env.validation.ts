@@ -125,6 +125,11 @@ export class EnvironmentVariables {
   @IsString()
   COOKIE_DOMAIN?: string;
 
+  @IsOptional()
+  @IsString()
+  @MinLength(16)
+  CREDENTIAL_VAULT_SECRET?: string;
+
   @Transform(toBoolean)
   @IsBoolean()
   SWAGGER_ENABLED = true;
@@ -241,6 +246,23 @@ export function validateEnvironment(config: Record<string, unknown>): Environmen
     if (validated.DEV_MAILBOX_ENABLED) {
       prodErrors.push(
         '  - DEV_MAILBOX_ENABLED: development mailbox inspection is strictly disabled in production',
+      );
+    }
+    if (
+      validated.COOKIE_SAME_SITE === CookieSameSite.None &&
+      !validated.COOKIE_SECURE
+    ) {
+      prodErrors.push(
+        '  - COOKIE_SECURE: must be true when COOKIE_SAME_SITE=none in production',
+      );
+    }
+    const origins = (validated.FRONTEND_ORIGIN || '')
+      .split(',')
+      .map((o) => o.trim())
+      .filter(Boolean);
+    if (origins.length === 0 || origins.includes('*')) {
+      prodErrors.push(
+        '  - FRONTEND_ORIGIN: must specify explicit HTTPS origin(s) without "*" in production',
       );
     }
     if (prodErrors.length > 0) {

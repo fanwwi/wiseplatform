@@ -178,6 +178,20 @@ export class StudentsController {
     return this.studentsService.findOneById(user, studentId);
   }
 
+  @Get(':studentId/discipline')
+  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.STUDENT)
+  @StudentScopeParam('studentId', 'read')
+  @UseGuards(StudentOwnershipGuard)
+  @ApiOperation({
+    summary: 'Get per-student real-time discipline & timeliness analytics (TZ §6.5)',
+  })
+  getDisciplineAnalytics(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('studentId', ParseUUIDPipe) studentId: string,
+  ) {
+    return this.studentsService.getStudentDisciplineAnalytics(user, studentId);
+  }
+
   @Patch(':studentId')
   @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.STUDENT)
   @StudentScopeParam('studentId', 'write-or-self')

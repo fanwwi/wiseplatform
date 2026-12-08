@@ -292,7 +292,8 @@ model User {
   // Auth sessions & invitations
   refreshTokens     RefreshToken[]
   invitations       StudentInvitation[] @relation("StudentInvitationUser")
-  sentInvitations   StudentInvitation[] @relation("StudentInvitationInvitedBy")
+  sentInvitations     StudentInvitation[]  @relation("StudentInvitationInvitedBy")
+  passwordResetTokens PasswordResetToken[]
 
   // Authored / acted relations
   assignedCuratorLinks        CuratorStudentAssignment[]    @relation("CuratorAssignmentAssignedBy")
@@ -352,6 +353,21 @@ model RefreshToken {
   @@index([familyId])
   @@index([expiresAt])
   @@map("refresh_tokens")
+}
+
+model PasswordResetToken {
+  id        String    @id @default(uuid()) @db.Uuid
+  userId    String    @map("user_id") @db.Uuid
+  tokenHash String    @unique @map("token_hash")
+  expiresAt DateTime  @map("expires_at") @db.Timestamptz(3)
+  usedAt    DateTime? @map("used_at") @db.Timestamptz(3)
+  revokedAt DateTime? @map("revoked_at") @db.Timestamptz(3)
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, expiresAt])
+  @@map("password_reset_tokens")
 }
 
 // =============================================================================

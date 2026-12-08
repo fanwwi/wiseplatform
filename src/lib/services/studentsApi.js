@@ -272,6 +272,10 @@ export const studentsApi = {
     return Array.isArray(list) ? list : [];
   },
 
+  async getDiscipline(studentId, options = {}) {
+    return apiClient.get(`/students/${studentId}/discipline`, options);
+  },
+
   async getSettingsReference() {
     return apiClient.get("/settings/reference");
   },

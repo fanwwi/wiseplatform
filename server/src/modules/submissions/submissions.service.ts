@@ -16,6 +16,8 @@ import { AuthenticatedUser } from '../../common/interfaces/authenticated-user.in
 import { OwnershipService } from '../../common/services/ownership.service';
 import { computeDaysLateUtc } from '../../common/utils/date-time.util';
 import { PrismaService } from '../../prisma/prisma.service';
+import { ALLOWED_DOCUMENT_MIME_TYPES } from '../documents/dto/documents.dto';
+import { NotificationsService } from '../notifications/notifications.service';
 import { CreateSubmissionDto } from './dto/submissions.dto';
 
 const SAFE_USER_SELECT = {
@@ -63,6 +65,7 @@ export class SubmissionsService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly ownershipService: OwnershipService,
+    private readonly notificationsService: NotificationsService,
   ) {}
 
   async findByStudent(actor: AuthenticatedUser, studentId: string) {
@@ -185,6 +188,34 @@ export class SubmissionsService {
     const uniqueDocIds = Array.from(new Set(dto.documentIds ?? []));
     const manualAttachments = dto.attachments ?? [];
 
+    for (const att of manualAttachments) {
+      const normalizedMime = att.mimeType.trim().toLowerCase();
+      if (
+        !(ALLOWED_DOCUMENT_MIME_TYPES as readonly string[]).includes(
+          normalizedMime,
+        )
+      ) {
+        throw new BadRequestException(
+          `Unsupported attachment MIME type "${att.mimeType}".`,
+        );
+      }
+      const rawKey = att.storageKey?.trim();
+      if (rawKey) {
+        if (rawKey.includes('..') || rawKey.startsWith('/')) {
+          throw new BadRequestException('Invalid attachment storage key.');
+        }
+        const allowedPrefixes = [
+          `private/students/${actor.studentProfileId}/`,
+          `students/${actor.studentProfileId}/`,
+        ];
+        if (!allowedPrefixes.some((p) => rawKey.startsWith(p))) {
+          throw new BadRequestException(
+            'Attachment storage key must belong to the submitting student.',
+          );
+        }
+      }
+    }
+
     if (
       !trimmedText &&
       !trimmedLink &&
@@ -219,14 +250,34 @@ export class SubmissionsService {
     const daysLate = computeDaysLateUtc(assignment.currentDeadlineAt, now);
     const isLate = daysLate > 0;
 
-    return this.prisma.$transaction(async (tx) => {
-      // Re-read max attemptNumber inside transaction to guarantee monotonic uniqueness
+    const txResult = await this.prisma.$transaction(async (tx) => {
+      // Lock assignment row to prevent concurrent submission races & allowResubmission bypass
+      await tx.$executeRaw`SELECT id FROM student_assignments WHERE id = ${assignment.id}::uuid FOR UPDATE`;
+
+      const freshAssignment = await tx.studentAssignment.findUnique({
+        where: { id: assignment.id },
+        select: { status: true, allowResubmission: true },
+      });
+      if (!freshAssignment || freshAssignment.status === AssignmentStatus.APPROVED) {
+        throw new ConflictException(
+          'This assignment has already been approved and cannot be resubmitted.',
+        );
+      }
+
+      // Re-read max attemptNumber inside locked transaction to guarantee monotonic uniqueness
       const latest = await tx.assignmentSubmission.findFirst({
         where: { assignmentId: assignment.id },
         orderBy: { attemptNumber: 'desc' },
         select: { attemptNumber: true },
       });
-      const nextAttemptNumber = (latest?.attemptNumber ?? 0) + 1;
+      const latestAttempt = latest?.attemptNumber ?? 0;
+      const lockedIsResubmission = latestAttempt > 0;
+      if (lockedIsResubmission && !freshAssignment.allowResubmission) {
+        throw new ForbiddenException(
+          'Resubmission is not permitted for this assignment.',
+        );
+      }
+      const nextAttemptNumber = latestAttempt + 1;
 
       const attachmentsToCreate: Prisma.SubmissionAttachmentCreateWithoutSubmissionInput[] =
         [
@@ -239,7 +290,7 @@ export class SubmissionsService {
           })),
           ...manualAttachments.map((att, idx) => ({
             fileName: att.fileName.trim(),
-            mimeType: att.mimeType.trim(),
+            mimeType: att.mimeType.trim().toLowerCase(),
             fileSizeBytes: BigInt(Math.max(0, att.fileSizeBytes)),
             storageKey:
               att.storageKey?.trim() ||
@@ -275,25 +326,7 @@ export class SubmissionsService {
         },
       });
 
-      // Notify assigned active primary curator(s)
       const primaryCurators = assignment.student.curatorAssignments;
-      if (primaryCurators.length > 0) {
-        await tx.notification.createMany({
-          data: primaryCurators.map((pc) => ({
-            recipientUserId: pc.curator.userId,
-            senderUserId: actor.id,
-            eventType: NotificationEventType.NEW_FEEDBACK,
-            title: isResubmission
-              ? `Resubmission (Attempt #${nextAttemptNumber}): ${assignment.title}`
-              : `New Submission: ${assignment.title}`,
-            message: `${actor.fullName} submitted attempt #${nextAttemptNumber} for "${assignment.title}".`,
-            relatedEntityType: 'student_assignment',
-            relatedEntityId: assignment.id,
-            targetHref: '/curator/assignments',
-            adminHref: '/admin/assignments',
-          })),
-        });
-      }
 
       await tx.activityLog.create({
         data: {
@@ -302,7 +335,7 @@ export class SubmissionsService {
           curatorId:
             assignment.curatorId ?? primaryCurators[0]?.curatorId ?? null,
           category: 'assignment',
-          actionType: isResubmission
+          actionType: lockedIsResubmission
             ? 'ASSIGNMENT_RESUBMITTED'
             : 'ASSIGNMENT_SUBMITTED',
           actionDescription: `${actor.fullName} submitted attempt #${nextAttemptNumber} for "${assignment.title}"`,
@@ -320,7 +353,43 @@ export class SubmissionsService {
       return {
         submission,
         assignmentStatus: updatedAssignment.status,
+        primaryCurators,
+        lockedIsResubmission,
+        nextAttemptNumber,
       };
     });
+
+    const sysSetting = await this.prisma.systemSetting.findUnique({
+      where: { id: 'default' },
+      select: { notifyOnSubmission: true },
+    });
+    if (
+      (sysSetting?.notifyOnSubmission ?? true) &&
+      txResult.primaryCurators.length > 0
+    ) {
+      await Promise.all(
+        txResult.primaryCurators.map((pc) =>
+          this.notificationsService.dispatch({
+            recipientUserId: pc.curator.userId,
+            senderUserId: actor.id,
+            eventType: NotificationEventType.NEW_FEEDBACK,
+            title: txResult.lockedIsResubmission
+              ? `Resubmission (Attempt #${txResult.nextAttemptNumber}): ${assignment.title}`
+              : `New Submission: ${assignment.title}`,
+            message: `${actor.fullName} submitted attempt #${txResult.nextAttemptNumber} for "${assignment.title}".`,
+            relatedEntityType: 'student_assignment',
+            relatedEntityId: assignment.id,
+            targetHref: '/curator/assignments',
+            adminHref: '/admin/assignments',
+            sendEmail: true,
+          }),
+        ),
+      );
+    }
+
+    return {
+      submission: txResult.submission,
+      assignmentStatus: txResult.assignmentStatus,
+    };
   }
 }

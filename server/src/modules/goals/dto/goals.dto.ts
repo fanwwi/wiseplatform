@@ -189,6 +189,15 @@ export class UpdateGoalDto {
   @IsString()
   @MaxLength(2000)
   notes?: string;
+
+  @ApiPropertyOptional({
+    description: 'Explanation for roadmap/goal change (stored in GoalHistory and visible to Admin)',
+    maxLength: 1000,
+  })
+  @IsOptional()
+  @IsString()
+  @MaxLength(1000)
+  changeReason?: string;
 }
 
 export class UpdateStudentGoalProgressDto {

@@ -54,11 +54,19 @@ export class IssuesService {
 
   async findSharedByStudent(actor: AuthenticatedUser, studentId: string) {
     await this.ownershipService.assertCanReadStudent(actor, studentId);
-    return this.prisma.studentIssue.findMany({
+    const rows = await this.prisma.studentIssue.findMany({
       where: { studentId, archivedAt: null },
       include: ISSUE_INCLUDE,
       orderBy: { createdAt: 'desc' },
     });
+    if (actor.role === UserRole.STUDENT) {
+      return rows.map((row) => ({
+        ...row,
+        curatorComment: null,
+        history: [],
+      }));
+    }
+    return rows;
   }
 
   async findAll(actor: AuthenticatedUser, query: ListIssuesQueryDto) {

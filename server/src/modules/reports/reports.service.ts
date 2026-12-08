@@ -448,6 +448,7 @@ export class ReportsService {
         awaitingReview: awaitingReviewAssignments,
         overdue: overdueAssignments,
         approved: assignmentsByStatus[AssignmentStatus.APPROVED] ?? 0,
+        revisions: assignments.reduce((sum, a) => sum + (a.revisionCount || 0), 0),
       },
       submissions: {
         total: totalSubmissions,

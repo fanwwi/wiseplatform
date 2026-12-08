@@ -20,6 +20,7 @@ import { AuthenticatedUser } from '../../common/interfaces/authenticated-user.in
 import { OwnershipService } from '../../common/services/ownership.service';
 import { buildPaginatedResponse } from '../../common/utils/pagination.util';
 import { PrismaService } from '../../prisma/prisma.service';
+import { NotificationsService } from '../notifications/notifications.service';
 import {
   CreateAssignmentCategoryDto,
   CreateAssignmentReviewDto,
@@ -125,6 +126,7 @@ export class AssignmentsService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly ownershipService: OwnershipService,
+    private readonly notificationsService: NotificationsService,
   ) {}
 
   // ===========================================================================
@@ -347,7 +349,13 @@ export class AssignmentsService {
         },
       },
     });
-    if (!template || (template.archivedAt && actor.role !== UserRole.ADMIN)) {
+    if (
+      !template ||
+      (template.archivedAt && actor.role !== UserRole.ADMIN) ||
+      (actor.role !== UserRole.ADMIN &&
+        template.visibility === ResourceVisibility.DRAFT &&
+        template.createdById !== actor.id)
+    ) {
       throw new NotFoundException(`Assignment template "${templateId}" not found.`);
     }
     return template;
@@ -546,8 +554,24 @@ export class AssignmentsService {
 
     return this.createTemplate(actor, {
       title: `${existing.title} (Copy)`.slice(0, 200),
+      titleRu: existing.titleRu ? `${existing.titleRu} (Копия)`.slice(0, 200) : undefined,
       description: existing.description ?? undefined,
+      descriptionRu: existing.descriptionRu ?? undefined,
+      instructions: existing.instructions ?? undefined,
       categoryId: existing.categoryId ?? undefined,
+      targetCountries: existing.targetCountries ?? [],
+      educationLevels: existing.educationLevels ?? [],
+      programStage: existing.programStage ?? undefined,
+      assignmentType: existing.assignmentType as
+        | 'CORE'
+        | 'RECOMMENDED'
+        | 'CONDITIONAL',
+      estimatedMinutes: existing.estimatedMinutes ?? undefined,
+      submissionFormat: existing.submissionFormat ?? undefined,
+      visibility: existing.visibility,
+      checklist: Array.isArray(existing.checklist)
+        ? (existing.checklist as string[])
+        : undefined,
       priority: existing.priority,
       defaultDays: existing.defaultDays,
     });
@@ -1458,6 +1482,7 @@ export class AssignmentsService {
   ) {
     let where: Prisma.AssignmentDistributionBatchWhereInput = {};
 
+    let curatorAssignedSet: Set<string> | null = null;
     if (actor.role === UserRole.CURATOR) {
       if (!actor.curatorProfileId) {
         return buildPaginatedResponse([], 0, page, limit);
@@ -1466,6 +1491,7 @@ export class AssignmentsService {
         actor.curatorProfileId,
         false,
       );
+      curatorAssignedSet = new Set(assignedIds);
       where = {
         OR: [
           { assignedById: actor.id },
@@ -1482,6 +1508,9 @@ export class AssignmentsService {
           assignedBy: { select: SAFE_USER_SELECT },
           goal: { select: { id: true, title: true } },
           assignments: {
+            ...(curatorAssignedSet
+              ? { where: { studentId: { in: Array.from(curatorAssignedSet) } } }
+              : {}),
             select: {
               id: true,
               title: true,
@@ -1889,7 +1918,7 @@ export class AssignmentsService {
     const now = new Date();
     const trimmedFeedback = dto.feedback?.trim() || null;
 
-    return this.prisma.$transaction(async (tx) => {
+    const result = await this.prisma.$transaction(async (tx) => {
       const review = await tx.assignmentReview.create({
         data: {
           assignmentId: assignment.id,
@@ -1916,9 +1945,11 @@ export class AssignmentsService {
       });
 
       if (dto.decision === ReviewDecision.APPROVED) {
+        // TZ §6.2: Use actualSubmittedAt (when available) so on-time submission approved late is never counted late
+        const completedTimestamp = assignment.actualSubmittedAt ?? now;
         await tx.deadline.updateMany({
           where: { assignmentId: assignment.id, archivedAt: null },
-          data: { isCompleted: true, actualCompletedAt: now },
+          data: { isCompleted: true, actualCompletedAt: completedTimestamp },
         });
       } else if (dto.decision === ReviewDecision.REVISION_REQUIRED) {
         await tx.deadline.updateMany({
@@ -1930,27 +1961,6 @@ export class AssignmentsService {
       const updatedAssignment = await tx.studentAssignment.findUniqueOrThrow({
         where: { id: assignment.id },
         include: ASSIGNMENT_DETAIL_INCLUDE,
-      });
-
-      await tx.notification.create({
-        data: {
-          recipientUserId: assignment.student.userId,
-          senderUserId: actor.id,
-          eventType: notifEventMap[dto.decision],
-          title:
-            dto.decision === ReviewDecision.APPROVED
-              ? `Approved: ${assignment.title}`
-              : dto.decision === ReviewDecision.REVISION_REQUIRED
-                ? `Revision Requested: ${assignment.title}`
-                : `Under Review: ${assignment.title}`,
-          message:
-            trimmedFeedback ||
-            `Your assignment "${assignment.title}" status is now ${nextStatus}.`,
-          relatedEntityType: 'student_assignment',
-          relatedEntityId: assignment.id,
-          targetHref: '/student/assignments',
-          adminHref: '/admin/assignments',
-        },
       });
 
       await tx.activityLog.create({
@@ -1977,6 +1987,28 @@ export class AssignmentsService {
         assignment: updatedAssignment,
       };
     });
+
+    await this.notificationsService.dispatch({
+      recipientUserId: assignment.student.userId,
+      senderUserId: actor.id,
+      eventType: notifEventMap[dto.decision],
+      title:
+        dto.decision === ReviewDecision.APPROVED
+          ? `Approved: ${assignment.title}`
+          : dto.decision === ReviewDecision.REVISION_REQUIRED
+            ? `Revision Requested: ${assignment.title}`
+            : `Under Review: ${assignment.title}`,
+      message:
+        trimmedFeedback ||
+        `Your assignment "${assignment.title}" status is now ${nextStatus}.`,
+      relatedEntityType: 'student_assignment',
+      relatedEntityId: assignment.id,
+      targetHref: '/student/assignments',
+      adminHref: '/admin/assignments',
+      sendEmail: true,
+    });
+
+    return result;
   }
 
   async findComments(actor: AuthenticatedUser, assignmentId: string) {
@@ -2019,8 +2051,8 @@ export class AssignmentsService {
       }
     }
 
-    return this.prisma.$transaction(async (tx) => {
-      const comment = await tx.reviewComment.create({
+    const comment = await this.prisma.$transaction(async (tx) => {
+      const created = await tx.reviewComment.create({
         data: {
           assignmentId: access.id,
           reviewId: dto.reviewId ?? null,
@@ -2040,12 +2072,69 @@ export class AssignmentsService {
           actionDescription: `${actor.fullName} commented on an assignment`,
           entityType: 'student_assignment',
           entityId: access.id,
-          metadata: { commentId: comment.id },
+          metadata: { commentId: created.id },
         },
       });
 
-      return comment;
+      return created;
     });
+
+    // TZ §9 #5: Notify student when staff comments; notify Primary Curator when student comments
+    const assignInfo = await this.prisma.studentAssignment.findUnique({
+      where: { id: access.id },
+      select: {
+        title: true,
+        student: {
+          select: {
+            userId: true,
+            curatorAssignments: {
+              where: { isActive: true, assignmentRole: CuratorAssignmentRole.PRIMARY },
+              select: { curator: { select: { userId: true } } },
+            },
+          },
+        },
+      },
+    });
+    const preview =
+      comment.body.length > 140 ? `${comment.body.slice(0, 137)}...` : comment.body;
+    if (assignInfo) {
+      if (actor.role !== UserRole.STUDENT) {
+        if (assignInfo.student.userId !== actor.id) {
+          await this.notificationsService.dispatch({
+            recipientUserId: assignInfo.student.userId,
+            senderUserId: actor.id,
+            eventType: NotificationEventType.NEW_FEEDBACK,
+            title: `New Comment on "${assignInfo.title}"`,
+            message: `${actor.fullName}: ${preview}`,
+            relatedEntityType: 'student_assignment',
+            relatedEntityId: access.id,
+            targetHref: '/student/assignments',
+            adminHref: '/admin/assignments',
+            sendEmail: true,
+          });
+        }
+      } else {
+        await Promise.all(
+          assignInfo.student.curatorAssignments
+            .filter((ca) => ca.curator.userId !== actor.id)
+            .map((ca) =>
+              this.notificationsService.dispatch({
+                recipientUserId: ca.curator.userId,
+                senderUserId: actor.id,
+                eventType: NotificationEventType.NEW_FEEDBACK,
+                title: `Student Comment on "${assignInfo.title}"`,
+                message: `${actor.fullName}: ${preview}`,
+                relatedEntityType: 'student_assignment',
+                relatedEntityId: access.id,
+                targetHref: '/curator/assignments',
+                adminHref: '/admin/assignments',
+              }),
+            ),
+        );
+      }
+    }
+
+    return comment;
   }
 
   async archiveComment(

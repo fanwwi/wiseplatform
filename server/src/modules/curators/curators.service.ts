@@ -883,6 +883,17 @@ export class CuratorsService {
     const password = decryptGeneratedPassword(
       curator.user.encryptedGeneratedPassword,
     );
+    await this.prisma.activityLog.create({
+      data: {
+        actorUserId: actor.id,
+        curatorId: curator.id,
+        category: 'security',
+        actionType: 'CREDENTIALS_VIEWED',
+        actionDescription: `${actor.fullName} viewed generated credentials for curator ${curator.user.fullName}`,
+        entityType: 'curator_profile',
+        entityId: curator.id,
+      },
+    });
     return {
       curatorId: curator.id,
       email: curator.user.email,

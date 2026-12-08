@@ -31,6 +31,7 @@ import StudentGoalsPanel from "../../components/phase3/StudentGoalsPanel";
 import StudentApplicationsPanel from "../../components/phase3/StudentApplicationsPanel";
 import StudentDocumentsPanel from "../../components/phase5/StudentDocumentsPanel";
 import StudentNotesIssuesPanel from "../../components/phase5/StudentNotesIssuesPanel";
+import StudentDisciplineBar from "../../components/phase5/StudentDisciplineBar";
 
 const studentSections = [
   { id: "academic", en: "Academic Profile", ru: "Академический профиль", icon: BookOpen },
@@ -337,6 +338,8 @@ export default function StudentSelfProfilePage() {
                   </div>
                 </div>
               </section>
+
+              <StudentDisciplineBar studentId={student.id} />
 
               {/* Section Tabs */}
               <div className={adminStyles.filterGroup}>
