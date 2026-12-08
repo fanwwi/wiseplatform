@@ -559,17 +559,20 @@ export class DeadlinesService {
   }
 
   async deletePermanent(actor: AuthenticatedUser, deadlineId: string) {
+    if (actor.role !== UserRole.ADMIN) {
+      throw new ForbiddenException(
+        'Only Admin can permanently delete deadlines.',
+      );
+    }
     const existing = await this.prisma.deadline.findUnique({
       where: { id: deadlineId },
     });
     if (!existing) {
       throw new NotFoundException(`Deadline "${deadlineId}" not found.`);
     }
-    if (actor.role !== UserRole.ADMIN) {
-      await this.ownershipService.assertCanWriteStudent(
-        actor,
-        existing.studentId,
-        false,
+    if (!existing.archivedAt) {
+      throw new BadRequestException(
+        'Only archived deadlines can be permanently deleted.',
       );
     }
 

@@ -244,9 +244,9 @@ export class StudentsController {
   }
 
   @Delete(':studentId')
-  @Roles(UserRole.ADMIN, UserRole.CURATOR)
+  @Roles(UserRole.ADMIN)
   @ApiOperation({
-    summary: 'Permanently delete a student profile and user account (Admin or assigned Curator)',
+    summary: 'Permanently delete a student profile and user account (Admin only)',
   })
   deleteStudent(
     @CurrentUser() user: AuthenticatedUser,

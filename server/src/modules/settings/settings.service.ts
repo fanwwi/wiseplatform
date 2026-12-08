@@ -4,8 +4,9 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { UserRole } from '@prisma/client';
+import { Prisma, UserRole } from '@prisma/client';
 import { AuthenticatedUser } from '../../common/interfaces/authenticated-user.interface';
+import { OwnershipService } from '../../common/services/ownership.service';
 import { isValidIanaTimezone } from '../../common/utils/date-time.util';
 import { MailService } from '../../mail/mail.service';
 import { PrismaService } from '../../prisma/prisma.service';
@@ -19,6 +20,7 @@ export class SettingsService {
     private readonly configService: ConfigService,
     private readonly mailService: MailService,
     private readonly storageService: StorageService,
+    private readonly ownershipService: OwnershipService,
   ) {}
 
   getRuntimeStatus() {
@@ -83,19 +85,70 @@ export class SettingsService {
   }
 
   async getReferenceData(actor: AuthenticatedUser) {
-    const groupWhere =
+    let curatorAssignedIds: string[] | null = null;
+    let groupWhere: Prisma.StudentGroupWhereInput = { archivedAt: null };
+
+    if (actor.role === UserRole.CURATOR) {
+      if (!actor.curatorProfileId) {
+        groupWhere = { id: { in: [] } };
+      } else {
+        curatorAssignedIds = await this.ownershipService.getAssignedStudentIds(
+          actor.curatorProfileId,
+          false,
+        );
+        const createdLogs = await this.prisma.activityLog.findMany({
+          where: {
+            actorUserId: actor.id,
+            category: 'group',
+            actionType: 'STUDENT_GROUP_CREATED',
+            entityType: 'student_group',
+            entityId: { not: null },
+          },
+          select: { entityId: true },
+        });
+        const createdGroupIds = createdLogs
+          .map((l) => l.entityId)
+          .filter((id): id is string => Boolean(id));
+
+        const orClauses: Prisma.StudentGroupWhereInput[] = [];
+        if (curatorAssignedIds.length > 0) {
+          orClauses.push({
+            memberships: {
+              some: { studentId: { in: curatorAssignedIds }, leftAt: null },
+            },
+          });
+        }
+        if (createdGroupIds.length > 0) {
+          orClauses.push({ id: { in: createdGroupIds } });
+        }
+        groupWhere =
+          orClauses.length > 0
+            ? { archivedAt: null, OR: orClauses }
+            : { id: { in: [] } };
+      }
+    } else if (actor.role !== UserRole.ADMIN) {
+      groupWhere = {
+        archivedAt: null,
+        memberships: {
+          some: {
+            studentId: actor.studentProfileId ?? undefined,
+            leftAt: null,
+          },
+        },
+      };
+    }
+
+    const membershipCountWhere =
       actor.role === UserRole.ADMIN
-        ? { archivedAt: null }
+        ? { leftAt: null }
         : actor.role === UserRole.CURATOR
-          ? { archivedAt: null }
+          ? {
+              leftAt: null,
+              studentId: { in: curatorAssignedIds ?? [] },
+            }
           : {
-              archivedAt: null,
-              memberships: {
-                some: {
-                  studentId: actor.studentProfileId ?? undefined,
-                  leftAt: null,
-                },
-              },
+              leftAt: null,
+              studentId: actor.studentProfileId ?? undefined,
             };
 
     const [settings, cycles, groups, assignmentCategories, resourceCategories] =
@@ -115,7 +168,7 @@ export class SettingsService {
         this.prisma.studentGroup.findMany({
           where: groupWhere,
           include: {
-            _count: { select: { memberships: { where: { leftAt: null } } } },
+            _count: { select: { memberships: { where: membershipCountWhere } } },
           },
           orderBy: { name: 'asc' },
         }),

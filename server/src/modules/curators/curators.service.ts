@@ -80,12 +80,14 @@ export class CuratorsService {
       throw new BadRequestException('Curator full name (or first & last name) is required.');
     }
 
-    const plainPassword =
-      dto.password && dto.password.trim().length > 0
-        ? dto.password.trim()
-        : generateReadablePassword(dto.firstName || resolvedFullName);
+    const hasCustomPassword = Boolean(dto.password && dto.password.trim().length > 0);
+    const plainPassword = hasCustomPassword
+      ? dto.password!.trim()
+      : generateReadablePassword(dto.firstName || resolvedFullName);
     const passwordHash = await this.authService.hashPassword(plainPassword);
-    const encryptedGeneratedPassword = encryptGeneratedPassword(plainPassword);
+    const encryptedGeneratedPassword = !hasCustomPassword
+      ? encryptGeneratedPassword(plainPassword)
+      : null;
 
     return this.prisma.$transaction(async (tx) => {
       const existing = await tx.user.findUnique({

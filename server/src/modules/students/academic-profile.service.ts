@@ -83,6 +83,38 @@ export class AcademicProfileService {
         throw new NotFoundException(`Student profile "${studentId}" not found.`);
       }
 
+      if (actor.role === UserRole.STUDENT) {
+        if (dto.gpa !== undefined || dto.gradingScale !== undefined) {
+          const verifiedGpaCount = await tx.academicRecord.count({
+            where: {
+              studentId,
+              archivedAt: null,
+              verificationStatus: VerificationStatus.VERIFIED,
+            },
+          });
+          if (verifiedGpaCount > 0) {
+            throw new ForbiddenException(
+              'Verified academic GPA metrics cannot be overwritten directly; update an academic term record for re-verification.',
+            );
+          }
+        }
+        if (
+          dto.satScore !== undefined ||
+          dto.actScore !== undefined ||
+          dto.ieltsScore !== undefined ||
+          dto.toeflScore !== undefined
+        ) {
+          const verifiedTestCount = await tx.testScore.count({
+            where: { studentId, archivedAt: null, isVerified: true },
+          });
+          if (verifiedTestCount > 0) {
+            throw new ForbiddenException(
+              'Verified standardized test summary scores cannot be overwritten directly; update the individual test score record for re-verification.',
+            );
+          }
+        }
+      }
+
       const updated = await tx.academicProfile.upsert({
         where: { studentId },
         update: {

@@ -24,13 +24,13 @@ export class CreateCuratorDto {
   email!: string;
 
   @ApiPropertyOptional({
-    example: 'Sara482!',
+    minLength: 8,
     description:
-      'Optional initial password (if omitted, an 8-character password from name + digits + symbol is auto-generated)',
+      'Optional initial password (if omitted, a high-entropy random password is auto-generated)',
   })
   @IsOptional()
   @IsString()
-  @MinLength(6)
+  @MinLength(8)
   @MaxLength(128)
   password?: string;
 

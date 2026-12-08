@@ -16,7 +16,6 @@ import {
   SupportedLocale,
   UserRole,
 } from '@prisma/client';
-import * as argon2 from 'argon2';
 import { AuthenticatedUser } from '../../common/interfaces/authenticated-user.interface';
 import { OwnershipService } from '../../common/services/ownership.service';
 import { isValidIanaTimezone } from '../../common/utils/date-time.util';
@@ -30,6 +29,7 @@ import {
   encryptGeneratedPassword,
   generateReadablePassword,
 } from '../../common/utils/password-generator.util';
+import { hashPasswordArgon2id } from '../../common/utils/password-hash.util';
 import { PrismaService } from '../../prisma/prisma.service';
 import { InvitationsService } from '../invitations/invitations.service';
 import { NotificationsService } from '../notifications/notifications.service';
@@ -120,23 +120,19 @@ export class StudentsService {
       throw new BadRequestException('Student full name (or first & last name) is required.');
     }
 
+    const hasCustomPassword = Boolean(dto.password && dto.password.trim().length > 0);
     const shouldDirectActivate =
-      Boolean(dto.autoGeneratePassword) ||
-      Boolean(dto.password && dto.password.trim().length > 0);
+      Boolean(dto.autoGeneratePassword) || hasCustomPassword;
     const plainPassword = shouldDirectActivate
       ? dto.password?.trim() || generateReadablePassword(dto.firstName || resolvedFullName)
       : null;
     const hashedPassword = plainPassword
-      ? await argon2.hash(plainPassword, {
-          type: argon2.argon2id,
-          memoryCost: 65536,
-          timeCost: 3,
-          parallelism: 1,
-        })
+      ? await hashPasswordArgon2id(plainPassword)
       : null;
-    const encryptedGeneratedPassword = plainPassword
-      ? encryptGeneratedPassword(plainPassword)
-      : null;
+    const encryptedGeneratedPassword =
+      plainPassword && !hasCustomPassword
+        ? encryptGeneratedPassword(plainPassword)
+        : null;
 
     const student = await this.prisma.$transaction(async (tx) => {
       const existingEmail = await tx.user.findUnique({
@@ -797,10 +793,20 @@ export class StudentsService {
           'Only Admin can change student status, admission cycle, or group membership.',
         );
       }
-      if (actor.role === UserRole.STUDENT && dto.attentionReason !== undefined) {
-        throw new ForbiddenException(
-          'Students cannot modify internal attention reasons.',
-        );
+      if (actor.role === UserRole.STUDENT) {
+        if (
+          dto.attentionReason !== undefined ||
+          dto.programStartDate !== undefined ||
+          dto.gpa !== undefined ||
+          dto.gradingScale !== undefined ||
+          dto.satScore !== undefined ||
+          dto.ieltsScore !== undefined ||
+          dto.toeflScore !== undefined
+        ) {
+          throw new ForbiddenException(
+            'Students cannot modify internal flags, official program dates, or verified academic summary scores via profile update.',
+          );
+        }
       }
     }
 
@@ -1454,16 +1460,48 @@ export class StudentsService {
 
   async listGroups(actor: AuthenticatedUser) {
     let allowedStudentIds: string[] | null = null;
+    let curatorGroupIds: string[] | null = null;
     if (actor.role === UserRole.CURATOR) {
       if (!actor.curatorProfileId) return [];
       allowedStudentIds = await this.ownershipService.getAssignedStudentIds(
         actor.curatorProfileId,
         false,
       );
+      const [memberGroups, createdLogs] = await Promise.all([
+        allowedStudentIds.length > 0
+          ? this.prisma.studentGroupMembership.findMany({
+              where: { studentId: { in: allowedStudentIds }, leftAt: null },
+              select: { groupId: true },
+              distinct: ['groupId'],
+            })
+          : Promise.resolve([]),
+        this.prisma.activityLog.findMany({
+          where: {
+            actorUserId: actor.id,
+            category: 'group',
+            actionType: 'STUDENT_GROUP_CREATED',
+            entityType: 'student_group',
+            entityId: { not: null },
+          },
+          select: { entityId: true },
+        }),
+      ]);
+      curatorGroupIds = Array.from(
+        new Set([
+          ...memberGroups.map((m) => m.groupId),
+          ...createdLogs.map((l) => l.entityId).filter((id): id is string => Boolean(id)),
+        ]),
+      );
+      if (curatorGroupIds.length === 0) {
+        return [];
+      }
     }
 
     const groups = await this.prisma.studentGroup.findMany({
-      where: { archivedAt: null },
+      where: {
+        archivedAt: null,
+        ...(curatorGroupIds ? { id: { in: curatorGroupIds } } : {}),
+      },
       include: {
         memberships: {
           where: {
@@ -1514,27 +1552,19 @@ export class StudentsService {
   private async assertCanManageGroups(actor: AuthenticatedUser) {
     if (actor.role === UserRole.ADMIN) return;
     if (actor.role !== UserRole.CURATOR || !actor.curatorProfileId) {
-      throw new ForbiddenException('Only Admin or Primary Curators can manage student groups.');
+      throw new ForbiddenException('Only Admin or active Primary Curators can manage student groups.');
     }
-    const [primaryCount, secondaryCount] = await Promise.all([
-      this.prisma.curatorStudentAssignment.count({
-        where: {
-          curatorId: actor.curatorProfileId,
-          assignmentRole: CuratorAssignmentRole.PRIMARY,
-          isActive: true,
-        },
-      }),
-      this.prisma.curatorStudentAssignment.count({
-        where: {
-          curatorId: actor.curatorProfileId,
-          assignmentRole: CuratorAssignmentRole.SECONDARY,
-          isActive: true,
-        },
-      }),
-    ]);
-    if (secondaryCount > 0 && primaryCount === 0) {
+    const primaryCount = await this.prisma.curatorStudentAssignment.count({
+      where: {
+        curatorId: actor.curatorProfileId,
+        assignmentRole: CuratorAssignmentRole.PRIMARY,
+        isActive: true,
+        student: { archivedAt: null },
+      },
+    });
+    if (primaryCount === 0) {
       throw new ForbiddenException(
-        'Secondary-only Curators cannot create or edit student groups.',
+        'Only Admin or active Primary Curators with assigned students can create or edit student groups.',
       );
     }
   }
@@ -1588,6 +1618,22 @@ export class StudentsService {
     if (!existing) {
       throw new NotFoundException(`Student group "${groupId}" not found.`);
     }
+    if (actor.role === UserRole.CURATOR) {
+      const createdLog = await this.prisma.activityLog.findFirst({
+        where: {
+          category: 'group',
+          actionType: 'STUDENT_GROUP_CREATED',
+          entityType: 'student_group',
+          entityId: groupId,
+        },
+        select: { actorUserId: true },
+      });
+      if (!createdLog || createdLog.actorUserId !== actor.id) {
+        throw new ForbiddenException(
+          'Curators can only modify student groups they created.',
+        );
+      }
+    }
     if (dto.name) {
       const dup = await this.prisma.studentGroup.findFirst({
         where: {
@@ -1616,24 +1662,10 @@ export class StudentsService {
   }
 
   async deleteStudent(actor: AuthenticatedUser, studentId: string) {
-    if (actor.role === UserRole.CURATOR) {
-      if (!actor.curatorProfileId) {
-        throw new ForbiddenException('Curator profile is not linked.');
-      }
-      const linked = await this.prisma.curatorStudentAssignment.findFirst({
-        where: {
-          studentId,
-          curatorId: actor.curatorProfileId,
-          assignmentRole: CuratorAssignmentRole.PRIMARY,
-          isActive: true,
-        },
-        select: { id: true },
-      });
-      if (!linked) {
-        throw new ForbiddenException('You can only delete your own assigned students.');
-      }
-    } else if (actor.role !== UserRole.ADMIN) {
-      throw new ForbiddenException('Only Admin or assigned Curator can permanently delete students.');
+    if (actor.role !== UserRole.ADMIN) {
+      throw new ForbiddenException(
+        'Only Admin can permanently delete student accounts.',
+      );
     }
 
     return this.prisma.$transaction(async (tx) => {

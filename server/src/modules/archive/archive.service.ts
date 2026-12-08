@@ -287,6 +287,12 @@ export class ArchiveService {
     category: ArchiveCategory,
     id: string,
   ) {
+    if (actor.role !== UserRole.ADMIN) {
+      throw new ForbiddenException(
+        'Only Admin can permanently delete archived items.',
+      );
+    }
+
     switch (category) {
       case 'students':
         return this.studentsService.deleteStudent(actor, id);

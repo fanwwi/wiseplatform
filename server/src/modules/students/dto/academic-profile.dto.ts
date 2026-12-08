@@ -15,11 +15,11 @@ import {
   IsObject,
   IsOptional,
   IsString,
-  IsUrl,
   Max,
   MaxLength,
   Min,
 } from 'class-validator';
+import { IsSafeHttpUrl } from '../../../common/validators/safe-url.validator';
 
 export class UpdateAcademicProfileDto {
   @ApiPropertyOptional({ example: '3.92 / 4.0' })
@@ -441,7 +441,7 @@ export class CreateStudentActivityDto {
 
   @ApiPropertyOptional({ example: 'https://github.com/student/project' })
   @IsOptional()
-  @IsUrl()
+  @IsSafeHttpUrl()
   @MaxLength(500)
   externalUrl?: string;
 }
@@ -511,7 +511,7 @@ export class UpdateStudentActivityDto {
 
   @ApiPropertyOptional()
   @IsOptional()
-  @IsUrl()
+  @IsSafeHttpUrl()
   @MaxLength(500)
   externalUrl?: string;
 }

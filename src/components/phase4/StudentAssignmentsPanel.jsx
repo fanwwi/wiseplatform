@@ -23,6 +23,7 @@ import styles from "../../app/admin/Admin.module.css";
 import { Modal, StatusBadge } from "../../app/admin/components/AdminUI";
 import WiseSelect from "../common/WiseSelect";
 import { useLanguage } from "../../i18n/LanguageContext";
+import { toSafeExternalUrl } from "../../lib/urlSafety";
 import {
   ASSIGNMENT_STATUS_OPTIONS,
   PRIORITY_OPTIONS,
@@ -766,11 +767,11 @@ export default function StudentAssignmentsPanel({
                             ))}
                           </div>
                         )}
-                        {sub.externalLink && (
+                        {toSafeExternalUrl(sub.externalLink) && (
                           <a
-                            href={sub.externalLink}
+                            href={toSafeExternalUrl(sub.externalLink)}
                             target="_blank"
-                            rel="noreferrer"
+                            rel="noopener noreferrer"
                             style={{ display: "inline-flex", alignItems: "center", gap: 4, fontSize: 12.5, color: "#1769ea", marginTop: 6 }}
                           >
                             <ExternalLink size={12} /> {sub.externalLink}

@@ -7,13 +7,13 @@ import {
   IsObject,
   IsOptional,
   IsString,
-  IsUrl,
   IsUUID,
   Max,
   MaxLength,
   Min,
   ValidateNested,
 } from 'class-validator';
+import { IsSafeHttpUrl } from '../../../common/validators/safe-url.validator';
 import { MAX_DOCUMENT_SIZE_BYTES } from '../../documents/dto/documents.dto';
 
 export class SubmissionAttachmentInputDto {
@@ -52,7 +52,7 @@ export class CreateSubmissionDto {
 
   @ApiPropertyOptional({ maxLength: 1000 })
   @IsOptional()
-  @IsUrl({ require_protocol: true })
+  @IsSafeHttpUrl()
   @MaxLength(1000)
   externalLink?: string;
 

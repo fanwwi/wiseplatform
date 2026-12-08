@@ -256,10 +256,11 @@ export class ApplicationsService {
       if (
         dto.internalNotes !== undefined ||
         dto.admissionCycleId !== undefined ||
-        dto.deadlineAt !== undefined
+        dto.deadlineAt !== undefined ||
+        dto.submittedAt !== undefined
       ) {
         throw new ForbiddenException(
-          'Students cannot modify internal notes, admission cycle, or official application deadlines.',
+          'Students cannot modify internal notes, admission cycle, official application deadlines, or submission timestamps.',
         );
       }
       if (
@@ -268,6 +269,14 @@ export class ApplicationsService {
       ) {
         throw new ForbiddenException(
           `Students cannot set application status to "${dto.status}".`,
+        );
+      }
+      if (
+        dto.status === ApplicationStatus.SUBMITTED &&
+        existing.readinessStatus !== 'READY_TO_SUBMIT'
+      ) {
+        throw new ForbiddenException(
+          'Your application must be approved as READY_TO_SUBMIT by your curator before marking it Submitted.',
         );
       }
     }
@@ -424,6 +433,45 @@ export class ApplicationsService {
     };
   }
 
+  private async assertValidResponsibleUser(
+    responsibleUserId: string,
+    studentId: string,
+  ) {
+    const user = await this.prisma.user.findFirst({
+      where: {
+        id: responsibleUserId,
+        isActive: true,
+        archivedAt: null,
+      },
+      include: {
+        studentProfile: { select: { id: true } },
+        curatorProfile: {
+          select: {
+            studentAssignments: {
+              where: { studentId, isActive: true },
+              select: { id: true },
+            },
+          },
+        },
+      },
+    });
+    if (!user) {
+      throw new BadRequestException(
+        `Responsible user "${responsibleUserId}" does not exist or is inactive.`,
+      );
+    }
+    const isPermitted =
+      user.role === UserRole.ADMIN ||
+      (user.role === UserRole.STUDENT && user.studentProfile?.id === studentId) ||
+      (user.role === UserRole.CURATOR &&
+        (user.curatorProfile?.studentAssignments.length ?? 0) > 0);
+    if (!isPermitted) {
+      throw new ForbiddenException(
+        'Responsible user must be Admin, the target student, or an assigned curator.',
+      );
+    }
+  }
+
   async addRequirement(
     actor: AuthenticatedUser,
     applicationId: string,
@@ -444,6 +492,9 @@ export class ApplicationsService {
 
     if (dto.documentId) {
       await this.assertDocumentBelongsToStudent(dto.documentId, app.studentId);
+    }
+    if (dto.responsibleUserId) {
+      await this.assertValidResponsibleUser(dto.responsibleUserId, app.studentId);
     }
 
     // Attaching a file NEVER marks a requirement COMPLETED automatically
@@ -500,6 +551,7 @@ export class ApplicationsService {
     if (actor.role === UserRole.STUDENT) {
       if (
         dto.title !== undefined ||
+        dto.description !== undefined ||
         dto.requirementType !== undefined ||
         dto.dueAt !== undefined ||
         dto.responsibleUserId !== undefined ||
@@ -514,6 +566,9 @@ export class ApplicationsService {
 
     if (dto.documentId) {
       await this.assertDocumentBelongsToStudent(dto.documentId, app.studentId);
+    }
+    if (dto.responsibleUserId) {
+      await this.assertValidResponsibleUser(dto.responsibleUserId, app.studentId);
     }
 
     // Business Rule: uploading/attaching a document NEVER sets status = COMPLETED

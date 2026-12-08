@@ -15,13 +15,18 @@ import {
   ApiResponse,
   ApiTags,
 } from '@nestjs/swagger';
+import { UserRole } from '@prisma/client';
 import { Request, Response } from 'express';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { Public } from '../../common/decorators/public.decorator';
+import { Roles } from '../../common/decorators/roles.decorator';
 import { AuthenticatedUser } from '../../common/interfaces/authenticated-user.interface';
 import { AUTH_COOKIE_NAMES } from './auth.constants';
 import { AuthService } from './auth.service';
-import { UpdateMyPreferencesDto } from './dto/auth-actions.dto';
+import {
+  ChangePasswordDto,
+  UpdateMyPreferencesDto,
+} from './dto/auth-actions.dto';
 import { LoginDto } from './dto/login.dto';
 
 @ApiTags('Auth')
@@ -78,8 +83,9 @@ export class AuthController {
 
   @Post('logout')
   @HttpCode(HttpStatus.OK)
+  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.STUDENT)
   @ApiCookieAuth(AUTH_COOKIE_NAMES.ACCESS_TOKEN)
-  @ApiOperation({ summary: 'Revoke refresh token family and clear auth cookies' })
+  @ApiOperation({ summary: 'Revoke refresh token session(s) and clear auth cookies' })
   @ApiResponse({ status: 200, description: 'Logged out successfully' })
   async logout(
     @CurrentUser() user: AuthenticatedUser,
@@ -89,10 +95,36 @@ export class AuthController {
     const rawRefreshToken = req.cookies?.[AUTH_COOKIE_NAMES.REFRESH_TOKEN];
     await this.authService.logout(rawRefreshToken, user.id);
     this.authService.clearAuthCookies(res);
-    return { message: 'Logged out successfully' };
+    return {
+      message:
+        'Logged out successfully. Refresh tokens revoked; short-lived access tokens remain valid until expiration.',
+    };
+  }
+
+  @Post('change-password')
+  @HttpCode(HttpStatus.OK)
+  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.STUDENT)
+  @ApiCookieAuth(AUTH_COOKIE_NAMES.ACCESS_TOKEN)
+  @ApiOperation({
+    summary:
+      'Change current user password, revoke prior refresh token families, and rotate session cookies',
+  })
+  async changePassword(
+    @CurrentUser() user: AuthenticatedUser,
+    @Body() dto: ChangePasswordDto,
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
+  ) {
+    const { tokens } = await this.authService.changePassword(user.id, dto, {
+      ipAddress: req.ip,
+      userAgent: req.headers['user-agent'],
+    });
+    this.authService.setAuthCookies(res, tokens);
+    return { message: 'Password updated successfully.' };
   }
 
   @Get('me')
+  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.STUDENT)
   @ApiCookieAuth(AUTH_COOKIE_NAMES.ACCESS_TOKEN)
   @ApiOperation({ summary: 'Get the currently authenticated user profile' })
   @ApiResponse({ status: 200, description: 'Authenticated user profile' })
@@ -102,6 +134,7 @@ export class AuthController {
   }
 
   @Patch('me/preferences')
+  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.STUDENT)
   @ApiCookieAuth(AUTH_COOKIE_NAMES.ACCESS_TOKEN)
   @ApiOperation({ summary: 'Update current user language (EN/RU) and timezone preferences (TZ §3.3)' })
   async updateMyPreferences(

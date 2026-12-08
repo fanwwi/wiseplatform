@@ -15,6 +15,7 @@ import {
   MaxLength,
 } from 'class-validator';
 import { PaginationQueryDto } from '../../../common/dto/pagination-query.dto';
+import { IsSafeRelativeHref } from '../../../common/validators/safe-url.validator';
 
 export class ListNotificationsQueryDto extends PaginationQueryDto {
   @ApiPropertyOptional()
@@ -127,7 +128,7 @@ export class CreateBroadcastDto {
 
   @ApiPropertyOptional({ maxLength: 300 })
   @IsOptional()
-  @IsString()
+  @IsSafeRelativeHref()
   @MaxLength(300)
   targetHref?: string;
 }

@@ -13,6 +13,7 @@ import {
   MaxLength,
   Min,
 } from 'class-validator';
+import { IsSafePhotoUrl } from '../../../common/validators/safe-url.validator';
 
 export class UpdateStudentDto {
   @ApiPropertyOptional()
@@ -29,7 +30,7 @@ export class UpdateStudentDto {
 
   @ApiPropertyOptional()
   @IsOptional()
-  @IsString()
+  @IsSafePhotoUrl()
   @MaxLength(500)
   photoUrl?: string;
 

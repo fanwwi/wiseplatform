@@ -1,12 +1,15 @@
 import {
+  BadRequestException,
+  HttpException,
+  HttpStatus,
   Injectable,
   Logger,
+  Optional,
   UnauthorizedException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
 import { CuratorStatus, StudentStatus, UserRole } from '@prisma/client';
-import * as argon2 from 'argon2';
 import { createHash, randomUUID } from 'crypto';
 import { CookieOptions, Response } from 'express';
 import {
@@ -14,10 +17,18 @@ import {
   JwtAccessPayload,
   JwtRefreshPayload,
 } from '../../common/interfaces/authenticated-user.interface';
+import { SecurityRateLimiter } from '../../common/security/security-rate-limiter.service';
 import { parseDurationToMs } from '../../common/utils/date-time.util';
+import {
+  hashPasswordArgon2id,
+  verifyPasswordArgon2id,
+} from '../../common/utils/password-hash.util';
 import { PrismaService } from '../../prisma/prisma.service';
 import { AUTH_COOKIE_NAMES } from './auth.constants';
-import { UpdateMyPreferencesDto } from './dto/auth-actions.dto';
+import {
+  ChangePasswordDto,
+  UpdateMyPreferencesDto,
+} from './dto/auth-actions.dto';
 import { LoginDto } from './dto/login.dto';
 
 export interface AuthRequestMeta {
@@ -33,27 +44,64 @@ export interface IssuedAuthTokens {
 @Injectable()
 export class AuthService {
   private readonly logger = new Logger(AuthService.name);
+  private dummyPasswordHashPromise: Promise<string> | null = null;
 
   constructor(
     private readonly prisma: PrismaService,
     private readonly jwtService: JwtService,
     private readonly configService: ConfigService,
+    @Optional() private readonly rateLimiter?: SecurityRateLimiter,
   ) {}
 
+  private getDummyPasswordHash(): Promise<string> {
+    if (!this.dummyPasswordHashPromise) {
+      this.dummyPasswordHashPromise = hashPasswordArgon2id(
+        `dummy-constant-time-${randomUUID()}`,
+      );
+    }
+    return this.dummyPasswordHashPromise;
+  }
+
   async hashPassword(plainPassword: string): Promise<string> {
-    return argon2.hash(plainPassword, {
-      type: argon2.argon2id,
-      memoryCost: 65536,
-      timeCost: 3,
-      parallelism: 1,
-    });
+    return hashPasswordArgon2id(plainPassword);
   }
 
   async verifyPassword(hash: string, plainPassword: string): Promise<boolean> {
+    return verifyPasswordArgon2id(hash, plainPassword);
+  }
+
+  private async recordFailedLoginAttempt(
+    email: string,
+    userId: string | null,
+    reason: string,
+    meta: AuthRequestMeta,
+  ): Promise<void> {
+    const emailHashPrefix = createHash('sha256')
+      .update(email)
+      .digest('hex')
+      .slice(0, 12);
+
     try {
-      return await argon2.verify(hash, plainPassword);
-    } catch {
-      return false;
+      await this.prisma.activityLog.create({
+        data: {
+          actorUserId: userId,
+          category: 'security',
+          actionType: 'LOGIN_FAILED',
+          actionDescription: `Failed authentication attempt (${reason})`,
+          entityType: 'user',
+          entityId: userId,
+          ipAddress: meta.ipAddress ?? null,
+          metadata: {
+            emailSha256Prefix: emailHashPrefix,
+            reason,
+            userAgent: meta.userAgent ? meta.userAgent.slice(0, 200) : null,
+          },
+        },
+      });
+    } catch (err) {
+      this.logger.warn(
+        `Unable to record LOGIN_FAILED audit event: ${err instanceof Error ? err.message : String(err)}`,
+      );
     }
   }
 
@@ -156,46 +204,69 @@ export class AuthService {
     dto: LoginDto,
     meta: AuthRequestMeta,
   ): Promise<{ user: AuthenticatedUser; tokens: IssuedAuthTokens }> {
+    const normalizedEmail = dto.email.trim().toLowerCase();
+    const acctThrottleKey = `login:acct:${createHash('sha256').update(normalizedEmail).digest('hex')}`;
+    const rateLimitDisabled = process.env.RATE_LIMIT_DISABLED === 'true';
+
     const user = await this.prisma.user.findUnique({
-      where: { email: dto.email },
+      where: { email: normalizedEmail },
       include: {
         curatorProfile: { select: { id: true, status: true, archivedAt: true } },
         studentProfile: { select: { id: true, status: true, archivedAt: true } },
       },
     });
 
-    if (!user || !user.isActive || user.archivedAt || !user.passwordHash) {
+    // Always run Argon2id verification before checking account state to prevent timing oracles and role/status enumeration
+    const hashToVerify =
+      user?.passwordHash || (await this.getDummyPasswordHash());
+    const passwordValid = await this.verifyPassword(hashToVerify, dto.password);
+
+    const accountInactive =
+      !user ||
+      !user.isActive ||
+      Boolean(user.archivedAt) ||
+      !user.passwordHash ||
+      (user.role === UserRole.CURATOR &&
+        (!user.curatorProfile ||
+          Boolean(user.curatorProfile.archivedAt) ||
+          user.curatorProfile.status === CuratorStatus.INACTIVE)) ||
+      (user.role === UserRole.STUDENT &&
+        (!user.studentProfile ||
+          Boolean(user.studentProfile.archivedAt) ||
+          user.studentProfile.status === StudentStatus.ARCHIVED));
+
+    if (!passwordValid || accountInactive) {
+      if (!rateLimitDisabled && this.rateLimiter) {
+        const decision = await this.rateLimiter.consume(
+          acctThrottleKey,
+          10,
+          15 * 60 * 1000,
+        );
+        if (!decision.allowed) {
+          await this.recordFailedLoginAttempt(
+            normalizedEmail,
+            user?.id ?? null,
+            'ACCOUNT_THROTTLED',
+            meta,
+          );
+          throw new HttpException(
+            'Too many failed login attempts. Please wait a few minutes and try again.',
+            HttpStatus.TOO_MANY_REQUESTS,
+          );
+        }
+      }
+
+      await this.recordFailedLoginAttempt(
+        normalizedEmail,
+        user?.id ?? null,
+        !user ? 'UNKNOWN_EMAIL' : !passwordValid ? 'INVALID_PASSWORD' : 'ACCOUNT_DISABLED',
+        meta,
+      );
       throw new UnauthorizedException('Invalid email or password.');
     }
 
-    if (
-      user.role === UserRole.CURATOR &&
-      (!user.curatorProfile ||
-        user.curatorProfile.archivedAt ||
-        user.curatorProfile.status === CuratorStatus.INACTIVE)
-    ) {
-      throw new UnauthorizedException(
-        'This curator account is deactivated. Contact the WISE Admin.',
-      );
-    }
-
-    if (
-      user.role === UserRole.STUDENT &&
-      (!user.studentProfile ||
-        user.studentProfile.archivedAt ||
-        user.studentProfile.status === StudentStatus.ARCHIVED)
-    ) {
-      throw new UnauthorizedException(
-        'This student account is archived. Contact the WISE Admin.',
-      );
-    }
-
-    const passwordValid = await this.verifyPassword(
-      user.passwordHash,
-      dto.password,
-    );
-    if (!passwordValid) {
-      throw new UnauthorizedException('Invalid email or password.');
+    if (!rateLimitDisabled && this.rateLimiter) {
+      await this.rateLimiter.reset(acctThrottleKey);
     }
 
     const authUser: AuthenticatedUser = {
@@ -419,6 +490,15 @@ export class AuthService {
 
   async logout(rawRefreshToken: string | undefined, userId?: string): Promise<void> {
     if (!rawRefreshToken) {
+      if (userId) {
+        await this.prisma.refreshToken.updateMany({
+          where: { userId, revokedAt: null },
+          data: {
+            revokedAt: new Date(),
+            revokedReason: 'USER_LOGOUT_ALL',
+          },
+        });
+      }
       return;
     }
 
@@ -446,6 +526,103 @@ export class AuthService {
         revokedReason: 'USER_LOGOUT',
       },
     });
+  }
+
+  async changePassword(
+    userId: string,
+    dto: ChangePasswordDto,
+    meta: AuthRequestMeta,
+  ): Promise<{ tokens: IssuedAuthTokens }> {
+    const user = await this.prisma.user.findUnique({
+      where: { id: userId },
+      include: {
+        curatorProfile: { select: { id: true } },
+        studentProfile: { select: { id: true } },
+      },
+    });
+    if (!user || !user.passwordHash || !user.isActive || user.archivedAt) {
+      throw new UnauthorizedException('User account is not active.');
+    }
+
+    const currentValid = await this.verifyPassword(
+      user.passwordHash,
+      dto.currentPassword,
+    );
+    if (!currentValid) {
+      throw new UnauthorizedException('Current password is incorrect.');
+    }
+
+    if (dto.currentPassword === dto.newPassword) {
+      throw new BadRequestException(
+        'New password must be different from your current password.',
+      );
+    }
+
+    const newPasswordHash = await this.hashPassword(dto.newPassword);
+    const now = new Date();
+    const authUser: AuthenticatedUser = {
+      id: user.id,
+      email: user.email,
+      role: user.role,
+      fullName: user.fullName,
+      timezone: user.timezone,
+      curatorProfileId: user.curatorProfile?.id ?? null,
+      studentProfileId: user.studentProfile?.id ?? null,
+    };
+
+    const tokenId = randomUUID();
+    const familyId = randomUUID();
+    const refreshExpiresAt = new Date(
+      now.getTime() + parseDurationToMs(this.getRefreshExpiresIn()),
+    );
+    const [accessToken, refreshToken] = await Promise.all([
+      this.signAccessToken(authUser),
+      this.signRefreshToken(user.id, tokenId, familyId),
+    ]);
+    const tokenHash = this.hashToken(refreshToken);
+
+    await this.prisma.$transaction(async (tx) => {
+      await tx.refreshToken.updateMany({
+        where: { userId: user.id, revokedAt: null },
+        data: { revokedAt: now, revokedReason: 'PASSWORD_CHANGED' },
+      });
+
+      await tx.user.update({
+        where: { id: user.id },
+        data: {
+          passwordHash: newPasswordHash,
+          encryptedGeneratedPassword: null,
+        },
+      });
+
+      await tx.refreshToken.create({
+        data: {
+          id: tokenId,
+          userId: user.id,
+          tokenHash,
+          familyId,
+          expiresAt: refreshExpiresAt,
+          ipAddress: meta.ipAddress,
+          userAgent: meta.userAgent,
+        },
+      });
+
+      await tx.activityLog.create({
+        data: {
+          actorUserId: user.id,
+          studentId: authUser.studentProfileId,
+          curatorId: authUser.curatorProfileId,
+          category: 'security',
+          actionType: 'PASSWORD_CHANGED',
+          actionDescription: `${user.fullName} changed their password`,
+          entityType: 'user',
+          entityId: user.id,
+          ipAddress: meta.ipAddress,
+        },
+      });
+    });
+
+    return { tokens: { accessToken, refreshToken } };
   }
 
   async getCurrentUserProfile(userId: string) {

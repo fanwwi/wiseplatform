@@ -13,13 +13,13 @@ import {
   IsNotEmpty,
   IsOptional,
   IsString,
-  IsUrl,
   IsUUID,
   Max,
   MaxLength,
   Min,
 } from 'class-validator';
 import { PaginationQueryDto } from '../../../common/dto/pagination-query.dto';
+import { IsSafeHttpUrl } from '../../../common/validators/safe-url.validator';
 
 export class ListResourcesQueryDto extends PaginationQueryDto {
   @ApiPropertyOptional()
@@ -140,7 +140,7 @@ export class CreateResourceDto {
   @ApiPropertyOptional({ example: 'https://example.com/guide' })
   @IsOptional()
   @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
-  @IsUrl({ require_protocol: true })
+  @IsSafeHttpUrl()
   @MaxLength(1000)
   externalUrl?: string;
 
@@ -210,7 +210,8 @@ export class UpdateResourceDto {
 
   @ApiPropertyOptional()
   @IsOptional()
-  @IsString()
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
+  @IsSafeHttpUrl()
   @MaxLength(1000)
   externalUrl?: string | null;
 

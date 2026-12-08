@@ -111,6 +111,7 @@ export async function refreshAuthSessionSingleFlight() {
         credentials: "include",
         headers: {
           Accept: "application/json",
+          "X-Requested-With": "WISE-Web",
         },
       });
 
@@ -148,6 +149,9 @@ export async function apiRequest(
 
   const requestHeaders = {
     Accept: "application/json",
+    ...(method.toUpperCase() !== "GET" && method.toUpperCase() !== "HEAD"
+      ? { "X-Requested-With": "WISE-Web" }
+      : {}),
     ...headers,
   };
 

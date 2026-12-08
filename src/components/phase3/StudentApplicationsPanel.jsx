@@ -22,6 +22,7 @@ import styles from "../../app/admin/Admin.module.css";
 import { Modal, StatusBadge } from "../../app/admin/components/AdminUI";
 import WiseSelect from "../common/WiseSelect";
 import { useLanguage } from "../../i18n/LanguageContext";
+import { toSafeExternalUrl } from "../../lib/urlSafety";
 import {
   APPLICATION_STATUS_OPTIONS,
   APPLICATION_TYPE_OPTIONS,
@@ -643,9 +644,9 @@ export default function StudentApplicationsPanel({
                         .filter(Boolean)
                         .join(" · ")}
                     </p>
-                    {app.website && (
+                    {toSafeExternalUrl(app.website) && (
                       <a
-                        href={app.website}
+                        href={toSafeExternalUrl(app.website)}
                         target="_blank"
                         rel="noopener noreferrer"
                         style={{

@@ -257,16 +257,15 @@ export class AssignmentsService {
       ...(query.priority ? { priority: query.priority } : {}),
       ...(query.programStage ? { programStage: query.programStage } : {}),
       ...(query.assignmentType ? { assignmentType: query.assignmentType } : {}),
-      ...(query.visibility
-        ? { visibility: query.visibility }
-        : actor.role === UserRole.CURATOR
-          ? {
-              OR: [
-                { visibility: ResourceVisibility.PUBLISHED },
-                { createdById: actor.id },
-              ],
-            }
-          : {}),
+      ...(query.visibility ? { visibility: query.visibility } : {}),
+      ...(actor.role === UserRole.CURATOR
+        ? {
+            OR: [
+              { visibility: ResourceVisibility.PUBLISHED },
+              { createdById: actor.id },
+            ],
+          }
+        : {}),
       ...(query.country?.trim()
         ? { targetCountries: { has: query.country.trim() } }
         : {}),

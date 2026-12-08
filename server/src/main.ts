@@ -3,8 +3,11 @@ import { ConfigService } from '@nestjs/config';
 import { NestFactory } from '@nestjs/core';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import cookieParser from 'cookie-parser';
+import { json, urlencoded } from 'express';
 import helmet from 'helmet';
 import { AppModule } from './app.module';
+import { evaluateCsrfRequest } from './common/security/csrf.middleware';
+import { SecurityRateLimiter } from './common/security/security-rate-limiter.service';
 import { AUTH_COOKIE_NAMES } from './modules/auth/auth.constants';
 
 async function bootstrap(): Promise<void> {
@@ -20,17 +23,21 @@ async function bootstrap(): Promise<void> {
   );
   const nodeEnv = configService.get<string>('NODE_ENV', 'development');
   const rawSwaggerEnv = process.env.SWAGGER_ENABLED;
+  const swaggerOptInProd = process.env.SWAGGER_PRODUCTION_OPT_IN === 'true';
   const swaggerEnabled =
-    rawSwaggerEnv !== undefined
-      ? configService.get<boolean>('SWAGGER_ENABLED', false)
-      : nodeEnv !== 'production';
+    nodeEnv === 'production'
+      ? rawSwaggerEnv === 'true' && swaggerOptInProd
+      : rawSwaggerEnv !== undefined
+        ? configService.get<boolean>('SWAGGER_ENABLED', false)
+        : true;
 
-  // Trust first reverse-proxy hop (Render / Railway / Fly / Nginx) so HTTPS Secure cookies & req.ip work accurately
+  // Configurable reverse-proxy hop trust so Secure cookies & req.ip match deployment topology
+  const trustProxyHops = configService.get<number>('TRUST_PROXY_HOPS', 1);
   const httpInstance = app.getHttpAdapter().getInstance() as {
     set?: (key: string, val: unknown) => void;
   };
   if (typeof httpInstance?.set === 'function') {
-    httpInstance.set('trust proxy', 1);
+    httpInstance.set('trust proxy', trustProxyHops);
   }
 
   const allowedOrigins = frontendOrigin
@@ -40,14 +47,21 @@ async function bootstrap(): Promise<void> {
 
   app.setGlobalPrefix(apiPrefix);
 
+  app.use(json({ limit: '1mb' }));
+  app.use(urlencoded({ extended: true, limit: '1mb' }));
+
   app.use(
     helmet({
       contentSecurityPolicy: swaggerEnabled ? false : undefined,
+      strictTransportSecurity:
+        nodeEnv === 'production'
+          ? { maxAge: 31536000, includeSubDomains: true }
+          : false,
     }),
   );
   app.use(cookieParser());
 
-  // Lightweight CSRF Origin allowlist check for cookie-authenticated state-changing requests
+  // Strict CSRF protection for cookie-authenticated state-changing requests
   app.use(
     (
       req: {
@@ -58,48 +72,40 @@ async function bootstrap(): Promise<void> {
       res: { status: (code: number) => { json: (body: unknown) => void } },
       next: () => void,
     ) => {
-      const method = (req.method || 'GET').toUpperCase();
-      if (!['GET', 'HEAD', 'OPTIONS'].includes(method)) {
-        const originHeader = req.headers?.origin;
-        const rawOrigin = Array.isArray(originHeader)
-          ? originHeader[0]
-          : originHeader;
-        const normalizedOrigin = rawOrigin
-          ? rawOrigin.trim().replace(/\/+$/, '')
-          : '';
-        const hasAuthCookie = Boolean(
-          req.cookies?.[AUTH_COOKIE_NAMES.ACCESS_TOKEN] ||
-            req.cookies?.[AUTH_COOKIE_NAMES.REFRESH_TOKEN],
-        );
-        if (
-          normalizedOrigin &&
-          hasAuthCookie &&
-          !allowedOrigins.includes(normalizedOrigin)
-        ) {
-          res.status(403).json({
-            statusCode: 403,
-            message: 'Blocked cross-origin request.',
-          });
-          return;
-        }
+      const decision = evaluateCsrfRequest(req, allowedOrigins, {
+        cookieNames: [
+          AUTH_COOKIE_NAMES.ACCESS_TOKEN,
+          AUTH_COOKIE_NAMES.REFRESH_TOKEN,
+        ],
+        nodeEnv,
+      });
+      if (!decision.allowed) {
+        res.status(403).json({
+          statusCode: 403,
+          message: decision.reason || 'Blocked cross-origin request.',
+        });
+        return;
       }
       next();
     },
   );
 
-  // Per-IP sliding-window rate limiter on auth & public token endpoints
+  // Bounded / Redis-backed sliding-window rate limiter on auth, token, and heavy endpoints
   if (nodeEnv !== 'test' && process.env.RATE_LIMIT_DISABLED !== 'true') {
-    const rateBuckets = new Map<string, number[]>();
+    const rateLimiter = app.get(SecurityRateLimiter);
     const windowMs = 15 * 60 * 1000;
-    const maxAttempts = 30;
-    const sensitivePaths = new Set([
-      `/${apiPrefix}/auth/login`,
-      `/${apiPrefix}/auth/refresh`,
-      `/${apiPrefix}/invitations/verify`,
-      `/${apiPrefix}/invitations/activate`,
+    const rateLimits = new Map<string, number>([
+      [`/${apiPrefix}/auth/login`, 30],
+      [`/${apiPrefix}/auth/refresh`, 40],
+      [`/${apiPrefix}/auth/change-password`, 15],
+      [`/${apiPrefix}/invitations/verify`, 30],
+      [`/${apiPrefix}/invitations/activate`, 20],
+      [`/${apiPrefix}/documents/upload`, 60],
+      [`/${apiPrefix}/documents/presign-upload`, 60],
+      [`/${apiPrefix}/reports/export`, 30],
     ]);
     app.use(
-      (
+      async (
         req: { path?: string; ip?: string },
         res: {
           setHeader: (name: string, val: string) => void;
@@ -107,22 +113,18 @@ async function bootstrap(): Promise<void> {
         },
         next: () => void,
       ) => {
-        if (req.path && sensitivePaths.has(req.path)) {
-          const nowTs = Date.now();
-          const key = `${req.ip || 'unknown'}:${req.path}`;
-          const recent = (rateBuckets.get(key) || []).filter(
-            (ts) => nowTs - ts < windowMs,
-          );
-          if (recent.length >= maxAttempts) {
-            res.setHeader('Retry-After', String(Math.ceil(windowMs / 1000)));
+        const maxAttempts = req.path ? rateLimits.get(req.path) : undefined;
+        if (maxAttempts && req.path) {
+          const key = `http:${req.ip || 'unknown'}:${req.path}`;
+          const decision = await rateLimiter.consume(key, maxAttempts, windowMs);
+          if (!decision.allowed) {
+            res.setHeader('Retry-After', String(decision.retryAfterSeconds));
             res.status(429).json({
               statusCode: 429,
               message: 'Too many requests. Please wait a few minutes and try again.',
             });
             return;
           }
-          recent.push(nowTs);
-          rateBuckets.set(key, recent);
         }
         next();
       },

@@ -157,6 +157,7 @@ export class DocumentsController {
     }
     const safeHeaderName = encodeURIComponent(result.fileName);
     res.setHeader('Content-Type', result.mimeType || 'application/octet-stream');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader(
       'Content-Disposition',
       `attachment; filename*=UTF-8''${safeHeaderName}`,

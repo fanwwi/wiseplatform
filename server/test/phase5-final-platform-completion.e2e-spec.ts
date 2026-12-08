@@ -679,7 +679,7 @@ describe('Phase 5 — Final Platform Completion (E2E)', () => {
       })
       .expect(201);
     expect(createdAutoStu.body.generatedCredentials).toBeDefined();
-    expect(createdAutoStu.body.generatedCredentials.password.length).toBeLessThanOrEqual(8);
+    expect(createdAutoStu.body.generatedCredentials.password.length).toBeGreaterThanOrEqual(14);
     expect(createdAutoStu.body.student.user.fullName).toBe('Алина Тест');
     const autoStuId = createdAutoStu.body.student.id;
 
@@ -732,9 +732,15 @@ describe('Phase 5 — Final Platform Completion (E2E)', () => {
       .set('Cookie', primaryCuratorCookies)
       .expect(200);
 
+    // Curators are strictly blocked (403) from permanent hard-deletes; Admin executes permanent deletion cleanly
     await request(app.getHttpServer())
       .delete(`/api/v1/students/${autoStuId}`)
       .set('Cookie', primaryCuratorCookies)
+      .expect(403);
+
+    await request(app.getHttpServer())
+      .delete(`/api/v1/students/${autoStuId}`)
+      .set('Cookie', adminCookies)
       .expect(200);
 
     // 4. Auto-generated <=8-char password for Curator (firstName + lastName, capacity 50) + Admin-only credentials view + immediate login + permanent delete
@@ -750,7 +756,7 @@ describe('Phase 5 — Final Platform Completion (E2E)', () => {
       })
       .expect(201);
     expect(createdAutoCur.body.generatedCredentials).toBeDefined();
-    expect(createdAutoCur.body.generatedCredentials.password.length).toBeLessThanOrEqual(8);
+    expect(createdAutoCur.body.generatedCredentials.password.length).toBeGreaterThanOrEqual(14);
     expect(createdAutoCur.body.capacity).toBe(50);
 
     const adminCurCreds = await request(app.getHttpServer())

@@ -17,6 +17,10 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { AuthenticatedUser } from '../../common/interfaces/authenticated-user.interface';
 import { OwnershipService } from '../../common/services/ownership.service';
+import {
+  assertBufferMatchesMimeType,
+  assertFilenameMatchesMimeType,
+} from '../../common/utils/file-validation.util';
 import { PrismaService } from '../../prisma/prisma.service';
 import { StorageService } from '../../storage/storage.service';
 import {
@@ -160,7 +164,7 @@ export class DocumentsService {
           curatorAssignments: {
             some: {
               curatorId: actor.curatorProfileId,
-              unassignedAt: null,
+              isActive: true,
             },
           },
         };
@@ -238,6 +242,7 @@ export class DocumentsService {
 
   async presignUpload(actor: AuthenticatedUser, dto: PresignUploadDto) {
     const mimeType = this.assertSafeMimeType(dto.mimeType);
+    assertFilenameMatchesMimeType(dto.fileName, mimeType);
     const resolvedStudentId = await this.resolveTargetStudentForUpload(
       actor,
       dto.studentId,
@@ -249,7 +254,7 @@ export class DocumentsService {
       );
     }
 
-    const folder = dto.folder ?? 'documents';
+    const folder = dto.folder === 'submissions' ? 'submissions' : 'documents';
     const sanitizedName = dto.fileName
       .replace(/[^a-zA-Z0-9._-]/g, '_')
       .slice(0, 120);
@@ -264,6 +269,7 @@ export class DocumentsService {
     const presigned = await this.storageService.getPresignedUploadUrl(
       storageKey,
       mimeType,
+      dto.fileSizeBytes,
     );
 
     return {
@@ -276,6 +282,7 @@ export class DocumentsService {
 
   async create(actor: AuthenticatedUser, dto: CreateDocumentDto) {
     const mimeType = this.assertSafeMimeType(dto.mimeType);
+    assertFilenameMatchesMimeType(dto.originalFileName, mimeType);
     const resolvedStudentId = await this.resolveTargetStudentForUpload(
       actor,
       dto.studentId,
@@ -311,6 +318,26 @@ export class DocumentsService {
       }
     }
 
+    let verifiedFileSizeBytes = dto.fileSizeBytes;
+    if (hasStorage && rawKey) {
+      const head = await this.storageService.headObject(rawKey);
+      if (!head.exists) {
+        throw new BadRequestException(
+          'Uploaded object was not found in private storage for the supplied storageKey.',
+        );
+      }
+      if (
+        typeof head.contentLength !== 'number' ||
+        head.contentLength <= 0 ||
+        head.contentLength > MAX_DOCUMENT_SIZE_BYTES
+      ) {
+        throw new BadRequestException(
+          'Uploaded object size is invalid or exceeds maximum permitted size.',
+        );
+      }
+      verifiedFileSizeBytes = head.contentLength;
+    }
+
     const storageKey =
       rawKey ||
       (resolvedStudentId
@@ -332,7 +359,7 @@ export class DocumentsService {
           verifiedAt: actor.role === UserRole.ADMIN ? new Date() : null,
           originalFileName: dto.originalFileName,
           mimeType,
-          fileSizeBytes: BigInt(dto.fileSizeBytes),
+          fileSizeBytes: BigInt(verifiedFileSizeBytes),
           storageProvider: hasStorage
             ? this.storageService.getProviderName()
             : 'metadata-only',
@@ -354,7 +381,7 @@ export class DocumentsService {
           metadata: {
             documentType: doc.documentType,
             storageProvider: doc.storageProvider,
-            fileSizeBytes: dto.fileSizeBytes,
+            fileSizeBytes: verifiedFileSizeBytes,
           },
         },
       });
@@ -547,6 +574,8 @@ export class DocumentsService {
       Buffer.from(file.originalname || 'attachment', 'latin1')
         .toString('utf8')
         .trim() || 'attachment';
+    assertFilenameMatchesMimeType(originalName, mimeType);
+    assertBufferMatchesMimeType(file.buffer, mimeType);
     const safeFileName = originalName.replace(/[^a-zA-Z0-9._-]/g, '_').slice(0, 120);
     const folder = meta.folder === 'submissions' ? 'submissions' : 'documents';
     const storageKey = resolvedStudentId
@@ -671,6 +700,8 @@ export class DocumentsService {
 
     const presigned = await this.storageService.getPresignedDownloadUrl(
       doc.storageKey,
+      undefined,
+      doc.originalFileName,
     );
     return {
       mode: 'redirect',
@@ -710,8 +741,34 @@ export class DocumentsService {
       await this.ownershipService.assertCanReadStudent(actor, doc.studentId);
     } else if (actor.role !== UserRole.ADMIN) {
       let hasResourceAccess = false;
-      if (actor.role === UserRole.CURATOR && doc.resources.length > 0) {
-        hasResourceAccess = true;
+      if (actor.role === UserRole.CURATOR) {
+        if (doc.uploadedById === actor.id) {
+          hasResourceAccess = true;
+        } else if (doc.resources.length > 0 && actor.curatorProfileId) {
+          const assignedIds = await this.ownershipService.getAssignedStudentIds(
+            actor.curatorProfileId,
+            false,
+          );
+          const groupMemberships =
+            assignedIds.length > 0
+              ? await this.prisma.studentGroupMembership.findMany({
+                  where: { studentId: { in: assignedIds }, leftAt: null },
+                  select: { groupId: true },
+                  distinct: ['groupId'],
+                })
+              : [];
+          const curatorGroupIds = new Set(groupMemberships.map((m) => m.groupId));
+          hasResourceAccess = doc.resources.some(
+            (res) =>
+              res.audienceType === 'ALL_STUDENTS' ||
+              (res.audienceType === 'GROUP' &&
+                Boolean(res.targetGroupId) &&
+                curatorGroupIds.has(res.targetGroupId!)) ||
+              (res.audienceType === 'INDIVIDUAL_STUDENT' &&
+                Boolean(res.targetStudentId) &&
+                assignedIds.includes(res.targetStudentId!)),
+          );
+        }
       } else if (
         actor.role === UserRole.STUDENT &&
         actor.studentProfileId &&
@@ -771,6 +828,8 @@ export class DocumentsService {
 
     const presigned = await this.storageService.getPresignedDownloadUrl(
       doc.storageKey,
+      undefined,
+      doc.originalFileName,
     );
 
     return {

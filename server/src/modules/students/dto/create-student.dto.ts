@@ -15,6 +15,7 @@ import {
   Max,
   MaxLength,
   Min,
+  MinLength,
 } from 'class-validator';
 
 export class CreateStudentDto {
@@ -127,18 +128,20 @@ export class CreateStudentDto {
   @ApiPropertyOptional({
     default: false,
     description:
-      'Generate an 8-character readable password immediately and activate the student account without invitation email',
+      'Generate a strong random password immediately and activate the student account without invitation email',
   })
   @IsOptional()
   @IsBoolean()
   autoGeneratePassword?: boolean;
 
   @ApiPropertyOptional({
+    minLength: 8,
     description:
-      'Optional explicit password for immediate activation (auto-generated if autoGeneratePassword=true)',
+      'Optional explicit password for immediate activation (strong random password generated if autoGeneratePassword=true)',
   })
   @IsOptional()
   @IsString()
+  @MinLength(8)
   @MaxLength(128)
   password?: string;
 

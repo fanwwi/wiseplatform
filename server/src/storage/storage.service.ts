@@ -1,6 +1,7 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { randomUUID } from 'crypto';
 import {
+  HeadObjectResult,
   PresignedUrlResult,
   STORAGE_PROVIDER_TOKEN,
   StorageProvider,
@@ -47,16 +48,31 @@ export class StorageService {
   getPresignedDownloadUrl(
     key: string,
     expiresInSeconds?: number,
+    downloadFileName?: string,
   ): Promise<PresignedUrlResult> {
-    return this.provider.getPresignedDownloadUrl(key, expiresInSeconds);
+    return this.provider.getPresignedDownloadUrl(
+      key,
+      expiresInSeconds,
+      downloadFileName,
+    );
   }
 
   getPresignedUploadUrl(
     key: string,
     contentType: string,
+    contentLengthBytes?: number,
     expiresInSeconds?: number,
   ): Promise<PresignedUrlResult> {
-    return this.provider.getPresignedUploadUrl(key, contentType, expiresInSeconds);
+    return this.provider.getPresignedUploadUrl(
+      key,
+      contentType,
+      contentLengthBytes,
+      expiresInSeconds,
+    );
+  }
+
+  headObject(key: string): Promise<HeadObjectResult> {
+    return this.provider.headObject(key);
   }
 
   deleteObject(key: string): Promise<void> {

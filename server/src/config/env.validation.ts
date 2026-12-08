@@ -134,6 +134,20 @@ export class EnvironmentVariables {
   @IsBoolean()
   SWAGGER_ENABLED = true;
 
+  @Transform(toBoolean)
+  @IsBoolean()
+  SWAGGER_PRODUCTION_OPT_IN = false;
+
+  @Transform(toOptionalNumber(1))
+  @IsInt()
+  @Min(0)
+  @Max(10)
+  TRUST_PROXY_HOPS = 1;
+
+  @IsOptional()
+  @IsString()
+  REDIS_URL?: string;
+
   // Student Invitation Lifecycle
   @Transform(toOptionalNumber(72))
   @IsInt()
@@ -217,7 +231,21 @@ export class EnvironmentVariables {
 }
 
 export function validateEnvironment(config: Record<string, unknown>): EnvironmentVariables {
-  const validated = plainToInstance(EnvironmentVariables, config, {
+  const normalizedConfig: Record<string, unknown> = { ...config };
+  const isProdConfig =
+    String(normalizedConfig.NODE_ENV || '').trim().toLowerCase() ===
+    NodeEnvironment.Production;
+
+  if (isProdConfig) {
+    if (normalizedConfig.SWAGGER_ENABLED === undefined) {
+      normalizedConfig.SWAGGER_ENABLED = false;
+    }
+    if (normalizedConfig.COOKIE_SECURE === undefined) {
+      normalizedConfig.COOKIE_SECURE = true;
+    }
+  }
+
+  const validated = plainToInstance(EnvironmentVariables, normalizedConfig, {
     enableImplicitConversion: false,
   });
 
@@ -236,11 +264,42 @@ export function validateEnvironment(config: Record<string, unknown>): Environmen
     throw new Error(`Invalid environment configuration:\n${details}`);
   }
 
+  if (validated.JWT_ACCESS_SECRET === validated.JWT_REFRESH_SECRET) {
+    throw new Error(
+      'Invalid environment configuration:\n  - JWT_REFRESH_SECRET: must be distinct from JWT_ACCESS_SECRET',
+    );
+  }
+
+  if (
+    validated.CREDENTIAL_VAULT_SECRET &&
+    (validated.CREDENTIAL_VAULT_SECRET === validated.JWT_ACCESS_SECRET ||
+      validated.CREDENTIAL_VAULT_SECRET === validated.JWT_REFRESH_SECRET)
+  ) {
+    throw new Error(
+      'Invalid environment configuration:\n  - CREDENTIAL_VAULT_SECRET: must be strictly independent of JWT signing secrets',
+    );
+  }
+
   if (validated.NODE_ENV === NodeEnvironment.Production) {
     const prodErrors: string[] = [];
+    if (!validated.CREDENTIAL_VAULT_SECRET || validated.CREDENTIAL_VAULT_SECRET.length < 32) {
+      prodErrors.push(
+        '  - CREDENTIAL_VAULT_SECRET: dedicated secret of at least 32 characters is required in production',
+      );
+    }
+    if (validated.SWAGGER_ENABLED && !validated.SWAGGER_PRODUCTION_OPT_IN) {
+      prodErrors.push(
+        '  - SWAGGER_ENABLED: Swagger UI is disabled by default in production; set SWAGGER_PRODUCTION_OPT_IN=true to opt in intentionally',
+      );
+    }
     if (validated.MAIL_PROVIDER === MailProviderType.Memory) {
       prodErrors.push(
         '  - MAIL_PROVIDER: memory mail provider is strictly disabled in production',
+      );
+    }
+    if (validated.MAIL_PROVIDER === MailProviderType.Smtp && !validated.SMTP_HOST?.trim()) {
+      prodErrors.push(
+        '  - SMTP_HOST: SMTP_HOST is required when MAIL_PROVIDER=smtp in production',
       );
     }
     if (validated.DEV_MAILBOX_ENABLED) {
@@ -248,19 +307,29 @@ export function validateEnvironment(config: Record<string, unknown>): Environmen
         '  - DEV_MAILBOX_ENABLED: development mailbox inspection is strictly disabled in production',
       );
     }
+    if (!validated.COOKIE_SECURE) {
+      prodErrors.push(
+        '  - COOKIE_SECURE: must be true in production',
+      );
+    }
     if (
-      validated.COOKIE_SAME_SITE === CookieSameSite.None &&
-      !validated.COOKIE_SECURE
+      validated.REDIS_ENABLED &&
+      !validated.REDIS_URL?.trim() &&
+      !validated.REDIS_PASSWORD?.trim()
     ) {
       prodErrors.push(
-        '  - COOKIE_SECURE: must be true when COOKIE_SAME_SITE=none in production',
+        '  - REDIS_PASSWORD: password authentication (or REDIS_URL with credentials) is required when REDIS_ENABLED=true in production',
       );
     }
     const origins = (validated.FRONTEND_ORIGIN || '')
       .split(',')
       .map((o) => o.trim())
       .filter(Boolean);
-    if (origins.length === 0 || origins.includes('*')) {
+    if (
+      origins.length === 0 ||
+      origins.includes('*') ||
+      origins.some((o) => !/^https:\/\/[^/\s]+$/i.test(o.replace(/\/+$/, '')))
+    ) {
       prodErrors.push(
         '  - FRONTEND_ORIGIN: must specify explicit HTTPS origin(s) without "*" in production',
       );

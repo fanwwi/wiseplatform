@@ -18,6 +18,12 @@ export interface PresignedUrlResult {
   expiresAt: string;
 }
 
+export interface HeadObjectResult {
+  exists: boolean;
+  contentLength?: number;
+  contentType?: string;
+}
+
 export const STORAGE_PROVIDER_TOKEN = Symbol('STORAGE_PROVIDER_TOKEN');
 
 export interface StorageProvider {
@@ -29,11 +35,14 @@ export interface StorageProvider {
   getPresignedDownloadUrl(
     key: string,
     expiresInSeconds?: number,
+    downloadFileName?: string,
   ): Promise<PresignedUrlResult>;
   getPresignedUploadUrl(
     key: string,
     contentType: string,
+    contentLengthBytes?: number,
     expiresInSeconds?: number,
   ): Promise<PresignedUrlResult>;
+  headObject(key: string): Promise<HeadObjectResult>;
   deleteObject(key: string): Promise<void>;
 }

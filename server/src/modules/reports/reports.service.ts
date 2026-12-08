@@ -58,7 +58,7 @@ export class ReportsService {
     }
     if (query.curatorId) {
       where.curatorAssignments = {
-        some: { curatorId: query.curatorId, unassignedAt: null },
+        some: { curatorId: query.curatorId, isActive: true },
       };
     }
     if (query.studentStatus) {
@@ -87,7 +87,7 @@ export class ReportsService {
         admissionCycle: { select: { id: true, name: true } },
         user: { select: { fullName: true, email: true } },
         curatorAssignments: {
-          where: { unassignedAt: null },
+          where: { isActive: true },
           select: {
             curatorId: true,
             assignmentRole: true,

@@ -417,10 +417,15 @@ describe('Final Independent Audit — Security, RBAC & Original TZ Compliance (E
       ),
     ).toBe(true);
 
-    // DELETE /archive/assignments/:activeId MUST reject deleting an ACTIVE (non-archived) assignment with 400
+    // DELETE /archive/assignments/:activeId blocks Curators with 403 and Admin on active (non-archived) records with 400
     await request(app.getHttpServer())
       .delete(`/api/v1/archive/assignments/${activeAssignmentId}`)
       .set('Cookie', cur1Cookies)
+      .expect(403);
+
+    await request(app.getHttpServer())
+      .delete(`/api/v1/archive/assignments/${activeAssignmentId}`)
+      .set('Cookie', adminCookies)
       .expect(400);
 
     // Verified test score resets to isVerified=false if student edits score

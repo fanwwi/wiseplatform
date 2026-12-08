@@ -53,8 +53,8 @@ export class ArchiveController {
   }
 
   @Delete(':category/:id')
-  @Roles(UserRole.ADMIN, UserRole.CURATOR)
-  @ApiOperation({ summary: 'Permanently delete an archived item by category' })
+  @Roles(UserRole.ADMIN)
+  @ApiOperation({ summary: 'Permanently delete an archived item by category (Admin only)' })
   deletePermanent(
     @CurrentUser() user: AuthenticatedUser,
     @Param('category') category: ArchiveCategory,

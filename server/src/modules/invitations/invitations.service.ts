@@ -357,6 +357,7 @@ export class InvitationsService {
         where: { id: invitation.user.id },
         data: {
           passwordHash,
+          encryptedGeneratedPassword: null,
           isActive: true,
         },
         select: {

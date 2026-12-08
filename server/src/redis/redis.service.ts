@@ -41,12 +41,18 @@ export class RedisService implements OnModuleInit, OnModuleDestroy {
       return;
     }
 
+    const redisUrl = this.configService.get<string>('REDIS_URL')?.trim();
     const options = this.getConnectionOptions();
-    this.client = new Redis({
-      ...options,
-      lazyConnect: true,
-      maxRetriesPerRequest: 2,
-    });
+    this.client = redisUrl
+      ? new Redis(redisUrl, {
+          lazyConnect: true,
+          maxRetriesPerRequest: 2,
+        })
+      : new Redis({
+          ...options,
+          lazyConnect: true,
+          maxRetriesPerRequest: 2,
+        });
 
     this.client.on('error', (err) => {
       this.logger.warn(`Redis client error: ${err.message}`);
@@ -54,7 +60,11 @@ export class RedisService implements OnModuleInit, OnModuleDestroy {
 
     try {
       await this.client.connect();
-      this.logger.log(`Connected to Redis at ${options.host}:${options.port}`);
+      this.logger.log(
+        redisUrl
+          ? 'Connected to Redis via REDIS_URL'
+          : `Connected to Redis at ${options.host}:${options.port}`,
+      );
     } catch (error) {
       const msg = error instanceof Error ? error.message : String(error);
       this.logger.warn(`Unable to connect to Redis on startup: ${msg}`);

@@ -1,6 +1,7 @@
 import {
   DeleteObjectCommand,
   GetObjectCommand,
+  HeadObjectCommand,
   PutObjectCommand,
   S3Client,
 } from '@aws-sdk/client-s3';
@@ -11,7 +12,9 @@ import {
   ServiceUnavailableException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { sanitizeContentDispositionFilename } from '../common/utils/file-validation.util';
 import {
+  HeadObjectResult,
   PresignedUrlResult,
   StorageProvider,
   UploadPrivateObjectInput,
@@ -119,13 +122,20 @@ export class S3StorageProvider implements StorageProvider {
   async getPresignedDownloadUrl(
     key: string,
     expiresInSeconds?: number,
+    downloadFileName?: string,
   ): Promise<PresignedUrlResult> {
     const client = this.requireClient();
     const ttl = this.clampTtl(expiresInSeconds);
+    const safeName = downloadFileName
+      ? sanitizeContentDispositionFilename(downloadFileName)
+      : undefined;
 
     const command = new GetObjectCommand({
       Bucket: this.bucket,
       Key: key,
+      ResponseContentDisposition: safeName
+        ? `attachment; filename="${safeName}"`
+        : 'attachment',
     });
 
     const url = await getSignedUrl(client, command, { expiresIn: ttl });
@@ -139,6 +149,7 @@ export class S3StorageProvider implements StorageProvider {
   async getPresignedUploadUrl(
     key: string,
     contentType: string,
+    contentLengthBytes?: number,
     expiresInSeconds?: number,
   ): Promise<PresignedUrlResult> {
     const client = this.requireClient();
@@ -148,6 +159,9 @@ export class S3StorageProvider implements StorageProvider {
       Bucket: this.bucket,
       Key: key,
       ContentType: contentType,
+      ...(typeof contentLengthBytes === 'number' && contentLengthBytes > 0
+        ? { ContentLength: contentLengthBytes }
+        : {}),
     });
 
     const url = await getSignedUrl(client, command, { expiresIn: ttl });
@@ -156,6 +170,28 @@ export class S3StorageProvider implements StorageProvider {
       expiresInSeconds: ttl,
       expiresAt: new Date(Date.now() + ttl * 1000).toISOString(),
     };
+  }
+
+  async headObject(key: string): Promise<HeadObjectResult> {
+    const client = this.requireClient();
+    try {
+      const response = await client.send(
+        new HeadObjectCommand({
+          Bucket: this.bucket,
+          Key: key,
+        }),
+      );
+      return {
+        exists: true,
+        contentLength:
+          typeof response.ContentLength === 'number'
+            ? response.ContentLength
+            : undefined,
+        contentType: response.ContentType,
+      };
+    } catch {
+      return { exists: false };
+    }
   }
 
   async deleteObject(key: string): Promise<void> {

@@ -135,9 +135,9 @@ export class DeadlinesController {
   }
 
   @Delete(':deadlineId/permanent')
-  @Roles(UserRole.ADMIN, UserRole.CURATOR)
+  @Roles(UserRole.ADMIN)
   @ApiOperation({
-    summary: 'Permanently delete a deadline (Admin or assigned Curator)',
+    summary: 'Permanently delete an archived deadline (Admin only)',
   })
   deletePermanent(
     @CurrentUser() user: AuthenticatedUser,

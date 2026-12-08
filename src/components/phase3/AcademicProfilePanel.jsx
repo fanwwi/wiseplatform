@@ -22,6 +22,7 @@ import styles from "../../app/admin/Admin.module.css";
 import { Modal, StatusBadge } from "../../app/admin/components/AdminUI";
 import WiseSelect from "../common/WiseSelect";
 import { useLanguage } from "../../i18n/LanguageContext";
+import { toSafeExternalUrl } from "../../lib/urlSafety";
 import {
   ACTIVITY_CATEGORY_OPTIONS,
   TEST_TYPE_OPTIONS,
@@ -897,9 +898,9 @@ export default function AcademicProfilePanel({
                       {act.impact}
                     </p>
                   )}
-                  {act.externalUrl && (
+                  {toSafeExternalUrl(act.externalUrl) && (
                     <a
-                      href={act.externalUrl}
+                      href={toSafeExternalUrl(act.externalUrl)}
                       target="_blank"
                       rel="noopener noreferrer"
                       style={{

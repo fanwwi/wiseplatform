@@ -23,6 +23,7 @@ import styles from "../../app/admin/Admin.module.css";
 import { Modal, StatusBadge } from "../../app/admin/components/AdminUI";
 import WiseSelect from "../common/WiseSelect";
 import { useLanguage } from "../../i18n/LanguageContext";
+import { toSafeAppHref } from "../../lib/urlSafety";
 import { notificationsApi } from "../../lib/services/notificationsApi";
 import { settingsApi } from "../../lib/services/settingsApi";
 import { studentsApi } from "../../lib/services/studentsApi";
@@ -424,7 +425,8 @@ export default function NotificationCenterWorkspace({ role = "ADMIN" }) {
           ) : (
             <div style={{ padding: 14, display: "flex", flexDirection: "column", gap: 10 }}>
               {items.map((n) => {
-                const href = isAdmin ? n.adminHref || n.targetHref : n.targetHref;
+                const rawHref = isAdmin ? n.adminHref || n.targetHref : n.targetHref;
+                const href = toSafeAppHref(rawHref, null);
                 const ev = EVENT_STYLES[n.eventType] || EVENT_STYLES.NEW_PLAN_VERSION;
                 const Icon = ev.icon;
                 return (

@@ -9,9 +9,9 @@ import {
   IsObject,
   IsOptional,
   IsString,
-  IsUrl,
   MaxLength,
 } from 'class-validator';
+import { IsSafeHttpUrl } from '../../../common/validators/safe-url.validator';
 import { PaginationQueryDto } from '../../../common/dto/pagination-query.dto';
 import { SortOrder } from '../../students/dto/list-students-query.dto';
 
@@ -74,7 +74,7 @@ export class CreateUniversityDto {
 
   @ApiPropertyOptional({ example: 'https://www.mit.edu' })
   @IsOptional()
-  @IsUrl()
+  @IsSafeHttpUrl()
   @MaxLength(500)
   website?: string;
 
@@ -163,7 +163,7 @@ export class UpdateUniversityDto {
 
   @ApiPropertyOptional()
   @IsOptional()
-  @IsUrl()
+  @IsSafeHttpUrl()
   @MaxLength(500)
   website?: string;
 

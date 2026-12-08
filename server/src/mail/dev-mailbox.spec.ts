@@ -212,15 +212,57 @@ describe('Local Development Mailbox & Security Guardrails', () => {
       expect(validated.DEV_MAILBOX_ENABLED).toBe(true);
     });
 
-    it('allows smtp in production with dev mailbox disabled', () => {
+    it('allows smtp in production when required secrets, HTTPS origin, and disabled dev mailbox/swagger are configured', () => {
       const validated = validateEnvironment({
         ...BASE_ENV,
+        CREDENTIAL_VAULT_SECRET: 'c'.repeat(32),
+        FRONTEND_ORIGIN: 'https://portal.wise.edu',
         NODE_ENV: 'production',
         MAIL_PROVIDER: 'smtp',
+        SMTP_HOST: 'smtp.wise.edu',
         DEV_MAILBOX_ENABLED: 'false',
       });
       expect(validated.MAIL_PROVIDER).toBe(MailProviderType.Smtp);
       expect(validated.DEV_MAILBOX_ENABLED).toBe(false);
+      expect(validated.SWAGGER_ENABLED).toBe(false);
+      expect(validated.COOKIE_SECURE).toBe(true);
+    });
+
+    it('rejects production without CREDENTIAL_VAULT_SECRET or with coupled JWT secret', () => {
+      expect(() =>
+        validateEnvironment({
+          ...BASE_ENV,
+          FRONTEND_ORIGIN: 'https://portal.wise.edu',
+          NODE_ENV: 'production',
+          MAIL_PROVIDER: 'smtp',
+          SMTP_HOST: 'smtp.wise.edu',
+        }),
+      ).toThrow(/CREDENTIAL_VAULT_SECRET/i);
+
+      expect(() =>
+        validateEnvironment({
+          ...BASE_ENV,
+          CREDENTIAL_VAULT_SECRET: BASE_ENV.JWT_ACCESS_SECRET,
+          FRONTEND_ORIGIN: 'https://portal.wise.edu',
+          NODE_ENV: 'production',
+          MAIL_PROVIDER: 'smtp',
+          SMTP_HOST: 'smtp.wise.edu',
+        }),
+      ).toThrow(/CREDENTIAL_VAULT_SECRET/i);
+    });
+
+    it('rejects SWAGGER_ENABLED=true in production without SWAGGER_PRODUCTION_OPT_IN', () => {
+      expect(() =>
+        validateEnvironment({
+          ...BASE_ENV,
+          CREDENTIAL_VAULT_SECRET: 'c'.repeat(32),
+          FRONTEND_ORIGIN: 'https://portal.wise.edu',
+          NODE_ENV: 'production',
+          MAIL_PROVIDER: 'smtp',
+          SMTP_HOST: 'smtp.wise.edu',
+          SWAGGER_ENABLED: 'true',
+        }),
+      ).toThrow(/SWAGGER_ENABLED/i);
     });
 
     it('rejects MAIL_PROVIDER=memory in production', () => {

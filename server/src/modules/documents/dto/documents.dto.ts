@@ -3,6 +3,7 @@ import { DocumentType, VerificationStatus } from '@prisma/client';
 import { Transform, Type } from 'class-transformer';
 import {
   IsEnum,
+  IsIn,
   IsInt,
   IsNotEmpty,
   IsOptional,
@@ -90,7 +91,7 @@ export class PresignUploadDto {
 
   @ApiPropertyOptional({ enum: ['documents', 'submissions'], default: 'documents' })
   @IsOptional()
-  @IsString()
+  @IsIn(['documents', 'submissions'])
   folder?: 'documents' | 'submissions';
 }
 
@@ -190,6 +191,6 @@ export class UploadDocumentDto {
 
   @ApiPropertyOptional({ enum: ['documents', 'submissions'], default: 'documents' })
   @IsOptional()
-  @IsString()
+  @IsIn(['documents', 'submissions'])
   folder?: 'documents' | 'submissions';
 }

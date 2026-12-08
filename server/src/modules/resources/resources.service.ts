@@ -134,6 +134,85 @@ export class ResourcesService {
     };
   }
 
+  private async getCuratorScope(curatorProfileId: string): Promise<{
+    assignedIds: string[];
+    primaryIds: string[];
+    groupIds: string[];
+  }> {
+    const assignments = await this.prisma.curatorStudentAssignment.findMany({
+      where: {
+        curatorId: curatorProfileId,
+        isActive: true,
+        student: { archivedAt: null },
+      },
+      select: { studentId: true, assignmentRole: true },
+    });
+    const assignedIds = Array.from(new Set(assignments.map((a) => a.studentId)));
+    const primaryIds = Array.from(
+      new Set(
+        assignments
+          .filter((a) => a.assignmentRole === CuratorAssignmentRole.PRIMARY)
+          .map((a) => a.studentId),
+      ),
+    );
+    const memberships =
+      assignedIds.length > 0
+        ? await this.prisma.studentGroupMembership.findMany({
+            where: {
+              studentId: { in: assignedIds },
+              leftAt: null,
+              group: { archivedAt: null },
+            },
+            select: { groupId: true },
+            distinct: ['groupId'],
+          })
+        : [];
+    return {
+      assignedIds,
+      primaryIds,
+      groupIds: memberships.map((m) => m.groupId),
+    };
+  }
+
+  private async buildCuratorVisibilityWhere(
+    actor: AuthenticatedUser,
+  ): Promise<Prisma.ResourceWhereInput> {
+    if (!actor.curatorProfileId) {
+      return {
+        archivedAt: null,
+        createdById: actor.id,
+      };
+    }
+    const { assignedIds, groupIds } = await this.getCuratorScope(
+      actor.curatorProfileId,
+    );
+    const publishedOr: Prisma.ResourceWhereInput[] = [
+      { audienceType: AudienceType.ALL_STUDENTS },
+    ];
+    if (groupIds.length > 0) {
+      publishedOr.push({
+        audienceType: AudienceType.GROUP,
+        targetGroupId: { in: groupIds },
+      });
+    }
+    if (assignedIds.length > 0) {
+      publishedOr.push({
+        audienceType: AudienceType.INDIVIDUAL_STUDENT,
+        targetStudentId: { in: assignedIds },
+      });
+    }
+    return {
+      archivedAt: null,
+      OR: [
+        { createdById: actor.id },
+        {
+          visibility: ResourceVisibility.PUBLISHED,
+          OR: publishedOr,
+        },
+      ],
+    };
+  }
+
   async findVisible(actor: AuthenticatedUser, query: ListResourcesQueryDto) {
     const page = query.page ?? 1;
     const limit = query.limit ?? 20;
@@ -149,22 +228,9 @@ export class ResourcesService {
         andFilters.push({ visibility: query.visibility });
       }
     } else if (actor.role === UserRole.CURATOR) {
-      andFilters.push({ archivedAt: null });
+      andFilters.push(await this.buildCuratorVisibilityWhere(actor));
       if (query.visibility) {
-        andFilters.push({
-          OR: [
-            { visibility: ResourceVisibility.PUBLISHED },
-            { createdById: actor.id },
-          ],
-        });
         andFilters.push({ visibility: query.visibility });
-      } else {
-        andFilters.push({
-          OR: [
-            { visibility: ResourceVisibility.PUBLISHED },
-            { createdById: actor.id },
-          ],
-        });
       }
     } else {
       // STUDENT: strict audience + published enforcement
@@ -332,12 +398,32 @@ export class ResourcesService {
       });
     }
 
-    if (
-      actor.role === UserRole.CURATOR &&
-      resource.visibility !== ResourceVisibility.PUBLISHED &&
-      resource.createdById !== actor.id
-    ) {
-      throw new ForbiddenException('You cannot access this unpublished resource.');
+    if (actor.role === UserRole.CURATOR) {
+      if (resource.createdById !== actor.id) {
+        if (resource.visibility !== ResourceVisibility.PUBLISHED) {
+          throw new ForbiddenException('You cannot access this unpublished resource.');
+        }
+        if (!actor.curatorProfileId) {
+          throw new ForbiddenException('Curator profile is not linked.');
+        }
+        const scope = await this.getCuratorScope(actor.curatorProfileId);
+        if (
+          resource.audienceType === AudienceType.INDIVIDUAL_STUDENT &&
+          (!resource.targetStudentId || !scope.assignedIds.includes(resource.targetStudentId))
+        ) {
+          throw new ForbiddenException(
+            'You do not have permission to access another curator\'s individual student resource.',
+          );
+        }
+        if (
+          resource.audienceType === AudienceType.GROUP &&
+          (!resource.targetGroupId || !scope.groupIds.includes(resource.targetGroupId))
+        ) {
+          throw new ForbiddenException(
+            'You do not have permission to access resources targeting groups outside your assigned students.',
+          );
+        }
+      }
     }
 
     return this.serialize(resource);
@@ -349,6 +435,12 @@ export class ResourcesService {
     targetGroupId?: string | null,
     targetStudentId?: string | null,
   ) {
+    if (audienceType === AudienceType.ALL_STUDENTS && actor.role !== UserRole.ADMIN) {
+      throw new ForbiddenException(
+        'Only Admin can publish resources globally to all students.',
+      );
+    }
+
     if (audienceType === AudienceType.GROUP) {
       if (!targetGroupId) {
         throw new BadRequestException(
@@ -360,6 +452,39 @@ export class ResourcesService {
       });
       if (!group) {
         throw new NotFoundException(`Group "${targetGroupId}" not found.`);
+      }
+      if (actor.role === UserRole.CURATOR) {
+        if (!actor.curatorProfileId) {
+          throw new ForbiddenException('Curator profile is not linked.');
+        }
+        const scope = await this.getCuratorScope(actor.curatorProfileId);
+        if (scope.primaryIds.length === 0) {
+          throw new ForbiddenException(
+            'Only active Primary Curators can manage group resources.',
+          );
+        }
+        const createdGroupLog = await this.prisma.activityLog.findFirst({
+          where: {
+            category: 'group',
+            actionType: 'STUDENT_GROUP_CREATED',
+            entityType: 'student_group',
+            entityId: targetGroupId,
+          },
+          select: { actorUserId: true },
+        });
+        const ownsGroup = createdGroupLog?.actorUserId === actor.id;
+        const hasPrimaryStudentInGroup = await this.prisma.studentGroupMembership.count({
+          where: {
+            groupId: targetGroupId,
+            leftAt: null,
+            studentId: { in: scope.primaryIds },
+          },
+        });
+        if (!ownsGroup && hasPrimaryStudentInGroup === 0) {
+          throw new ForbiddenException(
+            'Curators can only target groups they created or groups containing their active Primary students.',
+          );
+        }
       }
     }
 
@@ -454,30 +579,29 @@ export class ResourcesService {
       if (actor.role === UserRole.CURATOR) {
         await this.ownershipService.assertCanWriteStudent(actor, doc.studentId);
       }
+    } else if (actor.role === UserRole.CURATOR && doc.uploadedById !== actor.id) {
+      throw new ForbiddenException(
+        'Curators can only attach shared documents they uploaded themselves.',
+      );
     }
   }
 
-  private async assertCuratorNotSecondaryOnly(actor: AuthenticatedUser) {
-    if (actor.role !== UserRole.CURATOR || !actor.curatorProfileId) return;
-    const [primaryCount, secondaryCount] = await Promise.all([
-      this.prisma.curatorStudentAssignment.count({
-        where: {
-          curatorId: actor.curatorProfileId,
-          assignmentRole: CuratorAssignmentRole.PRIMARY,
-          isActive: true,
-        },
-      }),
-      this.prisma.curatorStudentAssignment.count({
-        where: {
-          curatorId: actor.curatorProfileId,
-          assignmentRole: CuratorAssignmentRole.SECONDARY,
-          isActive: true,
-        },
-      }),
-    ]);
-    if (secondaryCount > 0 && primaryCount === 0) {
+  private async assertCuratorCanPublishShared(actor: AuthenticatedUser) {
+    if (actor.role !== UserRole.CURATOR) return;
+    if (!actor.curatorProfileId) {
+      throw new ForbiddenException('Curator profile is not linked.');
+    }
+    const primaryCount = await this.prisma.curatorStudentAssignment.count({
+      where: {
+        curatorId: actor.curatorProfileId,
+        assignmentRole: CuratorAssignmentRole.PRIMARY,
+        isActive: true,
+        student: { archivedAt: null },
+      },
+    });
+    if (primaryCount === 0) {
       throw new ForbiddenException(
-        'Secondary-only Curators cannot publish shared resources.',
+        'Only Admin or active Primary Curators can publish shared resources.',
       );
     }
   }
@@ -490,10 +614,14 @@ export class ResourcesService {
       throw new NotFoundException(`Resource category "${dto.categoryId}" not found.`);
     }
 
-    const audienceType = dto.audienceType ?? AudienceType.ALL_STUDENTS;
+    const audienceType =
+      dto.audienceType ??
+      (actor.role === UserRole.ADMIN
+        ? AudienceType.ALL_STUDENTS
+        : AudienceType.INDIVIDUAL_STUDENT);
     const visibility = dto.visibility ?? ResourceVisibility.PUBLISHED;
     if (audienceType !== AudienceType.INDIVIDUAL_STUDENT) {
-      await this.assertCuratorNotSecondaryOnly(actor);
+      await this.assertCuratorCanPublishShared(actor);
     }
     await this.validateAudience(
       actor,
@@ -581,7 +709,7 @@ export class ResourcesService {
         : existing.targetStudentId;
 
     if (nextAudience !== AudienceType.INDIVIDUAL_STUDENT) {
-      await this.assertCuratorNotSecondaryOnly(actor);
+      await this.assertCuratorCanPublishShared(actor);
     }
     await this.validateAudience(actor, nextAudience, nextGroupId, nextStudentId);
     const nextDocId =
@@ -679,10 +807,13 @@ export class ResourcesService {
     if (!actor.studentProfileId) {
       return [];
     }
+    const visibilityWhere = await this.buildStudentVisibilityWhere(
+      actor.studentProfileId,
+    );
     const bookmarks = await this.prisma.studentResourceBookmark.findMany({
       where: {
         studentId: actor.studentProfileId,
-        resource: { archivedAt: null, visibility: ResourceVisibility.PUBLISHED },
+        resource: visibilityWhere,
       },
       include: {
         resource: { include: RESOURCE_INCLUDE },

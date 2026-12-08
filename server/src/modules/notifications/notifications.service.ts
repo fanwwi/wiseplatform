@@ -419,6 +419,25 @@ export class NotificationsService implements OnModuleInit, OnModuleDestroy {
       );
     }
 
+    if (!isAdmin) {
+      if (!actor.curatorProfileId) {
+        throw new ForbiddenException('Curator profile is not linked.');
+      }
+      const primaryCount = await this.prisma.curatorStudentAssignment.count({
+        where: {
+          curatorId: actor.curatorProfileId,
+          assignmentRole: CuratorAssignmentRole.PRIMARY,
+          isActive: true,
+          student: { archivedAt: null },
+        },
+      });
+      if (primaryCount === 0) {
+        throw new ForbiddenException(
+          'Only Admin or active Primary Curators can send notification broadcasts.',
+        );
+      }
+    }
+
     let recipientUserIds: string[] = [];
 
     if (dto.recipientScope === NotificationRecipientScope.ALL_CURATORS) {
@@ -506,6 +525,11 @@ export class NotificationsService implements OnModuleInit, OnModuleDestroy {
     }
 
     const uniqueUserIds = Array.from(new Set(recipientUserIds));
+    if (uniqueUserIds.length === 0) {
+      throw new BadRequestException(
+        'No eligible active recipients matched the selected broadcast scope.',
+      );
+    }
     const eventType = dto.eventType ?? NotificationEventType.NEW_FEEDBACK;
 
     const broadcast = await this.prisma.notificationBroadcast.create({
@@ -599,6 +623,38 @@ export class NotificationsService implements OnModuleInit, OnModuleDestroy {
   // ===========================================================================
 
   async runDeadlineReminders() {
+    // PostgreSQL transaction/session advisory lock prevents multi-instance races across replicas
+    const lockKey = 88421001;
+    let lockAcquired = false;
+    try {
+      const rows = await this.prisma.$queryRaw<Array<{ acquired: boolean }>>`
+        SELECT pg_try_advisory_lock(${lockKey}) AS acquired
+      `;
+      lockAcquired = Boolean(rows?.[0]?.acquired);
+    } catch {
+      // Fallback if underlying driver/mock doesn't support pg_try_advisory_lock
+      lockAcquired = true;
+    }
+
+    if (!lockAcquired) {
+      return {
+        skippedByLock: true,
+        sent3Day: 0,
+        sent24Hour: 0,
+        sentOverdue: 0,
+      };
+    }
+
+    try {
+      return await this.runDeadlineRemindersLocked();
+    } finally {
+      await this.prisma
+        .$queryRaw`SELECT pg_advisory_unlock(${lockKey})`
+        .catch(() => undefined);
+    }
+  }
+
+  private async runDeadlineRemindersLocked() {
     const settings = await this.prisma.systemSetting.findUnique({
       where: { id: 'default' },
     });
@@ -691,43 +747,53 @@ export class NotificationsService implements OnModuleInit, OnModuleDestroy {
 
         // Auto-create deduplicated OVERDUE_ESCALATION StudentIssue if enabled in SystemSetting
         if (shouldAutoEscalateIssue) {
-          const existingIssue = await this.prisma.studentIssue.findFirst({
-            where: {
-              studentId: dl.studentId,
-              category: 'OVERDUE_ESCALATION',
-              archivedAt: null,
-              status: { in: ['OPEN', 'IN_PROGRESS'] },
-              ...(dl.assignmentId
-                ? { relatedAssignmentId: dl.assignmentId }
-                : { relatedDeadlineId: dl.id }),
+          await this.backgroundEventService.runOnce(
+            {
+              idempotencyKey: `escalation:deadline:${dl.id}:${dueDateKey}`,
+              queueName: WISE_QUEUES.OVERDUE_ESCALATION,
+              jobName: 'OVERDUE_ESCALATION',
+              payload: { deadlineId: dl.id, studentId: dl.studentId },
             },
-            select: { id: true },
-          });
-          if (!existingIssue) {
-            const reporterUserId =
-              dl.student.curatorAssignments[0]?.curator?.userId ??
-              (
-                await this.prisma.user.findFirst({
-                  where: { role: UserRole.ADMIN, isActive: true },
-                  select: { id: true },
-                })
-              )?.id;
-            if (reporterUserId) {
-              await this.prisma.studentIssue.create({
-                data: {
+            async () => {
+              const existingIssue = await this.prisma.studentIssue.findFirst({
+                where: {
                   studentId: dl.studentId,
-                  reportedById: reporterUserId,
                   category: 'OVERDUE_ESCALATION',
-                  severity: 'HIGH',
-                  status: 'OPEN',
-                  title: `Missed deadline: ${dl.title}`.slice(0, 200),
-                  description: `Automatically recorded after deadline (${dueDateKey}) passed without submission.`,
-                  relatedAssignmentId: dl.assignmentId ?? null,
-                  relatedDeadlineId: dl.id,
+                  archivedAt: null,
+                  status: { in: ['OPEN', 'IN_PROGRESS'] },
+                  ...(dl.assignmentId
+                    ? { relatedAssignmentId: dl.assignmentId }
+                    : { relatedDeadlineId: dl.id }),
                 },
+                select: { id: true },
               });
-            }
-          }
+              if (!existingIssue) {
+                const reporterUserId =
+                  dl.student.curatorAssignments[0]?.curator?.userId ??
+                  (
+                    await this.prisma.user.findFirst({
+                      where: { role: UserRole.ADMIN, isActive: true },
+                      select: { id: true },
+                    })
+                  )?.id;
+                if (reporterUserId) {
+                  await this.prisma.studentIssue.create({
+                    data: {
+                      studentId: dl.studentId,
+                      reportedById: reporterUserId,
+                      category: 'OVERDUE_ESCALATION',
+                      severity: 'HIGH',
+                      status: 'OPEN',
+                      title: `Missed deadline: ${dl.title}`.slice(0, 200),
+                      description: `Automatically recorded after deadline (${dueDateKey}) passed without submission.`,
+                      relatedAssignmentId: dl.assignmentId ?? null,
+                      relatedDeadlineId: dl.id,
+                    },
+                  });
+                }
+              }
+            },
+          );
         }
 
         const studentNotif = await this.dispatch({

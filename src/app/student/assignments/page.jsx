@@ -29,6 +29,7 @@ import adminStyles from "../../admin/Admin.module.css";
 import { Modal, StatusBadge } from "../../admin/components/AdminUI";
 import { useAuth } from "../../providers/AuthProvider";
 import { useLanguage } from "../../../i18n/LanguageContext";
+import { toSafeDownloadUrl, toSafeExternalUrl } from "../../../lib/urlSafety";
 import { ASSIGNMENT_STATUS_OPTIONS } from "../../../lib/apiMappers";
 import { assignmentsApi } from "../../../lib/services/assignmentsApi";
 import { documentsApi } from "../../../lib/services/documentsApi";
@@ -367,8 +368,9 @@ export default function StudentAssignmentsPage() {
   async function handleDownloadDocument(docId) {
     try {
       const res = await assignmentsApi.getDocumentDownloadUrl(docId);
-      if (res?.url) {
-        window.open(res.url, "_blank", "noopener,noreferrer");
+      const safeUrl = toSafeDownloadUrl(res?.url);
+      if (safeUrl) {
+        window.open(safeUrl, "_blank", "noopener,noreferrer");
       }
     } catch (err) {
       setModalError(err instanceof Error ? err.message : tr("Download unavailable.", "Скачивание недоступно."));
@@ -981,11 +983,11 @@ export default function StudentAssignmentsPage() {
                             ))}
                           </div>
                         )}
-                        {sub.externalLink && (
+                        {toSafeExternalUrl(sub.externalLink) && (
                           <a
-                            href={sub.externalLink}
+                            href={toSafeExternalUrl(sub.externalLink)}
                             target="_blank"
-                            rel="noreferrer"
+                            rel="noopener noreferrer"
                             style={{ display: "inline-flex", alignItems: "center", gap: 4, fontSize: 12.5, color: "#1769ea", marginTop: 6 }}
                           >
                             <ExternalLink size={12} /> {sub.externalLink}

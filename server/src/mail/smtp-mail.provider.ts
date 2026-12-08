@@ -31,6 +31,8 @@ export class SmtpMailProvider implements MailProvider {
         host,
         port,
         secure,
+        disableFileAccess: true,
+        disableUrlAccess: true,
         ...(user && pass ? { auth: { user, pass } } : {}),
       });
       this.logger.log(`Initialized SMTP mail provider (${host}:${port})`);
@@ -42,6 +44,10 @@ export class SmtpMailProvider implements MailProvider {
     }
   }
 
+  private sanitizeHeaderValue(value: string): string {
+    return value.replace(/[\r\n]+/g, ' ').trim();
+  }
+
   async sendMail(options: SendMailOptions): Promise<SendMailResult> {
     if (!this.transporter) {
       throw new ServiceUnavailableException(
@@ -50,9 +56,9 @@ export class SmtpMailProvider implements MailProvider {
     }
 
     const info = await this.transporter.sendMail({
-      from: this.fromAddress,
-      to: options.to,
-      subject: options.subject,
+      from: this.sanitizeHeaderValue(this.fromAddress),
+      to: this.sanitizeHeaderValue(options.to),
+      subject: this.sanitizeHeaderValue(options.subject),
       text: options.text,
       html: options.html,
     });

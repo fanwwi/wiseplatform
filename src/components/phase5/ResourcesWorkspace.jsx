@@ -18,6 +18,7 @@ import styles from "../../app/admin/Admin.module.css";
 import { Modal, StatusBadge } from "../../app/admin/components/AdminUI";
 import WiseSelect from "../common/WiseSelect";
 import { useLanguage } from "../../i18n/LanguageContext";
+import { toSafeExternalUrl } from "../../lib/urlSafety";
 import { resourcesApi } from "../../lib/services/resourcesApi";
 import { settingsApi } from "../../lib/services/settingsApi";
 import { studentsApi } from "../../lib/services/studentsApi";
@@ -58,7 +59,7 @@ export default function ResourcesWorkspace({ role = "ADMIN" }) {
     resourceType: "GUIDE",
     language: "en",
     visibility: "PUBLISHED",
-    audienceType: "ALL_STUDENTS",
+    audienceType: role === "ADMIN" ? "ALL_STUDENTS" : "INDIVIDUAL_STUDENT",
     targetGroupId: "",
     targetStudentId: "",
     description: "",
@@ -155,7 +156,7 @@ export default function ResourcesWorkspace({ role = "ADMIN" }) {
         resourceType: "GUIDE",
         language: "en",
         visibility: "PUBLISHED",
-        audienceType: "ALL_STUDENTS",
+        audienceType: role === "ADMIN" ? "ALL_STUDENTS" : "INDIVIDUAL_STUDENT",
         targetGroupId: "",
         targetStudentId: "",
         description: "",
@@ -421,9 +422,9 @@ export default function ResourcesWorkspace({ role = "ADMIN" }) {
                         <BookOpen size={13} />
                         {tr("Open", "Открыть")}
                       </button>
-                      {item.externalUrl && (
+                      {toSafeExternalUrl(item.externalUrl) && (
                         <a
-                          href={item.externalUrl}
+                          href={toSafeExternalUrl(item.externalUrl)}
                           target="_blank"
                           rel="noopener noreferrer"
                           className={styles.smallButton}
@@ -506,9 +507,9 @@ export default function ResourcesWorkspace({ role = "ADMIN" }) {
                 {readerTarget.content}
               </div>
             )}
-            {readerTarget.externalUrl && (
+            {toSafeExternalUrl(readerTarget.externalUrl) && (
               <a
-                href={readerTarget.externalUrl}
+                href={toSafeExternalUrl(readerTarget.externalUrl)}
                 target="_blank"
                 rel="noopener noreferrer"
                 className={styles.primaryButton}
@@ -620,7 +621,9 @@ export default function ResourcesWorkspace({ role = "ADMIN" }) {
                   value={form.audienceType}
                   onChange={(val) => setForm((f) => ({ ...f, audienceType: val }))}
                   options={[
-                    { value: "ALL_STUDENTS", label: tr("All Students", "Все студенты") },
+                    ...(role === "ADMIN"
+                      ? [{ value: "ALL_STUDENTS", label: tr("All Students", "Все студенты") }]
+                      : []),
                     { value: "GROUP", label: tr("Specific Group", "Определённая группа") },
                     { value: "INDIVIDUAL_STUDENT", label: tr("Individual Student", "Конкретный студент") },
                   ]}

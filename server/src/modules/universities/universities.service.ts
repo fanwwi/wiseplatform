@@ -158,6 +158,11 @@ export class UniversitiesService {
     actor: AuthenticatedUser,
     dto: CreateUniversityDto,
   ) {
+    if (actor.role !== UserRole.ADMIN) {
+      throw new ForbiddenException(
+        'Only Admin can add entries to the shared university catalog.',
+      );
+    }
     const name = dto.name.trim();
     const country = dto.country.trim();
     const existing = await this.prisma.university.findFirst({

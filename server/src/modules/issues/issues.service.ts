@@ -53,20 +53,21 @@ export class IssuesService {
   ) {}
 
   async findSharedByStudent(actor: AuthenticatedUser, studentId: string) {
-    await this.ownershipService.assertCanReadStudent(actor, studentId);
-    const rows = await this.prisma.studentIssue.findMany({
+    if (actor.role === UserRole.STUDENT) {
+      throw new ForbiddenException(
+        'Student issues are strictly restricted to Admin and assigned Curators.',
+      );
+    }
+    await this.ownershipService.assertCanAccessStaffOnlyStudentData(
+      actor,
+      studentId,
+      false,
+    );
+    return this.prisma.studentIssue.findMany({
       where: { studentId, archivedAt: null },
       include: ISSUE_INCLUDE,
       orderBy: { createdAt: 'desc' },
     });
-    if (actor.role === UserRole.STUDENT) {
-      return rows.map((row) => ({
-        ...row,
-        curatorComment: null,
-        history: [],
-      }));
-    }
-    return rows;
   }
 
   async findAll(actor: AuthenticatedUser, query: ListIssuesQueryDto) {

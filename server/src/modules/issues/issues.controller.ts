@@ -66,11 +66,11 @@ export class IssuesController {
   }
 
   @Get('students/:studentId/shared')
-  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.STUDENT)
-  @StudentScopeParam('studentId', 'read')
+  @Roles(UserRole.ADMIN, UserRole.CURATOR)
+  @StudentScopeParam('studentId', 'staff-read')
   @UseGuards(StudentOwnershipGuard)
   @ApiOperation({
-    summary: 'List shared student issues & feedback visible to the student and assigned staff',
+    summary: 'List student issues visible strictly to Admin and assigned Curators',
   })
   findSharedByStudent(
     @CurrentUser() user: AuthenticatedUser,
