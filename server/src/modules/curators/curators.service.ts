@@ -218,7 +218,16 @@ export class CuratorsService {
                   id: true,
                   goals: {
                     where: { archivedAt: null },
-                    select: { weight: true, status: true, archivedAt: true },
+                    select: {
+                      id: true,
+                      weight: true,
+                      status: true,
+                      archivedAt: true,
+                      milestones: {
+                        where: { archivedAt: null },
+                        select: { id: true, status: true, archivedAt: true },
+                      },
+                    },
                   },
                 },
               },
@@ -284,7 +293,16 @@ export class CuratorsService {
                 admissionCycle: true,
                 goals: {
                   where: { archivedAt: null },
-                  select: { weight: true, status: true, archivedAt: true },
+                  select: {
+                    id: true,
+                    weight: true,
+                    status: true,
+                    archivedAt: true,
+                    milestones: {
+                      where: { archivedAt: null },
+                      select: { id: true, status: true, archivedAt: true },
+                    },
+                  },
                 },
               },
             },
@@ -777,7 +795,16 @@ export class CuratorsService {
                 user: { select: { fullName: true, email: true } },
                 goals: {
                   where: { archivedAt: null },
-                  select: { weight: true, status: true, archivedAt: true },
+                  select: {
+                    id: true,
+                    weight: true,
+                    status: true,
+                    archivedAt: true,
+                    milestones: {
+                      where: { archivedAt: null },
+                      select: { id: true, status: true, archivedAt: true },
+                    },
+                  },
                 },
               },
             },

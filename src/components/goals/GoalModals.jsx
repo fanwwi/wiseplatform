@@ -1,6 +1,6 @@
 "use client";
 
-import { Lock, Pencil, Plus, Trash2 } from "lucide-react";
+import { Eye, Lock, Pencil, Plus, Trash2 } from "lucide-react";
 
 import adminStyles from "../../app/admin/Admin.module.css";
 import { Modal, StatusBadge } from "../../app/admin/components/AdminUI";
@@ -119,6 +119,21 @@ export function GoalFormModal({
             />
           </div>
         )}
+        <label className={styles.checkboxFieldRow}>
+          <input
+            type="checkbox"
+            checked={Boolean(form.requireSequential)}
+            onChange={(e) =>
+              setForm((p) => ({ ...p, requireSequential: e.target.checked }))
+            }
+          />
+          <span>
+            {tr(
+              "Require sequential milestone progression (lock next stages until prior is approved)",
+              "Последовательное прохождение этапов (блокировать следующие до утверждения предыдущего)",
+            )}
+          </span>
+        </label>
         {!isEditing && mode === "admin" && (
           <div className={adminStyles.formField}>
             <label>{tr("Milestones (one per line)", "Этапы (по одному на строку)")}</label>
@@ -149,6 +164,7 @@ export function GoalMilestonesModal({
   setNewMilestoneTitle,
   onToggleMilestone,
   onEditMilestone,
+  onOpenMilestoneDetail,
   onOpenAddMilestone,
   onArchiveMilestone,
   onAddMilestone,
@@ -160,7 +176,7 @@ export function GoalMilestonesModal({
   const isGoalApproved = goal.rawStatus === "COMPLETED";
 
   return (
-    <Modal title={`${goal.title} — ${goal.studentName || ""}`} onClose={onClose}>
+    <Modal title={`${goal.title} — ${goal.studentName || ""}`} onClose={onClose} maxWidth={700}>
       <div className={styles.modalBody}>
         <div className={styles.badgeRow}>
           <StatusBadge value={goal.status} />
@@ -168,6 +184,14 @@ export function GoalMilestonesModal({
           <span className={`${adminStyles.badge} ${adminStyles.badgeGray}`}>
             {tr("Weight", "Вес")}: {goal.weight}
           </span>
+          <span className={`${adminStyles.badge} ${adminStyles.badgeGray}`}>
+            {goal.progress}% {tr("approved", "утверждено")}
+          </span>
+          {goal.requireSequential && (
+            <span className={`${adminStyles.badge} ${adminStyles.badgeGray}`}>
+              <Lock size={11} /> {tr("Sequential", "Последовательно")}
+            </span>
+          )}
           {!canEdit && (
             <span className={`${adminStyles.badge} ${adminStyles.badgeGray}`}>
               <Lock size={11} /> {tr("Read-only", "Только чтение")}
@@ -185,7 +209,7 @@ export function GoalMilestonesModal({
                 onClick={() => onOpenAddMilestone(goal)}
               >
                 <Plus size={12} />
-                {tr("Add Step with Files / Links", "Добавить с файлом / ссылкой")}
+                {tr("Add Milestone & Assignments", "Добавить этап и задания")}
               </button>
             )}
           </div>
@@ -197,44 +221,97 @@ export function GoalMilestonesModal({
                 <div className={styles.milestoneRow}>
                   <label
                     className={`${styles.milestoneLabel} ${
-                      canEdit && !isGoalApproved ? styles.milestoneLabelEditable : ""
+                      canEdit && !isGoalApproved && !m.isLocked ? styles.milestoneLabelEditable : ""
                     }`}
                   >
                     <input
                       type="checkbox"
                       checked={m.completed}
-                      disabled={!canEdit || isGoalApproved}
+                      disabled={!canEdit || isGoalApproved || m.isLocked}
                       onChange={() => onToggleMilestone(goal, m)}
                     />
                     <span className={m.completed ? styles.milestoneLabelDone : undefined}>
                       {m.title}
                     </span>
+                    <StatusBadge value={m.status || "Not Started"} />
+                    {m.isLocked && (
+                      <span className={`${adminStyles.badge} ${adminStyles.badgeGray}`}>
+                        <Lock size={10} /> {tr("Locked", "Заблокирован")}
+                      </span>
+                    )}
                   </label>
-                  {canEdit && (
-                    <div className={styles.milestoneActions}>
-                      {onEditMilestone && (
+                  <div className={styles.milestoneActions}>
+                    {onOpenMilestoneDetail && (
+                      <button
+                        type="button"
+                        className={
+                          canEdit && ["SUBMITTED", "UNDER_REVIEW"].includes(m.rawStatus)
+                            ? adminStyles.primaryButton
+                            : adminStyles.smallButton
+                        }
+                        style={
+                          canEdit && ["SUBMITTED", "UNDER_REVIEW"].includes(m.rawStatus)
+                            ? { padding: "5px 10px", fontSize: 12 }
+                            : undefined
+                        }
+                        onClick={() => onOpenMilestoneDetail(goal, m)}
+                        title={tr("Open details, checklist & review", "Открыть детали, чек-лист и проверку")}
+                      >
+                        <Eye size={12} />{" "}
+                        {canEdit && ["SUBMITTED", "UNDER_REVIEW"].includes(m.rawStatus)
+                          ? tr("Review Submission", "Проверить")
+                          : tr("Details", "Детали")}
+                      </button>
+                    )}
+                    {canEdit && (
+                      <>
+                        {onEditMilestone && (
+                          <button
+                            type="button"
+                            className={adminStyles.iconActionBtn}
+                            onClick={() => onEditMilestone(goal, m)}
+                            title={tr("Edit milestone, links, documents", "Редактировать этап, ссылки, документы")}
+                          >
+                            <Pencil size={12} />
+                          </button>
+                        )}
                         <button
                           type="button"
                           className={adminStyles.iconActionBtn}
-                          onClick={() => onEditMilestone(goal, m)}
-                          title={tr("Edit milestone, links, documents", "Редактировать этап, ссылки, документы")}
+                          onClick={() => onArchiveMilestone(goal, m)}
+                          title={tr("Remove milestone", "Удалить этап")}
                         >
-                          <Pencil size={12} />
+                          <Trash2 size={12} />
                         </button>
-                      )}
-                      <button
-                        type="button"
-                        className={adminStyles.iconActionBtn}
-                        onClick={() => onArchiveMilestone(goal, m)}
-                        title={tr("Remove milestone", "Удалить этап")}
-                      >
-                        <Trash2 size={12} />
-                      </button>
-                    </div>
-                  )}
+                      </>
+                    )}
+                  </div>
                 </div>
                 {m.description && (
                   <p className={styles.milestoneMetaDesc}>{m.description}</p>
+                )}
+                {(m.submittedAt ||
+                  m.submissionNote ||
+                  ["SUBMITTED", "UNDER_REVIEW", "NEEDS_REVISION"].includes(m.rawStatus)) && (
+                  <div className={styles.curatorSubmissionCompact}>
+                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 6 }}>
+                      <strong style={{ color: "var(--wise-navy)" }}>
+                        {tr("Submitted by student:", "Отправлено студентом:")}
+                      </strong>
+                      <span style={{ fontSize: 11.5, color: "var(--wise-muted)" }}>
+                        {[
+                          m.submittedDate ? `${tr("Date", "Дата")}: ${m.submittedDate}` : "",
+                          m.links?.length ? `${m.links.length} ${tr("link(s)", "ссыл.")}` : "",
+                          m.attachments?.length ? `${m.attachments.length} ${tr("file(s)", "файл.")}` : "",
+                        ]
+                          .filter(Boolean)
+                          .join(" · ")}
+                      </span>
+                    </div>
+                    {m.submissionNote && (
+                      <div style={{ color: "var(--wise-text)" }}>“{m.submissionNote}”</div>
+                    )}
+                  </div>
                 )}
                 <MilestoneAttachmentsBar milestone={m} tr={tr} />
               </div>

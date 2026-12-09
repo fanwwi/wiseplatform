@@ -8,6 +8,7 @@ import {
 } from '@prisma/client';
 import { Transform, Type } from 'class-transformer';
 import {
+  ArrayMaxSize,
   IsArray,
   IsBoolean,
   IsDateString,
@@ -24,6 +25,30 @@ import {
   ValidateNested,
 } from 'class-validator';
 import { PaginationQueryDto } from '../../../common/dto/pagination-query.dto';
+import { IsSafeHttpUrl } from '../../../common/validators/safe-url.validator';
+
+export class AssignmentExternalLinkDto {
+  @ApiPropertyOptional({ example: 'Rubric & Essay Guidelines' })
+  @IsOptional()
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
+  @IsString()
+  @MaxLength(160)
+  title?: string;
+
+  @ApiProperty({ example: 'https://docs.google.com/document/d/...' })
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(2000)
+  @IsSafeHttpUrl()
+  url!: string;
+}
+
+export class ToggleChecklistItemDto {
+  @ApiProperty({ example: true })
+  @IsBoolean()
+  isCompleted!: boolean;
+}
 
 export class CreateAssignmentCategoryDto {
   @ApiProperty({ example: 'Personal Statement', maxLength: 100 })
@@ -350,6 +375,11 @@ export class ListAssignmentsQueryDto extends PaginationQueryDto {
   @IsUUID('4')
   goalId?: string;
 
+  @ApiPropertyOptional({ format: 'uuid' })
+  @IsOptional()
+  @IsUUID('4')
+  milestoneId?: string;
+
   @ApiPropertyOptional({ default: false })
   @IsOptional()
   @Transform(({ value }) => value === 'true' || value === true)
@@ -385,6 +415,33 @@ export class CreateStudentAssignmentDto {
   @IsString()
   @MaxLength(3000)
   personalInstruction?: string;
+
+  @ApiPropertyOptional({ maxLength: 10000 })
+  @IsOptional()
+  @IsString()
+  @MaxLength(10000)
+  instructions?: string;
+
+  @ApiPropertyOptional({ maxLength: 2000 })
+  @IsOptional()
+  @IsString()
+  @MaxLength(2000)
+  submissionRequirements?: string;
+
+  @ApiPropertyOptional({ type: [AssignmentExternalLinkDto] })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(10)
+  @ValidateNested({ each: true })
+  @Type(() => AssignmentExternalLinkDto)
+  externalLinks?: AssignmentExternalLinkDto[];
+
+  @ApiPropertyOptional({ type: [String] })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(30)
+  @IsString({ each: true })
+  checklist?: string[];
 
   @ApiPropertyOptional({ format: 'uuid' })
   @IsOptional()
@@ -481,6 +538,25 @@ export class DistributeAssignmentDto {
   @IsString()
   @MaxLength(3000)
   personalInstruction?: string;
+
+  @ApiPropertyOptional({ maxLength: 10000 })
+  @IsOptional()
+  @IsString()
+  @MaxLength(10000)
+  instructions?: string;
+
+  @ApiPropertyOptional({ maxLength: 2000 })
+  @IsOptional()
+  @IsString()
+  @MaxLength(2000)
+  submissionRequirements?: string;
+
+  @ApiPropertyOptional({ type: [String] })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(30)
+  @IsString({ each: true })
+  checklist?: string[];
 
   @ApiPropertyOptional({ format: 'uuid' })
   @IsOptional()

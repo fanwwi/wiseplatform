@@ -18,6 +18,7 @@ import styles from "../Admin.module.css";
 import { StatusBadge } from "../components/AdminUI";
 import { useLanguage } from "../../../i18n/LanguageContext";
 import { settingsApi } from "../../../lib/services/settingsApi";
+import RequestCategoriesManager from "../../../components/requests/RequestCategoriesManager";
 import { resourcesApi } from "../../../lib/services/resourcesApi";
 import { assignmentsApi } from "../../../lib/services/assignmentsApi";
 import WiseSelect from "../../../components/common/WiseSelect";
@@ -479,6 +480,12 @@ export default function AdminSettingsPage() {
               </div>
             </section>
           </div>
+        </div>
+      )}
+
+      {!loading && !error && (
+        <div style={{ marginTop: 18 }}>
+          <RequestCategoriesManager />
         </div>
       )}
     </div>

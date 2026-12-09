@@ -41,6 +41,7 @@ import {
   DistributeAssignmentDto,
   ListAssignmentsQueryDto,
   ListAssignmentTemplatesQueryDto,
+  ToggleChecklistItemDto,
   UpdateAssignmentCategoryDto,
   UpdateAssignmentTemplateDto,
 } from './dto/assignments.dto';
@@ -333,6 +334,26 @@ export class AssignmentsController {
     @Param('assignmentId', ParseUUIDPipe) assignmentId: string,
   ) {
     return this.assignmentsService.startAssignment(user, assignmentId);
+  }
+
+  @Patch(':assignmentId/checklist/:itemId')
+  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.STUDENT)
+  @ApiOperation({
+    summary:
+      'Toggle an assignment checklist item in the database (does not auto-approve assignment or milestone)',
+  })
+  toggleChecklistItem(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('assignmentId', ParseUUIDPipe) assignmentId: string,
+    @Param('itemId', ParseUUIDPipe) itemId: string,
+    @Body() dto: ToggleChecklistItemDto,
+  ) {
+    return this.assignmentsService.toggleChecklistItem(
+      user,
+      assignmentId,
+      itemId,
+      dto.isCompleted,
+    );
   }
 
   @Post(':assignmentId/archive')

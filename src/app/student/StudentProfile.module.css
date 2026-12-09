@@ -164,7 +164,7 @@
   border-radius: 11px;
   border: 1px solid var(--wise-border, #e4ecfa);
   background: var(--surface-alt, #f6f9ff);
-  min-width: 170px;
+  min-width: 196px;
 }
 
 .progressBoxTop {
@@ -191,6 +191,7 @@
   height: 100%;
   border-radius: 999px;
   background: var(--blue);
+  transition: width 0.4s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .sectionGrid {

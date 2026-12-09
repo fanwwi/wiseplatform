@@ -1,11 +1,70 @@
 import { apiClient } from "../apiClient.js";
 import { cleanPayload, toIsoDate } from "../payloadUtils.js";
-import { mapStudentRequest, normalizePaginatedResponse } from "../apiMappers.js";
+import {
+  mapStudentRequest,
+  mapStudentRequestCategory,
+  normalizePaginatedResponse,
+} from "../apiMappers.js";
 
 /**
- * Student Requests to Curator service.
+ * Student Requests & Categories service (link-only submissions).
  */
 export const requestsApi = {
+  async listCategories(
+    { includeInactive = false, includeArchived = false } = {},
+    options = {},
+  ) {
+    const list = await apiClient.get("/requests/categories", {
+      signal: options.signal,
+      query: cleanPayload({
+        includeInactive: includeInactive ? true : undefined,
+        includeArchived: includeArchived ? true : undefined,
+      }),
+    });
+    return Array.isArray(list)
+      ? list.map(mapStudentRequestCategory).filter(Boolean)
+      : [];
+  },
+
+  async createCategory(payload) {
+    const body = cleanPayload({
+      nameEn: payload.nameEn?.trim(),
+      nameRu: payload.nameRu?.trim(),
+      description: payload.description?.trim(),
+      descriptionRu: payload.descriptionRu?.trim(),
+      color: payload.color?.trim(),
+      isActive:
+        payload.isActive !== undefined ? Boolean(payload.isActive) : undefined,
+      sortOrder:
+        payload.sortOrder !== undefined ? Number(payload.sortOrder) : undefined,
+    });
+    const raw = await apiClient.post("/requests/categories", body);
+    return mapStudentRequestCategory(raw);
+  },
+
+  async updateCategory(categoryId, payload) {
+    const body = cleanPayload({
+      nameEn: payload.nameEn?.trim(),
+      nameRu: payload.nameRu?.trim(),
+      description: payload.description?.trim(),
+      descriptionRu: payload.descriptionRu?.trim(),
+      color: payload.color?.trim(),
+      isActive:
+        payload.isActive !== undefined ? Boolean(payload.isActive) : undefined,
+      sortOrder:
+        payload.sortOrder !== undefined ? Number(payload.sortOrder) : undefined,
+    });
+    const raw = await apiClient.patch(
+      `/requests/categories/${categoryId}`,
+      body,
+    );
+    return mapStudentRequestCategory(raw);
+  },
+
+  async deleteCategory(categoryId) {
+    return apiClient.delete(`/requests/categories/${categoryId}`);
+  },
+
   async list(params = {}, options = {}) {
     const response = await apiClient.get("/requests", {
       signal: options.signal,
@@ -14,7 +73,10 @@ export const requestsApi = {
         limit: params.limit,
         studentId: params.studentId || undefined,
         status: params.status || undefined,
+        categoryId: params.categoryId || undefined,
         requestType: params.requestType || undefined,
+        dateFrom: params.dateFrom || undefined,
+        dateTo: params.dateTo || undefined,
         search: params.search?.trim() || undefined,
         includeArchived:
           params.includeArchived !== undefined
@@ -29,12 +91,10 @@ export const requestsApi = {
     const body = cleanPayload({
       studentId: payload.studentId || undefined,
       title: payload.title?.trim(),
-      requestType: payload.requestType || "GENERAL",
+      categoryId: payload.categoryId,
+      requestType: payload.requestType || undefined,
       description: payload.description?.trim(),
       deadlineAt: toIsoDate(payload.deadlineAt || payload.deadline),
-      ...(Array.isArray(payload.documentIds) && payload.documentIds.length > 0
-        ? { documentIds: payload.documentIds }
-        : {}),
       ...(Array.isArray(payload.links) && payload.links.length > 0
         ? { links: payload.links }
         : {}),
@@ -45,11 +105,10 @@ export const requestsApi = {
 
   async resubmit(requestId, payload = {}) {
     const body = cleanPayload({
+      title: payload.title?.trim(),
+      categoryId: payload.categoryId || undefined,
       description: payload.description?.trim(),
       deadlineAt: toIsoDate(payload.deadlineAt || payload.deadline),
-      ...(Array.isArray(payload.documentIds)
-        ? { documentIds: payload.documentIds }
-        : {}),
       ...(Array.isArray(payload.links)
         ? { links: payload.links }
         : {}),

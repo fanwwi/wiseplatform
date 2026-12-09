@@ -6,40 +6,91 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import {
+  AssignmentStatus,
+  CuratorAssignmentRole,
   GoalHistoryAction,
   GoalStage,
   GoalStatus,
+  MilestoneReviewAction,
+  MilestoneStatus,
   NotificationEventType,
   PriorityLevel,
   Prisma,
+  ResourceVisibility,
   UserRole,
 } from '@prisma/client';
+import { SAFE_USER_SELECT } from '../../common/constants/prisma-selects';
 import { AuthenticatedUser } from '../../common/interfaces/authenticated-user.interface';
 import { OwnershipService } from '../../common/services/ownership.service';
-import { calculateWeightedGoalProgress } from '../../common/utils/goal-progress.util';
+import {
+  calculateGoalProgressFromMilestones,
+  calculateWeightedGoalProgress,
+} from '../../common/utils/goal-progress.util';
 import { PrismaService } from '../../prisma/prisma.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import {
+  AttachMilestoneAssignmentsDto,
   CreateGoalDto,
+  CreateMilestoneAssignmentDto,
   CreateMilestoneDto,
   GoalReviewDecision,
+  MilestoneReviewDecision,
   ReviewGoalDto,
+  ReviewMilestoneDto,
   SubmitGoalForReviewDto,
+  SubmitMilestoneDto,
   UpdateGoalDto,
   UpdateMilestoneDto,
   UpdateStudentGoalProgressDto,
 } from './dto/goals.dto';
 
 const MILESTONE_INCLUDE = {
-  assignments: {
-    where: { archivedAt: null },
+  curator: {
     select: {
       id: true,
-      title: true,
-      description: true,
-      priority: true,
-      status: true,
-      currentDeadlineAt: true,
+      user: { select: SAFE_USER_SELECT },
+    },
+  },
+  submittedBy: {
+    select: { id: true, fullName: true, role: true },
+  },
+  reviewedBy: {
+    select: { id: true, fullName: true, role: true },
+  },
+  assignments: {
+    where: { archivedAt: null },
+    include: {
+      category: true,
+      checklistItems: {
+        orderBy: { sortOrder: 'asc' },
+      },
+      submissions: {
+        orderBy: { attemptNumber: 'desc' },
+        take: 3,
+        include: {
+          attachments: {
+            include: {
+              document: {
+                select: {
+                  id: true,
+                  title: true,
+                  originalFileName: true,
+                  mimeType: true,
+                  fileSizeBytes: true,
+                  verificationStatus: true,
+                },
+              },
+            },
+          },
+        },
+      },
+      reviews: {
+        orderBy: { reviewedAt: 'desc' },
+        take: 3,
+        include: {
+          reviewer: { select: SAFE_USER_SELECT },
+        },
+      },
     },
     orderBy: { currentDeadlineAt: 'asc' },
   },
@@ -58,7 +109,20 @@ const MILESTONE_INCLUDE = {
       },
     },
   },
+  reviews: {
+    orderBy: { createdAt: 'desc' },
+    include: {
+      actor: { select: SAFE_USER_SELECT },
+    },
+  },
 } satisfies Prisma.GoalMilestoneInclude;
+
+type PendingAssignmentNotification = {
+  recipientUserId: string;
+  title: string;
+  assignmentId: string;
+  deadlineAt: Date;
+};
 
 @Injectable()
 export class GoalsService {
@@ -104,13 +168,125 @@ export class GoalsService {
     return uniqueIds;
   }
 
+  private enrichSequentialLocks<
+    T extends {
+      id: string;
+      status?: MilestoneStatus;
+      sortOrder?: number;
+      createdAt?: Date | string;
+    },
+  >(milestones: T[], requireSequential: boolean): Array<T & { isLocked: boolean }> {
+    if (!requireSequential) {
+      return milestones.map((m) => ({ ...m, isLocked: false }));
+    }
+    let blocked = false;
+    return milestones.map((m) => {
+      const isLocked = blocked;
+      if (m.status !== MilestoneStatus.APPROVED) {
+        blocked = true;
+      }
+      return { ...m, isLocked };
+    });
+  }
+
+  private enrichGoalResponse<
+    G extends {
+      requireSequential?: boolean;
+      milestones?: Array<{
+        id: string;
+        status?: MilestoneStatus;
+        sortOrder?: number;
+        createdAt?: Date | string;
+      }>;
+    },
+  >(goal: G): G {
+    if (!Array.isArray(goal.milestones)) {
+      return goal;
+    }
+    return {
+      ...goal,
+      milestones: this.enrichSequentialLocks(
+        goal.milestones,
+        Boolean(goal.requireSequential),
+      ),
+    };
+  }
+
+  private async recalculateGoalProgressTx(
+    tx: Prisma.TransactionClient,
+    goalId: string,
+    currentGoalStatus?: GoalStatus,
+  ): Promise<{ progressPercent: number; status?: GoalStatus }> {
+    if (!tx.goalMilestone?.findMany) {
+      return { progressPercent: 0 };
+    }
+    const activeMilestones = await tx.goalMilestone.findMany({
+      where: { goalId, archivedAt: null },
+      select: { id: true, status: true, archivedAt: true },
+    });
+
+    const goalStatus =
+      currentGoalStatus ??
+      (
+        await tx.goal.findUnique({
+          where: { id: goalId },
+          select: { status: true },
+        })
+      )?.status ??
+      GoalStatus.NOT_STARTED;
+
+    const progressPercent = calculateGoalProgressFromMilestones(
+      activeMilestones,
+      goalStatus,
+    );
+
+    let nextGoalStatus: GoalStatus | undefined;
+    if (goalStatus !== GoalStatus.COMPLETED && activeMilestones.length > 0) {
+      const allApproved = activeMilestones.every(
+        (m) => m.status === MilestoneStatus.APPROVED,
+      );
+      const anyStarted = activeMilestones.some(
+        (m) => m.status && m.status !== MilestoneStatus.NOT_STARTED,
+      );
+      if (allApproved) {
+        nextGoalStatus = GoalStatus.READY_FOR_REVIEW;
+      } else if (goalStatus === GoalStatus.NOT_STARTED && anyStarted) {
+        nextGoalStatus = GoalStatus.IN_PROGRESS;
+      } else if (goalStatus === GoalStatus.READY_FOR_REVIEW && !allApproved) {
+        nextGoalStatus = GoalStatus.IN_PROGRESS;
+      }
+    }
+
+    await tx.goal.update({
+      where: { id: goalId },
+      data: {
+        progressPercent,
+        ...(nextGoalStatus ? { status: nextGoalStatus } : {}),
+      },
+    });
+
+    return { progressPercent, status: nextGoalStatus ?? goalStatus };
+  }
+
   private async recalculateStudentProgress(
     tx: Prisma.TransactionClient,
     studentId: string,
   ): Promise<number> {
+    if (!tx.goal?.findMany || !tx.studentProfile?.update) {
+      return 0;
+    }
     const activeGoals = await tx.goal.findMany({
       where: { studentId, archivedAt: null },
-      select: { id: true, weight: true, status: true, archivedAt: true },
+      select: {
+        id: true,
+        weight: true,
+        status: true,
+        archivedAt: true,
+        milestones: {
+          where: { archivedAt: null },
+          select: { id: true, status: true, archivedAt: true },
+        },
+      },
     });
 
     const weightedProgressPercent = calculateWeightedGoalProgress(activeGoals);
@@ -123,6 +299,296 @@ export class GoalsService {
     return weightedProgressPercent;
   }
 
+  private async attachAssignmentsToMilestoneTx(
+    tx: Prisma.TransactionClient,
+    params: {
+      actor: AuthenticatedUser;
+      studentId: string;
+      studentUserId: string;
+      goalId: string;
+      milestoneId: string;
+      curatorId: string | null;
+      defaultDeadline: Date;
+      existingAssignmentIds?: string[];
+      templateIds?: string[];
+      newAssignments?: CreateMilestoneAssignmentDto[];
+    },
+  ): Promise<PendingAssignmentNotification[]> {
+    const {
+      actor,
+      studentId,
+      studentUserId,
+      goalId,
+      milestoneId,
+      curatorId,
+      defaultDeadline,
+      existingAssignmentIds,
+      templateIds,
+      newAssignments,
+    } = params;
+
+    const notificationsToSend: PendingAssignmentNotification[] = [];
+
+    // Option A1: Link existing student assignments to this milestone without creating duplicates
+    const uniqueExistingIds = Array.from(
+      new Set((existingAssignmentIds || []).filter(Boolean)),
+    );
+    if (uniqueExistingIds.length > 0) {
+      const existingAssignments = await tx.studentAssignment.findMany({
+        where: {
+          id: { in: uniqueExistingIds },
+          studentId,
+          archivedAt: null,
+        },
+        select: { id: true },
+      });
+      if (existingAssignments.length !== uniqueExistingIds.length) {
+        throw new BadRequestException(
+          'One or more selected assignments do not belong to this student or were archived.',
+        );
+      }
+      await tx.studentAssignment.updateMany({
+        where: { id: { in: uniqueExistingIds }, studentId },
+        data: { goalId, milestoneId },
+      });
+    }
+
+    // Option A2: Instantiate from existing assignment templates (skipping templates already attached to this milestone)
+    const uniqueTemplateIds = Array.from(
+      new Set((templateIds || []).filter(Boolean)),
+    );
+    if (uniqueTemplateIds.length > 0) {
+      const templates = await tx.assignmentTemplate.findMany({
+        where: { id: { in: uniqueTemplateIds }, archivedAt: null },
+        include: {
+          versions: { orderBy: { versionNumber: 'desc' }, take: 1 },
+        },
+      });
+      if (templates.length !== uniqueTemplateIds.length) {
+        throw new NotFoundException(
+          'One or more selected assignment templates were not found.',
+        );
+      }
+      for (const tpl of templates) {
+        if (
+          tpl.visibility === ResourceVisibility.DRAFT &&
+          tpl.createdById !== actor.id
+        ) {
+          throw new ForbiddenException(
+            'Draft assignment templates are private to their author.',
+          );
+        }
+      }
+
+      const alreadyAttached = await tx.studentAssignment.findMany({
+        where: {
+          studentId,
+          milestoneId,
+          templateId: { in: uniqueTemplateIds },
+          archivedAt: null,
+        },
+        select: { templateId: true },
+      });
+      const attachedTemplateSet = new Set(
+        alreadyAttached.map((a) => a.templateId).filter(Boolean),
+      );
+
+      for (const tpl of templates) {
+        if (attachedTemplateSet.has(tpl.id)) {
+          continue;
+        }
+        const checklistArray = Array.isArray(tpl.checklist)
+          ? tpl.checklist
+              .map((item) => String(item || '').trim())
+              .filter(Boolean)
+          : [];
+
+        const created = await tx.studentAssignment.create({
+          data: {
+            templateId: tpl.id,
+            templateVersionId: tpl.versions[0]?.id ?? null,
+            studentId,
+            curatorId,
+            assignedById: actor.id,
+            goalId,
+            milestoneId,
+            categoryId: tpl.categoryId,
+            title: tpl.title,
+            description: tpl.description,
+            instructions: tpl.instructions,
+            submissionRequirements: tpl.submissionFormat,
+            priority: tpl.priority,
+            initialDeadlineAt: defaultDeadline,
+            currentDeadlineAt: defaultDeadline,
+            allowResubmission: true,
+            status: AssignmentStatus.ASSIGNED,
+            ...(checklistArray.length > 0
+              ? {
+                  checklistItems: {
+                    create: checklistArray.map((title, idx) => ({
+                      title,
+                      sortOrder: idx,
+                    })),
+                  },
+                }
+              : {}),
+          },
+        });
+
+        await tx.deadline.create({
+          data: {
+            studentId,
+            assignmentId: created.id,
+            goalId,
+            createdById: actor.id,
+            title: created.title,
+            category: 'Assignment',
+            initialDueAt: defaultDeadline,
+            currentDueAt: defaultDeadline,
+            isUrgent: created.priority === PriorityLevel.HIGH,
+          },
+        });
+
+        await tx.activityLog.create({
+          data: {
+            actorUserId: actor.id,
+            studentId,
+            curatorId,
+            category: 'assignment',
+            actionType: 'ASSIGNMENT_CREATED',
+            actionDescription: `${actor.fullName} attached template assignment "${created.title}" to milestone`,
+            entityType: 'student_assignment',
+            entityId: created.id,
+          },
+        });
+
+        notificationsToSend.push({
+          recipientUserId: studentUserId,
+          title: created.title,
+          assignmentId: created.id,
+          deadlineAt: defaultDeadline,
+        });
+      }
+    }
+
+    // Option B: Create brand-new assignments in the unified StudentAssignment database
+    if (Array.isArray(newAssignments) && newAssignments.length > 0) {
+      const catIds = Array.from(
+        new Set(newAssignments.map((a) => a.categoryId).filter(Boolean) as string[]),
+      );
+      if (catIds.length > 0) {
+        const cats = await tx.assignmentCategory.findMany({
+          where: { id: { in: catIds }, archivedAt: null },
+          select: { id: true },
+        });
+        if (cats.length !== catIds.length) {
+          throw new NotFoundException('One or more assignment categories not found.');
+        }
+      }
+
+      for (const item of newAssignments) {
+        const deadlineDate = item.deadlineAt
+          ? new Date(item.deadlineAt)
+          : defaultDeadline;
+        const checklistArray = (item.checklist || [])
+          .map((line) => String(line || '').trim())
+          .filter(Boolean);
+        const normalizedLinks = this.normalizeMilestoneLinks(item.externalLinks);
+
+        const created = await tx.studentAssignment.create({
+          data: {
+            studentId,
+            curatorId,
+            assignedById: actor.id,
+            goalId,
+            milestoneId,
+            categoryId: item.categoryId ?? null,
+            title: item.title.trim(),
+            description: item.description?.trim() || null,
+            instructions: item.instructions?.trim() || null,
+            personalInstruction: item.personalInstruction?.trim() || null,
+            submissionRequirements: item.submissionRequirements?.trim() || null,
+            externalLinks: normalizedLinks,
+            priority: item.priority ?? PriorityLevel.MEDIUM,
+            initialDeadlineAt: deadlineDate,
+            currentDeadlineAt: deadlineDate,
+            allowResubmission: item.allowResubmission ?? true,
+            status: AssignmentStatus.ASSIGNED,
+            ...(checklistArray.length > 0
+              ? {
+                  checklistItems: {
+                    create: checklistArray.map((title, idx) => ({
+                      title,
+                      sortOrder: idx,
+                    })),
+                  },
+                }
+              : {}),
+          },
+        });
+
+        await tx.deadline.create({
+          data: {
+            studentId,
+            assignmentId: created.id,
+            goalId,
+            createdById: actor.id,
+            title: created.title,
+            category: 'Assignment',
+            initialDueAt: deadlineDate,
+            currentDueAt: deadlineDate,
+            isUrgent: created.priority === PriorityLevel.HIGH,
+          },
+        });
+
+        await tx.activityLog.create({
+          data: {
+            actorUserId: actor.id,
+            studentId,
+            curatorId,
+            category: 'assignment',
+            actionType: 'ASSIGNMENT_CREATED',
+            actionDescription: `${actor.fullName} created assignment "${created.title}" inside milestone`,
+            entityType: 'student_assignment',
+            entityId: created.id,
+          },
+        });
+
+        notificationsToSend.push({
+          recipientUserId: studentUserId,
+          title: created.title,
+          assignmentId: created.id,
+          deadlineAt: deadlineDate,
+        });
+      }
+    }
+
+    return notificationsToSend;
+  }
+
+  private async dispatchAssignmentNotifications(
+    actor: AuthenticatedUser,
+    pending: PendingAssignmentNotification[],
+  ) {
+    if (pending.length === 0) return;
+    await Promise.all(
+      pending.map((item) =>
+        this.notificationsService.dispatch({
+          recipientUserId: item.recipientUserId,
+          senderUserId: actor.id,
+          eventType: NotificationEventType.NEW_ASSIGNMENT,
+          title: `New Assignment: ${item.title}`,
+          message: `You have been assigned "${item.title}". Due ${item.deadlineAt.toISOString().slice(0, 10)}.`,
+          relatedEntityType: 'student_assignment',
+          relatedEntityId: item.assignmentId,
+          targetHref: '/student/assignments',
+          adminHref: '/admin/assignments',
+          dedupeKey: `new-assignment:${item.assignmentId}:${item.recipientUserId}`,
+        }),
+      ),
+    );
+  }
+
   private async findGoalOrThrow(goalId: string) {
     const goal = await this.prisma.goal.findUnique({
       where: { id: goalId },
@@ -130,7 +596,7 @@ export class GoalsService {
         milestones: {
           where: { archivedAt: null },
           include: MILESTONE_INCLUDE,
-          orderBy: { sortOrder: 'asc' },
+          orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }],
         },
         confirmedBy: {
           select: { id: true, fullName: true, role: true },
@@ -159,7 +625,7 @@ export class GoalsService {
         milestones: {
           where: { archivedAt: null },
           include: MILESTONE_INCLUDE,
-          orderBy: { sortOrder: 'asc' },
+          orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }],
         },
         confirmedBy: {
           select: { id: true, fullName: true, role: true },
@@ -169,13 +635,16 @@ export class GoalsService {
     });
 
     const weightedProgressPercent = calculateWeightedGoalProgress(goals);
-    return { weightedProgressPercent, goals };
+    return {
+      weightedProgressPercent,
+      goals: goals.map((g) => this.enrichGoalResponse(g)),
+    };
   }
 
   async findOneGoal(actor: AuthenticatedUser, goalId: string) {
     const goal = await this.findGoalOrThrow(goalId);
     await this.ownershipService.assertCanReadStudent(actor, goal.studentId);
-    return goal;
+    return this.enrichGoalResponse(goal);
   }
 
   async createGoal(
@@ -199,23 +668,29 @@ export class GoalsService {
     const result = await this.prisma.$transaction(async (tx) => {
       const student = await tx.studentProfile.findUnique({
         where: { id: studentId },
-        select: { id: true, userId: true, archivedAt: true },
+        select: {
+          id: true,
+          userId: true,
+          archivedAt: true,
+          curatorAssignments: {
+            where: { isActive: true, assignmentRole: CuratorAssignmentRole.PRIMARY },
+            select: { curatorId: true },
+            take: 1,
+          },
+        },
       });
       if (!student || student.archivedAt) {
         throw new NotFoundException(`Active student "${studentId}" not found.`);
       }
 
+      const defaultCuratorId =
+        actor.curatorProfileId ?? student.curatorAssignments[0]?.curatorId ?? null;
       const milestoneList = dto.milestones || [];
-      const initialDoneCount = milestoneList.filter((m) => Boolean(m.isCompleted)).length;
-      const initialDraftProgress =
-        milestoneList.length > 0
-          ? Math.round((initialDoneCount / milestoneList.length) * 100)
-          : 0;
 
       const goal = await tx.goal.create({
         data: {
           studentId,
-          curatorId: actor.curatorProfileId,
+          curatorId: defaultCuratorId,
           createdById: actor.id,
           title: dto.title.trim(),
           description: dto.description ?? null,
@@ -226,48 +701,58 @@ export class GoalsService {
           targetDate: dto.targetDate ? new Date(dto.targetDate) : null,
           completionCriteria: dto.completionCriteria ?? null,
           notes: dto.notes ?? null,
-          status:
-            initialDoneCount > 0 ? GoalStatus.IN_PROGRESS : GoalStatus.NOT_STARTED,
-          progressPercent: initialDraftProgress,
+          requireSequential: Boolean(dto.requireSequential),
+          status: GoalStatus.NOT_STARTED,
+          progressPercent: 0,
           planVersion: 1,
-          ...(milestoneList.length > 0
-            ? {
-                milestones: {
-                  create: milestoneList.map((m, idx) => {
-                    const docIds = Array.from(
-                      new Set((m.documentIds || []).filter(Boolean)),
-                    );
-                    return {
-                      title: m.title.trim(),
-                      description: m.description?.trim() || null,
-                      links: this.normalizeMilestoneLinks(m.links),
-                      isCompleted: Boolean(m.isCompleted),
-                      completedAt: m.isCompleted ? new Date() : null,
-                      dueAt: m.dueAt ? new Date(m.dueAt) : null,
-                      sortOrder: m.sortOrder ?? idx,
-                      ...(docIds.length > 0
-                        ? {
-                            attachments: {
-                              create: docIds.map((documentId) => ({
-                                documentId,
-                              })),
-                            },
-                          }
-                        : {}),
-                    };
-                  }),
-                },
-              }
-            : {}),
-        },
-        include: {
-          milestones: {
-            where: { archivedAt: null },
-            include: MILESTONE_INCLUDE,
-            orderBy: { sortOrder: 'asc' },
-          },
         },
       });
+
+      const pendingAssignmentNotifs: PendingAssignmentNotification[] = [];
+      for (let idx = 0; idx < milestoneList.length; idx++) {
+        const m = milestoneList[idx];
+        const docIds = Array.from(new Set((m.documentIds || []).filter(Boolean)));
+        const createdMs = await tx.goalMilestone.create({
+          data: {
+            goalId: goal.id,
+            curatorId: m.curatorId ?? defaultCuratorId,
+            title: m.title.trim(),
+            description: m.description?.trim() || null,
+            links: this.normalizeMilestoneLinks(m.links),
+            status: MilestoneStatus.NOT_STARTED,
+            isCompleted: Boolean(m.isCompleted),
+            completedAt: m.isCompleted ? new Date() : null,
+            dueAt: m.dueAt ? new Date(m.dueAt) : null,
+            sortOrder: m.sortOrder ?? idx,
+            ...(docIds.length > 0
+              ? {
+                  attachments: {
+                    create: docIds.map((documentId) => ({ documentId })),
+                  },
+                }
+              : {}),
+          },
+        });
+
+        const defaultDeadline =
+          createdMs.dueAt ??
+          goal.targetDate ??
+          new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);
+
+        const notifs = await this.attachAssignmentsToMilestoneTx(tx, {
+          actor,
+          studentId,
+          studentUserId: student.userId,
+          goalId: goal.id,
+          milestoneId: createdMs.id,
+          curatorId: createdMs.curatorId ?? defaultCuratorId,
+          defaultDeadline,
+          existingAssignmentIds: m.existingAssignmentIds,
+          templateIds: m.templateIds,
+          newAssignments: m.newAssignments,
+        });
+        pendingAssignmentNotifs.push(...notifs);
+      }
 
       await tx.goalHistory.create({
         data: {
@@ -286,6 +771,7 @@ export class GoalsService {
             priority: goal.priority,
             weight: Number(goal.weight),
             targetDate: goal.targetDate,
+            requireSequential: goal.requireSequential,
           },
         },
       });
@@ -308,7 +794,23 @@ export class GoalsService {
         },
       });
 
-      return { goal, weightedProgressPercent, studentUserId: student.userId };
+      const fullGoal = await tx.goal.findUniqueOrThrow({
+        where: { id: goal.id },
+        include: {
+          milestones: {
+            where: { archivedAt: null },
+            include: MILESTONE_INCLUDE,
+            orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }],
+          },
+        },
+      });
+
+      return {
+        goal: this.enrichGoalResponse(fullGoal),
+        weightedProgressPercent,
+        studentUserId: student.userId,
+        pendingAssignmentNotifs,
+      };
     });
 
     await this.notificationsService.dispatch({
@@ -319,9 +821,14 @@ export class GoalsService {
       message: `${actor.fullName} added a new admission goal "${result.goal.title}".`,
       relatedEntityType: 'Goal',
       relatedEntityId: result.goal.id,
-      targetHref: '/student/goals',
+      targetHref: '/student/profile?tab=goals',
       adminHref: `/admin/students/${studentId}`,
     });
+
+    await this.dispatchAssignmentNotifications(
+      actor,
+      result.pendingAssignmentNotifs,
+    );
 
     return {
       goal: result.goal,
@@ -372,6 +879,9 @@ export class GoalsService {
             ? { completionCriteria: dto.completionCriteria }
             : {}),
           ...(dto.notes !== undefined ? { notes: dto.notes } : {}),
+          ...(dto.requireSequential !== undefined
+            ? { requireSequential: dto.requireSequential }
+            : {}),
           ...(dto.status !== undefined
             ? {
                 status: dto.status,
@@ -385,7 +895,7 @@ export class GoalsService {
           milestones: {
             where: { archivedAt: null },
             include: MILESTONE_INCLUDE,
-            orderBy: { sortOrder: 'asc' },
+            orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }],
           },
         },
       });
@@ -433,10 +943,12 @@ export class GoalsService {
         },
       });
 
-      return { goal: updated, weightedProgressPercent };
+      return {
+        goal: this.enrichGoalResponse(updated),
+        weightedProgressPercent,
+      };
     });
 
-    // TZ §9 #13: Notify student & assigned primary curator(s) about roadmap/plan update
     const studentInfo = await this.prisma.studentProfile.findUnique({
       where: { id: existing.studentId },
       select: {
@@ -462,7 +974,7 @@ export class GoalsService {
           message: `Your goal "${result.goal.title}" was updated to plan v${result.goal.planVersion}.${reasonText}`,
           relatedEntityType: 'goal',
           relatedEntityId: result.goal.id,
-          targetHref: '/student?tab=goals',
+          targetHref: '/student/profile?tab=goals',
           adminHref: `/admin/students/${existing.studentId}`,
           sendEmail: true,
         }),
@@ -571,16 +1083,20 @@ export class GoalsService {
 
     const nextStatus =
       existing.status === GoalStatus.NOT_STARTED &&
-      (dto.progressPercent ?? 0) > 0
+      Boolean(dto.studentProgressNote?.trim())
         ? GoalStatus.IN_PROGRESS
         : existing.status;
+
+    // Progress percentage is NEVER manually increased by students; it comes solely from curator-approved milestones.
+    const confirmedProgressPercent = calculateGoalProgressFromMilestones(
+      existing.milestones || [],
+      existing.status,
+    );
 
     return this.prisma.goal.update({
       where: { id: goalId },
       data: {
-        ...(dto.progressPercent !== undefined
-          ? { progressPercent: dto.progressPercent }
-          : {}),
+        progressPercent: confirmedProgressPercent,
         ...(dto.studentProgressNote !== undefined
           ? { studentProgressNote: dto.studentProgressNote }
           : {}),
@@ -663,7 +1179,6 @@ export class GoalsService {
       return goalRow;
     });
 
-    // Notify assigned Primary Curator(s) that the student submitted the goal for review
     const primaryCurators = await this.prisma.curatorStudentAssignment.findMany({
       where: {
         studentId: existing.studentId,
@@ -722,6 +1237,13 @@ export class GoalsService {
     const now = new Date();
 
     const result = await this.prisma.$transaction(async (tx) => {
+      const nextProgress = isApproved
+        ? 100
+        : calculateGoalProgressFromMilestones(
+            existing.milestones || [],
+            GoalStatus.IN_PROGRESS,
+          );
+
       const claimed = await tx.goal.updateMany({
         where: {
           id: goalId,
@@ -730,7 +1252,7 @@ export class GoalsService {
         },
         data: {
           status: isApproved ? GoalStatus.COMPLETED : GoalStatus.IN_PROGRESS,
-          progressPercent: isApproved ? 100 : existing.progressPercent,
+          progressPercent: nextProgress,
           curatorFeedback: dto.feedback ?? null,
           confirmedById: isApproved ? actor.id : null,
           confirmedAt: isApproved ? now : null,
@@ -752,7 +1274,7 @@ export class GoalsService {
           milestones: {
             where: { archivedAt: null },
             include: MILESTONE_INCLUDE,
-            orderBy: { sortOrder: 'asc' },
+            orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }],
           },
           confirmedBy: {
             select: { id: true, fullName: true, role: true },
@@ -795,7 +1317,7 @@ export class GoalsService {
       });
 
       return {
-        goal: updated,
+        goal: this.enrichGoalResponse(updated),
         weightedProgressPercent,
         studentUserId: student?.userId ?? null,
       };
@@ -816,7 +1338,7 @@ export class GoalsService {
           : `${actor.fullName} ${isApproved ? 'approved' : 'requested revisions on'} your goal "${result.goal.title}".`,
         relatedEntityType: 'Goal',
         relatedEntityId: result.goal.id,
-        targetHref: '/student/goals',
+        targetHref: '/student/profile?tab=goals',
         adminHref: `/admin/students/${existing.studentId}`,
       });
     }
@@ -842,6 +1364,33 @@ export class GoalsService {
 
   // --- Milestones ---
 
+  async findMilestoneDetail(
+    actor: AuthenticatedUser,
+    goalId: string,
+    milestoneId: string,
+  ) {
+    const goal = await this.findGoalOrThrow(goalId);
+    await this.ownershipService.assertCanReadStudent(actor, goal.studentId);
+
+    const enrichedGoal = this.enrichGoalResponse(goal);
+    const milestone = enrichedGoal.milestones.find((m) => m.id === milestoneId);
+    if (!milestone) {
+      throw new NotFoundException(`Milestone "${milestoneId}" not found.`);
+    }
+
+    return {
+      goal: {
+        id: enrichedGoal.id,
+        title: enrichedGoal.title,
+        status: enrichedGoal.status,
+        progressPercent: enrichedGoal.progressPercent,
+        studentId: enrichedGoal.studentId,
+        requireSequential: enrichedGoal.requireSequential,
+      },
+      milestone,
+    };
+  }
+
   async addMilestone(
     actor: AuthenticatedUser,
     goalId: string,
@@ -864,13 +1413,18 @@ export class GoalsService {
         : [];
     const normalizedLinks = this.normalizeMilestoneLinks(dto.links);
 
-    return this.prisma.$transaction(async (tx) => {
+    const txResult = await this.prisma.$transaction(async (tx) => {
+      const resolvedCuratorId =
+        dto.curatorId ?? existing.curatorId ?? actor.curatorProfileId ?? null;
+
       const created = await tx.goalMilestone.create({
         data: {
           goalId,
+          curatorId: resolvedCuratorId,
           title: dto.title.trim(),
           description: dto.description?.trim() || null,
           links: normalizedLinks,
+          status: MilestoneStatus.NOT_STARTED,
           isCompleted: Boolean(dto.isCompleted),
           completedAt: dto.isCompleted ? new Date() : null,
           dueAt: dto.dueAt ? new Date(dto.dueAt) : null,
@@ -886,31 +1440,64 @@ export class GoalsService {
         include: MILESTONE_INCLUDE,
       });
 
-      if (existing.status !== GoalStatus.COMPLETED) {
-        const allActive = await tx.goalMilestone.findMany({
-          where: { goalId, archivedAt: null },
-          select: { isCompleted: true },
+      let pendingAssignmentNotifs: PendingAssignmentNotification[] = [];
+      const hasAssignmentAttach =
+        (dto.existingAssignmentIds?.length ?? 0) > 0 ||
+        (dto.templateIds?.length ?? 0) > 0 ||
+        (dto.newAssignments?.length ?? 0) > 0;
+
+      if (hasAssignmentAttach) {
+        const student = await tx.studentProfile.findUnique({
+          where: { id: existing.studentId },
+          select: { userId: true },
         });
-        if (allActive.length > 0) {
-          const completedCount = allActive.filter((m) => m.isCompleted).length;
-          const draftPercent = Math.round(
-            (completedCount / allActive.length) * 100,
-          );
-          await tx.goal.update({
-            where: { id: goalId },
-            data: {
-              progressPercent: draftPercent,
-              ...(existing.status === GoalStatus.NOT_STARTED &&
-              completedCount > 0
-                ? { status: GoalStatus.IN_PROGRESS }
-                : {}),
+        const defaultDeadline =
+          created.dueAt ??
+          existing.targetDate ??
+          new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);
+
+        if (student?.userId) {
+          pendingAssignmentNotifs = await this.attachAssignmentsToMilestoneTx(
+            tx,
+            {
+              actor,
+              studentId: existing.studentId,
+              studentUserId: student.userId,
+              goalId,
+              milestoneId: created.id,
+              curatorId: resolvedCuratorId,
+              defaultDeadline,
+              existingAssignmentIds: dto.existingAssignmentIds,
+              templateIds: dto.templateIds,
+              newAssignments: dto.newAssignments,
             },
-          });
+          );
         }
       }
 
-      return created;
+      // Goal progress depends ONLY on APPROVED milestones, never on draft checkbox
+      await this.recalculateGoalProgressTx(tx, goalId, existing.status);
+      await this.recalculateStudentProgress(tx, existing.studentId);
+
+      const finalMilestone = hasAssignmentAttach && tx.goalMilestone.findUnique
+        ? await tx.goalMilestone.findUnique({
+            where: { id: created.id },
+            include: MILESTONE_INCLUDE,
+          })
+        : created;
+
+      return {
+        milestone: finalMilestone ?? created,
+        pendingAssignmentNotifs,
+      };
     });
+
+    await this.dispatchAssignmentNotifications(
+      actor,
+      txResult.pendingAssignmentNotifs,
+    );
+
+    return txResult.milestone;
   }
 
   async updateMilestone(
@@ -931,7 +1518,8 @@ export class GoalsService {
         dto.title !== undefined ||
         dto.description !== undefined ||
         dto.dueAt !== undefined ||
-        dto.sortOrder !== undefined
+        dto.sortOrder !== undefined ||
+        dto.curatorId !== undefined
       ) {
         throw new ForbiddenException(
           'Students can only update completion status, links, and attached documents on milestones.',
@@ -956,13 +1544,48 @@ export class GoalsService {
       }
 
       if (
-        existingGoal.status === GoalStatus.COMPLETED &&
-        dto.isCompleted !== undefined &&
-        dto.isCompleted !== existingMilestone.isCompleted
+        existingGoal.status === GoalStatus.COMPLETED ||
+        existingMilestone.status === MilestoneStatus.APPROVED
       ) {
-        throw new ConflictException(
-          'Milestones cannot be toggled on an already approved goal.',
-        );
+        if (
+          dto.isCompleted !== undefined &&
+          dto.isCompleted !== existingMilestone.isCompleted
+        ) {
+          throw new ConflictException(
+            'Milestones cannot be toggled on an already approved milestone or goal.',
+          );
+        }
+        if (actor.role === UserRole.STUDENT) {
+          throw new ConflictException(
+            'An approved milestone cannot be modified by students.',
+          );
+        }
+      }
+
+      if (actor.role === UserRole.STUDENT) {
+        if (
+          existingMilestone.status === MilestoneStatus.SUBMITTED ||
+          existingMilestone.status === MilestoneStatus.UNDER_REVIEW
+        ) {
+          throw new ConflictException(
+            'This milestone is currently submitted for curator review and cannot be edited.',
+          );
+        }
+
+        if (existingGoal.requireSequential) {
+          const ordered = existingGoal.milestones || [];
+          const idx = ordered.findIndex((m) => m.id === milestoneId);
+          if (
+            idx > 0 &&
+            ordered
+              .slice(0, idx)
+              .some((prev) => prev.status !== MilestoneStatus.APPROVED)
+          ) {
+            throw new ConflictException(
+              'Previous milestones must be approved before working on this milestone.',
+            );
+          }
+        }
       }
 
       if (validDocIds !== null) {
@@ -979,6 +1602,12 @@ export class GoalsService {
         }
       }
 
+      const shouldMoveToInProgress =
+        existingMilestone.status === MilestoneStatus.NOT_STARTED &&
+        (dto.isCompleted === true ||
+          (dto.links !== undefined && dto.links.length > 0) ||
+          (validDocIds !== null && validDocIds.length > 0));
+
       const updated = await tx.goalMilestone.update({
         where: { id: milestoneId },
         data: {
@@ -987,6 +1616,7 @@ export class GoalsService {
             ? { description: dto.description.trim() || null }
             : {}),
           ...(dto.dueAt !== undefined ? { dueAt: new Date(dto.dueAt) } : {}),
+          ...(dto.curatorId !== undefined ? { curatorId: dto.curatorId } : {}),
           ...(dto.sortOrder !== undefined ? { sortOrder: dto.sortOrder } : {}),
           ...(dto.links !== undefined
             ? { links: this.normalizeMilestoneLinks(dto.links) }
@@ -997,36 +1627,573 @@ export class GoalsService {
                 completedAt: dto.isCompleted ? new Date() : null,
               }
             : {}),
+          ...(shouldMoveToInProgress
+            ? { status: MilestoneStatus.IN_PROGRESS }
+            : {}),
         },
         include: MILESTONE_INCLUDE,
       });
 
-      // Recompute draft milestone progress percent on goal (never auto-approves goal)
-      if (existingGoal.status !== GoalStatus.COMPLETED) {
-        const allActive = await tx.goalMilestone.findMany({
-          where: { goalId, archivedAt: null },
-          select: { isCompleted: true },
-        });
-        if (allActive.length > 0) {
-          const completedCount = allActive.filter((m) => m.isCompleted).length;
-          const draftPercent = Math.round(
-            (completedCount / allActive.length) * 100,
+      // Goal progress is NEVER increased by checking isCompleted; only APPROVED milestones count.
+      await this.recalculateGoalProgressTx(tx, goalId, existingGoal.status);
+      await this.recalculateStudentProgress(tx, existingGoal.studentId);
+
+      return updated;
+    });
+  }
+
+  async submitMilestone(
+    actor: AuthenticatedUser,
+    goalId: string,
+    milestoneId: string,
+    dto: SubmitMilestoneDto,
+  ) {
+    const existingGoal = await this.findGoalOrThrow(goalId);
+    await this.ownershipService.assertCanWriteStudent(
+      actor,
+      existingGoal.studentId,
+      true,
+    );
+
+    if (existingGoal.archivedAt) {
+      throw new BadRequestException('Cannot submit a milestone on an archived goal.');
+    }
+
+    if (existingGoal.status === GoalStatus.COMPLETED) {
+      throw new ConflictException('This goal has already been approved.');
+    }
+
+    const validDocIds =
+      dto.documentIds !== undefined
+        ? await this.validateDocumentsForStudent(
+            existingGoal.studentId,
+            dto.documentIds,
+          )
+        : null;
+
+    const now = new Date();
+
+    const txResult = await this.prisma.$transaction(async (tx) => {
+      if (typeof tx.$executeRaw === 'function') {
+        await tx.$executeRaw`SELECT id FROM goal_milestones WHERE id = ${milestoneId}::uuid FOR UPDATE`;
+      }
+
+      const existingMilestone = await tx.goalMilestone.findFirst({
+        where: { id: milestoneId, goalId, archivedAt: null },
+      });
+      if (!existingMilestone) {
+        throw new NotFoundException(`Milestone "${milestoneId}" not found.`);
+      }
+
+      if (existingMilestone.status === MilestoneStatus.APPROVED) {
+        throw new ConflictException(
+          'An already approved milestone cannot be submitted for approval again.',
+        );
+      }
+
+      if (
+        existingMilestone.status === MilestoneStatus.SUBMITTED ||
+        existingMilestone.status === MilestoneStatus.UNDER_REVIEW
+      ) {
+        throw new ConflictException(
+          'This milestone has already been submitted for review.',
+        );
+      }
+
+      if (existingGoal.requireSequential) {
+        const ordered = existingGoal.milestones || [];
+        const idx = ordered.findIndex((m) => m.id === milestoneId);
+        if (
+          idx > 0 &&
+          ordered
+            .slice(0, idx)
+            .some((prev) => prev.status !== MilestoneStatus.APPROVED)
+        ) {
+          throw new ConflictException(
+            'Previous milestones must be approved before submitting this milestone.',
           );
-          await tx.goal.update({
-            where: { id: goalId },
-            data: {
-              progressPercent: draftPercent,
-              ...(existingGoal.status === GoalStatus.NOT_STARTED &&
-              completedCount > 0
-                ? { status: GoalStatus.IN_PROGRESS }
-                : {}),
-            },
+        }
+      }
+
+      if (validDocIds !== null) {
+        await tx.goalMilestoneAttachment.deleteMany({
+          where: { milestoneId },
+        });
+        if (validDocIds.length > 0) {
+          await tx.goalMilestoneAttachment.createMany({
+            data: validDocIds.map((documentId) => ({
+              milestoneId,
+              documentId,
+            })),
           });
         }
       }
 
-      return updated;
+      const nextLinks =
+        dto.links !== undefined
+          ? this.normalizeMilestoneLinks(dto.links)
+          : Array.isArray(existingMilestone.links)
+            ? existingMilestone.links
+            : [];
+
+      const claimed = await tx.goalMilestone.updateMany({
+        where: {
+          id: milestoneId,
+          goalId,
+          archivedAt: null,
+          status: {
+            notIn: [
+              MilestoneStatus.APPROVED,
+              MilestoneStatus.SUBMITTED,
+              MilestoneStatus.UNDER_REVIEW,
+            ],
+          },
+        },
+        data: {
+          status: MilestoneStatus.SUBMITTED,
+          submittedAt: now,
+          submittedById: actor.id,
+          ...(dto.submissionNote !== undefined
+            ? { submissionNote: dto.submissionNote.trim() || null }
+            : {}),
+          ...(dto.links !== undefined ? { links: nextLinks } : {}),
+        },
+      });
+      if (claimed.count !== 1) {
+        throw new ConflictException(
+          'This milestone has already been submitted or approved.',
+        );
+      }
+
+      await tx.milestoneReview.create({
+        data: {
+          milestoneId,
+          actorId: actor.id,
+          action: MilestoneReviewAction.SUBMITTED,
+          previousStatus: existingMilestone.status,
+          newStatus: MilestoneStatus.SUBMITTED,
+          submissionNote:
+            dto.submissionNote?.trim() || existingMilestone.submissionNote || null,
+          linksSnapshot: nextLinks as Prisma.InputJsonValue,
+        },
+      });
+
+      if (existingGoal.status === GoalStatus.NOT_STARTED) {
+        await tx.goal.update({
+          where: { id: goalId },
+          data: { status: GoalStatus.IN_PROGRESS },
+        });
+      }
+
+      await tx.activityLog.create({
+        data: {
+          actorUserId: actor.id,
+          studentId: existingGoal.studentId,
+          curatorId: existingMilestone.curatorId ?? existingGoal.curatorId,
+          category: 'goal',
+          actionType: 'MILESTONE_SUBMITTED',
+          actionDescription: `${actor.fullName} submitted milestone "${existingMilestone.title}" on goal "${existingGoal.title}" for review`,
+          entityType: 'goal_milestone',
+          entityId: milestoneId,
+        },
+      });
+
+      const updatedMilestone = await tx.goalMilestone.findUniqueOrThrow({
+        where: { id: milestoneId },
+        include: MILESTONE_INCLUDE,
+      });
+
+      return {
+        milestone: updatedMilestone,
+        revisionCount: existingMilestone.revisionCount,
+      };
     });
+
+    // Notify assigned curator(s) with idempotent dedupeKey
+    const studentInfo = await this.prisma.studentProfile.findUnique({
+      where: { id: existingGoal.studentId },
+      select: {
+        user: { select: { fullName: true } },
+        curatorAssignments: {
+          where: { isActive: true, assignmentRole: CuratorAssignmentRole.PRIMARY },
+          select: { curator: { select: { userId: true } } },
+        },
+      },
+    });
+
+    const recipientUserIds = new Set<string>();
+    if (txResult.milestone.curator?.user?.id) {
+      recipientUserIds.add(txResult.milestone.curator.user.id);
+    }
+    for (const ca of studentInfo?.curatorAssignments || []) {
+      if (ca.curator?.userId) recipientUserIds.add(ca.curator.userId);
+    }
+    recipientUserIds.delete(actor.id);
+
+    if (recipientUserIds.size === 0 && actor.role === UserRole.STUDENT) {
+      const admins = await this.prisma.user.findMany({
+        where: { role: UserRole.ADMIN, isActive: true, archivedAt: null },
+        select: { id: true },
+      });
+      for (const a of admins) recipientUserIds.add(a.id);
+    }
+
+    const studentLabel = studentInfo?.user?.fullName || actor.fullName;
+    await Promise.all(
+      Array.from(recipientUserIds).map((recipientUserId) =>
+        this.notificationsService.dispatch({
+          recipientUserId,
+          senderUserId: actor.id,
+          eventType: NotificationEventType.NEW_FEEDBACK,
+          title: `Milestone Submitted: ${txResult.milestone.title}`,
+          message: `${studentLabel} submitted milestone "${txResult.milestone.title}" (Goal: ${existingGoal.title}) for review.`,
+          relatedEntityType: 'goal_milestone',
+          relatedEntityId: milestoneId,
+          targetHref: `/curator/students/${existingGoal.studentId}?tab=goals`,
+          adminHref: `/admin/students/${existingGoal.studentId}?tab=goals`,
+          sendEmail: true,
+          dedupeKey: `ms-submit:${milestoneId}:rev-${txResult.revisionCount}:${recipientUserId}`,
+        }),
+      ),
+    );
+
+    return txResult.milestone;
+  }
+
+  async reviewMilestone(
+    actor: AuthenticatedUser,
+    goalId: string,
+    milestoneId: string,
+    dto: ReviewMilestoneDto,
+  ) {
+    const existingGoal = await this.findGoalOrThrow(goalId);
+    await this.ownershipService.assertCanWriteStudent(
+      actor,
+      existingGoal.studentId,
+      false,
+    );
+
+    if (existingGoal.archivedAt) {
+      throw new BadRequestException('Cannot review a milestone on an archived goal.');
+    }
+
+    const trimmedFeedback = dto.feedback?.trim() || '';
+    if (
+      dto.decision === MilestoneReviewDecision.NEEDS_REVISION &&
+      !trimmedFeedback
+    ) {
+      throw new BadRequestException(
+        'Curator feedback is required when requesting milestone revisions.',
+      );
+    }
+
+    const now = new Date();
+    const targetStatusMap: Record<MilestoneReviewDecision, MilestoneStatus> = {
+      [MilestoneReviewDecision.UNDER_REVIEW]: MilestoneStatus.UNDER_REVIEW,
+      [MilestoneReviewDecision.APPROVED]: MilestoneStatus.APPROVED,
+      [MilestoneReviewDecision.NEEDS_REVISION]: MilestoneStatus.NEEDS_REVISION,
+    };
+    const actionMap: Record<MilestoneReviewDecision, MilestoneReviewAction> = {
+      [MilestoneReviewDecision.UNDER_REVIEW]: MilestoneReviewAction.UNDER_REVIEW,
+      [MilestoneReviewDecision.APPROVED]: MilestoneReviewAction.APPROVED,
+      [MilestoneReviewDecision.NEEDS_REVISION]: MilestoneReviewAction.NEEDS_REVISION,
+    };
+
+    const nextStatus = targetStatusMap[dto.decision];
+    const reviewAction = actionMap[dto.decision];
+
+    const txResult = await this.prisma.$transaction(async (tx) => {
+      if (typeof tx.$executeRaw === 'function') {
+        await tx.$executeRaw`SELECT id FROM goal_milestones WHERE id = ${milestoneId}::uuid FOR UPDATE`;
+      }
+
+      const existingMilestone = await tx.goalMilestone.findFirst({
+        where: { id: milestoneId, goalId, archivedAt: null },
+      });
+      if (!existingMilestone) {
+        throw new NotFoundException(`Milestone "${milestoneId}" not found.`);
+      }
+
+      if (existingMilestone.status === MilestoneStatus.APPROVED) {
+        throw new ConflictException(
+          'This milestone has already been approved and cannot be approved or reviewed again.',
+        );
+      }
+
+      if (
+        existingMilestone.status === MilestoneStatus.NEEDS_REVISION &&
+        dto.decision === MilestoneReviewDecision.APPROVED
+      ) {
+        throw new ConflictException(
+          'Student must update and resubmit this milestone before it can be approved.',
+        );
+      }
+
+      const claimed = await tx.goalMilestone.updateMany({
+        where: {
+          id: milestoneId,
+          goalId,
+          archivedAt: null,
+          status: { not: MilestoneStatus.APPROVED },
+        },
+        data: {
+          status: nextStatus,
+          reviewedById: actor.id,
+          reviewedAt: now,
+          ...(dto.decision === MilestoneReviewDecision.APPROVED
+            ? {
+                isCompleted: true,
+                completedAt: existingMilestone.completedAt ?? now,
+                approvedAt: now,
+                curatorFeedback: trimmedFeedback || null,
+              }
+            : dto.decision === MilestoneReviewDecision.NEEDS_REVISION
+              ? {
+                  isCompleted: false,
+                  completedAt: null,
+                  curatorFeedback: trimmedFeedback,
+                  revisionCount: { increment: 1 },
+                }
+              : {
+                  ...(trimmedFeedback ? { curatorFeedback: trimmedFeedback } : {}),
+                }),
+        },
+      });
+      if (claimed.count !== 1) {
+        throw new ConflictException(
+          'This milestone has already been approved or is no longer active.',
+        );
+      }
+
+      await tx.milestoneReview.create({
+        data: {
+          milestoneId,
+          actorId: actor.id,
+          action: reviewAction,
+          previousStatus: existingMilestone.status,
+          newStatus: nextStatus,
+          feedback: trimmedFeedback || null,
+        },
+      });
+
+      const { progressPercent: goalProgressPercent } =
+        await this.recalculateGoalProgressTx(tx, goalId, existingGoal.status);
+      const weightedProgressPercent = await this.recalculateStudentProgress(
+        tx,
+        existingGoal.studentId,
+      );
+
+      await tx.activityLog.create({
+        data: {
+          actorUserId: actor.id,
+          studentId: existingGoal.studentId,
+          curatorId: actor.curatorProfileId,
+          category: 'goal',
+          actionType:
+            dto.decision === MilestoneReviewDecision.APPROVED
+              ? 'MILESTONE_APPROVED'
+              : dto.decision === MilestoneReviewDecision.NEEDS_REVISION
+                ? 'MILESTONE_REVISION_REQUESTED'
+                : 'MILESTONE_MARKED_UNDER_REVIEW',
+          actionDescription: `${actor.fullName} ${
+            dto.decision === MilestoneReviewDecision.APPROVED
+              ? 'approved'
+              : dto.decision === MilestoneReviewDecision.NEEDS_REVISION
+                ? 'requested revision on'
+                : 'started reviewing'
+          } milestone "${existingMilestone.title}"`,
+          entityType: 'goal_milestone',
+          entityId: milestoneId,
+        },
+      });
+
+      const updatedMilestone = await tx.goalMilestone.findUniqueOrThrow({
+        where: { id: milestoneId },
+        include: MILESTONE_INCLUDE,
+      });
+
+      const student = await tx.studentProfile.findUnique({
+        where: { id: existingGoal.studentId },
+        select: { userId: true },
+      });
+
+      return {
+        milestone: updatedMilestone,
+        goalProgressPercent,
+        weightedProgressPercent,
+        studentUserId: student?.userId ?? null,
+        nextRevisionCount:
+          dto.decision === MilestoneReviewDecision.NEEDS_REVISION
+            ? existingMilestone.revisionCount + 1
+            : existingMilestone.revisionCount,
+      };
+    });
+
+    if (
+      txResult.studentUserId &&
+      txResult.studentUserId !== actor.id &&
+      (dto.decision === MilestoneReviewDecision.APPROVED ||
+        dto.decision === MilestoneReviewDecision.NEEDS_REVISION)
+    ) {
+      const isApproved = dto.decision === MilestoneReviewDecision.APPROVED;
+      await this.notificationsService.dispatch({
+        recipientUserId: txResult.studentUserId,
+        senderUserId: actor.id,
+        eventType: isApproved
+          ? NotificationEventType.SUBMISSION_APPROVED
+          : NotificationEventType.REVISION_REQUIRED,
+        title: isApproved
+          ? `Milestone Approved: ${txResult.milestone.title}`
+          : `Milestone Revision Requested: ${txResult.milestone.title}`,
+        message: trimmedFeedback
+          ? `${actor.fullName}: ${trimmedFeedback}`
+          : `${actor.fullName} ${isApproved ? 'approved' : 'requested revisions on'} milestone "${txResult.milestone.title}".`,
+        relatedEntityType: 'goal_milestone',
+        relatedEntityId: milestoneId,
+        targetHref: `/student/profile?tab=goals&goalId=${goalId}&milestoneId=${milestoneId}`,
+        adminHref: `/admin/students/${existingGoal.studentId}`,
+        sendEmail: true,
+        dedupeKey: isApproved
+          ? `ms-approve:${milestoneId}:${txResult.studentUserId}`
+          : `ms-rev:${milestoneId}:rev-${txResult.nextRevisionCount}:${txResult.studentUserId}`,
+      });
+    }
+
+    return {
+      milestone: txResult.milestone,
+      goalProgressPercent: txResult.goalProgressPercent,
+      weightedProgressPercent: txResult.weightedProgressPercent,
+    };
+  }
+
+  async getMilestoneReviews(
+    actor: AuthenticatedUser,
+    goalId: string,
+    milestoneId: string,
+  ) {
+    const existingGoal = await this.findGoalOrThrow(goalId);
+    await this.ownershipService.assertCanReadStudent(actor, existingGoal.studentId);
+
+    const milestone = await this.prisma.goalMilestone.findFirst({
+      where: { id: milestoneId, goalId, archivedAt: null },
+      select: { id: true },
+    });
+    if (!milestone) {
+      throw new NotFoundException(`Milestone "${milestoneId}" not found.`);
+    }
+
+    return this.prisma.milestoneReview.findMany({
+      where: { milestoneId },
+      include: { actor: { select: SAFE_USER_SELECT } },
+      orderBy: { createdAt: 'desc' },
+    });
+  }
+
+  async attachMilestoneAssignments(
+    actor: AuthenticatedUser,
+    goalId: string,
+    milestoneId: string,
+    dto: AttachMilestoneAssignmentsDto,
+  ) {
+    const existingGoal = await this.findGoalOrThrow(goalId);
+    await this.ownershipService.assertCanWriteStudent(
+      actor,
+      existingGoal.studentId,
+      false,
+    );
+
+    if (
+      !(dto.existingAssignmentIds?.length) &&
+      !(dto.templateIds?.length) &&
+      !(dto.newAssignments?.length)
+    ) {
+      throw new BadRequestException(
+        'Provide existingAssignmentIds, templateIds, or newAssignments.',
+      );
+    }
+
+    const txResult = await this.prisma.$transaction(async (tx) => {
+      const milestone = await tx.goalMilestone.findFirst({
+        where: { id: milestoneId, goalId, archivedAt: null },
+      });
+      if (!milestone) {
+        throw new NotFoundException(`Milestone "${milestoneId}" not found.`);
+      }
+
+      const student = await tx.studentProfile.findUniqueOrThrow({
+        where: { id: existingGoal.studentId },
+        select: { userId: true },
+      });
+
+      const defaultDeadline =
+        milestone.dueAt ??
+        existingGoal.targetDate ??
+        new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);
+
+      const pendingAssignmentNotifs =
+        await this.attachAssignmentsToMilestoneTx(tx, {
+          actor,
+          studentId: existingGoal.studentId,
+          studentUserId: student.userId,
+          goalId,
+          milestoneId,
+          curatorId: milestone.curatorId ?? existingGoal.curatorId ?? actor.curatorProfileId,
+          defaultDeadline,
+          existingAssignmentIds: dto.existingAssignmentIds,
+          templateIds: dto.templateIds,
+          newAssignments: dto.newAssignments,
+        });
+
+      const updatedMilestone = await tx.goalMilestone.findUniqueOrThrow({
+        where: { id: milestoneId },
+        include: MILESTONE_INCLUDE,
+      });
+
+      return { milestone: updatedMilestone, pendingAssignmentNotifs };
+    });
+
+    await this.dispatchAssignmentNotifications(
+      actor,
+      txResult.pendingAssignmentNotifs,
+    );
+
+    return txResult.milestone;
+  }
+
+  async detachMilestoneAssignment(
+    actor: AuthenticatedUser,
+    goalId: string,
+    milestoneId: string,
+    assignmentId: string,
+  ) {
+    const existingGoal = await this.findGoalOrThrow(goalId);
+    await this.ownershipService.assertCanWriteStudent(
+      actor,
+      existingGoal.studentId,
+      false,
+    );
+
+    const assignment = await this.prisma.studentAssignment.findFirst({
+      where: {
+        id: assignmentId,
+        studentId: existingGoal.studentId,
+        milestoneId,
+        archivedAt: null,
+      },
+      select: { id: true },
+    });
+    if (!assignment) {
+      throw new NotFoundException(
+        `Assignment "${assignmentId}" is not attached to milestone "${milestoneId}".`,
+      );
+    }
+
+    await this.prisma.studentAssignment.update({
+      where: { id: assignmentId },
+      data: { milestoneId: null },
+    });
+
+    return { detached: true, assignmentId, milestoneId };
   }
 
   async archiveMilestone(
@@ -1048,9 +2215,16 @@ export class GoalsService {
       throw new NotFoundException(`Milestone "${milestoneId}" not found.`);
     }
 
-    return this.prisma.goalMilestone.update({
-      where: { id: milestoneId },
-      data: { archivedAt: new Date() },
+    return this.prisma.$transaction(async (tx) => {
+      const archived = await tx.goalMilestone.update({
+        where: { id: milestoneId },
+        data: { archivedAt: new Date() },
+      });
+
+      await this.recalculateGoalProgressTx(tx, goalId, existingGoal.status);
+      await this.recalculateStudentProgress(tx, existingGoal.studentId);
+
+      return archived;
     });
   }
 }

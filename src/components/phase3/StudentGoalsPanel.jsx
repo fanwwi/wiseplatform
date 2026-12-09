@@ -1,12 +1,14 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   Archive,
   CheckCircle2,
   ClipboardList,
+  Eye,
   History,
   Lock,
+  MessageSquare,
   Pencil,
   Plus,
   RefreshCw,
@@ -30,7 +32,9 @@ import { goalsApi } from "../../lib/services/goalsApi";
 import { assignmentsApi } from "../../lib/services/assignmentsApi";
 import { toSafeExternalUrl } from "../../lib/urlSafety";
 import MilestoneAttachmentsBar from "../goals/MilestoneAttachmentsBar";
+import MilestoneDetailModal from "../goals/MilestoneDetailModal";
 import MilestoneEditorModal from "../goals/MilestoneEditorModal";
+import goalStyles from "../goals/GoalsWorkspace.module.css";
 
 const emptyGoalForm = {
   title: "",
@@ -41,6 +45,7 @@ const emptyGoalForm = {
   weight: 20,
   targetDate: "",
   status: "NOT_STARTED",
+  requireSequential: false,
   completionCriteria: "",
   notes: "",
   milestonesDraft: [],
@@ -57,9 +62,11 @@ export default function StudentGoalsPanel({
   studentId,
   mode = "admin",
   readOnly = false,
+  initialGoalId = "",
+  initialMilestoneId = "",
   onProgressChanged,
 }) {
-  const { tr } = useLanguage();
+  const { locale, tr } = useLanguage();
   const isReadOnly = readOnly || mode === "secondary-curator";
   const canManage =
     !isReadOnly && (mode === "admin" || mode === "primary-curator");
@@ -80,8 +87,10 @@ export default function StudentGoalsPanel({
   const [reviewModal, setReviewModal] = useState(null); // { goal, decision }
   const [reviewFeedback, setReviewFeedback] = useState("");
 
-  // Milestone add / edit modal (links, documents, title, checkbox)
+  // Milestone add / edit modal & full 6-section Milestone Detail modal
   const [milestoneEditor, setMilestoneEditor] = useState(null); // { goal, milestone: null | milestone }
+  const [milestoneDetail, setMilestoneDetail] = useState(null); // { goal, milestone }
+  const deepLinkHandledRef = useRef(false);
 
   // Attach assignment to milestone modal
   const [attachTaskModal, setAttachTaskModal] = useState(null); // { goal, milestone }
@@ -94,7 +103,6 @@ export default function StudentGoalsPanel({
 
   // Student progress modal
   const [studentProgressModal, setStudentProgressModal] = useState(null);
-  const [draftPercent, setDraftPercent] = useState("50");
   const [draftNote, setDraftNote] = useState("");
 
   // Goal history modal
@@ -130,6 +138,16 @@ export default function StudentGoalsPanel({
         setGoals(res.goals);
         setWeightedProgress(res.weightedProgressPercent);
         setError("");
+        if (!deepLinkHandledRef.current && initialGoalId && initialMilestoneId) {
+          const matchedGoal = res.goals.find((g) => g.id === initialGoalId);
+          const matchedMs = matchedGoal?.milestones?.find(
+            (m) => m.id === initialMilestoneId,
+          );
+          if (matchedGoal && matchedMs) {
+            setMilestoneDetail({ goal: matchedGoal, milestone: matchedMs });
+            deepLinkHandledRef.current = true;
+          }
+        }
       } catch (err) {
         if (!active || controller.signal.aborted) return;
         setError(
@@ -147,7 +165,7 @@ export default function StudentGoalsPanel({
       active = false;
       controller.abort();
     };
-  }, [studentId, reloadTick, tr]);
+  }, [studentId, reloadTick, initialGoalId, initialMilestoneId, tr]);
 
   function notify(text) {
     setFeedback({ type: "success", text });
@@ -172,6 +190,7 @@ export default function StudentGoalsPanel({
       weight: goal.weight ?? 20,
       targetDate: goal.targetDate || "",
       status: goal.rawStatus === "COMPLETED" ? "READY_FOR_REVIEW" : goal.rawStatus || "IN_PROGRESS",
+      requireSequential: Boolean(goal.requireSequential),
       completionCriteria: goal.completionCriteria || "",
       notes: goal.notes || "",
       milestonesDraft: [],
@@ -198,6 +217,7 @@ export default function StudentGoalsPanel({
             goalModal.editing.rawStatus === "COMPLETED"
               ? undefined
               : goalForm.status,
+          requireSequential: Boolean(goalForm.requireSequential),
           completionCriteria: goalForm.completionCriteria,
           notes: goalForm.notes,
         });
@@ -226,6 +246,7 @@ export default function StudentGoalsPanel({
           priority: goalForm.priority,
           weight: Number(goalForm.weight),
           targetDate: goalForm.targetDate,
+          requireSequential: Boolean(goalForm.requireSequential),
           completionCriteria: goalForm.completionCriteria,
           notes: goalForm.notes,
           milestones,
@@ -333,7 +354,6 @@ export default function StudentGoalsPanel({
 
   function openStudentProgress(goal) {
     setModalError("");
-    setDraftPercent(String(goal.progress ?? 0));
     setDraftNote(goal.studentProgressNote || "");
     setStudentProgressModal(goal);
   }
@@ -345,11 +365,10 @@ export default function StudentGoalsPanel({
     setModalError("");
     try {
       await goalsApi.updateStudentProgress(studentProgressModal.id, {
-        progressPercent: Number(draftPercent),
         studentProgressNote: draftNote,
       });
       setStudentProgressModal(null);
-      notify(tr("Draft progress saved.", "Черновой прогресс сохранён."));
+      notify(tr("Progress note saved.", "Комментарий о прогрессе сохранён."));
     } catch (err) {
       setModalError(err instanceof Error ? err.message : "Failed.");
     } finally {
@@ -682,19 +701,24 @@ export default function StudentGoalsPanel({
                   ) : (
                     <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
                       {goal.milestones.map((m) => {
+                        const isMsApproved = m.rawStatus === "APPROVED" || m.completed;
                         const canToggleStep =
-                          (canManage || isStudent) &&
-                          goal.rawStatus !== "COMPLETED";
+                          canManage &&
+                          goal.rawStatus !== "COMPLETED" &&
+                          !isMsApproved &&
+                          !m.isLocked;
                         const canEditStepResources =
-                          canManage ||
-                          (isStudent && goal.rawStatus !== "COMPLETED");
+                          (canManage || isStudent) &&
+                          goal.rawStatus !== "COMPLETED" &&
+                          !isMsApproved &&
+                          !m.isLocked;
                         return (
                           <div
                             key={m.id}
                             style={{
                               border: "1px solid var(--wise-border, #e2e8f0)",
                               borderRadius: 10,
-                              padding: "8px 10px",
+                              padding: "10px 12px",
                               background: "var(--wise-surface-alt, #f8fafc)",
                               display: "flex",
                               flexDirection: "column",
@@ -711,42 +735,71 @@ export default function StudentGoalsPanel({
                                 flexWrap: "wrap",
                               }}
                             >
-                              <label style={{ display: "flex", alignItems: "center", gap: 8, cursor: canToggleStep ? "pointer" : "default", flex: 1 }}>
-                                <input
-                                  type="checkbox"
-                                  checked={m.completed}
-                                  disabled={!canToggleStep}
-                                  onChange={() => handleToggleMilestone(goal, m)}
-                                />
-                                <span
-                                  style={{
-                                    textDecoration: m.completed ? "line-through" : "none",
-                                    color: m.completed ? "var(--wise-muted-2, #94a3b8)" : "var(--wise-text, #111c33)",
-                                    fontWeight: 600,
-                                  }}
-                                >
-                                  {m.title}
-                                </span>
+                              <div style={{ display: "flex", alignItems: "center", gap: 8, flex: 1, flexWrap: "wrap" }}>
+                                <label style={{ display: "inline-flex", alignItems: "center", gap: 8, cursor: canToggleStep ? "pointer" : "default" }}>
+                                  <input
+                                    type="checkbox"
+                                    checked={isMsApproved}
+                                    disabled={!canToggleStep}
+                                    onChange={() => handleToggleMilestone(goal, m)}
+                                  />
+                                  <span
+                                    style={{
+                                      textDecoration: isMsApproved ? "line-through" : "none",
+                                      color: isMsApproved ? "var(--wise-muted-2, #94a3b8)" : "var(--wise-text, #111c33)",
+                                      fontWeight: 600,
+                                    }}
+                                  >
+                                    {m.title}
+                                  </span>
+                                </label>
+                                <StatusBadge value={m.status || "Not Started"} />
+                                {m.isLocked && (
+                                  <span className={`${styles.badge} ${styles.badgeGray}`}>
+                                    <Lock size={10} /> {tr("Locked", "Заблокирован")}
+                                  </span>
+                                )}
                                 {m.dueDate && (
                                   <span style={{ fontSize: 11.5, color: "var(--wise-muted, #64748b)" }}>
                                     ({m.dueDate})
                                   </span>
                                 )}
-                              </label>
-                              <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
-                                {canEditStepResources && (
+                              </div>
+                              <div style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}>
+                                <button
+                                  type="button"
+                                  className={
+                                    canManage && ["SUBMITTED", "UNDER_REVIEW"].includes(m.rawStatus)
+                                      ? styles.primaryButton
+                                      : styles.smallButton
+                                  }
+                                  style={
+                                    canManage && ["SUBMITTED", "UNDER_REVIEW"].includes(m.rawStatus)
+                                      ? { padding: "5px 11px", fontSize: 12 }
+                                      : undefined
+                                  }
+                                  onClick={() => setMilestoneDetail({ goal, milestone: m })}
+                                  title={tr("Open milestone workspace, checklist & review", "Открыть этап, чек-лист и проверку")}
+                                >
+                                  <Eye size={12} />{" "}
+                                  {isStudent
+                                    ? m.rawStatus === "NEEDS_REVISION"
+                                      ? tr("Revise & Resubmit", "Доработать")
+                                      : tr("Open / Submit", "Открыть / Сдать")
+                                    : canManage && ["SUBMITTED", "UNDER_REVIEW"].includes(m.rawStatus)
+                                      ? tr("Review Submission", "Проверить работу")
+                                      : tr("Details", "Детали")}
+                                </button>
+                                {canEditStepResources && canManage && (
                                   <button
                                     type="button"
                                     className={styles.smallButton}
                                     onClick={() =>
                                       setMilestoneEditor({ goal, milestone: m })
                                     }
-                                    title={tr("Edit milestone, links & documents", "Ссылки, документы и настройки")}
+                                    title={tr("Edit milestone settings", "Редактировать настройки этапа")}
                                   >
-                                    <Pencil size={12} />{" "}
-                                    {canManage
-                                      ? tr("Edit", "Изменить")
-                                      : tr("Links / Files", "Ссылки / Файлы")}
+                                    <Pencil size={12} /> {tr("Edit", "Изменить")}
                                   </button>
                                 )}
                                 {canManage && (
@@ -775,6 +828,53 @@ export default function StudentGoalsPanel({
                               <p style={{ margin: "0 0 0 24px", fontSize: 12.5, color: "var(--wise-muted, #475569)" }}>
                                 {m.description}
                               </p>
+                            )}
+                            {(m.submittedAt ||
+                              m.submissionNote ||
+                              ["SUBMITTED", "UNDER_REVIEW", "NEEDS_REVISION"].includes(m.rawStatus)) && (
+                              <div className={goalStyles.curatorSubmissionCompact}>
+                                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 6 }}>
+                                  <strong style={{ color: "var(--wise-navy)" }}>
+                                    {tr("Submitted by student:", "Отправлено студентом:")}
+                                  </strong>
+                                  <span style={{ fontSize: 11.5, color: "var(--wise-muted)" }}>
+                                    {[
+                                      m.submittedDate ? `${tr("Date", "Дата")}: ${m.submittedDate}` : "",
+                                      m.links?.length ? `${m.links.length} ${tr("link(s)", "ссыл.")}` : "",
+                                      m.attachments?.length ? `${m.attachments.length} ${tr("file(s)", "файл.")}` : "",
+                                      m.assignments?.length ? `${m.assignments.length} ${tr("task(s)", "задан.")}` : "",
+                                    ]
+                                      .filter(Boolean)
+                                      .join(" · ")}
+                                  </span>
+                                </div>
+                                {m.submissionNote && (
+                                  <div style={{ color: "var(--wise-text)" }}>
+                                    “{m.submissionNote}”
+                                  </div>
+                                )}
+                              </div>
+                            )}
+                            {m.curatorFeedback && (
+                              <div
+                                style={{
+                                  marginLeft: 24,
+                                  fontSize: 12,
+                                  padding: "6px 10px",
+                                  borderRadius: 8,
+                                  background: m.rawStatus === "NEEDS_REVISION" ? "var(--wise-warning-bg, #fffbeb)" : "var(--wise-info-bg)",
+                                  border: "1px solid var(--wise-border)",
+                                  color: m.rawStatus === "NEEDS_REVISION" ? "var(--wise-warning-text, #92400e)" : "var(--wise-info-text)",
+                                  display: "flex",
+                                  alignItems: "center",
+                                  gap: 6,
+                                }}
+                              >
+                                <MessageSquare size={12} />
+                                <span>
+                                  <strong>{tr("Feedback:", "Отзыв:")}</strong> {m.curatorFeedback}
+                                </span>
+                              </div>
                             )}
                             <MilestoneAttachmentsBar milestone={m} tr={tr} />
                           {Array.isArray(m.assignments) && m.assignments.length > 0 && (
@@ -907,6 +1007,21 @@ export default function StudentGoalsPanel({
                 }
               />
             </div>
+            <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 13, cursor: "pointer" }}>
+              <input
+                type="checkbox"
+                checked={Boolean(goalForm.requireSequential)}
+                onChange={(e) =>
+                  setGoalForm((p) => ({ ...p, requireSequential: e.target.checked }))
+                }
+              />
+              <span>
+                {tr(
+                  "Require sequential milestone progression (unlock steps after curator approval)",
+                  "Последовательное прохождение этапов (открывать следующий только после утверждения)",
+                )}
+              </span>
+            </label>
             {!goalModal.editing && (
               <div className={styles.formField}>
                 <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 6 }}>
@@ -1107,6 +1222,21 @@ export default function StudentGoalsPanel({
         tr={tr}
       />
 
+      {/* Full 6-Section Milestone Detail, Checklist, Submission & Review Modal */}
+      <MilestoneDetailModal
+        key={milestoneDetail ? `${milestoneDetail.goal?.id}-${milestoneDetail.milestone?.id}` : "closed"}
+        open={milestoneDetail}
+        mode={mode}
+        readOnly={readOnly}
+        onMutated={async () => {
+          reload();
+          if (typeof onProgressChanged === "function") onProgressChanged();
+        }}
+        onClose={() => setMilestoneDetail(null)}
+        tr={tr}
+        locale={locale}
+      />
+
       {/* Attach Assignment to Milestone Modal */}
       {attachTaskModal && (
         <Modal
@@ -1171,16 +1301,12 @@ export default function StudentGoalsPanel({
         >
           <form className={styles.formStack} onSubmit={saveStudentProgress}>
             {modalError && <div style={{ color: "var(--wise-danger-text)", fontSize: 13 }}>{modalError}</div>}
-            <div className={styles.formField}>
-              <label>{tr("Draft Progress (%)", "Черновой прогресс (%)")}: {draftPercent}%</label>
-              <input
-                type="range"
-                min={0}
-                max={100}
-                value={draftPercent}
-                onChange={(e) => setDraftPercent(e.target.value)}
-              />
-            </div>
+            <p style={{ margin: 0, fontSize: 12.5, color: "var(--wise-muted)" }}>
+              {tr(
+                "Goal progress increases automatically strictly when your curator approves milestones.",
+                "Прогресс цели увеличивается автоматически только после утверждения этапов куратором.",
+              )}
+            </p>
             <div className={styles.formField}>
               <label>{tr("Progress Note", "Заметка о прогрессе")}</label>
               <textarea

@@ -512,6 +512,60 @@ export function mapFullAcademicProfile(raw) {
   };
 }
 
+export const MILESTONE_STATUS_TO_UI = {
+  NOT_STARTED: "Not Started",
+  IN_PROGRESS: "In Progress",
+  SUBMITTED: "Submitted",
+  UNDER_REVIEW: "Under Review",
+  APPROVED: "Approved",
+  NEEDS_REVISION: "Needs Revision",
+};
+
+export const MILESTONE_REVIEW_ACTION_TO_UI = {
+  SUBMITTED: "Submitted",
+  UNDER_REVIEW: "Under Review",
+  APPROVED: "Approved",
+  NEEDS_REVISION: "Needs Revision",
+};
+
+export function mapMilestoneReview(raw) {
+  if (!raw) return null;
+  const rawAction = raw.action || "SUBMITTED";
+  return {
+    id: raw.id,
+    milestoneId: raw.milestoneId || null,
+    reviewerId: raw.reviewerId || raw.reviewer?.id || null,
+    reviewerName: raw.reviewer?.fullName || null,
+    reviewerRole: raw.reviewer?.role || null,
+    rawAction,
+    action: MILESTONE_REVIEW_ACTION_TO_UI[rawAction] || rawAction,
+    rawPreviousStatus: raw.previousStatus || null,
+    previousStatus: raw.previousStatus
+      ? MILESTONE_STATUS_TO_UI[raw.previousStatus] || raw.previousStatus
+      : null,
+    rawNewStatus: raw.newStatus || null,
+    newStatus: raw.newStatus
+      ? MILESTONE_STATUS_TO_UI[raw.newStatus] || raw.newStatus
+      : null,
+    feedback: raw.feedback || "",
+    createdAt: raw.createdAt || null,
+    date: formatIsoDate(raw.createdAt),
+  };
+}
+
+export function mapAssignmentChecklistItem(raw) {
+  if (!raw) return null;
+  return {
+    id: raw.id,
+    assignmentId: raw.assignmentId || null,
+    title: raw.title || "",
+    isCompleted: Boolean(raw.isCompleted),
+    completed: Boolean(raw.isCompleted),
+    completedAt: raw.completedAt || null,
+    sortOrder: raw.sortOrder ?? 0,
+  };
+}
+
 export function mapGoalMilestone(raw) {
   if (!raw) return null;
   const links = Array.isArray(raw.links)
@@ -530,37 +584,70 @@ export function mapGoalMilestone(raw) {
           att.document?.title || att.document?.originalFileName || "Document",
         originalFileName: att.document?.originalFileName || "",
         mimeType: att.document?.mimeType || "",
+        fileSizeBytes: Number(att.document?.fileSizeBytes ?? 0),
         fileSize: att.document?.fileSizeBytes
           ? formatFileSize(Number(att.document.fileSizeBytes))
           : "",
       }))
     : [];
+  const rawStatus =
+    raw.status || (raw.isCompleted ? "APPROVED" : "NOT_STARTED");
 
   return {
     id: raw.id,
     goalId: raw.goalId,
     title: raw.title || "",
     description: raw.description || "",
-    completed: Boolean(raw.isCompleted),
-    isCompleted: Boolean(raw.isCompleted),
+    rawStatus,
+    status: MILESTONE_STATUS_TO_UI[rawStatus] || rawStatus,
+    isApproved: rawStatus === "APPROVED",
+    isLocked: Boolean(raw.isLocked),
+    completed: rawStatus === "APPROVED" || Boolean(raw.isCompleted),
+    isCompleted: rawStatus === "APPROVED" || Boolean(raw.isCompleted),
     completedAt: raw.completedAt || null,
     dueDate: formatIsoDate(raw.dueAt || raw.dueDate),
     dueAt: raw.dueAt || null,
     sortOrder: raw.sortOrder ?? 0,
+    curatorId: raw.curatorId || raw.curator?.id || null,
+    curatorName: raw.curator?.user?.fullName || null,
+    submittedAt: raw.submittedAt || null,
+    submittedDate: formatIsoDate(raw.submittedAt),
+    submissionNote: raw.submissionNote || "",
+    reviewedById: raw.reviewedById || raw.reviewedBy?.id || null,
+    reviewedByName: raw.reviewedBy?.fullName || null,
+    reviewedAt: raw.reviewedAt || null,
+    approvedAt: raw.approvedAt || null,
+    approvedById: raw.approvedById || raw.approvedBy?.id || null,
+    approvedByName: raw.approvedBy?.fullName || null,
+    curatorFeedback: raw.curatorFeedback || "",
     links,
     attachments,
+    reviews: Array.isArray(raw.reviews)
+      ? raw.reviews.map(mapMilestoneReview).filter(Boolean)
+      : [],
     assignments: Array.isArray(raw.assignments)
       ? raw.assignments.map((a) => ({
           id: a.id,
           title: a.title || "",
+          description: a.description || "",
+          instructions: a.instructions || "",
+          submissionRequirements: a.submissionRequirements || "",
           rawStatus: a.status || "ASSIGNED",
           status: ASSIGNMENT_STATUS_TO_UI[a.status] || a.status || "Assigned",
           deadlineAt: a.currentDeadlineAt || null,
           deadline: formatIsoDate(a.currentDeadlineAt),
+          actualSubmittedAt: a.actualSubmittedAt || null,
+          submittedDate: formatIsoDate(a.actualSubmittedAt),
           rawPriority: a.priority || "MEDIUM",
           priority: PRIORITY_TO_UI[a.priority] || a.priority || "Medium",
+          checklistItems: Array.isArray(a.checklistItems)
+            ? a.checklistItems.map(mapAssignmentChecklistItem).filter(Boolean)
+            : [],
+          externalLinks: Array.isArray(a.externalLinks) ? a.externalLinks : [],
         }))
       : [],
+    createdAt: raw.createdAt || null,
+    updatedAt: raw.updatedAt || null,
   };
 }
 
@@ -622,6 +709,7 @@ export function mapGoal(raw) {
     studentProgressNote: raw.studentProgressNote || "",
     curatorFeedback: raw.curatorFeedback || "",
     planVersion: Number(raw.planVersion ?? 1),
+    requireSequential: Boolean(raw.requireSequential),
     confirmedById: raw.confirmedById || null,
     confirmedByName: raw.confirmedBy?.fullName || null,
     confirmedAt: raw.confirmedAt || null,
@@ -1029,11 +1117,31 @@ export function mapAssignment(raw) {
     goalTitle: raw.goal?.title || "",
     milestoneId: raw.milestoneId || raw.milestone?.id || null,
     milestoneTitle: raw.milestone?.title || "",
+    milestoneRawStatus: raw.milestone?.status || null,
+    milestoneStatus: raw.milestone?.status
+      ? MILESTONE_STATUS_TO_UI[raw.milestone.status] || raw.milestone.status
+      : "",
+    milestoneDueAt: raw.milestone?.dueAt || null,
+    milestoneDueDate: formatIsoDate(raw.milestone?.dueAt),
     categoryId: raw.categoryId || raw.category?.id || null,
     category: raw.category?.name || "General",
     title: raw.title || "",
     description: raw.description || "",
+    instructions: raw.instructions || raw.template?.instructions || "",
     personalInstruction: raw.personalInstruction || "",
+    submissionRequirements:
+      raw.submissionRequirements || raw.template?.submissionFormat || "",
+    externalLinks: Array.isArray(raw.externalLinks)
+      ? raw.externalLinks
+          .filter((l) => l && typeof l.url === "string" && l.url.trim())
+          .map((l) => ({
+            title: l.title || l.url,
+            url: l.url,
+          }))
+      : [],
+    checklistItems: Array.isArray(raw.checklistItems)
+      ? raw.checklistItems.map(mapAssignmentChecklistItem).filter(Boolean)
+      : [],
     rawPriority: raw.priority || "MEDIUM",
     priority: PRIORITY_TO_UI[raw.priority] || raw.priority || "Medium",
     rawStatus: raw.status || "ASSIGNED",
@@ -1570,6 +1678,24 @@ export const STUDENT_REQUEST_STATUS_TO_UI = {
   ARCHIVED: "Archived",
 };
 
+export function mapStudentRequestCategory(raw) {
+  if (!raw) return null;
+  return {
+    id: raw.id,
+    nameEn: raw.nameEn || "",
+    nameRu: raw.nameRu || raw.nameEn || "",
+    description: raw.description || "",
+    descriptionRu: raw.descriptionRu || raw.description || "",
+    color: raw.color || "#0ea5e9",
+    isActive: raw.isActive !== false,
+    sortOrder: Number(raw.sortOrder ?? 0),
+    requestsCount: Number(raw._count?.requests ?? 0),
+    archivedAt: raw.archivedAt || null,
+    createdAt: raw.createdAt || null,
+    updatedAt: raw.updatedAt || null,
+  };
+}
+
 export function mapStudentRequest(raw) {
   if (!raw) return null;
   const attachments = Array.isArray(raw.attachments)
@@ -1580,10 +1706,16 @@ export function mapStudentRequest(raw) {
           title:
             att.document?.title ||
             att.document?.originalFilename ||
+            att.document?.originalFileName ||
             "Attachment",
-          originalFilename: att.document?.originalFilename || "",
+          originalFilename:
+            att.document?.originalFilename ||
+            att.document?.originalFileName ||
+            "",
           mimeType: att.document?.mimeType || "",
-          fileSize: att.document?.fileSize ?? null,
+          fileSize:
+            att.document?.fileSize ??
+            (att.document?.fileSizeBytes ? Number(att.document.fileSizeBytes) : null),
           downloadUrl:
             att.documentId || att.document?.id
               ? `/documents/${att.documentId || att.document?.id}/download`
@@ -1591,6 +1723,9 @@ export function mapStudentRequest(raw) {
         }))
         .filter((a) => a.documentId)
     : [];
+  const mappedCategory = raw.category
+    ? mapStudentRequestCategory(raw.category)
+    : null;
 
   return {
     id: raw.id,
@@ -1601,6 +1736,8 @@ export function mapStudentRequest(raw) {
     curatorName: raw.curator?.user?.fullName || "",
     title: raw.title || "",
     description: raw.description || "",
+    categoryId: raw.categoryId || mappedCategory?.id || null,
+    category: mappedCategory,
     rawRequestType: raw.requestType || "GENERAL",
     requestType:
       STUDENT_REQUEST_TYPE_TO_UI[raw.requestType] ||

@@ -16,6 +16,7 @@ import {
 import { PaginationQueryDto } from '../../../common/dto/pagination-query.dto';
 
 export const MAX_DOCUMENT_SIZE_BYTES = 25 * 1024 * 1024; // 25 MB
+export const MAX_ASSIGNMENT_SUBMISSION_FILE_SIZE_BYTES = 5 * 1024 * 1024; // 5 MB
 
 export const ALLOWED_DOCUMENT_MIME_TYPES = [
   'application/pdf',

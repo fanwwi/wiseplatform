@@ -62,6 +62,49 @@ export default function AssignmentReviewModal({
         {bannerNode}
         {modalError && <div className={styles.modalError}>{modalError}</div>}
 
+        {(target.goalTitle || target.milestoneTitle || (Array.isArray(target.checklistItems) && target.checklistItems.length > 0)) && (
+          <div
+            style={{
+              padding: "10px 12px",
+              borderRadius: 10,
+              background: "var(--wise-surface-alt)",
+              border: "1px solid var(--wise-border)",
+              fontSize: 12.5,
+              display: "flex",
+              flexDirection: "column",
+              gap: 6,
+            }}
+          >
+            {(target.goalTitle || target.milestoneTitle) && (
+              <div style={{ color: "var(--wise-text-secondary)" }}>
+                {target.goalTitle && (
+                  <span>
+                    <strong>{tr("Goal", "Цель")}:</strong> {target.goalTitle}
+                  </span>
+                )}
+                {target.milestoneTitle && (
+                  <span>
+                    {target.goalTitle ? " · " : ""}
+                    <strong>{tr("Milestone", "Этап")}:</strong> {target.milestoneTitle}
+                  </span>
+                )}
+              </div>
+            )}
+            {Array.isArray(target.checklistItems) && target.checklistItems.length > 0 && (
+              <div>
+                <strong>
+                  {tr("Checklist", "Чек-лист")} (
+                  {target.checklistItems.filter((c) => c.isCompleted).length}/
+                  {target.checklistItems.length}):
+                </strong>{" "}
+                {target.checklistItems
+                  .map((c) => `${c.isCompleted ? "[x]" : "[ ]"} ${c.title}`)
+                  .join(" · ")}
+              </div>
+            )}
+          </div>
+        )}
+
         {refreshing && (
           <p className={styles.mutedText}>
             {tr("Refreshing latest submissions...", "Загрузка последних попыток...")}

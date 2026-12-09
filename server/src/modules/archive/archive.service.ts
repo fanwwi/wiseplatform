@@ -31,7 +31,16 @@ export class ArchiveService {
   private async recalculateStudentGoalProgress(studentId: string) {
     const activeGoals = await this.prisma.goal.findMany({
       where: { studentId, archivedAt: null },
-      select: { id: true, status: true, weight: true, archivedAt: true },
+      select: {
+        id: true,
+        status: true,
+        weight: true,
+        archivedAt: true,
+        milestones: {
+          where: { archivedAt: null },
+          select: { id: true, status: true, archivedAt: true },
+        },
+      },
     });
     const weightedProgressPercent = calculateWeightedGoalProgress(activeGoals);
     await this.prisma.studentProfile.update({

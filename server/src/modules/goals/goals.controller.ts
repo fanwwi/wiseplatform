@@ -28,10 +28,13 @@ import { StudentOwnershipGuard } from '../../common/guards/student-ownership.gua
 import { AuthenticatedUser } from '../../common/interfaces/authenticated-user.interface';
 import { AUTH_COOKIE_NAMES } from '../auth/auth.constants';
 import {
+  AttachMilestoneAssignmentsDto,
   CreateGoalDto,
   CreateMilestoneDto,
   ReviewGoalDto,
+  ReviewMilestoneDto,
   SubmitGoalForReviewDto,
+  SubmitMilestoneDto,
   UpdateGoalDto,
   UpdateMilestoneDto,
   UpdateStudentGoalProgressDto,
@@ -207,6 +210,20 @@ export class GoalsController {
     return this.goalsService.addMilestone(user, goalId, dto);
   }
 
+  @Get(':goalId/milestones/:milestoneId')
+  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.STUDENT)
+  @ApiParam({ name: 'goalId', description: 'Goal UUID' })
+  @ApiParam({ name: 'milestoneId', description: 'Milestone UUID' })
+  @ApiOperation({ summary: 'Get milestone details with assignments, checklist, resources, feedback, and review history' })
+  @ApiResponse({ status: 200, description: 'Milestone detail returned' })
+  findMilestoneDetail(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('goalId', ParseUUIDPipe) goalId: string,
+    @Param('milestoneId', ParseUUIDPipe) milestoneId: string,
+  ) {
+    return this.goalsService.findMilestoneDetail(user, goalId, milestoneId);
+  }
+
   @Patch(':goalId/milestones/:milestoneId')
   @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.STUDENT)
   @ApiParam({ name: 'goalId', description: 'Goal UUID' })
@@ -220,6 +237,92 @@ export class GoalsController {
     @Body() dto: UpdateMilestoneDto,
   ) {
     return this.goalsService.updateMilestone(user, goalId, milestoneId, dto);
+  }
+
+  @Post(':goalId/milestones/:milestoneId/submit')
+  @HttpCode(HttpStatus.OK)
+  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.STUDENT)
+  @ApiParam({ name: 'goalId', description: 'Goal UUID' })
+  @ApiParam({ name: 'milestoneId', description: 'Milestone UUID' })
+  @ApiOperation({ summary: 'Submit a milestone for curator review and notify assigned curator' })
+  @ApiResponse({ status: 200, description: 'Milestone submitted for review' })
+  @ApiResponse({ status: 409, description: 'Already submitted or already approved' })
+  submitMilestone(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('goalId', ParseUUIDPipe) goalId: string,
+    @Param('milestoneId', ParseUUIDPipe) milestoneId: string,
+    @Body() dto: SubmitMilestoneDto,
+  ) {
+    return this.goalsService.submitMilestone(user, goalId, milestoneId, dto);
+  }
+
+  @Post(':goalId/milestones/:milestoneId/review')
+  @HttpCode(HttpStatus.OK)
+  @Roles(UserRole.ADMIN, UserRole.CURATOR)
+  @ApiParam({ name: 'goalId', description: 'Goal UUID' })
+  @ApiParam({ name: 'milestoneId', description: 'Milestone UUID' })
+  @ApiOperation({ summary: 'Approve, mark under review, or request revision on a milestone (Admin & Primary Curator only)' })
+  @ApiResponse({ status: 200, description: 'Milestone review recorded and goal progress recalculated' })
+  @ApiResponse({ status: 403, description: 'Forbidden' })
+  @ApiResponse({ status: 409, description: 'Already approved' })
+  reviewMilestone(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('goalId', ParseUUIDPipe) goalId: string,
+    @Param('milestoneId', ParseUUIDPipe) milestoneId: string,
+    @Body() dto: ReviewMilestoneDto,
+  ) {
+    return this.goalsService.reviewMilestone(user, goalId, milestoneId, dto);
+  }
+
+  @Get(':goalId/milestones/:milestoneId/reviews')
+  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.STUDENT)
+  @ApiParam({ name: 'goalId', description: 'Goal UUID' })
+  @ApiParam({ name: 'milestoneId', description: 'Milestone UUID' })
+  @ApiOperation({ summary: 'Get chronological review history for a milestone' })
+  @ApiResponse({ status: 200, description: 'Milestone review history returned' })
+  getMilestoneReviews(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('goalId', ParseUUIDPipe) goalId: string,
+    @Param('milestoneId', ParseUUIDPipe) milestoneId: string,
+  ) {
+    return this.goalsService.getMilestoneReviews(user, goalId, milestoneId);
+  }
+
+  @Post(':goalId/milestones/:milestoneId/assignments')
+  @HttpCode(HttpStatus.OK)
+  @Roles(UserRole.ADMIN, UserRole.CURATOR)
+  @ApiParam({ name: 'goalId', description: 'Goal UUID' })
+  @ApiParam({ name: 'milestoneId', description: 'Milestone UUID' })
+  @ApiOperation({ summary: 'Attach existing assignments/templates or create new assignments inside a milestone' })
+  @ApiResponse({ status: 200, description: 'Assignments attached/created on milestone' })
+  attachMilestoneAssignments(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('goalId', ParseUUIDPipe) goalId: string,
+    @Param('milestoneId', ParseUUIDPipe) milestoneId: string,
+    @Body() dto: AttachMilestoneAssignmentsDto,
+  ) {
+    return this.goalsService.attachMilestoneAssignments(user, goalId, milestoneId, dto);
+  }
+
+  @Delete(':goalId/milestones/:milestoneId/assignments/:assignmentId')
+  @Roles(UserRole.ADMIN, UserRole.CURATOR)
+  @ApiParam({ name: 'goalId', description: 'Goal UUID' })
+  @ApiParam({ name: 'milestoneId', description: 'Milestone UUID' })
+  @ApiParam({ name: 'assignmentId', description: 'Assignment UUID' })
+  @ApiOperation({ summary: 'Detach an assignment from a milestone without deleting the assignment' })
+  @ApiResponse({ status: 200, description: 'Assignment detached from milestone' })
+  detachMilestoneAssignment(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('goalId', ParseUUIDPipe) goalId: string,
+    @Param('milestoneId', ParseUUIDPipe) milestoneId: string,
+    @Param('assignmentId', ParseUUIDPipe) assignmentId: string,
+  ) {
+    return this.goalsService.detachMilestoneAssignment(
+      user,
+      goalId,
+      milestoneId,
+      assignmentId,
+    );
   }
 
   @Delete(':goalId/milestones/:milestoneId')

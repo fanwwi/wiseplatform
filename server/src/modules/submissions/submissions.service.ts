@@ -25,7 +25,7 @@ import { PrismaService } from '../../prisma/prisma.service';
 import { StorageService } from '../../storage/storage.service';
 import {
   ALLOWED_DOCUMENT_MIME_TYPES,
-  MAX_DOCUMENT_SIZE_BYTES,
+  MAX_ASSIGNMENT_SUBMISSION_FILE_SIZE_BYTES,
 } from '../documents/dto/documents.dto';
 import { NotificationsService } from '../notifications/notifications.service';
 import { CreateSubmissionDto } from './dto/submissions.dto';
@@ -206,6 +206,12 @@ export class SubmissionsService {
       }
       assertFilenameMatchesMimeType(att.fileName, normalizedMime);
 
+      if (att.fileSizeBytes > MAX_ASSIGNMENT_SUBMISSION_FILE_SIZE_BYTES) {
+        throw new BadRequestException(
+          `Attachment "${att.fileName}" exceeds the 5 MB maximum size limit for assignment submissions.`,
+        );
+      }
+
       const rawKey = att.storageKey?.trim();
       if (rawKey) {
         if (rawKey.includes('..') || rawKey.startsWith('/')) {
@@ -231,10 +237,10 @@ export class SubmissionsService {
           if (
             typeof head.contentLength !== 'number' ||
             head.contentLength <= 0 ||
-            head.contentLength > MAX_DOCUMENT_SIZE_BYTES
+            head.contentLength > MAX_ASSIGNMENT_SUBMISSION_FILE_SIZE_BYTES
           ) {
             throw new BadRequestException(
-              'Uploaded attachment size is invalid or exceeds maximum permitted size.',
+              'Uploaded attachment size is invalid or exceeds the 5 MB maximum limit.',
             );
           }
           const prefixBytes = await this.storageService.getObjectPrefixBytes(
@@ -279,6 +285,14 @@ export class SubmissionsService {
       throw new BadRequestException(
         'One or more referenced documents do not exist or do not belong to your account.',
       );
+    }
+
+    for (const doc of linkedDocs) {
+      if (Number(doc.fileSizeBytes) > MAX_ASSIGNMENT_SUBMISSION_FILE_SIZE_BYTES) {
+        throw new BadRequestException(
+          `Document "${doc.originalFileName || doc.title}" exceeds the 5 MB maximum size limit for assignment submissions.`,
+        );
+      }
     }
 
     const now = new Date();

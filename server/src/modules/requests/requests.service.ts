@@ -19,11 +19,14 @@ import { buildPaginatedResponse } from '../../common/utils/pagination.util';
 import { PrismaService } from '../../prisma/prisma.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import {
+  CreateStudentRequestCategoryDto,
   CreateStudentRequestDto,
+  ListStudentRequestCategoriesQueryDto,
   ListStudentRequestsQueryDto,
   ResubmitStudentRequestDto,
   ReviewStudentRequestDto,
   StudentRequestReviewDecision,
+  UpdateStudentRequestCategoryDto,
 } from './dto/requests.dto';
 
 const SAFE_USER_SELECT = {
@@ -46,6 +49,17 @@ const REQUEST_INCLUDE = {
     select: {
       id: true,
       user: { select: SAFE_USER_SELECT },
+    },
+  },
+  category: {
+    select: {
+      id: true,
+      nameEn: true,
+      nameRu: true,
+      description: true,
+      descriptionRu: true,
+      color: true,
+      isActive: true,
     },
   },
   reviewedBy: { select: SAFE_USER_SELECT },
@@ -77,55 +91,257 @@ export class RequestsService {
     private readonly notificationsService: NotificationsService,
   ) {}
 
-  private normalizeLinks(
+  private normalizeAndValidateLinks(
     links?: Array<{ title?: string; url: string }>,
   ): Array<{ title: string; url: string }> {
     if (!Array.isArray(links)) return [];
-    return links
-      .map((item) => {
-        const url = String(item?.url || '').trim();
-        if (!/^https?:\/\//i.test(url)) return null;
-        const title = String(item?.title || '').trim() || url;
-        return { title, url };
-      })
-      .filter((item): item is { title: string; url: string } => Boolean(item));
+    const normalized: Array<{ title: string; url: string }> = [];
+    for (const item of links) {
+      const rawUrl = String(item?.url || '').trim();
+      if (!rawUrl) {
+        throw new BadRequestException('Each link entry must contain a valid URL.');
+      }
+      let parsed: URL;
+      try {
+        parsed = new URL(rawUrl);
+      } catch {
+        throw new BadRequestException(`Invalid URL "${rawUrl}".`);
+      }
+      if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+        throw new BadRequestException(
+          `Unsupported URL protocol for "${rawUrl}". Only http:// and https:// links are allowed.`,
+        );
+      }
+      if (parsed.username || parsed.password) {
+        throw new BadRequestException(
+          'Links containing embedded credentials are not permitted.',
+        );
+      }
+      const title = String(item?.title || '').trim() || rawUrl;
+      normalized.push({ title, url: rawUrl });
+    }
+    return normalized;
   }
 
   private serialize(req: RequestWithRelations) {
     return {
       ...req,
       links: Array.isArray(req.links) ? req.links : [],
-      attachments: req.attachments.map((att) => ({
-        ...att,
-        document: {
-          ...att.document,
-          fileSizeBytes: Number(att.document.fileSizeBytes),
-        },
-      })),
+      attachments: Array.isArray(req.attachments)
+        ? req.attachments.map((att) => ({
+            ...att,
+            document: {
+              ...att.document,
+              fileSizeBytes: Number(att.document.fileSizeBytes),
+            },
+          }))
+        : [],
     };
   }
 
-  private async validateDocumentsForStudent(
-    studentId: string,
-    documentIds: string[] = [],
+  // ===========================================================================
+  // REQUEST CATEGORIES MANAGEMENT
+  // ===========================================================================
+
+  async listCategories(
+    actor: AuthenticatedUser,
+    query: ListStudentRequestCategoriesQueryDto = {},
   ) {
-    const uniqueIds = Array.from(new Set(documentIds.filter(Boolean)));
-    if (uniqueIds.length === 0) return [];
-    const docs = await this.prisma.document.findMany({
+    const isAdmin = actor.role === UserRole.ADMIN;
+    const includeInactive = isAdmin && Boolean(query.includeInactive);
+    const includeArchived = isAdmin && Boolean(query.includeArchived);
+
+    return this.prisma.studentRequestCategory.findMany({
       where: {
-        id: { in: uniqueIds },
-        studentId,
+        ...(includeArchived ? {} : { archivedAt: null }),
+        ...(includeInactive ? {} : { isActive: true }),
+      },
+      include: {
+        _count: {
+          select: {
+            requests: { where: { archivedAt: null } },
+          },
+        },
+      },
+      orderBy: [{ sortOrder: 'asc' }, { nameEn: 'asc' }],
+    });
+  }
+
+  async createCategory(
+    actor: AuthenticatedUser,
+    dto: CreateStudentRequestCategoryDto,
+  ) {
+    if (actor.role !== UserRole.ADMIN) {
+      throw new ForbiddenException(
+        'Only administrators can manage student request categories.',
+      );
+    }
+
+    const nameEn = dto.nameEn.trim();
+    const nameRu = dto.nameRu.trim();
+    const duplicate = await this.prisma.studentRequestCategory.findFirst({
+      where: {
+        nameEn: { equals: nameEn, mode: 'insensitive' },
         archivedAt: null,
       },
       select: { id: true },
     });
-    if (docs.length !== uniqueIds.length) {
-      throw new BadRequestException(
-        'One or more attached documents do not belong to this student or were archived.',
+    if (duplicate) {
+      throw new ConflictException(
+        `Request category "${nameEn}" already exists.`,
       );
     }
-    return uniqueIds;
+
+    return this.prisma.$transaction(async (tx) => {
+      const created = await tx.studentRequestCategory.create({
+        data: {
+          nameEn,
+          nameRu,
+          description: dto.description?.trim() || null,
+          descriptionRu: dto.descriptionRu?.trim() || null,
+          color: dto.color?.trim() || '#2563eb',
+          isActive: dto.isActive ?? true,
+          sortOrder: dto.sortOrder ?? 0,
+        },
+        include: {
+          _count: { select: { requests: { where: { archivedAt: null } } } },
+        },
+      });
+
+      await tx.activityLog.create({
+        data: {
+          actorUserId: actor.id,
+          category: 'request',
+          actionType: 'REQUEST_CATEGORY_CREATED',
+          actionDescription: `${actor.fullName} created request category "${created.nameEn}"`,
+          entityType: 'student_request_category',
+          entityId: created.id,
+        },
+      });
+
+      return created;
+    });
   }
+
+  async updateCategory(
+    actor: AuthenticatedUser,
+    categoryId: string,
+    dto: UpdateStudentRequestCategoryDto,
+  ) {
+    if (actor.role !== UserRole.ADMIN) {
+      throw new ForbiddenException(
+        'Only administrators can manage student request categories.',
+      );
+    }
+
+    const existing = await this.prisma.studentRequestCategory.findUnique({
+      where: { id: categoryId },
+    });
+    if (!existing || existing.archivedAt) {
+      throw new NotFoundException(
+        `Request category "${categoryId}" not found.`,
+      );
+    }
+
+    if (dto.nameEn !== undefined) {
+      const trimmedEn = dto.nameEn.trim();
+      const duplicate = await this.prisma.studentRequestCategory.findFirst({
+        where: {
+          id: { not: categoryId },
+          nameEn: { equals: trimmedEn, mode: 'insensitive' },
+          archivedAt: null,
+        },
+        select: { id: true },
+      });
+      if (duplicate) {
+        throw new ConflictException(
+          `Request category "${trimmedEn}" already exists.`,
+        );
+      }
+    }
+
+    return this.prisma.$transaction(async (tx) => {
+      const updated = await tx.studentRequestCategory.update({
+        where: { id: categoryId },
+        data: {
+          ...(dto.nameEn !== undefined ? { nameEn: dto.nameEn.trim() } : {}),
+          ...(dto.nameRu !== undefined ? { nameRu: dto.nameRu.trim() } : {}),
+          ...(dto.description !== undefined
+            ? { description: dto.description.trim() || null }
+            : {}),
+          ...(dto.descriptionRu !== undefined
+            ? { descriptionRu: dto.descriptionRu.trim() || null }
+            : {}),
+          ...(dto.color !== undefined ? { color: dto.color.trim() } : {}),
+          ...(dto.isActive !== undefined ? { isActive: dto.isActive } : {}),
+          ...(dto.sortOrder !== undefined ? { sortOrder: dto.sortOrder } : {}),
+        },
+        include: {
+          _count: { select: { requests: { where: { archivedAt: null } } } },
+        },
+      });
+
+      await tx.activityLog.create({
+        data: {
+          actorUserId: actor.id,
+          category: 'request',
+          actionType: 'REQUEST_CATEGORY_UPDATED',
+          actionDescription: `${actor.fullName} updated request category "${updated.nameEn}"`,
+          entityType: 'student_request_category',
+          entityId: updated.id,
+        },
+      });
+
+      return updated;
+    });
+  }
+
+  async deleteCategory(actor: AuthenticatedUser, categoryId: string) {
+    if (actor.role !== UserRole.ADMIN) {
+      throw new ForbiddenException(
+        'Only administrators can delete student request categories.',
+      );
+    }
+
+    const existing = await this.prisma.studentRequestCategory.findUnique({
+      where: { id: categoryId },
+      select: { id: true, nameEn: true },
+    });
+    if (!existing) {
+      throw new NotFoundException(
+        `Request category "${categoryId}" not found.`,
+      );
+    }
+
+    const linkedCount = await this.prisma.studentRequest.count({
+      where: { categoryId },
+    });
+    if (linkedCount > 0) {
+      throw new ConflictException(
+        `Category "${existing.nameEn}" has ${linkedCount} existing request(s) and cannot be deleted. Disable it instead.`,
+      );
+    }
+
+    await this.prisma.$transaction(async (tx) => {
+      await tx.studentRequestCategory.delete({ where: { id: categoryId } });
+      await tx.activityLog.create({
+        data: {
+          actorUserId: actor.id,
+          category: 'request',
+          actionType: 'REQUEST_CATEGORY_DELETED',
+          actionDescription: `${actor.fullName} deleted unused request category "${existing.nameEn}"`,
+          entityType: 'student_request_category',
+          entityId: categoryId,
+        },
+      });
+    });
+
+    return { deleted: true, id: categoryId };
+  }
+
+  // ===========================================================================
+  // STUDENT REQUESTS (LINK-ONLY SUBMISSIONS + CATEGORY & STATUS FILTERS)
+  // ===========================================================================
 
   async findAll(actor: AuthenticatedUser, query: ListStudentRequestsQueryDto) {
     const page = query.page ?? 1;
@@ -167,11 +383,36 @@ export class RequestsService {
     }
 
     if (query.status) where.status = query.status;
+    if (query.categoryId) where.categoryId = query.categoryId;
     if (query.requestType) where.requestType = query.requestType;
+
+    if (query.dateFrom || query.dateTo) {
+      const createdAtFilter: Prisma.DateTimeFilter = {};
+      if (query.dateFrom) {
+        createdAtFilter.gte = new Date(query.dateFrom);
+      }
+      if (query.dateTo) {
+        const end = new Date(query.dateTo);
+        if (/^\d{4}-\d{2}-\d{2}$/.test(query.dateTo.trim())) {
+          end.setUTCHours(23, 59, 59, 999);
+        }
+        createdAtFilter.lte = end;
+      }
+      where.createdAt = createdAtFilter;
+    }
+
     if (query.search) {
+      const term = query.search.trim();
       where.OR = [
-        { title: { contains: query.search, mode: 'insensitive' } },
-        { description: { contains: query.search, mode: 'insensitive' } },
+        { title: { contains: term, mode: 'insensitive' } },
+        { description: { contains: term, mode: 'insensitive' } },
+        {
+          student: {
+            user: { fullName: { contains: term, mode: 'insensitive' } },
+          },
+        },
+        { category: { nameEn: { contains: term, mode: 'insensitive' } } },
+        { category: { nameRu: { contains: term, mode: 'insensitive' } } },
       ];
     }
 
@@ -195,6 +436,16 @@ export class RequestsService {
   }
 
   async create(actor: AuthenticatedUser, dto: CreateStudentRequestDto) {
+    // Reject direct file uploads on Student Requests
+    if (
+      Array.isArray((dto as { documentIds?: string[] }).documentIds) &&
+      (dto as { documentIds?: string[] }).documentIds!.length > 0
+    ) {
+      throw new BadRequestException(
+        'Direct file uploads are not supported for student requests. Please share documents using a link.',
+      );
+    }
+
     const studentId =
       actor.role === UserRole.STUDENT ? actor.studentProfileId : dto.studentId;
 
@@ -203,10 +454,18 @@ export class RequestsService {
     }
 
     await this.ownershipService.assertCanWriteStudent(actor, studentId, true);
-    const validDocIds = await this.validateDocumentsForStudent(
-      studentId,
-      dto.documentIds,
-    );
+
+    const category = await this.prisma.studentRequestCategory.findFirst({
+      where: { id: dto.categoryId, archivedAt: null, isActive: true },
+      select: { id: true, nameEn: true },
+    });
+    if (!category) {
+      throw new BadRequestException(
+        'Selected request category does not exist or is disabled.',
+      );
+    }
+
+    const sanitizedLinks = this.normalizeAndValidateLinks(dto.links);
 
     const student = await this.prisma.studentProfile.findUnique({
       where: { id: studentId },
@@ -232,26 +491,19 @@ export class RequestsService {
 
     const primaryAssignment = student.curatorAssignments[0] ?? null;
     const deadlineDate = dto.deadlineAt ? new Date(dto.deadlineAt) : null;
-    const sanitizedLinks = this.normalizeLinks(dto.links);
 
     const created = await this.prisma.$transaction(async (tx) => {
       const req = await tx.studentRequest.create({
         data: {
           studentId,
           curatorId: primaryAssignment?.curatorId ?? null,
+          categoryId: category.id,
           title: dto.title.trim(),
-          requestType: dto.requestType ?? StudentRequestType.ESSAY_REVIEW,
+          requestType: dto.requestType ?? StudentRequestType.GENERAL,
           description: dto.description?.trim() || null,
           links: sanitizedLinks,
           deadlineAt: deadlineDate,
           status: StudentRequestStatus.PENDING_REVIEW,
-          ...(validDocIds.length > 0
-            ? {
-                attachments: {
-                  create: validDocIds.map((documentId) => ({ documentId })),
-                },
-              }
-            : {}),
         },
         include: REQUEST_INCLUDE,
       });
@@ -263,7 +515,7 @@ export class RequestsService {
           curatorId: primaryAssignment?.curatorId ?? null,
           category: 'request',
           actionType: 'STUDENT_REQUEST_CREATED',
-          actionDescription: `${actor.fullName} submitted request "${req.title}"`,
+          actionDescription: `${actor.fullName} submitted request "${req.title}" (${category.nameEn})`,
           entityType: 'student_request',
           entityId: req.id,
         },
@@ -276,18 +528,22 @@ export class RequestsService {
       ? ` Deadline: ${deadlineDate.toISOString().slice(0, 10)}.`
       : '';
 
-    if (primaryAssignment?.curator.userId && primaryAssignment.curator.userId !== actor.id) {
+    if (
+      primaryAssignment?.curator.userId &&
+      primaryAssignment.curator.userId !== actor.id
+    ) {
       await this.notificationsService.dispatch({
         recipientUserId: primaryAssignment.curator.userId,
         senderUserId: actor.id,
         eventType: NotificationEventType.NEW_FEEDBACK,
         title: `New Student Request: ${created.title}`,
-        message: `${student.user.fullName} sent a request (${created.requestType}).${deadlineText}`,
+        message: `${student.user.fullName} sent a request (${category.nameEn}).${deadlineText}`,
         relatedEntityType: 'StudentRequest',
         relatedEntityId: created.id,
         targetHref: `/curator/students/${studentId}`,
         adminHref: `/admin/students/${studentId}`,
         sendEmail: true,
+        dedupeKey: `req-create:${created.id}:${primaryAssignment.curator.userId}`,
       });
     } else if (actor.role === UserRole.STUDENT) {
       const admins = await this.prisma.user.findMany({
@@ -301,11 +557,12 @@ export class RequestsService {
             senderUserId: actor.id,
             eventType: NotificationEventType.NEW_FEEDBACK,
             title: `New Student Request: ${created.title}`,
-            message: `${student.user.fullName} sent a request (${created.requestType}).${deadlineText}`,
+            message: `${student.user.fullName} sent a request (${category.nameEn}).${deadlineText}`,
             relatedEntityType: 'StudentRequest',
             relatedEntityId: created.id,
             targetHref: `/admin/students/${studentId}`,
             adminHref: `/admin/students/${studentId}`,
+            dedupeKey: `req-create:${created.id}:${adm.id}`,
           }),
         ),
       );
@@ -319,6 +576,15 @@ export class RequestsService {
     requestId: string,
     dto: ResubmitStudentRequestDto,
   ) {
+    if (
+      Array.isArray((dto as { documentIds?: string[] }).documentIds) &&
+      (dto as { documentIds?: string[] }).documentIds!.length > 0
+    ) {
+      throw new BadRequestException(
+        'Direct file uploads are not supported for student requests. Please share documents using a link.',
+      );
+    }
+
     const existing = await this.prisma.studentRequest.findFirst({
       where: { id: requestId, archivedAt: null },
       include: {
@@ -352,13 +618,22 @@ export class RequestsService {
       );
     }
 
-    const validDocIds =
-      dto.documentIds !== undefined
-        ? await this.validateDocumentsForStudent(
-            existing.studentId,
-            dto.documentIds,
-          )
-        : null;
+    if (dto.categoryId !== undefined) {
+      const cat = await this.prisma.studentRequestCategory.findFirst({
+        where: { id: dto.categoryId, archivedAt: null, isActive: true },
+        select: { id: true },
+      });
+      if (!cat) {
+        throw new BadRequestException(
+          'Selected request category does not exist or is disabled.',
+        );
+      }
+    }
+
+    const sanitizedLinks =
+      dto.links !== undefined
+        ? this.normalizeAndValidateLinks(dto.links)
+        : undefined;
 
     const updated = await this.prisma.$transaction(async (tx) => {
       const claimed = await tx.studentRequest.updateMany({
@@ -368,12 +643,11 @@ export class RequestsService {
           status: { not: StudentRequestStatus.APPROVED },
         },
         data: {
+          ...(dto.categoryId !== undefined ? { categoryId: dto.categoryId } : {}),
           ...(dto.description !== undefined
             ? { description: dto.description || null }
             : {}),
-          ...(dto.links !== undefined
-            ? { links: this.normalizeLinks(dto.links) }
-            : {}),
+          ...(sanitizedLinks !== undefined ? { links: sanitizedLinks } : {}),
           ...(dto.deadlineAt !== undefined
             ? { deadlineAt: dto.deadlineAt ? new Date(dto.deadlineAt) : null }
             : {}),
@@ -385,15 +659,6 @@ export class RequestsService {
         throw new ConflictException(
           'This request has already been approved or is no longer active.',
         );
-      }
-
-      if (validDocIds !== null) {
-        await tx.studentRequestAttachment.deleteMany({ where: { requestId } });
-        if (validDocIds.length > 0) {
-          await tx.studentRequestAttachment.createMany({
-            data: validDocIds.map((documentId) => ({ requestId, documentId })),
-          });
-        }
       }
 
       return tx.studentRequest.findUniqueOrThrow({

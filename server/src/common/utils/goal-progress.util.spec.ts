@@ -1,5 +1,8 @@
-import { GoalStatus } from '@prisma/client';
-import { calculateWeightedGoalProgress } from './goal-progress.util';
+import { GoalStatus, MilestoneStatus } from '@prisma/client';
+import {
+  calculateGoalProgressFromMilestones,
+  calculateWeightedGoalProgress,
+} from './goal-progress.util';
 
 describe('calculateWeightedGoalProgress', () => {
   it('returns 0 when no active goals exist', () => {
@@ -41,5 +44,46 @@ describe('calculateWeightedGoalProgress', () => {
     ]);
 
     expect(progress).toBe(50);
+  });
+
+  it('calculates individual goal progress and student weighted progress strictly from APPROVED milestones', () => {
+    const goalProgressDraft = calculateGoalProgressFromMilestones(
+      [
+        { status: MilestoneStatus.SUBMITTED },
+        { status: MilestoneStatus.IN_PROGRESS },
+        { status: MilestoneStatus.NEEDS_REVISION },
+      ],
+      GoalStatus.IN_PROGRESS,
+    );
+    expect(goalProgressDraft).toBe(0);
+
+    const goalProgressOneApproved = calculateGoalProgressFromMilestones(
+      [
+        { status: MilestoneStatus.APPROVED },
+        { status: MilestoneStatus.SUBMITTED },
+        { status: MilestoneStatus.NOT_STARTED },
+      ],
+      GoalStatus.IN_PROGRESS,
+    );
+    expect(goalProgressOneApproved).toBe(33);
+
+    const studentWeighted = calculateWeightedGoalProgress([
+      {
+        weight: 60,
+        status: GoalStatus.IN_PROGRESS,
+        milestones: [
+          { status: MilestoneStatus.APPROVED },
+          { status: MilestoneStatus.SUBMITTED },
+          { status: MilestoneStatus.NOT_STARTED },
+        ],
+      },
+      {
+        weight: 40,
+        status: GoalStatus.IN_PROGRESS,
+        milestones: [{ status: MilestoneStatus.SUBMITTED }],
+      },
+    ]);
+    // 60 * (1/3) + 40 * 0 = 20%
+    expect(studentWeighted).toBe(20);
   });
 });

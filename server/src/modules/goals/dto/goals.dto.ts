@@ -37,6 +37,102 @@ export class GoalMilestoneLinkDto {
   url!: string;
 }
 
+export class CreateMilestoneAssignmentDto {
+  @ApiProperty({ example: 'Draft Personal Statement Outline' })
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(200)
+  title!: string;
+
+  @ApiPropertyOptional({ maxLength: 5000 })
+  @IsOptional()
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
+  @IsString()
+  @MaxLength(5000)
+  description?: string;
+
+  @ApiPropertyOptional({ maxLength: 10000 })
+  @IsOptional()
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
+  @IsString()
+  @MaxLength(10000)
+  instructions?: string;
+
+  @ApiPropertyOptional({ maxLength: 3000 })
+  @IsOptional()
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
+  @IsString()
+  @MaxLength(3000)
+  personalInstruction?: string;
+
+  @ApiPropertyOptional({ maxLength: 2000 })
+  @IsOptional()
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
+  @IsString()
+  @MaxLength(2000)
+  submissionRequirements?: string;
+
+  @ApiPropertyOptional({ type: [GoalMilestoneLinkDto] })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(10)
+  @ValidateNested({ each: true })
+  @Type(() => GoalMilestoneLinkDto)
+  externalLinks?: GoalMilestoneLinkDto[];
+
+  @ApiPropertyOptional({ type: [String] })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(30)
+  @IsString({ each: true })
+  checklist?: string[];
+
+  @ApiPropertyOptional({ format: 'uuid' })
+  @IsOptional()
+  @IsUUID('4')
+  categoryId?: string;
+
+  @ApiPropertyOptional({ enum: PriorityLevel, default: PriorityLevel.MEDIUM })
+  @IsOptional()
+  @IsEnum(PriorityLevel)
+  priority?: PriorityLevel;
+
+  @ApiPropertyOptional({ example: '2026-12-18T23:59:59.000Z' })
+  @IsOptional()
+  @IsDateString()
+  deadlineAt?: string;
+
+  @ApiPropertyOptional({ default: true })
+  @IsOptional()
+  @IsBoolean()
+  allowResubmission?: boolean;
+}
+
+export class AttachMilestoneAssignmentsDto {
+  @ApiPropertyOptional({ type: [String], format: 'uuid' })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(25)
+  @IsUUID('4', { each: true })
+  existingAssignmentIds?: string[];
+
+  @ApiPropertyOptional({ type: [String], format: 'uuid' })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(25)
+  @IsUUID('4', { each: true })
+  templateIds?: string[];
+
+  @ApiPropertyOptional({ type: [CreateMilestoneAssignmentDto] })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(20)
+  @ValidateNested({ each: true })
+  @Type(() => CreateMilestoneAssignmentDto)
+  newAssignments?: CreateMilestoneAssignmentDto[];
+}
+
 export class CreateMilestoneDto {
   @ApiProperty({ example: 'Complete Personal Statement outline with curator' })
   @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
@@ -62,6 +158,11 @@ export class CreateMilestoneDto {
   @IsDateString()
   dueAt?: string;
 
+  @ApiPropertyOptional({ format: 'uuid' })
+  @IsOptional()
+  @IsUUID('4')
+  curatorId?: string;
+
   @ApiPropertyOptional({ default: 0, minimum: 0 })
   @IsOptional()
   @Transform(({ value }) => (value === undefined ? undefined : Number(value)))
@@ -83,6 +184,28 @@ export class CreateMilestoneDto {
   @ArrayMaxSize(10)
   @IsUUID('4', { each: true })
   documentIds?: string[];
+
+  @ApiPropertyOptional({ type: [String], format: 'uuid' })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(25)
+  @IsUUID('4', { each: true })
+  existingAssignmentIds?: string[];
+
+  @ApiPropertyOptional({ type: [String], format: 'uuid' })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(25)
+  @IsUUID('4', { each: true })
+  templateIds?: string[];
+
+  @ApiPropertyOptional({ type: [CreateMilestoneAssignmentDto] })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(20)
+  @ValidateNested({ each: true })
+  @Type(() => CreateMilestoneAssignmentDto)
+  newAssignments?: CreateMilestoneAssignmentDto[];
 }
 
 export class UpdateMilestoneDto {
@@ -111,6 +234,11 @@ export class UpdateMilestoneDto {
   @IsDateString()
   dueAt?: string;
 
+  @ApiPropertyOptional({ format: 'uuid' })
+  @IsOptional()
+  @IsUUID('4')
+  curatorId?: string;
+
   @ApiPropertyOptional({ minimum: 0 })
   @IsOptional()
   @Transform(({ value }) => (value === undefined ? undefined : Number(value)))
@@ -132,6 +260,49 @@ export class UpdateMilestoneDto {
   @ArrayMaxSize(10)
   @IsUUID('4', { each: true })
   documentIds?: string[];
+}
+
+export class SubmitMilestoneDto {
+  @ApiPropertyOptional({ example: 'Completed all tasks and attached final draft links.' })
+  @IsOptional()
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
+  @IsString()
+  @MaxLength(2000)
+  submissionNote?: string;
+
+  @ApiPropertyOptional({ type: [GoalMilestoneLinkDto] })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(10)
+  @ValidateNested({ each: true })
+  @Type(() => GoalMilestoneLinkDto)
+  links?: GoalMilestoneLinkDto[];
+
+  @ApiPropertyOptional({ type: [String] })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(10)
+  @IsUUID('4', { each: true })
+  documentIds?: string[];
+}
+
+export enum MilestoneReviewDecision {
+  UNDER_REVIEW = 'UNDER_REVIEW',
+  APPROVED = 'APPROVED',
+  NEEDS_REVISION = 'NEEDS_REVISION',
+}
+
+export class ReviewMilestoneDto {
+  @ApiProperty({ enum: MilestoneReviewDecision, example: MilestoneReviewDecision.APPROVED })
+  @IsEnum(MilestoneReviewDecision)
+  decision!: MilestoneReviewDecision;
+
+  @ApiPropertyOptional({ example: 'Well structured! Approved to proceed to next milestone.' })
+  @IsOptional()
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
+  @IsString()
+  @MaxLength(4000)
+  feedback?: string;
 }
 
 export class CreateGoalDto {
@@ -186,6 +357,11 @@ export class CreateGoalDto {
   @IsString()
   @MaxLength(2000)
   notes?: string;
+
+  @ApiPropertyOptional({ default: false })
+  @IsOptional()
+  @IsBoolean()
+  requireSequential?: boolean;
 
   @ApiPropertyOptional({ type: [CreateMilestoneDto] })
   @IsOptional()
@@ -261,6 +437,11 @@ export class UpdateGoalDto {
   @IsString()
   @MaxLength(2000)
   notes?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsBoolean()
+  requireSequential?: boolean;
 
   @ApiPropertyOptional({
     description: 'Explanation for roadmap/goal change (stored in GoalHistory and visible to Admin)',

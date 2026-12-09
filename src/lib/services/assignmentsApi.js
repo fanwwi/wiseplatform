@@ -3,6 +3,7 @@ import { cleanPayload, toIsoDate } from "../payloadUtils.js";
 import {
   mapAssignment,
   mapAssignmentCategory,
+  mapAssignmentChecklistItem,
   mapAssignmentDistributionBatch,
   mapAssignmentHistory,
   mapAssignmentReview,
@@ -35,6 +36,7 @@ export const assignmentsApi = {
         studentId: params.studentId || undefined,
         curatorId: params.curatorId || undefined,
         goalId: params.goalId || undefined,
+        milestoneId: params.milestoneId || undefined,
         overdueOnly:
           params.overdueOnly !== undefined
             ? Boolean(params.overdueOnly)
@@ -71,7 +73,15 @@ export const assignmentsApi = {
     const body = cleanPayload({
       title: payload.title?.trim(),
       description: payload.description?.trim(),
+      instructions: payload.instructions?.trim(),
       personalInstruction: payload.personalInstruction?.trim(),
+      submissionRequirements: payload.submissionRequirements?.trim(),
+      externalLinks: Array.isArray(payload.externalLinks)
+        ? payload.externalLinks
+        : undefined,
+      checklist: Array.isArray(payload.checklist)
+        ? payload.checklist
+        : undefined,
       categoryId: payload.categoryId || undefined,
       templateId: payload.templateId || undefined,
       goalId: payload.goalId || undefined,
@@ -147,7 +157,15 @@ export const assignmentsApi = {
       templateId: payload.templateId || undefined,
       title: payload.title?.trim(),
       description: payload.description?.trim(),
+      instructions: payload.instructions?.trim(),
       personalInstruction: payload.personalInstruction?.trim(),
+      submissionRequirements: payload.submissionRequirements?.trim(),
+      externalLinks: Array.isArray(payload.externalLinks)
+        ? payload.externalLinks
+        : undefined,
+      checklist: Array.isArray(payload.checklist)
+        ? payload.checklist
+        : undefined,
       categoryId: payload.categoryId || undefined,
       goalId: payload.goalId || undefined,
       milestoneId: payload.milestoneId || undefined,
@@ -204,7 +222,15 @@ export const assignmentsApi = {
     const body = cleanPayload({
       title: payload.title?.trim(),
       description: payload.description?.trim(),
+      instructions: payload.instructions?.trim(),
       personalInstruction: payload.personalInstruction?.trim(),
+      submissionRequirements: payload.submissionRequirements?.trim(),
+      externalLinks: Array.isArray(payload.externalLinks)
+        ? payload.externalLinks
+        : undefined,
+      checklist: Array.isArray(payload.checklist)
+        ? payload.checklist
+        : undefined,
       categoryId: payload.categoryId || undefined,
       goalId: payload.goalId || undefined,
       milestoneId: payload.milestoneId !== undefined ? payload.milestoneId : undefined,
@@ -221,6 +247,14 @@ export const assignmentsApi = {
     });
     const raw = await apiClient.patch(`/assignments/${assignmentId}`, body);
     return mapAssignment(raw);
+  },
+
+  async toggleChecklistItem(assignmentId, itemId, isCompleted) {
+    const raw = await apiClient.patch(
+      `/assignments/${assignmentId}/checklist/${itemId}`,
+      { isCompleted: Boolean(isCompleted) },
+    );
+    return mapAssignmentChecklistItem(raw);
   },
 
   async start(assignmentId) {

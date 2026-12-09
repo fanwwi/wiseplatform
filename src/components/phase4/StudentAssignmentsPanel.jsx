@@ -62,6 +62,7 @@ export default function StudentAssignmentsPanel({
     personalInstruction: "",
     categoryId: "",
     goalId: "",
+    milestoneId: "",
     priority: "MEDIUM",
     deadlineAt: defaultDatePlusDays(7),
     allowResubmission: true,
@@ -75,6 +76,7 @@ export default function StudentAssignmentsPanel({
     personalInstruction: "",
     categoryId: "",
     goalId: "",
+    milestoneId: "",
     priority: "MEDIUM",
     status: "ASSIGNED",
     currentDeadlineAt: "",
@@ -155,6 +157,7 @@ export default function StudentAssignmentsPanel({
       personalInstruction: "",
       categoryId: categories[0]?.id || "",
       goalId: "",
+      milestoneId: "",
       priority: "MEDIUM",
       deadlineAt: defaultDatePlusDays(7),
       allowResubmission: true,
@@ -446,6 +449,8 @@ export default function StudentAssignmentsPanel({
                         ? `${item.reviews.length} ${tr("review(s)", "провер.")}`
                         : "",
                       item.goalTitle ? `${tr("Goal", "Цель")}: ${item.goalTitle}` : "",
+                      item.milestoneTitle ? `${tr("Milestone", "Этап")}: ${item.milestoneTitle}` : "",
+                      item.submittedDate ? `${tr("Submitted", "Сдано")}: ${item.submittedDate}` : "",
                     ]
                       .filter(Boolean)
                       .join(" · ")}
@@ -555,7 +560,9 @@ export default function StudentAssignmentsPanel({
                 <label>{tr("Link to Goal", "Связать с целью")}</label>
                 <WiseSelect
                   value={createForm.goalId}
-                  onChange={(val) => setCreateForm((p) => ({ ...p, goalId: val }))}
+                  onChange={(val) =>
+                    setCreateForm((p) => ({ ...p, goalId: val, milestoneId: "" }))
+                  }
                   options={[
                     { value: "", label: tr("No linked goal", "Без привязки к цели") },
                     ...goals.map((g) => ({ value: g.id, label: `${g.title} (${g.stage})` })),
@@ -563,6 +570,24 @@ export default function StudentAssignmentsPanel({
                 />
               </div>
             </div>
+
+            {createForm.goalId && (
+              <div className={styles.formField}>
+                <label>{tr("Link to Milestone", "Связать с этапом цели")}</label>
+                <WiseSelect
+                  value={createForm.milestoneId}
+                  onChange={(val) =>
+                    setCreateForm((p) => ({ ...p, milestoneId: val }))
+                  }
+                  options={[
+                    { value: "", label: tr("No specific milestone", "Без привязки к этапу") },
+                    ...(
+                      goals.find((g) => g.id === createForm.goalId)?.milestones || []
+                    ).map((m) => ({ value: m.id, label: m.title })),
+                  ]}
+                />
+              </div>
+            )}
 
             <div className={styles.formField}>
               <label>{tr("Description", "Описание")}</label>

@@ -71,7 +71,23 @@ export default function AdminStudentProfilePage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [feedback, setFeedback] = useState(null);
-  const [activeTab, setActiveTab] = useState("overview");
+  const [activeTab, setActiveTab] = useState(() => {
+    if (typeof window !== "undefined") {
+      const tab = new URLSearchParams(window.location.search).get("tab");
+      if (tab && profileTabs.some((t) => t.id === tab)) return tab;
+    }
+    return "overview";
+  });
+  const [deepLinkIds] = useState(() => {
+    if (typeof window !== "undefined") {
+      const qs = new URLSearchParams(window.location.search);
+      return {
+        goalId: qs.get("goalId") || "",
+        milestoneId: qs.get("milestoneId") || "",
+      };
+    }
+    return { goalId: "", milestoneId: "" };
+  });
   const [reloadTick, setReloadTick] = useState(0);
 
   // Edit profile modal
@@ -744,6 +760,8 @@ export default function AdminStudentProfilePage() {
           studentId={student.id}
           mode="admin"
           readOnly={student.isArchived}
+          initialGoalId={deepLinkIds.goalId}
+          initialMilestoneId={deepLinkIds.milestoneId}
           onProgressChanged={loadAll}
         />
       )}

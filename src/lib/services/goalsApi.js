@@ -4,6 +4,7 @@ import {
   mapGoal,
   mapGoalHistoryEntry,
   mapGoalMilestone,
+  mapMilestoneReview,
 } from "../apiMappers.js";
 
 export const goalsApi = {
@@ -39,6 +40,16 @@ export const goalsApi = {
               documentIds: Array.isArray(m.documentIds)
                 ? m.documentIds
                 : undefined,
+              curatorId: m.curatorId || undefined,
+              existingAssignmentIds: Array.isArray(m.existingAssignmentIds)
+                ? m.existingAssignmentIds
+                : undefined,
+              templateIds: Array.isArray(m.templateIds)
+                ? m.templateIds
+                : undefined,
+              newAssignments: Array.isArray(m.newAssignments)
+                ? m.newAssignments
+                : undefined,
             }),
           )
       : undefined;
@@ -51,6 +62,10 @@ export const goalsApi = {
       priority: payload.priority || undefined,
       weight: Number(payload.weight ?? 20),
       targetDate: toIsoDate(payload.targetDate),
+      requireSequential:
+        payload.requireSequential !== undefined
+          ? Boolean(payload.requireSequential)
+          : undefined,
       completionCriteria: payload.completionCriteria?.trim(),
       notes: payload.notes?.trim(),
       ...(milestones && milestones.length > 0 ? { milestones } : {}),
@@ -78,6 +93,10 @@ export const goalsApi = {
           ? Number(payload.weight)
           : undefined,
       targetDate: toIsoDate(payload.targetDate),
+      requireSequential:
+        payload.requireSequential !== undefined
+          ? Boolean(payload.requireSequential)
+          : undefined,
       // Note: backend forbids setting COMPLETED via PATCH; use review() instead.
       status:
         payload.status && payload.status !== "COMPLETED"
@@ -142,7 +161,18 @@ export const goalsApi = {
       : [];
   },
 
-  // --- Milestones (Admin & Primary Curator only) ---
+  // --- Milestones (Admin & Primary Curator + Student Submission/Review) ---
+
+  async getMilestoneDetail(goalId, milestoneId, options = {}) {
+    const raw = await apiClient.get(
+      `/goals/${goalId}/milestones/${milestoneId}`,
+      options,
+    );
+    return {
+      goal: raw?.goal ? mapGoal(raw.goal) : null,
+      milestone: raw?.milestone ? mapGoalMilestone(raw.milestone) : null,
+    };
+  },
 
   async addMilestone(goalId, payload) {
     const body = cleanPayload({
@@ -155,9 +185,19 @@ export const goalsApi = {
       dueAt: toIsoDate(payload.dueAt || payload.dueDate),
       sortOrder:
         payload.sortOrder !== undefined ? Number(payload.sortOrder) : undefined,
+      curatorId: payload.curatorId || undefined,
       links: Array.isArray(payload.links) ? payload.links : undefined,
       documentIds: Array.isArray(payload.documentIds)
         ? payload.documentIds
+        : undefined,
+      existingAssignmentIds: Array.isArray(payload.existingAssignmentIds)
+        ? payload.existingAssignmentIds
+        : undefined,
+      templateIds: Array.isArray(payload.templateIds)
+        ? payload.templateIds
+        : undefined,
+      newAssignments: Array.isArray(payload.newAssignments)
+        ? payload.newAssignments
         : undefined,
     });
     const raw = await apiClient.post(`/goals/${goalId}/milestones`, body);
@@ -172,9 +212,12 @@ export const goalsApi = {
         payload.isCompleted !== undefined
           ? Boolean(payload.isCompleted)
           : undefined,
+      status: payload.status || undefined,
       dueAt: toIsoDate(payload.dueAt || payload.dueDate),
       sortOrder:
         payload.sortOrder !== undefined ? Number(payload.sortOrder) : undefined,
+      curatorId:
+        payload.curatorId !== undefined ? payload.curatorId : undefined,
       links: Array.isArray(payload.links) ? payload.links : undefined,
       documentIds: Array.isArray(payload.documentIds)
         ? payload.documentIds
@@ -185,6 +228,82 @@ export const goalsApi = {
       body,
     );
     return mapGoalMilestone(raw);
+  },
+
+  async submitMilestone(goalId, milestoneId, payload = {}) {
+    const body = cleanPayload({
+      submissionNote: payload.submissionNote?.trim(),
+      links: Array.isArray(payload.links) ? payload.links : undefined,
+      documentIds: Array.isArray(payload.documentIds)
+        ? payload.documentIds
+        : undefined,
+    });
+    const raw = await apiClient.post(
+      `/goals/${goalId}/milestones/${milestoneId}/submit`,
+      body,
+    );
+    return {
+      milestone: mapGoalMilestone(raw?.milestone || raw),
+      goal: raw?.goal ? mapGoal(raw.goal) : null,
+      weightedProgressPercent:
+        raw?.weightedProgressPercent !== undefined
+          ? Number(raw.weightedProgressPercent)
+          : undefined,
+    };
+  },
+
+  async reviewMilestone(goalId, milestoneId, { decision, feedback }) {
+    const body = cleanPayload({
+      decision,
+      feedback: feedback?.trim(),
+    });
+    const raw = await apiClient.post(
+      `/goals/${goalId}/milestones/${milestoneId}/review`,
+      body,
+    );
+    return {
+      milestone: mapGoalMilestone(raw?.milestone || raw),
+      goal: raw?.goal ? mapGoal(raw.goal) : null,
+      weightedProgressPercent:
+        raw?.weightedProgressPercent !== undefined
+          ? Number(raw.weightedProgressPercent)
+          : undefined,
+    };
+  },
+
+  async getMilestoneReviews(goalId, milestoneId, options = {}) {
+    const list = await apiClient.get(
+      `/goals/${goalId}/milestones/${milestoneId}/reviews`,
+      options,
+    );
+    return Array.isArray(list)
+      ? list.map(mapMilestoneReview).filter(Boolean)
+      : [];
+  },
+
+  async attachMilestoneAssignments(goalId, milestoneId, payload = {}) {
+    const body = cleanPayload({
+      existingAssignmentIds: Array.isArray(payload.existingAssignmentIds)
+        ? payload.existingAssignmentIds
+        : undefined,
+      templateIds: Array.isArray(payload.templateIds)
+        ? payload.templateIds
+        : undefined,
+      newAssignments: Array.isArray(payload.newAssignments)
+        ? payload.newAssignments
+        : undefined,
+    });
+    const raw = await apiClient.post(
+      `/goals/${goalId}/milestones/${milestoneId}/assignments`,
+      body,
+    );
+    return mapGoalMilestone(raw);
+  },
+
+  async detachMilestoneAssignment(goalId, milestoneId, assignmentId) {
+    return apiClient.delete(
+      `/goals/${goalId}/milestones/${milestoneId}/assignments/${assignmentId}`,
+    );
   },
 
   async archiveMilestone(goalId, milestoneId) {

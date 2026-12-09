@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import {
   AlertTriangle,
@@ -12,12 +12,15 @@ import {
   Clock,
   ExternalLink,
   FileText,
+  Info,
+  Link2,
   Paperclip,
   Play,
   RefreshCw,
   RotateCcw,
   Search,
   Send,
+  Target,
   Upload,
   X,
 } from "lucide-react";
@@ -32,7 +35,10 @@ import { useLanguage } from "../../../i18n/LanguageContext";
 import { toSafeDownloadUrl, toSafeExternalUrl } from "../../../lib/urlSafety";
 import { ASSIGNMENT_STATUS_OPTIONS } from "../../../lib/apiMappers";
 import { assignmentsApi } from "../../../lib/services/assignmentsApi";
-import { documentsApi } from "../../../lib/services/documentsApi";
+import {
+  documentsApi,
+  validateAssignmentSubmissionFile,
+} from "../../../lib/services/documentsApi";
 
 const PAGE_SIZE = 20;
 
@@ -84,6 +90,8 @@ export default function StudentAssignmentsPage() {
   const [selectedDocIds, setSelectedDocIds] = useState([]);
   const [localFiles, setLocalFiles] = useState([]);
   const [commentBody, setCommentBody] = useState("");
+  const [togglingItemId, setTogglingItemId] = useState(null);
+  const deepLinkHandledRef = useRef(false);
   const [busy, setBusy] = useState(false);
   const [modalError, setModalError] = useState("");
 
@@ -183,7 +191,7 @@ export default function StudentAssignmentsPage() {
     }
   }
 
-  async function openTaskModal(task) {
+  const openTaskModal = useCallback(async (task) => {
     setModalError("");
     let restored = null;
     try {
@@ -208,6 +216,48 @@ export default function StudentAssignmentsPage() {
       setActiveTask(detail);
     } catch {
       // keep snapshot
+    }
+  }, []);
+
+  useEffect(() => {
+    if (deepLinkHandledRef.current || authLoading || !studentId || typeof window === "undefined") return;
+    const requestedId = new URLSearchParams(window.location.search).get("assignmentId");
+    deepLinkHandledRef.current = true;
+    if (!requestedId) return;
+    const inList = assignments.find((a) => a.id === requestedId);
+    if (inList) {
+      Promise.resolve().then(() => openTaskModal(inList));
+      return;
+    }
+    assignmentsApi
+      .getById(requestedId)
+      .then((detail) => {
+        if (detail) void openTaskModal(detail);
+      })
+      .catch(() => {});
+  }, [authLoading, studentId, assignments, openTaskModal]);
+
+  async function handleToggleChecklistItem(item) {
+    if (!activeTask?.id || !item?.id || activeTask.rawStatus === "APPROVED") return;
+    setTogglingItemId(item.id);
+    setModalError("");
+    try {
+      await assignmentsApi.toggleChecklistItem(
+        activeTask.id,
+        item.id,
+        !item.isCompleted,
+      );
+      const refreshed = await assignmentsApi.getById(activeTask.id);
+      setActiveTask(refreshed);
+      reload();
+    } catch (err) {
+      setModalError(
+        err instanceof Error
+          ? err.message
+          : tr("Could not update checklist item.", "Ошибка обновления пункта чек-листа."),
+      );
+    } finally {
+      setTogglingItemId(null);
     }
   }
 
@@ -242,15 +292,35 @@ export default function StudentAssignmentsPage() {
   function handleFileInputChange(e) {
     const picked = Array.from(e.target.files || []);
     if (picked.length === 0) return;
-    setLocalFiles((prev) => [
-      ...prev,
-      ...picked.map((file) => ({
+
+    const validFiles = [];
+    for (const file of picked) {
+      const check = validateAssignmentSubmissionFile(file);
+      if (!check.valid) {
+        setModalError(
+          check.code === "FILE_TOO_LARGE"
+            ? tr(
+                `File "${file.name}" exceeds the 5 MB limit for assignment submissions.`,
+                `Файл «${file.name}» превышает лимит 5 МБ для сдачи заданий.`,
+              )
+            : tr(
+                `Unsupported file type for "${file.name}". Allowed: PDF, DOC, DOCX, TXT, RTF, PNG, JPG, WEBP.`,
+                `Неподдерживаемый тип файла «${file.name}». Разрешены: PDF, DOC, DOCX, TXT, RTF, PNG, JPG, WEBP.`,
+              ),
+        );
+        e.target.value = "";
+        return;
+      }
+      validFiles.push({
         file,
         fileName: file.name,
         mimeType: file.type || "application/octet-stream",
         fileSizeBytes: file.size || 0,
-      })),
-    ]);
+      });
+    }
+
+    setModalError("");
+    setLocalFiles((prev) => [...prev, ...validFiles]);
     e.target.value = "";
   }
 
@@ -522,6 +592,15 @@ export default function StudentAssignmentsPage() {
                     APPROVED: summary.approved,
                     OVERDUE: summary.overdue,
                   };
+                  const labelByStatus = {
+                    ASSIGNED: tr("Not Started", "Не начато"),
+                    IN_PROGRESS: tr("In Progress", "В работе"),
+                    SUBMITTED: tr("Submitted", "Сдано"),
+                    UNDER_REVIEW: tr("Under Review", "На проверке"),
+                    REVISION_REQUIRED: tr("Needs Revision", "На доработку"),
+                    APPROVED: tr("Approved", "Одобрено"),
+                    OVERDUE: tr("Overdue", "Просрочено"),
+                  };
                   const count = countByStatus[opt.value] ?? 0;
                   return (
                     <button
@@ -534,7 +613,7 @@ export default function StudentAssignmentsPage() {
                         setPage(1);
                       }}
                     >
-                      {translateStatus(opt.label)} ({count})
+                      {labelByStatus[opt.value] || translateStatus(opt.label)} ({count})
                     </button>
                   );
                 })}
@@ -623,7 +702,12 @@ export default function StudentAssignmentsPage() {
 
                         <div className={styles.assignmentInfo}>
                           <div className={styles.assignmentTitleRow}>
-                            <h3>{task.title}</h3>
+                            <h3
+                              onClick={() => openTaskModal(task)}
+                              style={{ cursor: "pointer" }}
+                            >
+                              {task.title}
+                            </h3>
                             <StatusBadge value={task.status} />
                             <StatusBadge value={task.priority} />
                             {isOverdueTask && task.rawStatus !== "OVERDUE" && (
@@ -683,14 +767,38 @@ export default function StudentAssignmentsPage() {
                             {task.curatorName && (
                               <span>• {tr("Curator", "Куратор")}: {task.curatorName}</span>
                             )}
+                            {task.submittedDate && (
+                              <span>
+                                • {tr("Submitted", "Сдано")}: {task.submittedDate}
+                              </span>
+                            )}
+                            {task.latestReview?.decision && (
+                              <span>
+                                • {tr("Review", "Проверка")}: {translateStatus(task.latestReview.decision)}
+                              </span>
+                            )}
                             <span>
                               • {attemptsCount} {tr("submission attempt(s)", "попыт. сдачи")}
                             </span>
                             {task.goalTitle && (
                               <span>
                                 •{" "}
-                                <Link href="/student/profile?tab=goals" style={{ color: "var(--wise-accent-text)" }}>
-                                  {task.goalTitle}
+                                <Link
+                                  href={`/student/profile?tab=goals${task.goalId ? `&goalId=${task.goalId}` : ""}`}
+                                  style={{ color: "var(--wise-accent-text)" }}
+                                >
+                                  {tr("Goal", "Цель")}: {task.goalTitle}
+                                </Link>
+                              </span>
+                            )}
+                            {task.milestoneTitle && (
+                              <span>
+                                •{" "}
+                                <Link
+                                  href={`/student/profile?tab=goals${task.goalId ? `&goalId=${task.goalId}` : ""}${task.milestoneId ? `&milestoneId=${task.milestoneId}` : ""}`}
+                                  style={{ color: "var(--wise-accent-text)" }}
+                                >
+                                  {tr("Milestone", "Этап")}: {task.milestoneTitle}
                                 </Link>
                               </span>
                             )}
@@ -793,17 +901,122 @@ export default function StudentAssignmentsPage() {
           <div className={adminStyles.formStack}>
             {modalError && <div style={{ color: "var(--wise-danger-text)", fontSize: 13 }}>{modalError}</div>}
 
-            {(activeTask.description || activeTask.personalInstruction) && (
+            {(activeTask.goalTitle || activeTask.milestoneTitle) && (
+              <div
+                style={{
+                  display: "flex",
+                  flexWrap: "wrap",
+                  gap: 10,
+                  alignItems: "center",
+                  fontSize: 12.5,
+                  padding: "8px 12px",
+                  borderRadius: 9,
+                  background: "var(--wise-surface-alt)",
+                  border: "1px solid var(--wise-border)",
+                }}
+              >
+                <Target size={14} color="var(--wise-accent-text)" />
+                {activeTask.goalTitle && (
+                  <Link
+                    href={`/student/profile?tab=goals${activeTask.goalId ? `&goalId=${activeTask.goalId}` : ""}`}
+                    style={{ color: "var(--wise-accent-text)", fontWeight: 600, textDecoration: "none" }}
+                  >
+                    {tr("Goal", "Цель")}: {activeTask.goalTitle}
+                  </Link>
+                )}
+                {activeTask.milestoneTitle && (
+                  <Link
+                    href={`/student/profile?tab=goals${activeTask.goalId ? `&goalId=${activeTask.goalId}` : ""}${activeTask.milestoneId ? `&milestoneId=${activeTask.milestoneId}` : ""}`}
+                    style={{ color: "var(--wise-accent-text)", fontWeight: 600, textDecoration: "none" }}
+                  >
+                    → {tr("Milestone", "Этап")}: {activeTask.milestoneTitle}
+                  </Link>
+                )}
+              </div>
+            )}
+
+            {(activeTask.description || activeTask.instructions || activeTask.personalInstruction || activeTask.submissionRequirements) && (
               <div style={{ padding: "10px 12px", borderRadius: 10, background: "var(--wise-surface-alt)", border: "1px solid var(--wise-border)", fontSize: 13 }}>
                 {activeTask.description && (
                   <p style={{ margin: 0, color: "var(--wise-text)" }}>{activeTask.description}</p>
                 )}
+                {activeTask.instructions && (
+                  <p style={{ margin: activeTask.description ? "6px 0 0" : 0, color: "var(--wise-text-secondary)" }}>
+                    <strong>{tr("Instructions:", "Инструкции:")}</strong> {activeTask.instructions}
+                  </p>
+                )}
                 {activeTask.personalInstruction && (
-                  <p style={{ margin: activeTask.description ? "6px 0 0" : 0, color: "var(--wise-accent-text)" }}>
+                  <p style={{ margin: activeTask.description || activeTask.instructions ? "6px 0 0" : 0, color: "var(--wise-accent-text)" }}>
                     <strong>{tr("Personal Instruction:", "Персональная инструкция:")}</strong>{" "}
                     {activeTask.personalInstruction}
                   </p>
                 )}
+                {activeTask.submissionRequirements && (
+                  <p style={{ margin: "6px 0 0", fontSize: 12.5, color: "var(--wise-muted)" }}>
+                    <strong>{tr("Submission Requirements:", "Требования к сдаче:")}</strong>{" "}
+                    {activeTask.submissionRequirements}
+                  </p>
+                )}
+              </div>
+            )}
+
+            {Array.isArray(activeTask.externalLinks) && activeTask.externalLinks.length > 0 && (
+              <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+                {activeTask.externalLinks.map((lnk, idx) => (
+                  <a
+                    key={`ext-${idx}`}
+                    href={toSafeExternalUrl(lnk.url) || "#"}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className={adminStyles.smallButton}
+                    style={{ textDecoration: "none" }}
+                  >
+                    <Link2 size={12} /> {lnk.title || lnk.url}
+                  </a>
+                ))}
+              </div>
+            )}
+
+            {Array.isArray(activeTask.checklistItems) && activeTask.checklistItems.length > 0 && (
+              <div
+                style={{
+                  padding: "10px 12px",
+                  borderRadius: 10,
+                  border: "1px solid var(--wise-border)",
+                  background: "var(--wise-surface-alt)",
+                  display: "flex",
+                  flexDirection: "column",
+                  gap: 6,
+                }}
+              >
+                <strong style={{ fontSize: 12.5 }}>
+                  {tr("Assignment Checklist", "Чек-лист задания")} (
+                  {activeTask.checklistItems.filter((i) => i.isCompleted).length}/
+                  {activeTask.checklistItems.length})
+                </strong>
+                {activeTask.checklistItems.map((item) => (
+                  <label
+                    key={item.id}
+                    style={{
+                      display: "flex",
+                      alignItems: "center",
+                      gap: 8,
+                      fontSize: 13,
+                      cursor: activeTask.rawStatus === "APPROVED" ? "default" : "pointer",
+                      color: item.isCompleted ? "var(--wise-muted)" : "var(--wise-text)",
+                    }}
+                  >
+                    <input
+                      type="checkbox"
+                      checked={Boolean(item.isCompleted)}
+                      disabled={activeTask.rawStatus === "APPROVED" || togglingItemId === item.id}
+                      onChange={() => handleToggleChecklistItem(item)}
+                    />
+                    <span style={{ textDecoration: item.isCompleted ? "line-through" : "none" }}>
+                      {item.title}
+                    </span>
+                  </label>
+                ))}
               </div>
             )}
 
@@ -883,7 +1096,7 @@ export default function StudentAssignmentsPage() {
                 )}
 
                 <div className={adminStyles.formField}>
-                  <label>{tr("Attach File References", "Прикрепить файлы")}</label>
+                  <label>{tr("Attach Files (max 5 MB per file)", "Прикрепить файлы (макс. 5 МБ на файл)")}</label>
                   <label
                     style={{
                       display: "inline-flex",
@@ -899,14 +1112,33 @@ export default function StudentAssignmentsPage() {
                     }}
                   >
                     <Upload size={15} />
-                    {tr("Choose files", "Выбрать файлы")}
+                    {tr("Choose files (max 5 MB)", "Выбрать файлы (до 5 МБ)")}
                     <input
                       type="file"
                       multiple
+                      accept=".pdf,.doc,.docx,.txt,.rtf,.png,.jpg,.jpeg,.webp"
                       style={{ display: "none" }}
                       onChange={handleFileInputChange}
                     />
                   </label>
+                  <div
+                    style={{
+                      marginTop: 6,
+                      fontSize: 12,
+                      color: "var(--wise-muted)",
+                      display: "flex",
+                      alignItems: "flex-start",
+                      gap: 6,
+                    }}
+                  >
+                    <Info size={13} style={{ flexShrink: 0, marginTop: 2 }} />
+                    <span>
+                      {tr(
+                        "Tip: We recommend submitting files through a shareable link whenever possible. This makes it easier for your curator to access and review your work.",
+                        "Совет: по возможности рекомендуем прикреплять работы через общую ссылку (Google Drive, Google Docs, Notion). Это упрощает куратору доступ и проверку.",
+                      )}
+                    </span>
+                  </div>
                   {localFiles.length > 0 && (
                     <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginTop: 8 }}>
                       {localFiles.map((f, idx) => (

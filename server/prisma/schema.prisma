@@ -152,6 +152,22 @@ enum GoalStatus {
   ON_HOLD
 }
 
+enum MilestoneStatus {
+  NOT_STARTED
+  IN_PROGRESS
+  SUBMITTED
+  UNDER_REVIEW
+  APPROVED
+  NEEDS_REVISION
+}
+
+enum MilestoneReviewAction {
+  SUBMITTED
+  UNDER_REVIEW
+  APPROVED
+  NEEDS_REVISION
+}
+
 enum AssignmentStatus {
   ASSIGNED
   IN_PROGRESS
@@ -339,6 +355,9 @@ model User {
   reviewedApplications        UniversityApplication[]       @relation("ApplicationReadinessReviewedBy")
   reviewedCollegeLists        StudentProfile[]              @relation("StudentCollegeListReviewedBy")
   reviewedStudentRequests     StudentRequest[]              @relation("StudentRequestReviewedBy")
+  submittedMilestones         GoalMilestone[]               @relation("MilestoneSubmittedBy")
+  reviewedMilestones          GoalMilestone[]               @relation("MilestoneReviewedBy")
+  milestoneReviews            MilestoneReview[]             @relation("MilestoneReviewActor")
   responsibleRequirements     ApplicationRequirement[]      @relation("RequirementResponsibleUser")
   reviewedRequirements        ApplicationRequirement[]      @relation("RequirementReviewedBy")
 
@@ -440,6 +459,7 @@ model CuratorProfile {
   user               User                       @relation(fields: [userId], references: [id], onDelete: Restrict)
   studentAssignments CuratorStudentAssignment[]
   goals              Goal[]
+  milestones         GoalMilestone[]
   assignments        StudentAssignment[]
   studentRequests    StudentRequest[]
   activityLogs       ActivityLog[]
@@ -827,6 +847,7 @@ model Goal {
   submittedForReviewAt DateTime?     @map("submitted_for_review_at") @db.Timestamptz(3)
   confirmedById        String?       @map("confirmed_by_id") @db.Uuid
   confirmedAt          DateTime?     @map("confirmed_at") @db.Timestamptz(3)
+  requireSequential    Boolean       @default(false) @map("require_sequential")
   planVersion          Int           @default(1) @map("plan_version")
   archivedAt           DateTime?     @map("archived_at") @db.Timestamptz(3)
   createdAt            DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
@@ -871,25 +892,62 @@ model GoalHistory {
 }
 
 model GoalMilestone {
-  id          String    @id @default(uuid()) @db.Uuid
-  goalId      String    @map("goal_id") @db.Uuid
-  title       String
-  description String?
-  links       Json      @default("[]")
-  isCompleted Boolean   @default(false) @map("is_completed")
-  completedAt DateTime? @map("completed_at") @db.Timestamptz(3)
-  dueAt       DateTime? @map("due_at") @db.Timestamptz(3)
-  sortOrder   Int       @default(0) @map("sort_order")
-  archivedAt  DateTime? @map("archived_at") @db.Timestamptz(3)
-  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt   DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+  id              String          @id @default(uuid()) @db.Uuid
+  goalId          String          @map("goal_id") @db.Uuid
+  curatorId       String?         @map("curator_id") @db.Uuid
+  title           String
+  description     String?
+  links           Json            @default("[]")
+  status          MilestoneStatus @default(NOT_STARTED)
+  isCompleted     Boolean         @default(false) @map("is_completed")
+  completedAt     DateTime?       @map("completed_at") @db.Timestamptz(3)
+  dueAt           DateTime?       @map("due_at") @db.Timestamptz(3)
+  sortOrder       Int             @default(0) @map("sort_order")
+  submissionNote  String?         @map("submission_note")
+  submittedAt     DateTime?       @map("submitted_at") @db.Timestamptz(3)
+  submittedById   String?         @map("submitted_by_id") @db.Uuid
+  reviewedById    String?         @map("reviewed_by_id") @db.Uuid
+  reviewedAt      DateTime?       @map("reviewed_at") @db.Timestamptz(3)
+  approvedAt      DateTime?       @map("approved_at") @db.Timestamptz(3)
+  curatorFeedback String?         @map("curator_feedback")
+  revisionCount   Int             @default(0) @map("revision_count")
+  archivedAt      DateTime?       @map("archived_at") @db.Timestamptz(3)
+  createdAt       DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt       DateTime        @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   goal        Goal                      @relation(fields: [goalId], references: [id], onDelete: Cascade)
+  curator     CuratorProfile?           @relation(fields: [curatorId], references: [id], onDelete: SetNull)
+  submittedBy User?                     @relation("MilestoneSubmittedBy", fields: [submittedById], references: [id], onDelete: SetNull)
+  reviewedBy  User?                     @relation("MilestoneReviewedBy", fields: [reviewedById], references: [id], onDelete: SetNull)
   assignments StudentAssignment[]
   attachments GoalMilestoneAttachment[]
+  reviews     MilestoneReview[]
 
   @@index([goalId, sortOrder])
+  @@index([goalId, status, archivedAt])
+  @@index([curatorId, status])
+  @@index([dueAt])
   @@map("goal_milestones")
+}
+
+model MilestoneReview {
+  id             String                @id @default(uuid()) @db.Uuid
+  milestoneId    String                @map("milestone_id") @db.Uuid
+  actorId        String                @map("actor_id") @db.Uuid
+  action         MilestoneReviewAction
+  previousStatus MilestoneStatus?      @map("previous_status")
+  newStatus      MilestoneStatus       @map("new_status")
+  feedback       String?
+  submissionNote String?               @map("submission_note")
+  linksSnapshot  Json?                 @map("links_snapshot")
+  createdAt      DateTime              @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  milestone GoalMilestone @relation(fields: [milestoneId], references: [id], onDelete: Cascade)
+  actor     User          @relation("MilestoneReviewActor", fields: [actorId], references: [id], onDelete: Restrict)
+
+  @@index([milestoneId, createdAt])
+  @@index([actorId])
+  @@map("milestone_reviews")
 }
 
 model GoalMilestoneAttachment {
@@ -1014,10 +1072,13 @@ model StudentAssignment {
   goalId              String?          @map("goal_id") @db.Uuid
   milestoneId         String?          @map("milestone_id") @db.Uuid
   categoryId          String?          @map("category_id") @db.Uuid
-  title               String
-  description         String?
-  personalInstruction String?          @map("personal_instruction")
-  priority            PriorityLevel    @default(MEDIUM)
+  title                  String
+  description            String?
+  instructions           String?
+  personalInstruction    String?          @map("personal_instruction")
+  submissionRequirements String?          @map("submission_requirements")
+  externalLinks          Json             @default("[]") @map("external_links")
+  priority               PriorityLevel    @default(MEDIUM)
   initialDeadlineAt   DateTime         @map("initial_deadline_at") @db.Timestamptz(3)
   currentDeadlineAt   DateTime         @map("current_deadline_at") @db.Timestamptz(3)
   actualSubmittedAt   DateTime?        @map("actual_submitted_at") @db.Timestamptz(3)
@@ -1041,6 +1102,7 @@ model StudentAssignment {
   submissions       AssignmentSubmission[]
   reviews           AssignmentReview[]
   reviewComments    ReviewComment[]
+  checklistItems    AssignmentChecklistItem[]
   deadlineRecord    Deadline?
   deadlineHistory   DeadlineHistory[]
 
@@ -1050,6 +1112,22 @@ model StudentAssignment {
   @@index([goalId])
   @@index([milestoneId])
   @@map("student_assignments")
+}
+
+model AssignmentChecklistItem {
+  id           String    @id @default(uuid()) @db.Uuid
+  assignmentId String    @map("assignment_id") @db.Uuid
+  title        String
+  isCompleted  Boolean   @default(false) @map("is_completed")
+  completedAt  DateTime? @map("completed_at") @db.Timestamptz(3)
+  sortOrder    Int       @default(0) @map("sort_order")
+  createdAt    DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt    DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  assignment StudentAssignment @relation(fields: [assignmentId], references: [id], onDelete: Cascade)
+
+  @@index([assignmentId, sortOrder])
+  @@map("assignment_checklist_items")
 }
 
 model AssignmentSubmission {
@@ -1521,12 +1599,32 @@ model ProcessedBackgroundEvent {
 // 11. STUDENT REQUESTS TO CURATOR (Essay / Document / Approval Requests)
 // =============================================================================
 
+model StudentRequestCategory {
+  id            String    @id @default(uuid()) @db.Uuid
+  nameEn        String    @unique @map("name_en")
+  nameRu        String    @map("name_ru")
+  description   String?
+  descriptionRu String?   @map("description_ru")
+  color         String    @default("#2563eb")
+  isActive      Boolean   @default(true) @map("is_active")
+  sortOrder     Int       @default(0) @map("sort_order")
+  archivedAt    DateTime? @map("archived_at") @db.Timestamptz(3)
+  createdAt     DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt     DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  requests StudentRequest[]
+
+  @@index([isActive, archivedAt, sortOrder])
+  @@map("student_request_categories")
+}
+
 model StudentRequest {
   id            String               @id @default(uuid()) @db.Uuid
   studentId     String               @map("student_id") @db.Uuid
   curatorId     String?              @map("curator_id") @db.Uuid
+  categoryId    String?              @map("category_id") @db.Uuid
   title         String
-  requestType   StudentRequestType   @default(ESSAY_REVIEW) @map("request_type")
+  requestType   StudentRequestType   @default(GENERAL) @map("request_type")
   description   String?
   links         Json                 @default("[]")
   deadlineAt    DateTime?            @map("deadline_at") @db.Timestamptz(3)
@@ -1542,11 +1640,14 @@ model StudentRequest {
 
   student     StudentProfile             @relation(fields: [studentId], references: [id], onDelete: Restrict)
   curator     CuratorProfile?            @relation(fields: [curatorId], references: [id], onDelete: SetNull)
+  category    StudentRequestCategory?    @relation(fields: [categoryId], references: [id], onDelete: Restrict)
   reviewedBy  User?                      @relation("StudentRequestReviewedBy", fields: [reviewedById], references: [id], onDelete: SetNull)
   attachments StudentRequestAttachment[]
 
   @@index([studentId, status, archivedAt])
   @@index([curatorId, status, archivedAt])
+  @@index([categoryId, status, archivedAt])
+  @@index([createdAt])
   @@index([deadlineAt])
   @@map("student_requests")
 }

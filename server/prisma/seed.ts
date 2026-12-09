@@ -130,6 +130,77 @@ async function seedAdminAndDefaults(): Promise<void> {
       });
     }
 
+    // Bootstrap default student request categories
+    const defaultRequestCategories = [
+      {
+        nameEn: 'University Applications',
+        nameRu: 'Подача в университеты',
+        description: 'Questions and reviews related to university applications and college lists.',
+        descriptionRu: 'Вопросы и проверки по заявкам в университеты и списку вузов.',
+        color: '#2563eb',
+        sortOrder: 1,
+      },
+      {
+        nameEn: 'Documents',
+        nameRu: 'Документы',
+        description: 'Transcripts, essays, recommendation letters, and official document checks.',
+        descriptionRu: 'Транскрипты, эссе, рекомендации и проверка документов.',
+        color: '#0891b2',
+        sortOrder: 2,
+      },
+      {
+        nameEn: 'Academic Support',
+        nameRu: 'Академическая поддержка',
+        description: 'GPA planning, course selection, and academic counseling.',
+        descriptionRu: 'Планирование GPA, выбор предметов и академические вопросы.',
+        color: '#7c3aed',
+        sortOrder: 3,
+      },
+      {
+        nameEn: 'Test Preparation',
+        nameRu: 'Подготовка к тестам',
+        description: 'SAT, ACT, IELTS, TOEFL, and standardized test strategy.',
+        descriptionRu: 'Подготовка к SAT, ACT, IELTS, TOEFL и другим экзаменам.',
+        color: '#059669',
+        sortOrder: 4,
+      },
+      {
+        nameEn: 'Technical Issues',
+        nameRu: 'Технические вопросы',
+        description: 'Platform access, links, or technical troubleshooting.',
+        descriptionRu: 'Вопросы доступа к платформе, ссылкам и техническая помощь.',
+        color: '#dc2626',
+        sortOrder: 5,
+      },
+      {
+        nameEn: 'Financial Aid',
+        nameRu: 'Финансовая помощь',
+        description: 'Scholarships, CSS Profile, FAFSA, and financial aid forms.',
+        descriptionRu: 'Стипендии, гранты, CSS Profile и финансовая помощь.',
+        color: '#d97706',
+        sortOrder: 6,
+      },
+      {
+        nameEn: 'General Questions',
+        nameRu: 'Общие вопросы',
+        description: 'General advising requests, deadlines, and other inquiries.',
+        descriptionRu: 'Общие вопросы куратору, дедлайны и прочие обращения.',
+        color: '#475569',
+        sortOrder: 7,
+      },
+    ];
+
+    for (const cat of defaultRequestCategories) {
+      await tx.studentRequestCategory.upsert({
+        where: { nameEn: cat.nameEn },
+        update: {},
+        create: {
+          ...cat,
+          isActive: true,
+        },
+      });
+    }
+
     // Bootstrap active admission cycles (2026-2027 default, 2027-2028, 2028-2029)
     const defaultCycle = await tx.admissionCycle.upsert({
       where: { name: '2026-2027' },

@@ -1063,7 +1063,7 @@
   display: flex;
   align-items: center;
   gap: 9px;
-  min-width: 110px;
+  min-width: 126px;
 }
 
 .progressMiniTrack {
@@ -1078,6 +1078,7 @@
   height: 100%;
   border-radius: inherit;
   background: var(--blue);
+  transition: width 0.35s ease;
 }
 
 .progressMiniLabel {
@@ -1477,6 +1478,22 @@
 .formField textarea:focus {
   border-color: var(--blue);
   box-shadow: 0 0 0 3px var(--wise-focus-ring);
+}
+
+.formField input[type="checkbox"],
+.formField input[type="radio"] {
+  width: 16px;
+  height: 16px;
+  min-height: 16px;
+  padding: 0;
+  border-radius: 4px;
+  accent-color: var(--blue);
+  flex-shrink: 0;
+}
+
+.formField input[type="checkbox"]:focus,
+.formField input[type="radio"]:focus {
+  box-shadow: none;
 }
 
 .modalActions {

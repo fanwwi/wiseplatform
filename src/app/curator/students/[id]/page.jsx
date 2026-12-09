@@ -69,7 +69,23 @@ export default function CuratorStudentProfilePage() {
   const [error, setError] = useState("");
   const [errorStatus, setErrorStatus] = useState(0);
   const [feedback, setFeedback] = useState(null);
-  const [activeTab, setActiveTab] = useState("overview");
+  const [activeTab, setActiveTab] = useState(() => {
+    if (typeof window !== "undefined") {
+      const tab = new URLSearchParams(window.location.search).get("tab");
+      if (tab && profileTabs.some((t) => t.id === tab)) return tab;
+    }
+    return "overview";
+  });
+  const [deepLinkIds] = useState(() => {
+    if (typeof window !== "undefined") {
+      const qs = new URLSearchParams(window.location.search);
+      return {
+        goalId: qs.get("goalId") || "",
+        milestoneId: qs.get("milestoneId") || "",
+      };
+    }
+    return { goalId: "", milestoneId: "" };
+  });
   const [reloadTick, setReloadTick] = useState(0);
 
   // Permitted Primary Curator edit modal
@@ -484,6 +500,8 @@ export default function CuratorStudentProfilePage() {
           studentId={student.id}
           mode={isPrimaryCurator ? "primary-curator" : "secondary-curator"}
           readOnly={student.isArchived}
+          initialGoalId={deepLinkIds.goalId}
+          initialMilestoneId={deepLinkIds.milestoneId}
           onProgressChanged={loadProfile}
         />
       )}

@@ -54,6 +54,16 @@ export default function StudentSelfProfilePage() {
     }
     return "academic";
   });
+  const [deepLinkIds] = useState(() => {
+    if (typeof window !== "undefined") {
+      const qs = new URLSearchParams(window.location.search);
+      return {
+        goalId: qs.get("goalId") || "",
+        milestoneId: qs.get("milestoneId") || "",
+      };
+    }
+    return { goalId: "", milestoneId: "" };
+  });
   const [student, setStudent] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -335,6 +345,26 @@ export default function StudentSelfProfilePage() {
                     <div style={{ fontSize: 14, fontWeight: 700, color: "var(--wise-accent-text)", marginTop: 3 }}>
                       {student.progress}%
                     </div>
+                    <div
+                      style={{
+                        marginTop: 6,
+                        width: "min(100%, 210px)",
+                        height: 8,
+                        borderRadius: 999,
+                        background: "var(--wise-neutral-bg, #dce7fa)",
+                        overflow: "hidden",
+                      }}
+                    >
+                      <div
+                        style={{
+                          width: `${Math.max(0, Math.min(100, Number(student.progress || 0)))}%`,
+                          height: "100%",
+                          borderRadius: 999,
+                          background: "var(--wise-accent, #1769ea)",
+                          transition: "width 0.4s cubic-bezier(0.22, 1, 0.36, 1)",
+                        }}
+                      />
+                    </div>
                   </div>
                 </div>
               </section>
@@ -374,6 +404,8 @@ export default function StudentSelfProfilePage() {
                 <StudentGoalsPanel
                   studentId={student.id}
                   mode="student"
+                  initialGoalId={deepLinkIds.goalId}
+                  initialMilestoneId={deepLinkIds.milestoneId}
                   onProgressChanged={reload}
                 />
               )}

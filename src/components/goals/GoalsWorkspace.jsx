@@ -35,6 +35,7 @@ import {
   GoalMilestonesModal,
   GoalReviewModal,
 } from "./GoalModals";
+import MilestoneDetailModal from "./MilestoneDetailModal";
 import MilestoneEditorModal from "./MilestoneEditorModal";
 import styles from "./GoalsWorkspace.module.css";
 
@@ -48,6 +49,7 @@ function buildEmptyForm(mode) {
     weight: 20,
     targetDate: "",
     status: "IN_PROGRESS",
+    requireSequential: false,
     completionCriteria: "",
     milestonesText: "",
     notes: "",
@@ -74,6 +76,7 @@ export default function GoalsWorkspace({ mode = "admin" }) {
   const [form, setForm] = useState(() => buildEmptyForm(mode));
   const [viewGoal, setViewGoal] = useState(null);
   const [milestoneEditor, setMilestoneEditor] = useState(null);
+  const [milestoneDetail, setMilestoneDetail] = useState(null);
   const [historyModal, setHistoryModal] = useState(null);
   const [reviewModal, setReviewModal] = useState(null);
   const [reviewFeedback, setReviewFeedback] = useState("");
@@ -229,6 +232,7 @@ export default function GoalsWorkspace({ mode = "admin" }) {
         goal.rawStatus === "COMPLETED"
           ? "READY_FOR_REVIEW"
           : goal.rawStatus || "IN_PROGRESS",
+      requireSequential: Boolean(goal.requireSequential),
       completionCriteria: goal.completionCriteria || "",
       milestonesText: "",
       notes: goal.notes || "",
@@ -252,6 +256,7 @@ export default function GoalsWorkspace({ mode = "admin" }) {
           targetDate: form.targetDate,
           status:
             modalMode.editing.rawStatus === "COMPLETED" ? undefined : form.status,
+          requireSequential: Boolean(form.requireSequential),
           completionCriteria: form.completionCriteria,
           ...(isCurator ? {} : { notes: form.notes }),
         });
@@ -275,6 +280,7 @@ export default function GoalsWorkspace({ mode = "admin" }) {
           priority: form.priority,
           weight: Number(form.weight),
           targetDate: form.targetDate,
+          requireSequential: Boolean(form.requireSequential),
           completionCriteria: form.completionCriteria,
           ...(isCurator ? {} : { notes: form.notes, milestones }),
         });
@@ -767,6 +773,7 @@ export default function GoalsWorkspace({ mode = "admin" }) {
           setNewMilestoneTitle={setNewMilestoneTitle}
           onToggleMilestone={handleToggleMilestone}
           onEditMilestone={(g, m) => setMilestoneEditor({ goal: g, milestone: m })}
+          onOpenMilestoneDetail={(g, m) => setMilestoneDetail({ goal: g, milestone: m })}
           onOpenAddMilestone={(g) => setMilestoneEditor({ goal: g, milestone: null })}
           onArchiveMilestone={handleArchiveMilestone}
           onAddMilestone={handleAddMilestone}
@@ -774,6 +781,30 @@ export default function GoalsWorkspace({ mode = "admin" }) {
           tr={tr}
         />
       )}
+
+      <MilestoneDetailModal
+        key={milestoneDetail ? `${milestoneDetail.goal?.id}-${milestoneDetail.milestone?.id}` : "closed"}
+        open={milestoneDetail}
+        mode={
+          milestoneDetail?.goal
+            ? canEditGoal(milestoneDetail.goal)
+              ? isCurator
+                ? "primary-curator"
+                : "admin"
+              : "secondary-curator"
+            : "admin"
+        }
+        onMutated={async () => {
+          if (milestoneDetail?.goal) {
+            await refreshViewGoal(milestoneDetail.goal);
+          } else {
+            reload();
+          }
+        }}
+        onClose={() => setMilestoneDetail(null)}
+        tr={tr}
+        locale={locale}
+      />
 
       <MilestoneEditorModal
         open={milestoneEditor}

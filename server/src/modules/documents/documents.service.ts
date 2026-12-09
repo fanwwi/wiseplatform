@@ -29,6 +29,7 @@ import {
   ALLOWED_DOCUMENT_MIME_TYPES,
   CreateDocumentDto,
   ListDocumentsQueryDto,
+  MAX_ASSIGNMENT_SUBMISSION_FILE_SIZE_BYTES,
   MAX_DOCUMENT_SIZE_BYTES,
   PresignUploadDto,
   UpdateDocumentDto,
@@ -87,6 +88,7 @@ export class DocumentsService {
         ? this.storageService.getProviderName()
         : 'local',
       maxFileSizeBytes: MAX_DOCUMENT_SIZE_BYTES,
+      maxAssignmentSubmissionSizeBytes: MAX_ASSIGNMENT_SUBMISSION_FILE_SIZE_BYTES,
       allowedMimeTypes: [...ALLOWED_DOCUMENT_MIME_TYPES],
     };
   }
@@ -243,6 +245,19 @@ export class DocumentsService {
   }
 
   async presignUpload(actor: AuthenticatedUser, dto: PresignUploadDto) {
+    if (dto.folder === 'requests') {
+      throw new BadRequestException(
+        'Direct file uploads are not supported for student requests. Please share documents using a link.',
+      );
+    }
+    if (
+      dto.folder === 'submissions' &&
+      dto.fileSizeBytes > MAX_ASSIGNMENT_SUBMISSION_FILE_SIZE_BYTES
+    ) {
+      throw new BadRequestException(
+        'Assignment submission files must not exceed 5 MB.',
+      );
+    }
     const mimeType = this.assertSafeMimeType(dto.mimeType);
     assertFilenameMatchesMimeType(dto.fileName, mimeType);
     const resolvedStudentId = await this.resolveTargetStudentForUpload(
@@ -256,12 +271,7 @@ export class DocumentsService {
       );
     }
 
-    const folder =
-      dto.folder === 'submissions'
-        ? 'submissions'
-        : dto.folder === 'requests'
-          ? 'requests'
-          : 'documents';
+    const folder = dto.folder === 'submissions' ? 'submissions' : 'documents';
     const sanitizedName = dto.fileName
       .replace(/[^a-zA-Z0-9._-]/g, '_')
       .slice(0, 120);
@@ -325,6 +335,18 @@ export class DocumentsService {
       }
     }
 
+    const isSubmissionKey = Boolean(rawKey && rawKey.includes('/submissions/'));
+    const effectiveMaxBytes = isSubmissionKey
+      ? MAX_ASSIGNMENT_SUBMISSION_FILE_SIZE_BYTES
+      : MAX_DOCUMENT_SIZE_BYTES;
+    if (dto.fileSizeBytes > effectiveMaxBytes) {
+      throw new BadRequestException(
+        isSubmissionKey
+          ? 'Assignment submission files must not exceed 5 MB.'
+          : `File exceeds maximum allowed size (${Math.round(effectiveMaxBytes / (1024 * 1024))} MB).`,
+      );
+    }
+
     let verifiedFileSizeBytes = dto.fileSizeBytes;
     if (hasStorage && rawKey) {
       const head = await this.storageService.headObject(rawKey);
@@ -336,11 +358,13 @@ export class DocumentsService {
       if (
         typeof head.contentLength !== 'number' ||
         head.contentLength <= 0 ||
-        head.contentLength > MAX_DOCUMENT_SIZE_BYTES
+        head.contentLength > effectiveMaxBytes
       ) {
         await this.storageService.deleteObject(rawKey).catch(() => undefined);
         throw new BadRequestException(
-          'Uploaded object size is invalid or exceeds maximum permitted size.',
+          isSubmissionKey
+            ? 'Assignment submission files must not exceed 5 MB.'
+            : 'Uploaded object size is invalid or exceeds maximum permitted size.',
         );
       }
       if (head.contentType) {
@@ -628,9 +652,20 @@ export class DocumentsService {
     if (!file || !file.buffer || file.size <= 0) {
       throw new BadRequestException('A non-empty file is required.');
     }
-    if (file.size > MAX_DOCUMENT_SIZE_BYTES) {
+    if (meta.folder === 'requests') {
       throw new BadRequestException(
-        `File exceeds maximum allowed size (${Math.round(MAX_DOCUMENT_SIZE_BYTES / (1024 * 1024))} MB).`,
+        'Direct file uploads are not supported for student requests. Please share documents using a link.',
+      );
+    }
+    const maxAllowedBytes =
+      meta.folder === 'submissions'
+        ? MAX_ASSIGNMENT_SUBMISSION_FILE_SIZE_BYTES
+        : MAX_DOCUMENT_SIZE_BYTES;
+    if (file.size > maxAllowedBytes) {
+      throw new BadRequestException(
+        meta.folder === 'submissions'
+          ? 'Assignment submission files must not exceed 5 MB.'
+          : `File exceeds maximum allowed size (${Math.round(maxAllowedBytes / (1024 * 1024))} MB).`,
       );
     }
 
@@ -654,12 +689,7 @@ export class DocumentsService {
     assertFilenameMatchesMimeType(originalName, mimeType);
     assertBufferMatchesMimeType(file.buffer, mimeType);
     const safeFileName = originalName.replace(/[^a-zA-Z0-9._-]/g, '_').slice(0, 120);
-    const folder =
-      meta.folder === 'submissions'
-        ? 'submissions'
-        : meta.folder === 'requests'
-          ? 'requests'
-          : 'documents';
+    const folder = meta.folder === 'submissions' ? 'submissions' : 'documents';
     const storageKey = resolvedStudentId
       ? this.storageService.buildPrivateStudentObjectKey(
           resolvedStudentId,

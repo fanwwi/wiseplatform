@@ -1,6 +1,9 @@
 import { ApiPropertyOptional } from '@nestjs/swagger';
 import { AssignmentStatus, PriorityLevel } from '@prisma/client';
+import { Type } from 'class-transformer';
 import {
+  ArrayMaxSize,
+  IsArray,
   IsBoolean,
   IsDateString,
   IsEnum,
@@ -8,7 +11,9 @@ import {
   IsString,
   IsUUID,
   MaxLength,
+  ValidateNested,
 } from 'class-validator';
+import { AssignmentExternalLinkDto } from './assignments.dto';
 
 export class UpdateStudentAssignmentDto {
   @ApiPropertyOptional({ maxLength: 200 })
@@ -28,6 +33,33 @@ export class UpdateStudentAssignmentDto {
   @IsString()
   @MaxLength(3000)
   personalInstruction?: string;
+
+  @ApiPropertyOptional({ maxLength: 10000 })
+  @IsOptional()
+  @IsString()
+  @MaxLength(10000)
+  instructions?: string;
+
+  @ApiPropertyOptional({ maxLength: 2000 })
+  @IsOptional()
+  @IsString()
+  @MaxLength(2000)
+  submissionRequirements?: string;
+
+  @ApiPropertyOptional({ type: [AssignmentExternalLinkDto] })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(10)
+  @ValidateNested({ each: true })
+  @Type(() => AssignmentExternalLinkDto)
+  externalLinks?: AssignmentExternalLinkDto[];
+
+  @ApiPropertyOptional({ type: [String] })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(30)
+  @IsString({ each: true })
+  checklist?: string[];
 
   @ApiPropertyOptional({ format: 'uuid' })
   @IsOptional()

@@ -21,6 +21,7 @@ import {
   ChevronRight,
   Menu,
   CheckCircle2,
+  Send,
 } from "lucide-react";
 
 import styles from "../Admin.module.css";
@@ -41,6 +42,7 @@ const routeTitleKeys = {
   "/admin/curators": "nav.curators",
   "/admin/assignments": "nav.assignments",
   "/admin/goals": "nav.goalsPlans",
+  "/admin/requests": "nav.requests",
   "/admin/resources": "nav.resources",
   "/admin/deadlines": "nav.deadlines",
   "/admin/notifications": "nav.notifications",
@@ -118,6 +120,11 @@ function AdminShellContent({ children }) {
           label: t("nav.goalsPlans"),
           href: "/admin/goals",
           icon: Target,
+        },
+        {
+          label: t("nav.requests") === "nav.requests" ? "Student Requests" : t("nav.requests"),
+          href: "/admin/requests",
+          icon: Send,
         },
         {
           label: t("nav.resources"),

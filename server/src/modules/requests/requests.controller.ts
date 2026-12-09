@@ -7,6 +7,7 @@ import {
   HttpStatus,
   Param,
   ParseUUIDPipe,
+  Patch,
   Post,
   Query,
 } from '@nestjs/common';
@@ -14,6 +15,7 @@ import {
   ApiCookieAuth,
   ApiOperation,
   ApiParam,
+  ApiResponse,
   ApiTags,
 } from '@nestjs/swagger';
 import { UserRole } from '@prisma/client';
@@ -22,10 +24,13 @@ import { Roles } from '../../common/decorators/roles.decorator';
 import { AuthenticatedUser } from '../../common/interfaces/authenticated-user.interface';
 import { AUTH_COOKIE_NAMES } from '../auth/auth.constants';
 import {
+  CreateStudentRequestCategoryDto,
   CreateStudentRequestDto,
+  ListStudentRequestCategoriesQueryDto,
   ListStudentRequestsQueryDto,
   ResubmitStudentRequestDto,
   ReviewStudentRequestDto,
+  UpdateStudentRequestCategoryDto,
 } from './dto/requests.dto';
 import { RequestsService } from './requests.service';
 
@@ -35,9 +40,67 @@ import { RequestsService } from './requests.service';
 export class RequestsController {
   constructor(private readonly requestsService: RequestsService) {}
 
+  // ===========================================================================
+  // CATEGORIES
+  // ===========================================================================
+
+  @Get('categories')
+  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.STUDENT)
+  @ApiOperation({ summary: 'List student request categories (database-driven)' })
+  @ApiResponse({ status: 200, description: 'Categories returned' })
+  listCategories(
+    @CurrentUser() user: AuthenticatedUser,
+    @Query() query: ListStudentRequestCategoriesQueryDto,
+  ) {
+    return this.requestsService.listCategories(user, query);
+  }
+
+  @Post('categories')
+  @Roles(UserRole.ADMIN)
+  @ApiOperation({ summary: 'Create a student request category (Admin only)' })
+  @ApiResponse({ status: 201, description: 'Category created' })
+  createCategory(
+    @CurrentUser() user: AuthenticatedUser,
+    @Body() dto: CreateStudentRequestCategoryDto,
+  ) {
+    return this.requestsService.createCategory(user, dto);
+  }
+
+  @Patch('categories/:categoryId')
+  @Roles(UserRole.ADMIN)
+  @ApiParam({ name: 'categoryId', description: 'StudentRequestCategory UUID' })
+  @ApiOperation({ summary: 'Edit or toggle active state of a student request category (Admin only)' })
+  @ApiResponse({ status: 200, description: 'Category updated' })
+  updateCategory(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('categoryId', ParseUUIDPipe) categoryId: string,
+    @Body() dto: UpdateStudentRequestCategoryDto,
+  ) {
+    return this.requestsService.updateCategory(user, categoryId, dto);
+  }
+
+  @Delete('categories/:categoryId')
+  @Roles(UserRole.ADMIN)
+  @ApiParam({ name: 'categoryId', description: 'StudentRequestCategory UUID' })
+  @ApiOperation({ summary: 'Delete an unused student request category (Admin only)' })
+  @ApiResponse({ status: 200, description: 'Category deleted' })
+  @ApiResponse({ status: 409, description: 'Category has linked requests' })
+  deleteCategory(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('categoryId', ParseUUIDPipe) categoryId: string,
+  ) {
+    return this.requestsService.deleteCategory(user, categoryId);
+  }
+
+  // ===========================================================================
+  // REQUESTS
+  // ===========================================================================
+
   @Get()
   @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.STUDENT)
-  @ApiOperation({ summary: 'List role-scoped student requests to curator' })
+  @ApiOperation({
+    summary: 'List role-scoped student requests with category, status, date, and student filters',
+  })
   findAll(
     @CurrentUser() user: AuthenticatedUser,
     @Query() query: ListStudentRequestsQueryDto,
@@ -47,7 +110,9 @@ export class RequestsController {
 
   @Post()
   @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.STUDENT)
-  @ApiOperation({ summary: 'Create a student request (with optional deadline & document attachments)' })
+  @ApiOperation({
+    summary: 'Create a link-only student request with a required category and optional deadline',
+  })
   create(
     @CurrentUser() user: AuthenticatedUser,
     @Body() dto: CreateStudentRequestDto,
@@ -59,7 +124,9 @@ export class RequestsController {
   @HttpCode(HttpStatus.OK)
   @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.STUDENT)
   @ApiParam({ name: 'requestId', description: 'StudentRequest UUID' })
-  @ApiOperation({ summary: 'Update and resubmit a student request after revision feedback' })
+  @ApiOperation({
+    summary: 'Update and resubmit a link-only student request after revision feedback',
+  })
   resubmit(
     @CurrentUser() user: AuthenticatedUser,
     @Param('requestId', ParseUUIDPipe) requestId: string,

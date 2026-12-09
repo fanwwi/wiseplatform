@@ -4,14 +4,17 @@ import { useCallback, useEffect, useState } from "react";
 import {
   CalendarClock,
   CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
   ExternalLink,
-  FileUp,
+  Info,
   Link2,
   MessageSquare,
   Paperclip,
   Plus,
   RefreshCw,
   RotateCcw,
+  Search,
   Send,
   Trash2,
   X,
@@ -23,21 +26,17 @@ import WiseSelect from "../common/WiseSelect";
 import { useLanguage } from "../../i18n/LanguageContext";
 import { requestsApi } from "../../lib/services/requestsApi";
 import { documentsApi } from "../../lib/services/documentsApi";
+import { studentsApi } from "../../lib/services/studentsApi";
+import { curatorsApi } from "../../lib/services/curatorsApi";
 import { toSafeDownloadUrl, toSafeExternalUrl } from "../../lib/urlSafety";
 
-const REQUEST_TYPE_OPTIONS = [
-  { value: "ESSAY_REVIEW", en: "Essay Review", ru: "Проверка эссе" },
-  { value: "DOCUMENT_CHECK", en: "Document Check", ru: "Проверка документов" },
-  { value: "COLLEGE_LIST_REVIEW", en: "College List Review", ru: "Проверка списка вузов" },
-  { value: "DEADLINE_EXTENSION", en: "Deadline Extension", ru: "Перенос дедлайна" },
-  { value: "GENERAL", en: "General Request", ru: "Общий запрос" },
-];
+const PAGE_SIZE = 15;
 
 /**
- * Student Requests to Curator panel.
+ * Student Requests to Curator panel (link-only + customizable DB categories + combined filters).
  * Supports:
- * - "student": submit requests with files/deadline, view feedback, resubmit revisions
- * - "primary-curator" | "admin": review incoming student requests, Approve or Request Revision with feedback
+ * - "student": submit requests with DB category & shareable links, view feedback, resubmit revisions
+ * - "primary-curator" | "admin": filter by category/status/date/student, inspect links, approve or request revisions
  * - "secondary-curator": read-only
  */
 export default function StudentRequestsPanel({
@@ -46,36 +45,55 @@ export default function StudentRequestsPanel({
   readOnly = false,
   onUpdated,
 }) {
-  const { tr } = useLanguage();
+  const { language, tr } = useLanguage();
   const isReadOnly = readOnly || mode === "secondary-curator";
   const isStudent = !isReadOnly && mode === "student";
   const canReview =
     !isReadOnly && (mode === "admin" || mode === "primary-curator");
 
   const [requests, setRequests] = useState([]);
+  const [meta, setMeta] = useState({
+    page: 1,
+    limit: PAGE_SIZE,
+    total: 0,
+    totalPages: 1,
+    hasNextPage: false,
+    hasPreviousPage: false,
+  });
+  const [categories, setCategories] = useState([]);
+  const [studentOptions, setStudentOptions] = useState([]);
+
+  // Database-backed filters
+  const [page, setPage] = useState(1);
   const [statusFilter, setStatusFilter] = useState("ALL");
+  const [categoryFilter, setCategoryFilter] = useState("ALL");
+  const [studentFilter, setStudentFilter] = useState("ALL");
+  const [dateFrom, setDateFrom] = useState("");
+  const [dateTo, setDateTo] = useState("");
+  const [searchInput, setSearchInput] = useState("");
+  const [debouncedSearch, setDebouncedSearch] = useState("");
+
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [feedback, setFeedback] = useState(null);
   const [reloadTick, setReloadTick] = useState(0);
 
-  // Create request modal (Student)
+  // Create request modal (Student — link-only + required DB category)
   const [createModal, setCreateModal] = useState(false);
   const [createForm, setCreateForm] = useState({
     title: "",
-    requestType: "ESSAY_REVIEW",
+    categoryId: "",
     description: "",
     deadlineAt: "",
   });
-  const [attachedDocs, setAttachedDocs] = useState([]);
   const [attachedLinks, setAttachedLinks] = useState([]);
   const [newLinkTitle, setNewLinkTitle] = useState("");
   const [newLinkUrl, setNewLinkUrl] = useState("");
-  const [existingDocs, setExistingDocs] = useState([]);
 
-  // Resubmit request modal (Student)
+  // Resubmit request modal (Student — link-only)
   const [resubmitTarget, setResubmitTarget] = useState(null);
   const [resubmitForm, setResubmitForm] = useState({
+    categoryId: "",
     description: "",
     deadlineAt: "",
   });
@@ -84,7 +102,6 @@ export default function StudentRequestsPanel({
   const [reviewModal, setReviewModal] = useState(null); // { item, decision }
   const [reviewFeedback, setReviewFeedback] = useState("");
 
-  const [uploading, setUploading] = useState(false);
   const [busy, setBusy] = useState(false);
   const [modalError, setModalError] = useState("");
 
@@ -93,6 +110,49 @@ export default function StudentRequestsPanel({
     const t = setTimeout(() => setFeedback(null), 5500);
     return () => clearTimeout(t);
   }, [feedback]);
+
+  useEffect(() => {
+    const trimmed = searchInput.trim();
+    if (trimmed === debouncedSearch) return;
+    const t = setTimeout(() => {
+      setDebouncedSearch(trimmed);
+      setPage(1);
+    }, 280);
+    return () => clearTimeout(t);
+  }, [searchInput, debouncedSearch]);
+
+  // Load DB categories + optional students dropdown for curators/admins
+  useEffect(() => {
+    let active = true;
+    requestsApi
+      .listCategories({ includeInactive: mode === "admin" })
+      .then((cats) => {
+        if (active) setCategories(cats || []);
+      })
+      .catch(() => {
+        if (active) setCategories([]);
+      });
+
+    if (!studentId && (mode === "admin" || mode === "primary-curator" || mode === "curator")) {
+      const fetchStudents =
+        mode === "admin"
+          ? studentsApi.list({ page: 1, limit: 100 }).then((r) => r?.data || [])
+          : curatorsApi
+              .getMyStudents({ page: 1, limit: 100 })
+              .then((r) => (r?.data || []).map((x) => x.student).filter(Boolean));
+      fetchStudents
+        .then((list) => {
+          if (active) setStudentOptions(list);
+        })
+        .catch(() => {
+          if (active) setStudentOptions([]);
+        });
+    }
+
+    return () => {
+      active = false;
+    };
+  }, [mode, studentId]);
 
   const reload = useCallback(() => {
     setLoading(true);
@@ -105,17 +165,24 @@ export default function StudentRequestsPanel({
 
     async function load() {
       try {
+        const resolvedStudentFilter =
+          studentId || (studentFilter !== "ALL" ? studentFilter : undefined);
         const res = await requestsApi.list(
           {
-            page: 1,
-            limit: 50,
-            studentId: studentId || undefined,
+            page,
+            limit: PAGE_SIZE,
+            studentId: resolvedStudentFilter,
             status: statusFilter === "ALL" ? undefined : statusFilter,
+            categoryId: categoryFilter === "ALL" ? undefined : categoryFilter,
+            dateFrom: dateFrom || undefined,
+            dateTo: dateTo || undefined,
+            search: debouncedSearch || undefined,
           },
           { signal: controller.signal },
         );
         if (!active || controller.signal.aborted) return;
         setRequests(res.data || []);
+        setMeta(res.meta);
         setError("");
       } catch (err) {
         if (!active || controller.signal.aborted) return;
@@ -134,29 +201,33 @@ export default function StudentRequestsPanel({
       active = false;
       controller.abort();
     };
-  }, [studentId, statusFilter, reloadTick, tr]);
+  }, [
+    studentId,
+    studentFilter,
+    page,
+    statusFilter,
+    categoryFilter,
+    dateFrom,
+    dateTo,
+    debouncedSearch,
+    reloadTick,
+    tr,
+  ]);
+
+  const activeCategories = categories.filter((c) => c.isActive);
 
   async function openCreateModal() {
     setModalError("");
     setCreateForm({
       title: "",
-      requestType: "ESSAY_REVIEW",
+      categoryId: activeCategories[0]?.id || "",
       description: "",
       deadlineAt: "",
     });
-    setAttachedDocs([]);
     setAttachedLinks([]);
     setNewLinkTitle("");
     setNewLinkUrl("");
     setCreateModal(true);
-    if (studentId) {
-      try {
-        const docs = await documentsApi.listByStudent(studentId);
-        setExistingDocs(docs || []);
-      } catch {
-        setExistingDocs([]);
-      }
-    }
   }
 
   function resolveLinkEntry(rawUrlInput, rawTitleInput) {
@@ -179,7 +250,9 @@ export default function StudentRequestsPanel({
         ? "Google Docs"
         : safe.includes("drive.google.com")
           ? "Google Drive"
-          : tr("External Link", "Ссылка"));
+          : safe.includes("notion.")
+            ? "Notion"
+            : tr("External Link", "Ссылка"));
     return { link: { title, url: safe }, error: "" };
   }
 
@@ -198,45 +271,6 @@ export default function StudentRequestsPanel({
     setNewLinkUrl("");
   }
 
-  async function handleFileUpload(e) {
-    const files = Array.from(e.target.files || []);
-    if (files.length === 0) return;
-    setUploading(true);
-    setModalError("");
-    try {
-      const uploaded = [];
-      for (const file of files) {
-        const doc = await documentsApi.uploadFile({
-          file,
-          studentId: studentId || undefined,
-          title: file.name,
-          documentType:
-            createForm.requestType === "ESSAY_REVIEW" ? "ESSAY" : "OTHER",
-          folder: "documents",
-        });
-        if (doc?.id) {
-          uploaded.push({
-            id: doc.id,
-            title: doc.name || doc.originalFilename || file.name,
-          });
-        }
-      }
-      setAttachedDocs((prev) => {
-        const existingIds = new Set(prev.map((d) => d.id));
-        return [...prev, ...uploaded.filter((u) => !existingIds.has(u.id))];
-      });
-    } catch (err) {
-      setModalError(
-        err instanceof Error
-          ? err.message
-          : tr("File upload failed.", "Не удалось загрузить файл."),
-      );
-    } finally {
-      setUploading(false);
-      e.target.value = "";
-    }
-  }
-
   function collectFinalLinks() {
     if (!newLinkUrl.trim()) return { links: attachedLinks, error: "" };
     const { link, error: linkErr } = resolveLinkEntry(newLinkUrl, newLinkTitle);
@@ -251,6 +285,12 @@ export default function StudentRequestsPanel({
   async function handleCreateSubmit(e) {
     e.preventDefault();
     if (!createForm.title.trim()) return;
+    if (!createForm.categoryId) {
+      setModalError(
+        tr("Please select a request category.", "Выберите категорию запроса."),
+      );
+      return;
+    }
     const { links: finalLinks, error: linkErr } = collectFinalLinks();
     if (linkErr) {
       setModalError(linkErr);
@@ -262,10 +302,9 @@ export default function StudentRequestsPanel({
       await requestsApi.create({
         studentId: studentId || undefined,
         title: createForm.title,
-        requestType: createForm.requestType,
+        categoryId: createForm.categoryId,
         description: createForm.description,
         deadlineAt: createForm.deadlineAt || undefined,
-        documentIds: attachedDocs.map((d) => d.id),
         links: finalLinks,
       });
       setCreateModal(false);
@@ -276,6 +315,7 @@ export default function StudentRequestsPanel({
           "Запрос отправлен куратору. Уведомление доставлено.",
         ),
       });
+      setPage(1);
       reload();
       onUpdated?.();
     } catch (err) {
@@ -292,15 +332,10 @@ export default function StudentRequestsPanel({
   function openResubmitModal(item) {
     setModalError("");
     setResubmitForm({
+      categoryId: item.categoryId || activeCategories[0]?.id || "",
       description: item.description || "",
       deadlineAt: item.deadline || "",
     });
-    setAttachedDocs(
-      (item.attachments || []).map((a) => ({
-        id: a.documentId,
-        title: a.title || a.originalFilename || "File",
-      })),
-    );
     setAttachedLinks(
       Array.isArray(item.links)
         ? item.links.map((l) => ({ title: l.title || l.url, url: l.url }))
@@ -309,12 +344,6 @@ export default function StudentRequestsPanel({
     setNewLinkTitle("");
     setNewLinkUrl("");
     setResubmitTarget(item);
-    if (studentId) {
-      documentsApi
-        .listByStudent(studentId)
-        .then((docs) => setExistingDocs(docs || []))
-        .catch(() => {});
-    }
   }
 
   async function handleResubmit(e) {
@@ -329,9 +358,9 @@ export default function StudentRequestsPanel({
     setModalError("");
     try {
       await requestsApi.resubmit(resubmitTarget.id, {
+        categoryId: resubmitForm.categoryId || undefined,
         description: resubmitForm.description,
         deadlineAt: resubmitForm.deadlineAt || undefined,
-        documentIds: attachedDocs.map((d) => d.id),
         links: finalLinks,
       });
       setResubmitTarget(null);
@@ -409,9 +438,42 @@ export default function StudentRequestsPanel({
     }
   }
 
-  function formatRequestType(raw) {
-    const found = REQUEST_TYPE_OPTIONS.find((o) => o.value === raw);
-    return found ? tr(found.en, found.ru) : raw;
+  function renderCategoryBadge(item) {
+    if (item.category) {
+      const label =
+        language === "ru"
+          ? item.category.nameRu || item.category.nameEn
+          : item.category.nameEn;
+      return (
+        <span
+          className={styles.badge}
+          style={{
+            display: "inline-flex",
+            alignItems: "center",
+            gap: 6,
+            background: "var(--wise-surface)",
+            border: "1px solid var(--wise-border)",
+            color: "var(--wise-text)",
+          }}
+        >
+          <span
+            style={{
+              width: 8,
+              height: 8,
+              borderRadius: "50%",
+              background: item.category.color || "#0ea5e9",
+              flexShrink: 0,
+            }}
+          />
+          {label}
+        </span>
+      );
+    }
+    return (
+      <span className={`${styles.badge} ${styles.badgeBlue}`}>
+        {tr("General Request", "Общий запрос")}
+      </span>
+    );
   }
 
   return (
@@ -457,12 +519,12 @@ export default function StudentRequestsPanel({
             <p>
               {isStudent
                 ? tr(
-                    "Send essays, documents, or questions with deadlines for curator feedback and approval.",
-                    "Отправляйте эссе, документы или вопросы куратору с дедлайном на проверку и утверждение.",
+                    "Send shareable document links and questions with deadlines for curator feedback and approval.",
+                    "Отправляйте ссылки на документы и вопросы куратору с дедлайном на проверку и утверждение.",
                   )
                 : tr(
-                    "Review incoming student requests, inspect attached files, and approve or request revisions.",
-                    "Проверяйте входящие запросы студентов, прикреплённые файлы и отправляйте фидбек.",
+                    "Filter requests by category, status, date, or student, inspect shared links, and approve or request revisions.",
+                    "Фильтруйте запросы по категории, статусу, дате и студенту, проверяйте ссылки и отправляйте фидбек.",
                   )}
             </p>
           </div>
@@ -488,7 +550,7 @@ export default function StudentRequestsPanel({
         </div>
 
         {/* Status Filter Pills */}
-        <div className={styles.filterGroup} style={{ marginBottom: 14, flexWrap: "wrap" }}>
+        <div className={styles.filterGroup} style={{ marginBottom: 12, flexWrap: "wrap" }}>
           {[
             { value: "ALL", en: "All", ru: "Все" },
             { value: "PENDING_REVIEW", en: "Pending Review", ru: "Ожидают ответа" },
@@ -502,11 +564,101 @@ export default function StudentRequestsPanel({
               className={`${styles.filterPill} ${
                 statusFilter === opt.value ? styles.filterPillActive : ""
               }`}
-              onClick={() => setStatusFilter(opt.value)}
+              onClick={() => {
+                setStatusFilter(opt.value);
+                setPage(1);
+              }}
             >
               {tr(opt.en, opt.ru)}
             </button>
           ))}
+        </div>
+
+        {/* Category, Student, Date & Search Filters */}
+        <div
+          style={{
+            display: "grid",
+            gridTemplateColumns: "repeat(auto-fit, minmax(170px, 1fr))",
+            gap: 10,
+            marginBottom: 16,
+            alignItems: "end",
+          }}
+        >
+          <div className={styles.formField} style={{ marginBottom: 0 }}>
+            <label style={{ fontSize: 11.5 }}>{tr("Category", "Категория")}</label>
+            <WiseSelect
+              value={categoryFilter}
+              onChange={(val) => {
+                setCategoryFilter(val);
+                setPage(1);
+              }}
+              options={[
+                { value: "ALL", label: tr("All categories", "Все категории") },
+                ...categories.map((c) => ({
+                  value: c.id,
+                  label: language === "ru" ? c.nameRu || c.nameEn : c.nameEn,
+                })),
+              ]}
+            />
+          </div>
+
+          {!studentId && studentOptions.length > 0 && (
+            <div className={styles.formField} style={{ marginBottom: 0 }}>
+              <label style={{ fontSize: 11.5 }}>{tr("Student", "Студент")}</label>
+              <WiseSelect
+                value={studentFilter}
+                onChange={(val) => {
+                  setStudentFilter(val);
+                  setPage(1);
+                }}
+                options={[
+                  { value: "ALL", label: tr("All students", "Все студенты") },
+                  ...studentOptions.map((s) => ({
+                    value: s.id,
+                    label: s.name || s.fullName || s.email || s.id,
+                  })),
+                ]}
+              />
+            </div>
+          )}
+
+          <div className={styles.formField} style={{ marginBottom: 0 }}>
+            <label style={{ fontSize: 11.5 }}>{tr("From date", "С даты")}</label>
+            <input
+              type="date"
+              value={dateFrom}
+              onChange={(e) => {
+                setDateFrom(e.target.value);
+                setPage(1);
+              }}
+            />
+          </div>
+
+          <div className={styles.formField} style={{ marginBottom: 0 }}>
+            <label style={{ fontSize: 11.5 }}>{tr("To date", "По дату")}</label>
+            <input
+              type="date"
+              value={dateTo}
+              onChange={(e) => {
+                setDateTo(e.target.value);
+                setPage(1);
+              }}
+            />
+          </div>
+
+          <div className={styles.formField} style={{ marginBottom: 0 }}>
+            <label style={{ fontSize: 11.5 }}>{tr("Search", "Поиск")}</label>
+            <div style={{ position: "relative", display: "flex", alignItems: "center" }}>
+              <Search size={14} style={{ position: "absolute", left: 10, color: "var(--wise-muted)" }} />
+              <input
+                type="search"
+                value={searchInput}
+                onChange={(e) => setSearchInput(e.target.value)}
+                placeholder={tr("Title or note...", "Тема или текст...")}
+                style={{ paddingLeft: 30, width: "100%" }}
+              />
+            </div>
+          </div>
         </div>
 
         {loading && requests.length === 0 ? (
@@ -578,9 +730,7 @@ export default function StudentRequestsPanel({
                         {item.title}
                       </strong>
                       <StatusBadge value={item.status} />
-                      <span className={`${styles.badge} ${styles.badgeBlue}`}>
-                        {formatRequestType(item.rawRequestType)}
-                      </span>
+                      {renderCategoryBadge(item)}
                       {item.revisionCount > 0 && (
                         <span className={`${styles.badge} ${styles.badgeMuted}`}>
                           {tr("Resubmitted", "Пересдач")}: {item.revisionCount}
@@ -782,11 +932,40 @@ export default function StudentRequestsPanel({
                 )}
               </div>
             ))}
+
+            {meta.totalPages > 1 && (
+              <div className={styles.paginationBar} style={{ marginTop: 8 }}>
+                <span>
+                  {tr(
+                    `Page ${meta.page} of ${meta.totalPages} (${meta.total} total)`,
+                    `Страница ${meta.page} из ${meta.totalPages} (всего: ${meta.total})`,
+                  )}
+                </span>
+                <div className={styles.paginationControls}>
+                  <button
+                    type="button"
+                    className={styles.smallButton}
+                    disabled={!meta.hasPreviousPage}
+                    onClick={() => setPage((p) => Math.max(1, p - 1))}
+                  >
+                    <ChevronLeft size={14} /> {tr("Previous", "Назад")}
+                  </button>
+                  <button
+                    type="button"
+                    className={styles.smallButton}
+                    disabled={!meta.hasNextPage}
+                    onClick={() => setPage((p) => p + 1)}
+                  >
+                    {tr("Next", "Далее")} <ChevronRight size={14} />
+                  </button>
+                </div>
+              </div>
+            )}
           </div>
         )}
       </div>
 
-      {/* Create Request Modal (Student) */}
+      {/* Create Request Modal (Student — Link-only + DB Category) */}
       {createModal && (
         <Modal
           title={tr("New Request to Curator", "Новый запрос куратору")}
@@ -814,16 +993,25 @@ export default function StudentRequestsPanel({
 
             <div className={styles.formGrid}>
               <div className={styles.formField}>
-                <label>{tr("Request Type", "Тип запроса")}</label>
+                <label>{tr("Category *", "Категория *")}</label>
                 <WiseSelect
-                  value={createForm.requestType}
+                  value={createForm.categoryId}
                   onChange={(val) =>
-                    setCreateForm((p) => ({ ...p, requestType: val }))
+                    setCreateForm((p) => ({ ...p, categoryId: val }))
                   }
-                  options={REQUEST_TYPE_OPTIONS.map((o) => ({
-                    value: o.value,
-                    label: tr(o.en, o.ru),
-                  }))}
+                  options={[
+                    ...(activeCategories.length === 0
+                      ? [{ value: "", label: tr("No active categories available", "Нет активных категорий") }]
+                      : []),
+                    ...activeCategories.map((c) => ({
+                      value: c.id,
+                      label: language === "ru" ? c.nameRu || c.nameEn : c.nameEn,
+                      sublabel:
+                        language === "ru"
+                          ? c.descriptionRu || c.description
+                          : c.description,
+                    })),
+                  ]}
                 />
               </div>
               <div className={styles.formField}>
@@ -853,87 +1041,34 @@ export default function StudentRequestsPanel({
               />
             </div>
 
-            <div className={styles.formField}>
-              <label>{tr("Attach Files (Essays, PDF, DOCX)", "Прикрепить файлы (Эссе, PDF, DOCX)")}</label>
-              <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
-                <label
-                  className={styles.secondaryButton}
-                  style={{ cursor: uploading ? "wait" : "pointer", display: "inline-flex", alignItems: "center", gap: 6 }}
-                >
-                  <FileUp size={14} />
-                  {uploading
-                    ? tr("Uploading...", "Загрузка...")
-                    : tr("Upload PDF / Document", "Загрузить PDF / документ")}
-                  <input
-                    type="file"
-                    accept=".pdf,.doc,.docx,.txt,.png,.jpg,.jpeg,.webp"
-                    multiple
-                    disabled={uploading}
-                    onChange={handleFileUpload}
-                    style={{ display: "none" }}
-                  />
-                </label>
-
-                {existingDocs.length > 0 && (
-                  <WiseSelect
-                    value=""
-                    onChange={(docId) => {
-                      const doc = existingDocs.find((d) => d.id === docId);
-                      if (!doc) return;
-                      setAttachedDocs((prev) =>
-                        prev.some((p) => p.id === doc.id)
-                          ? prev
-                          : [...prev, { id: doc.id, title: doc.name || doc.originalFilename || "Document" }],
-                      );
-                    }}
-                    options={[
-                      { value: "", label: tr("Or pick existing file...", "Или выбрать загруженный...") },
-                      ...existingDocs.map((d) => ({
-                        value: d.id,
-                        label: d.name || d.originalFilename || d.id,
-                      })),
-                    ]}
-                  />
+            <div
+              role="note"
+              style={{
+                padding: "10px 12px",
+                borderRadius: 10,
+                background: "var(--wise-surface-alt)",
+                border: "1px solid var(--wise-border)",
+                color: "var(--wise-text-secondary)",
+                fontSize: 12.5,
+                display: "flex",
+                alignItems: "flex-start",
+                gap: 8,
+              }}
+            >
+              <Info size={15} style={{ flexShrink: 0, marginTop: 1, color: "var(--wise-accent-text)" }} />
+              <span>
+                {tr(
+                  "Please share documents using a link. Direct file uploads are not supported for student requests.",
+                  "Пожалуйста, делитесь документами через ссылку. Прямая загрузка файлов для запросов студентов не поддерживается.",
                 )}
-              </div>
-
-              {attachedDocs.length > 0 && (
-                <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: 8 }}>
-                  {attachedDocs.map((doc) => (
-                    <span
-                      key={doc.id}
-                      className={`${styles.badge} ${styles.badgeBlue}`}
-                      style={{ display: "inline-flex", alignItems: "center", gap: 6 }}
-                    >
-                      <Paperclip size={11} />
-                      {doc.title}
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setAttachedDocs((prev) => prev.filter((p) => p.id !== doc.id))
-                        }
-                        style={{
-                          background: "none",
-                          border: 0,
-                          cursor: "pointer",
-                          color: "inherit",
-                          padding: 0,
-                          lineHeight: 1,
-                        }}
-                      >
-                        ×
-                      </button>
-                    </span>
-                  ))}
-                </div>
-              )}
+              </span>
             </div>
 
             <div className={styles.formField}>
               <label>
                 {tr(
-                  "Google Docs / Drive or Document Links",
-                  "Ссылки на Google Docs / Drive / документы",
+                  "Shareable Links (Google Drive, Google Docs, Notion, etc.)",
+                  "Ссылки на материалы (Google Drive, Google Docs, Notion и др.)",
                 )}
               </label>
               <div style={{ display: "grid", gridTemplateColumns: "1fr 1.6fr auto", gap: 8 }}>
@@ -997,7 +1132,7 @@ export default function StudentRequestsPanel({
               <button
                 type="submit"
                 className={styles.primaryButton}
-                disabled={busy || uploading}
+                disabled={busy || activeCategories.length === 0}
               >
                 <Send size={14} />{" "}
                 {busy
@@ -1009,7 +1144,7 @@ export default function StudentRequestsPanel({
         </Modal>
       )}
 
-      {/* Resubmit Request Modal (Student) */}
+      {/* Resubmit Request Modal (Student — Link-only) */}
       {resubmitTarget && (
         <Modal
           title={`${tr("Resubmit Request", "Пересдать запрос")}: ${resubmitTarget.title}`}
@@ -1020,6 +1155,31 @@ export default function StudentRequestsPanel({
             {modalError && (
               <div style={{ color: "var(--wise-danger-text)", fontSize: 13 }}>{modalError}</div>
             )}
+            <div className={styles.formGrid}>
+              <div className={styles.formField}>
+                <label>{tr("Category", "Категория")}</label>
+                <WiseSelect
+                  value={resubmitForm.categoryId}
+                  onChange={(val) =>
+                    setResubmitForm((p) => ({ ...p, categoryId: val }))
+                  }
+                  options={activeCategories.map((c) => ({
+                    value: c.id,
+                    label: language === "ru" ? c.nameRu || c.nameEn : c.nameEn,
+                  }))}
+                />
+              </div>
+              <div className={styles.formField}>
+                <label>{tr("Target Deadline", "Дедлайн")}</label>
+                <input
+                  type="date"
+                  value={resubmitForm.deadlineAt}
+                  onChange={(e) =>
+                    setResubmitForm((p) => ({ ...p, deadlineAt: e.target.value }))
+                  }
+                />
+              </div>
+            </div>
             <div className={styles.formField}>
               <label>{tr("Updated Message / Changes Made", "Что было исправлено")}</label>
               <textarea
@@ -1030,61 +1190,30 @@ export default function StudentRequestsPanel({
                 }
               />
             </div>
-            <div className={styles.formField}>
-              <label>{tr("Target Deadline", "Дедлайн")}</label>
-              <input
-                type="date"
-                value={resubmitForm.deadlineAt}
-                onChange={(e) =>
-                  setResubmitForm((p) => ({ ...p, deadlineAt: e.target.value }))
-                }
-              />
+            <div
+              role="note"
+              style={{
+                padding: "10px 12px",
+                borderRadius: 10,
+                background: "var(--wise-surface-alt)",
+                border: "1px solid var(--wise-border)",
+                color: "var(--wise-text-secondary)",
+                fontSize: 12.5,
+                display: "flex",
+                alignItems: "flex-start",
+                gap: 8,
+              }}
+            >
+              <Info size={15} style={{ flexShrink: 0, marginTop: 1, color: "var(--wise-accent-text)" }} />
+              <span>
+                {tr(
+                  "Please share documents using a link. Direct file uploads are not supported for student requests.",
+                  "Пожалуйста, делитесь документами через ссылку. Прямая загрузка файлов для запросов студентов не поддерживается.",
+                )}
+              </span>
             </div>
             <div className={styles.formField}>
-              <label>{tr("Attached Files", "Прикреплённые файлы")}</label>
-              <label
-                className={styles.secondaryButton}
-                style={{ cursor: uploading ? "wait" : "pointer", display: "inline-flex", alignItems: "center", gap: 6, width: "fit-content" }}
-              >
-                <FileUp size={14} />
-                  {uploading
-                    ? tr("Uploading...", "Загрузка...")
-                    : tr("Upload PDF / Updated File", "Загрузить PDF / файл")}
-                <input
-                  type="file"
-                  accept=".pdf,.doc,.docx,.txt,.png,.jpg,.jpeg,.webp"
-                  multiple
-                  disabled={uploading}
-                  onChange={handleFileUpload}
-                  style={{ display: "none" }}
-                />
-              </label>
-              {attachedDocs.length > 0 && (
-                <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: 8 }}>
-                  {attachedDocs.map((doc) => (
-                    <span
-                      key={doc.id}
-                      className={`${styles.badge} ${styles.badgeBlue}`}
-                      style={{ display: "inline-flex", alignItems: "center", gap: 6 }}
-                    >
-                      <Paperclip size={11} />
-                      {doc.title}
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setAttachedDocs((prev) => prev.filter((p) => p.id !== doc.id))
-                        }
-                        style={{ background: "none", border: 0, cursor: "pointer", color: "inherit", padding: 0 }}
-                      >
-                        ×
-                      </button>
-                    </span>
-                  ))}
-                </div>
-              )}
-            </div>
-            <div className={styles.formField}>
-              <label>{tr("Google Docs / External Links", "Ссылки на Google Docs / документы")}</label>
+              <label>{tr("Shareable Links (Google Docs, Drive, Notion, etc.)", "Ссылки на материалы")}</label>
               <div style={{ display: "grid", gridTemplateColumns: "1fr 1.6fr auto", gap: 8 }}>
                 <input
                   value={newLinkTitle}
@@ -1139,7 +1268,7 @@ export default function StudentRequestsPanel({
               <button
                 type="submit"
                 className={styles.primaryButton}
-                disabled={busy || uploading}
+                disabled={busy}
               >
                 <RotateCcw size={14} />{" "}
                 {busy

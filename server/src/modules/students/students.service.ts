@@ -462,7 +462,16 @@ export class StudentsService {
           },
           goals: {
             where: { archivedAt: null },
-            select: { weight: true, status: true, archivedAt: true },
+            select: {
+              id: true,
+              weight: true,
+              status: true,
+              archivedAt: true,
+              milestones: {
+                where: { archivedAt: null },
+                select: { id: true, status: true, archivedAt: true },
+              },
+            },
           },
         },
       }),

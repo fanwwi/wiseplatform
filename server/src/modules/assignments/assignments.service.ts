@@ -37,8 +37,11 @@ import { UpdateStudentAssignmentDto } from './dto/update-student-assignment.dto'
 const ASSIGNMENT_LIST_INCLUDE = {
   category: true,
   goal: { select: { id: true, title: true, stage: true, status: true } },
-  milestone: { select: { id: true, title: true, goalId: true } },
+  milestone: { select: { id: true, title: true, goalId: true, status: true, dueAt: true } },
   template: { select: { id: true, title: true, currentVersion: true } },
+  checklistItems: {
+    orderBy: { sortOrder: 'asc' as const },
+  },
   student: {
     select: {
       id: true,
@@ -259,6 +262,7 @@ export class AssignmentsService {
       ...(query.priority ? { priority: query.priority } : {}),
       ...(query.categoryId ? { categoryId: query.categoryId } : {}),
       ...(query.goalId ? { goalId: query.goalId } : {}),
+      ...(query.milestoneId ? { milestoneId: query.milestoneId } : {}),
       ...(andClauses.length > 0 ? { AND: andClauses } : {}),
     };
 
@@ -429,6 +433,9 @@ export class AssignmentsService {
     }
 
     let templateVersionId: string | null = null;
+    let templateChecklist: string[] = [];
+    let templateInstructions: string | null = null;
+    let templateSubmissionFormat: string | null = null;
     if (dto.templateId) {
       const tpl = await this.prisma.assignmentTemplate.findUnique({
         where: { id: dto.templateId },
@@ -448,7 +455,29 @@ export class AssignmentsService {
         );
       }
       templateVersionId = tpl.versions[0]?.id ?? null;
+      templateInstructions = tpl.instructions ?? null;
+      templateSubmissionFormat = tpl.submissionFormat ?? null;
+      if (Array.isArray(tpl.checklist)) {
+        templateChecklist = tpl.checklist
+          .map((item) => String(item || '').trim())
+          .filter(Boolean);
+      }
     }
+
+    const checklistItems = (
+      dto.checklist !== undefined
+        ? dto.checklist.map((item) => String(item || '').trim()).filter(Boolean)
+        : templateChecklist
+    );
+    const normalizedExternalLinks = Array.isArray(dto.externalLinks)
+      ? dto.externalLinks
+          .map((l) => {
+            const url = String(l?.url || '').trim();
+            if (!/^https?:\/\//i.test(url)) return null;
+            return { title: String(l?.title || '').trim() || url, url };
+          })
+          .filter((l): l is { title: string; url: string } => Boolean(l))
+      : [];
 
     const deadlineDate = new Date(dto.deadlineAt);
     const curatorId =
@@ -467,12 +496,26 @@ export class AssignmentsService {
           categoryId: dto.categoryId ?? null,
           title: dto.title.trim(),
           description: dto.description?.trim() || null,
+          instructions: dto.instructions?.trim() || templateInstructions,
           personalInstruction: dto.personalInstruction?.trim() || null,
+          submissionRequirements:
+            dto.submissionRequirements?.trim() || templateSubmissionFormat,
+          externalLinks: normalizedExternalLinks,
           priority: dto.priority ?? PriorityLevel.MEDIUM,
           initialDeadlineAt: deadlineDate,
           currentDeadlineAt: deadlineDate,
           allowResubmission: dto.allowResubmission ?? true,
           status: AssignmentStatus.ASSIGNED,
+          ...(checklistItems.length > 0
+            ? {
+                checklistItems: {
+                  create: checklistItems.map((title, idx) => ({
+                    title,
+                    sortOrder: idx,
+                  })),
+                },
+              }
+            : {}),
         },
       });
 
@@ -952,6 +995,16 @@ export class AssignmentsService {
           actor.curatorProfileId ??
           null;
 
+        const templateChecklist = Array.isArray(template?.checklist)
+          ? template.checklist
+              .map((item) => String(item || '').trim())
+              .filter(Boolean)
+          : [];
+        const checklistItems =
+          dto.checklist !== undefined
+            ? dto.checklist.map((item) => String(item || '').trim()).filter(Boolean)
+            : templateChecklist;
+
         const created = await tx.studentAssignment.create({
           data: {
             templateId: template?.id ?? null,
@@ -965,12 +1018,28 @@ export class AssignmentsService {
             categoryId: resolvedCategoryId,
             title: resolvedTitle,
             description: resolvedDescription,
+            instructions:
+              dto.instructions?.trim() || template?.instructions || null,
             personalInstruction: instruction,
+            submissionRequirements:
+              dto.submissionRequirements?.trim() ||
+              template?.submissionFormat ||
+              null,
             priority: itemPriority,
             initialDeadlineAt: dueAt,
             currentDeadlineAt: dueAt,
             allowResubmission: dto.allowResubmission ?? true,
             status: AssignmentStatus.ASSIGNED,
+            ...(checklistItems.length > 0
+              ? {
+                  checklistItems: {
+                    create: checklistItems.map((title, idx) => ({
+                      title,
+                      sortOrder: idx,
+                    })),
+                  },
+                }
+              : {}),
           },
         });
 
@@ -1154,7 +1223,36 @@ export class AssignmentsService {
       throw new ConflictException('Assignment is already approved.');
     }
 
+    const normalizedExternalLinks =
+      dto.externalLinks !== undefined
+        ? dto.externalLinks
+            .map((l) => {
+              const url = String(l?.url || '').trim();
+              if (!/^https?:\/\//i.test(url)) return null;
+              return { title: String(l?.title || '').trim() || url, url };
+            })
+            .filter((l): l is { title: string; url: string } => Boolean(l))
+        : undefined;
+
     return this.prisma.$transaction(async (tx) => {
+      if (dto.checklist !== undefined) {
+        const cleaned = dto.checklist
+          .map((item) => String(item || '').trim())
+          .filter(Boolean);
+        await tx.assignmentChecklistItem.deleteMany({
+          where: { assignmentId: current.id },
+        });
+        if (cleaned.length > 0) {
+          await tx.assignmentChecklistItem.createMany({
+            data: cleaned.map((title, idx) => ({
+              assignmentId: current.id,
+              title,
+              sortOrder: idx,
+            })),
+          });
+        }
+      }
+
       const updated = await tx.studentAssignment.update({
         where: { id: current.id },
         data: {
@@ -1162,8 +1260,20 @@ export class AssignmentsService {
           ...(dto.description !== undefined
             ? { description: dto.description.trim() || null }
             : {}),
+          ...(dto.instructions !== undefined
+            ? { instructions: dto.instructions.trim() || null }
+            : {}),
           ...(dto.personalInstruction !== undefined
             ? { personalInstruction: dto.personalInstruction.trim() || null }
+            : {}),
+          ...(dto.submissionRequirements !== undefined
+            ? {
+                submissionRequirements:
+                  dto.submissionRequirements.trim() || null,
+              }
+            : {}),
+          ...(normalizedExternalLinks !== undefined
+            ? { externalLinks: normalizedExternalLinks }
             : {}),
           ...(dto.categoryId !== undefined ? { categoryId: dto.categoryId } : {}),
           ...(resolvedGoalId !== undefined ? { goalId: resolvedGoalId } : {}),
@@ -1285,6 +1395,61 @@ export class AssignmentsService {
           entityId: current.id,
         },
       });
+
+      return tx.studentAssignment.findUniqueOrThrow({
+        where: { id: current.id },
+        include: ASSIGNMENT_DETAIL_INCLUDE,
+      });
+    });
+  }
+
+  async toggleChecklistItem(
+    actor: AuthenticatedUser,
+    assignmentId: string,
+    itemId: string,
+    isCompleted: boolean,
+  ) {
+    const access = await this.ownershipService.assertCanAccessAssignment(
+      actor,
+      assignmentId,
+      true,
+      { allowStudentSelf: true },
+    );
+
+    const current = await this.prisma.studentAssignment.findUniqueOrThrow({
+      where: { id: access.id },
+      select: { id: true, status: true, studentId: true, curatorId: true },
+    });
+
+    if (current.status === AssignmentStatus.APPROVED) {
+      throw new ConflictException(
+        'Checklist items cannot be changed on an already approved assignment.',
+      );
+    }
+
+    const item = await this.prisma.assignmentChecklistItem.findFirst({
+      where: { id: itemId, assignmentId: current.id },
+    });
+    if (!item) {
+      throw new NotFoundException(`Checklist item "${itemId}" not found.`);
+    }
+
+    return this.prisma.$transaction(async (tx) => {
+      await tx.assignmentChecklistItem.update({
+        where: { id: item.id },
+        data: {
+          isCompleted,
+          completedAt: isCompleted ? new Date() : null,
+        },
+      });
+
+      // Checking a checklist item moves ASSIGNED -> IN_PROGRESS, never auto-approves assignment or milestone
+      if (isCompleted && current.status === AssignmentStatus.ASSIGNED) {
+        await tx.studentAssignment.update({
+          where: { id: current.id },
+          data: { status: AssignmentStatus.IN_PROGRESS },
+        });
+      }
 
       return tx.studentAssignment.findUniqueOrThrow({
         where: { id: current.id },

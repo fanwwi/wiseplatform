@@ -43,6 +43,8 @@ function StudentProfileContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const tabParam = searchParams.get("tab");
+  const goalIdParam = searchParams.get("goalId") || "";
+  const milestoneIdParam = searchParams.get("milestoneId") || "";
   const { user, isLoading: authLoading } = useAuth();
   const { tr } = useLanguage();
   const studentId = user?.studentProfileId || null;
@@ -178,6 +180,8 @@ function StudentProfileContent() {
                 <StudentGoalsPanel
                   studentId={student.id}
                   mode="student"
+                  initialGoalId={goalIdParam}
+                  initialMilestoneId={milestoneIdParam}
                   onProgressChanged={reload}
                 />
               )}

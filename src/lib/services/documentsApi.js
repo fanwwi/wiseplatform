@@ -2,6 +2,32 @@ import { API_BASE_URL, apiClient } from "../apiClient.js";
 import { cleanPayload } from "../payloadUtils.js";
 import { mapDocument, normalizePaginatedResponse } from "../apiMappers.js";
 
+export const MAX_ASSIGNMENT_SUBMISSION_FILE_SIZE_BYTES = 5 * 1024 * 1024;
+export const ALLOWED_SUBMISSION_EXTENSIONS = [
+  "pdf",
+  "doc",
+  "docx",
+  "txt",
+  "rtf",
+  "png",
+  "jpg",
+  "jpeg",
+  "webp",
+];
+
+export function validateAssignmentSubmissionFile(file) {
+  if (!file) return { valid: false, code: "NO_FILE" };
+  if (file.size > MAX_ASSIGNMENT_SUBMISSION_FILE_SIZE_BYTES) {
+    return { valid: false, code: "FILE_TOO_LARGE", maxBytes: MAX_ASSIGNMENT_SUBMISSION_FILE_SIZE_BYTES };
+  }
+  const name = String(file.name || "").toLowerCase();
+  const ext = name.includes(".") ? name.split(".").pop() : "";
+  if (!ext || !ALLOWED_SUBMISSION_EXTENSIONS.includes(ext)) {
+    return { valid: false, code: "UNSUPPORTED_TYPE", ext };
+  }
+  return { valid: true };
+}
+
 export const documentsApi = {
   async getStorageStatus(options = {}) {
     return apiClient.get("/documents/storage-status", options);
@@ -39,6 +65,18 @@ export const documentsApi = {
   },
 
   async uploadFile({ file, studentId, title, documentType = "OTHER", folder = "documents" }) {
+    if (folder === "submissions" && file) {
+      const check = validateAssignmentSubmissionFile(file);
+      if (!check.valid) {
+        const msg =
+          check.code === "FILE_TOO_LARGE"
+            ? "File exceeds the 5 MB upload limit for assignment submissions."
+            : "Unsupported file type. Allowed: PDF, DOC, DOCX, TXT, RTF, PNG, JPG, WEBP.";
+        const err = new Error(msg);
+        err.code = check.code;
+        throw err;
+      }
+    }
     const formData = new FormData();
     formData.append("file", file);
     if (studentId) formData.append("studentId", studentId);
@@ -56,6 +94,13 @@ export const documentsApi = {
   },
 
   async presignUpload(payload) {
+    const folder = payload.folder || "documents";
+    if (
+      folder === "submissions" &&
+      Number(payload.fileSizeBytes || 0) > MAX_ASSIGNMENT_SUBMISSION_FILE_SIZE_BYTES
+    ) {
+      throw new Error("File exceeds the 5 MB upload limit for assignment submissions.");
+    }
     return apiClient.post(
       "/documents/presign-upload",
       cleanPayload({
@@ -63,7 +108,7 @@ export const documentsApi = {
         fileName: payload.fileName,
         mimeType: payload.mimeType,
         fileSizeBytes: Number(payload.fileSizeBytes || 0),
-        folder: payload.folder || "documents",
+        folder,
       }),
     );
   },
