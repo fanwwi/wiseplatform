@@ -159,30 +159,40 @@ export default function StudentRequestsPanel({
     }
   }
 
-  function handleAddExternalLink() {
-    const raw = newLinkUrl.trim();
-    if (!raw) return;
+  function resolveLinkEntry(rawUrlInput, rawTitleInput) {
+    const raw = (rawUrlInput || "").trim();
+    if (!raw) return { link: null, error: "" };
     const candidate = /^https?:\/\//i.test(raw) ? raw : `https://${raw}`;
     const safe = toSafeExternalUrl(candidate);
     if (!safe) {
-      setModalError(
-        tr(
+      return {
+        link: null,
+        error: tr(
           "Please enter a valid http(s) link (e.g., https://docs.google.com/...).",
           "Введите корректную ссылку https:// (например, https://docs.google.com/...).",
         ),
-      );
-      return;
+      };
     }
-    setModalError("");
     const title =
-      newLinkTitle.trim() ||
+      (rawTitleInput || "").trim() ||
       (safe.includes("docs.google.com")
         ? "Google Docs"
         : safe.includes("drive.google.com")
           ? "Google Drive"
           : tr("External Link", "Ссылка"));
+    return { link: { title, url: safe }, error: "" };
+  }
+
+  function handleAddExternalLink() {
+    const { link, error: linkErr } = resolveLinkEntry(newLinkUrl, newLinkTitle);
+    if (linkErr) {
+      setModalError(linkErr);
+      return;
+    }
+    if (!link) return;
+    setModalError("");
     setAttachedLinks((prev) =>
-      prev.some((l) => l.url === safe) ? prev : [...prev, { title, url: safe }],
+      prev.some((l) => l.url === link.url) ? prev : [...prev, link],
     );
     setNewLinkTitle("");
     setNewLinkUrl("");
@@ -202,7 +212,7 @@ export default function StudentRequestsPanel({
           title: file.name,
           documentType:
             createForm.requestType === "ESSAY_REVIEW" ? "ESSAY" : "OTHER",
-          folder: "requests",
+          folder: "documents",
         });
         if (doc?.id) {
           uploaded.push({
@@ -227,9 +237,25 @@ export default function StudentRequestsPanel({
     }
   }
 
+  function collectFinalLinks() {
+    if (!newLinkUrl.trim()) return { links: attachedLinks, error: "" };
+    const { link, error: linkErr } = resolveLinkEntry(newLinkUrl, newLinkTitle);
+    if (linkErr) return { links: attachedLinks, error: linkErr };
+    if (!link) return { links: attachedLinks, error: "" };
+    const merged = attachedLinks.some((l) => l.url === link.url)
+      ? attachedLinks
+      : [...attachedLinks, link];
+    return { links: merged, error: "" };
+  }
+
   async function handleCreateSubmit(e) {
     e.preventDefault();
     if (!createForm.title.trim()) return;
+    const { links: finalLinks, error: linkErr } = collectFinalLinks();
+    if (linkErr) {
+      setModalError(linkErr);
+      return;
+    }
     setBusy(true);
     setModalError("");
     try {
@@ -240,7 +266,7 @@ export default function StudentRequestsPanel({
         description: createForm.description,
         deadlineAt: createForm.deadlineAt || undefined,
         documentIds: attachedDocs.map((d) => d.id),
-        links: attachedLinks,
+        links: finalLinks,
       });
       setCreateModal(false);
       setFeedback({
@@ -294,6 +320,11 @@ export default function StudentRequestsPanel({
   async function handleResubmit(e) {
     e.preventDefault();
     if (!resubmitTarget) return;
+    const { links: finalLinks, error: linkErr } = collectFinalLinks();
+    if (linkErr) {
+      setModalError(linkErr);
+      return;
+    }
     setBusy(true);
     setModalError("");
     try {
@@ -301,7 +332,7 @@ export default function StudentRequestsPanel({
         description: resubmitForm.description,
         deadlineAt: resubmitForm.deadlineAt || undefined,
         documentIds: attachedDocs.map((d) => d.id),
-        links: attachedLinks,
+        links: finalLinks,
       });
       setResubmitTarget(null);
       setFeedback({

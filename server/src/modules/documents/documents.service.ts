@@ -254,7 +254,12 @@ export class DocumentsService {
       );
     }
 
-    const folder = dto.folder === 'submissions' ? 'submissions' : 'documents';
+    const folder =
+      dto.folder === 'submissions'
+        ? 'submissions'
+        : dto.folder === 'requests'
+          ? 'requests'
+          : 'documents';
     const sanitizedName = dto.fileName
       .replace(/[^a-zA-Z0-9._-]/g, '_')
       .slice(0, 120);
@@ -550,7 +555,7 @@ export class DocumentsService {
       studentId?: string;
       title?: string;
       documentType?: DocumentType;
-      folder?: 'documents' | 'submissions';
+      folder?: 'documents' | 'submissions' | 'requests';
     },
   ) {
     if (!file || !file.buffer || file.size <= 0) {
@@ -562,22 +567,49 @@ export class DocumentsService {
       );
     }
 
-    const mimeType = this.assertSafeMimeType(
-      file.mimetype || 'application/octet-stream',
-    );
+    const originalName =
+      Buffer.from(file.originalname || 'attachment', 'latin1')
+        .toString('utf8')
+        .trim() || 'attachment';
+
+    const extToMime: Record<string, string> = {
+      '.pdf': 'application/pdf',
+      '.doc': 'application/msword',
+      '.docx': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+      '.xls': 'application/vnd.ms-excel',
+      '.xlsx': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      '.ppt': 'application/vnd.ms-powerpoint',
+      '.pptx': 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+      '.png': 'image/png',
+      '.jpg': 'image/jpeg',
+      '.jpeg': 'image/jpeg',
+      '.webp': 'image/webp',
+      '.txt': 'text/plain',
+      '.md': 'text/plain',
+      '.csv': 'text/csv',
+      '.zip': 'application/zip',
+    };
+    const rawDeclaredMime = (file.mimetype || '').trim().toLowerCase();
+    const inferredMime =
+      !rawDeclaredMime || rawDeclaredMime === 'application/octet-stream'
+        ? extToMime[path.extname(originalName).toLowerCase()] || 'application/octet-stream'
+        : rawDeclaredMime;
+
+    const mimeType = this.assertSafeMimeType(inferredMime);
     const resolvedStudentId = await this.resolveTargetStudentForUpload(
       actor,
       meta.studentId,
     );
 
-    const originalName =
-      Buffer.from(file.originalname || 'attachment', 'latin1')
-        .toString('utf8')
-        .trim() || 'attachment';
     assertFilenameMatchesMimeType(originalName, mimeType);
     assertBufferMatchesMimeType(file.buffer, mimeType);
     const safeFileName = originalName.replace(/[^a-zA-Z0-9._-]/g, '_').slice(0, 120);
-    const folder = meta.folder === 'submissions' ? 'submissions' : 'documents';
+    const folder =
+      meta.folder === 'submissions'
+        ? 'submissions'
+        : meta.folder === 'requests'
+          ? 'requests'
+          : 'documents';
     const storageKey = resolvedStudentId
       ? this.storageService.buildPrivateStudentObjectKey(
           resolvedStudentId,

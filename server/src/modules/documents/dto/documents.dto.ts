@@ -89,10 +89,10 @@ export class PresignUploadDto {
   @Max(MAX_DOCUMENT_SIZE_BYTES)
   fileSizeBytes!: number;
 
-  @ApiPropertyOptional({ enum: ['documents', 'submissions'], default: 'documents' })
+  @ApiPropertyOptional({ enum: ['documents', 'submissions', 'requests'], default: 'documents' })
   @IsOptional()
-  @IsIn(['documents', 'submissions'])
-  folder?: 'documents' | 'submissions';
+  @IsIn(['documents', 'submissions', 'requests'])
+  folder?: 'documents' | 'submissions' | 'requests';
 }
 
 export class CreateDocumentDto {
@@ -189,8 +189,8 @@ export class UploadDocumentDto {
   @IsEnum(DocumentType)
   documentType?: DocumentType;
 
-  @ApiPropertyOptional({ enum: ['documents', 'submissions'], default: 'documents' })
+  @ApiPropertyOptional({ enum: ['documents', 'submissions', 'requests'], default: 'documents' })
   @IsOptional()
-  @IsIn(['documents', 'submissions'])
-  folder?: 'documents' | 'submissions';
+  @IsIn(['documents', 'submissions', 'requests'])
+  folder?: 'documents' | 'submissions' | 'requests';
 }

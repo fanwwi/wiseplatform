@@ -30,7 +30,7 @@ export class StorageService {
    */
   buildPrivateStudentObjectKey(
     studentId: string,
-    folder: 'documents' | 'submissions' | 'avatars',
+    folder: 'documents' | 'submissions' | 'requests' | 'avatars',
     originalFileName: string,
   ): string {
     const sanitizedName = originalFileName
