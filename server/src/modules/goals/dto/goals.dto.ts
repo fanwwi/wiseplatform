@@ -2,6 +2,7 @@ import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { GoalStage, GoalStatus, PriorityLevel } from '@prisma/client';
 import { Transform, Type } from 'class-transformer';
 import {
+  ArrayMaxSize,
   IsArray,
   IsBoolean,
   IsDateString,
@@ -11,14 +12,34 @@ import {
   IsNumber,
   IsOptional,
   IsString,
+  IsUUID,
   Max,
   MaxLength,
   Min,
   ValidateNested,
 } from 'class-validator';
+import { IsSafeHttpUrl } from '../../../common/validators/safe-url.validator';
+
+export class GoalMilestoneLinkDto {
+  @ApiPropertyOptional({ example: 'Google Docs Outline' })
+  @IsOptional()
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
+  @IsString()
+  @MaxLength(160)
+  title?: string;
+
+  @ApiProperty({ example: 'https://docs.google.com/document/d/...' })
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(2000)
+  @IsSafeHttpUrl()
+  url!: string;
+}
 
 export class CreateMilestoneDto {
   @ApiProperty({ example: 'Complete Personal Statement outline with curator' })
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
   @IsString()
   @IsNotEmpty()
   @MaxLength(200)
@@ -26,9 +47,15 @@ export class CreateMilestoneDto {
 
   @ApiPropertyOptional({ example: 'Outline 3 key themes and verify word count.' })
   @IsOptional()
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
   @IsString()
   @MaxLength(2000)
   description?: string;
+
+  @ApiPropertyOptional({ default: false })
+  @IsOptional()
+  @IsBoolean()
+  isCompleted?: boolean;
 
   @ApiPropertyOptional({ example: '2026-12-15T23:59:59.000Z' })
   @IsOptional()
@@ -41,17 +68,35 @@ export class CreateMilestoneDto {
   @IsInt()
   @Min(0)
   sortOrder?: number;
+
+  @ApiPropertyOptional({ type: [GoalMilestoneLinkDto] })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(10)
+  @ValidateNested({ each: true })
+  @Type(() => GoalMilestoneLinkDto)
+  links?: GoalMilestoneLinkDto[];
+
+  @ApiPropertyOptional({ type: [String] })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(10)
+  @IsUUID('4', { each: true })
+  documentIds?: string[];
 }
 
 export class UpdateMilestoneDto {
   @ApiPropertyOptional()
   @IsOptional()
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
   @IsString()
+  @IsNotEmpty()
   @MaxLength(200)
   title?: string;
 
   @ApiPropertyOptional()
   @IsOptional()
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
   @IsString()
   @MaxLength(2000)
   description?: string;
@@ -72,6 +117,21 @@ export class UpdateMilestoneDto {
   @IsInt()
   @Min(0)
   sortOrder?: number;
+
+  @ApiPropertyOptional({ type: [GoalMilestoneLinkDto] })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(10)
+  @ValidateNested({ each: true })
+  @Type(() => GoalMilestoneLinkDto)
+  links?: GoalMilestoneLinkDto[];
+
+  @ApiPropertyOptional({ type: [String] })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(10)
+  @IsUUID('4', { each: true })
+  documentIds?: string[];
 }
 
 export class CreateGoalDto {

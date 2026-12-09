@@ -208,10 +208,10 @@ export class GoalsController {
   }
 
   @Patch(':goalId/milestones/:milestoneId')
-  @Roles(UserRole.ADMIN, UserRole.CURATOR)
+  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.STUDENT)
   @ApiParam({ name: 'goalId', description: 'Goal UUID' })
   @ApiParam({ name: 'milestoneId', description: 'Milestone UUID' })
-  @ApiOperation({ summary: 'Update milestone details or completion status (Admin & Primary Curator only)' })
+  @ApiOperation({ summary: 'Update milestone details, links, documents, or completion status' })
   @ApiResponse({ status: 200, description: 'Milestone updated' })
   updateMilestone(
     @CurrentUser() user: AuthenticatedUser,

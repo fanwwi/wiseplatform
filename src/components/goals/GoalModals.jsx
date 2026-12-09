@@ -1,6 +1,6 @@
 "use client";
 
-import { Lock, Plus, Trash2 } from "lucide-react";
+import { Lock, Pencil, Plus, Trash2 } from "lucide-react";
 
 import adminStyles from "../../app/admin/Admin.module.css";
 import { Modal, StatusBadge } from "../../app/admin/components/AdminUI";
@@ -11,6 +11,7 @@ import {
   PRIORITY_OPTIONS,
 } from "../../lib/apiMappers";
 import { formatDateTime } from "../../lib/formatters";
+import MilestoneAttachmentsBar from "./MilestoneAttachmentsBar";
 import styles from "./GoalsWorkspace.module.css";
 
 export function GoalFormModal({
@@ -147,12 +148,16 @@ export function GoalMilestonesModal({
   newMilestoneTitle,
   setNewMilestoneTitle,
   onToggleMilestone,
+  onEditMilestone,
+  onOpenAddMilestone,
   onArchiveMilestone,
   onAddMilestone,
   onClose,
   tr,
 }) {
   if (!goal) return null;
+
+  const isGoalApproved = goal.rawStatus === "COMPLETED";
 
   return (
     <Modal title={`${goal.title} — ${goal.studentName || ""}`} onClose={onClose}>
@@ -171,37 +176,67 @@ export function GoalMilestonesModal({
         </div>
         {goal.description && <p className={styles.goalDescription}>{goal.description}</p>}
         <div className={styles.milestonesList}>
-          <strong className={styles.milestonesHeading}>{tr("Milestones", "Этапы")}</strong>
+          <div className={styles.milestoneRow}>
+            <strong className={styles.milestonesHeading}>{tr("Milestones", "Этапы")}</strong>
+            {canEdit && onOpenAddMilestone && (
+              <button
+                type="button"
+                className={adminStyles.smallButton}
+                onClick={() => onOpenAddMilestone(goal)}
+              >
+                <Plus size={12} />
+                {tr("Add Step with Files / Links", "Добавить с файлом / ссылкой")}
+              </button>
+            )}
+          </div>
           {goal.milestones.length === 0 ? (
             <p className={styles.emptyText}>{tr("No milestones yet.", "Этапов пока нет.")}</p>
           ) : (
             goal.milestones.map((m) => (
-              <div key={m.id} className={styles.milestoneRow}>
-                <label
-                  className={`${styles.milestoneLabel} ${
-                    canEdit ? styles.milestoneLabelEditable : ""
-                  }`}
-                >
-                  <input
-                    type="checkbox"
-                    checked={m.completed}
-                    disabled={!canEdit}
-                    onChange={() => onToggleMilestone(goal, m)}
-                  />
-                  <span className={m.completed ? styles.milestoneLabelDone : undefined}>
-                    {m.title}
-                  </span>
-                </label>
-                {canEdit && (
-                  <button
-                    type="button"
-                    className={adminStyles.iconActionBtn}
-                    onClick={() => onArchiveMilestone(goal, m)}
-                    title={tr("Remove milestone", "Удалить этап")}
+              <div key={m.id} className={styles.milestoneBlock}>
+                <div className={styles.milestoneRow}>
+                  <label
+                    className={`${styles.milestoneLabel} ${
+                      canEdit && !isGoalApproved ? styles.milestoneLabelEditable : ""
+                    }`}
                   >
-                    <Trash2 size={12} />
-                  </button>
+                    <input
+                      type="checkbox"
+                      checked={m.completed}
+                      disabled={!canEdit || isGoalApproved}
+                      onChange={() => onToggleMilestone(goal, m)}
+                    />
+                    <span className={m.completed ? styles.milestoneLabelDone : undefined}>
+                      {m.title}
+                    </span>
+                  </label>
+                  {canEdit && (
+                    <div className={styles.milestoneActions}>
+                      {onEditMilestone && (
+                        <button
+                          type="button"
+                          className={adminStyles.iconActionBtn}
+                          onClick={() => onEditMilestone(goal, m)}
+                          title={tr("Edit milestone, links, documents", "Редактировать этап, ссылки, документы")}
+                        >
+                          <Pencil size={12} />
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        className={adminStyles.iconActionBtn}
+                        onClick={() => onArchiveMilestone(goal, m)}
+                        title={tr("Remove milestone", "Удалить этап")}
+                      >
+                        <Trash2 size={12} />
+                      </button>
+                    </div>
+                  )}
+                </div>
+                {m.description && (
+                  <p className={styles.milestoneMetaDesc}>{m.description}</p>
                 )}
+                <MilestoneAttachmentsBar milestone={m} tr={tr} />
               </div>
             ))
           )}
@@ -211,7 +246,7 @@ export function GoalMilestonesModal({
             <input
               value={newMilestoneTitle}
               onChange={(e) => setNewMilestoneTitle(e.target.value)}
-              placeholder={tr("Add a new milestone...", "Новый этап...")}
+              placeholder={tr("Quick add milestone title...", "Быстро добавить этап...")}
               className={styles.addMilestoneInput}
             />
             <button type="submit" className={adminStyles.primaryButton}>

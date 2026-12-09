@@ -875,6 +875,7 @@ model GoalMilestone {
   goalId      String    @map("goal_id") @db.Uuid
   title       String
   description String?
+  links       Json      @default("[]")
   isCompleted Boolean   @default(false) @map("is_completed")
   completedAt DateTime? @map("completed_at") @db.Timestamptz(3)
   dueAt       DateTime? @map("due_at") @db.Timestamptz(3)
@@ -883,11 +884,26 @@ model GoalMilestone {
   createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt   DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  goal        Goal                @relation(fields: [goalId], references: [id], onDelete: Cascade)
+  goal        Goal                      @relation(fields: [goalId], references: [id], onDelete: Cascade)
   assignments StudentAssignment[]
+  attachments GoalMilestoneAttachment[]
 
   @@index([goalId, sortOrder])
   @@map("goal_milestones")
+}
+
+model GoalMilestoneAttachment {
+  id          String   @id @default(uuid()) @db.Uuid
+  milestoneId String   @map("milestone_id") @db.Uuid
+  documentId  String   @map("document_id") @db.Uuid
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  milestone GoalMilestone @relation(fields: [milestoneId], references: [id], onDelete: Cascade)
+  document  Document      @relation(fields: [documentId], references: [id], onDelete: Cascade)
+
+  @@unique([milestoneId, documentId])
+  @@index([milestoneId])
+  @@map("goal_milestone_attachments")
 }
 
 // =============================================================================
@@ -1202,6 +1218,7 @@ model Document {
   applicationRequirements ApplicationRequirement[]
   submissionAttachments   SubmissionAttachment[]
   requestAttachments      StudentRequestAttachment[]
+  milestoneAttachments    GoalMilestoneAttachment[]
   resources               Resource[]
 
   @@index([studentId, documentType, archivedAt])

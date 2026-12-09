@@ -31,8 +31,14 @@ export const goalsApi = {
             cleanPayload({
               title: String(m.title).trim(),
               description: m.description ? String(m.description).trim() : undefined,
+              isCompleted:
+                m.isCompleted !== undefined ? Boolean(m.isCompleted) : undefined,
               dueAt: toIsoDate(m.dueAt || m.dueDate),
               sortOrder: m.sortOrder ?? idx,
+              links: Array.isArray(m.links) ? m.links : undefined,
+              documentIds: Array.isArray(m.documentIds)
+                ? m.documentIds
+                : undefined,
             }),
           )
       : undefined;
@@ -142,9 +148,17 @@ export const goalsApi = {
     const body = cleanPayload({
       title: payload.title?.trim(),
       description: payload.description?.trim(),
+      isCompleted:
+        payload.isCompleted !== undefined
+          ? Boolean(payload.isCompleted)
+          : undefined,
       dueAt: toIsoDate(payload.dueAt || payload.dueDate),
       sortOrder:
         payload.sortOrder !== undefined ? Number(payload.sortOrder) : undefined,
+      links: Array.isArray(payload.links) ? payload.links : undefined,
+      documentIds: Array.isArray(payload.documentIds)
+        ? payload.documentIds
+        : undefined,
     });
     const raw = await apiClient.post(`/goals/${goalId}/milestones`, body);
     return mapGoalMilestone(raw);
@@ -161,6 +175,10 @@ export const goalsApi = {
       dueAt: toIsoDate(payload.dueAt || payload.dueDate),
       sortOrder:
         payload.sortOrder !== undefined ? Number(payload.sortOrder) : undefined,
+      links: Array.isArray(payload.links) ? payload.links : undefined,
+      documentIds: Array.isArray(payload.documentIds)
+        ? payload.documentIds
+        : undefined,
     });
     const raw = await apiClient.patch(
       `/goals/${goalId}/milestones/${milestoneId}`,

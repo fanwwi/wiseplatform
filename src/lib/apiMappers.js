@@ -514,6 +514,28 @@ export function mapFullAcademicProfile(raw) {
 
 export function mapGoalMilestone(raw) {
   if (!raw) return null;
+  const links = Array.isArray(raw.links)
+    ? raw.links
+        .filter((item) => item && typeof item.url === "string" && item.url.trim())
+        .map((item) => ({
+          title: item.title || item.url,
+          url: item.url,
+        }))
+    : [];
+  const attachments = Array.isArray(raw.attachments)
+    ? raw.attachments.map((att) => ({
+        id: att.id,
+        documentId: att.documentId,
+        title:
+          att.document?.title || att.document?.originalFileName || "Document",
+        originalFileName: att.document?.originalFileName || "",
+        mimeType: att.document?.mimeType || "",
+        fileSize: att.document?.fileSizeBytes
+          ? formatFileSize(Number(att.document.fileSizeBytes))
+          : "",
+      }))
+    : [];
+
   return {
     id: raw.id,
     goalId: raw.goalId,
@@ -525,6 +547,8 @@ export function mapGoalMilestone(raw) {
     dueDate: formatIsoDate(raw.dueAt || raw.dueDate),
     dueAt: raw.dueAt || null,
     sortOrder: raw.sortOrder ?? 0,
+    links,
+    attachments,
     assignments: Array.isArray(raw.assignments)
       ? raw.assignments.map((a) => ({
           id: a.id,

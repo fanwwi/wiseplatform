@@ -35,6 +35,7 @@ import {
   GoalMilestonesModal,
   GoalReviewModal,
 } from "./GoalModals";
+import MilestoneEditorModal from "./MilestoneEditorModal";
 import styles from "./GoalsWorkspace.module.css";
 
 function buildEmptyForm(mode) {
@@ -72,6 +73,7 @@ export default function GoalsWorkspace({ mode = "admin" }) {
   const [modalMode, setModalMode] = useState(null);
   const [form, setForm] = useState(() => buildEmptyForm(mode));
   const [viewGoal, setViewGoal] = useState(null);
+  const [milestoneEditor, setMilestoneEditor] = useState(null);
   const [historyModal, setHistoryModal] = useState(null);
   const [reviewModal, setReviewModal] = useState(null);
   const [reviewFeedback, setReviewFeedback] = useState("");
@@ -329,7 +331,7 @@ export default function GoalsWorkspace({ mode = "admin" }) {
   }
 
   async function handleToggleMilestone(goal, milestone) {
-    if (!canEditGoal(goal)) return;
+    if (!canEditGoal(goal) || goal.rawStatus === "COMPLETED") return;
     try {
       await goalsApi.updateMilestone(goal.id, milestone.id, {
         isCompleted: !milestone.isCompleted,
@@ -764,12 +766,29 @@ export default function GoalsWorkspace({ mode = "admin" }) {
           newMilestoneTitle={newMilestoneTitle}
           setNewMilestoneTitle={setNewMilestoneTitle}
           onToggleMilestone={handleToggleMilestone}
+          onEditMilestone={(g, m) => setMilestoneEditor({ goal: g, milestone: m })}
+          onOpenAddMilestone={(g) => setMilestoneEditor({ goal: g, milestone: null })}
           onArchiveMilestone={handleArchiveMilestone}
           onAddMilestone={handleAddMilestone}
           onClose={() => setViewGoal(null)}
           tr={tr}
         />
       )}
+
+      <MilestoneEditorModal
+        open={milestoneEditor}
+        studentId={milestoneEditor?.goal?.studentId}
+        canEditMeta={
+          milestoneEditor?.goal ? canEditGoal(milestoneEditor.goal) : false
+        }
+        onSaved={async () => {
+          if (milestoneEditor?.goal) {
+            await refreshViewGoal(milestoneEditor.goal);
+          }
+        }}
+        onClose={() => setMilestoneEditor(null)}
+        tr={tr}
+      />
 
       {reviewModal && (
         <GoalReviewModal

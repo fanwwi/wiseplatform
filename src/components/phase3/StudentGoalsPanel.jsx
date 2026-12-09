@@ -28,6 +28,9 @@ import {
 } from "../../lib/apiMappers";
 import { goalsApi } from "../../lib/services/goalsApi";
 import { assignmentsApi } from "../../lib/services/assignmentsApi";
+import { toSafeExternalUrl } from "../../lib/urlSafety";
+import MilestoneAttachmentsBar from "../goals/MilestoneAttachmentsBar";
+import MilestoneEditorModal from "../goals/MilestoneEditorModal";
 
 const emptyGoalForm = {
   title: "",
@@ -77,11 +80,8 @@ export default function StudentGoalsPanel({
   const [reviewModal, setReviewModal] = useState(null); // { goal, decision }
   const [reviewFeedback, setReviewFeedback] = useState("");
 
-  // Milestone add modal
-  const [milestoneModal, setMilestoneModal] = useState(null); // goal
-  const [milestoneTitle, setMilestoneTitle] = useState("");
-  const [milestoneDesc, setMilestoneDesc] = useState("");
-  const [milestoneDue, setMilestoneDue] = useState("");
+  // Milestone add / edit modal (links, documents, title, checkbox)
+  const [milestoneEditor, setMilestoneEditor] = useState(null); // { goal, milestone: null | milestone }
 
   // Attach assignment to milestone modal
   const [attachTaskModal, setAttachTaskModal] = useState(null); // { goal, milestone }
@@ -206,12 +206,17 @@ export default function StudentGoalsPanel({
       } else {
         const milestones = (goalForm.milestonesDraft || [])
           .filter((m) => String(m?.title || "").trim().length > 0)
-          .map((m, idx) => ({
-            title: String(m.title).trim(),
-            description: m.description ? String(m.description).trim() : undefined,
-            dueAt: m.dueAt || undefined,
-            sortOrder: idx,
-          }));
+          .map((m, idx) => {
+            const safeLink = m.linkUrl ? toSafeExternalUrl(m.linkUrl) : null;
+            return {
+              title: String(m.title).trim(),
+              description: m.description ? String(m.description).trim() : undefined,
+              dueAt: m.dueAt || undefined,
+              isCompleted: Boolean(m.isCompleted),
+              ...(safeLink ? { links: [{ title: safeLink, url: safeLink }] } : {}),
+              sortOrder: idx,
+            };
+          });
 
         await goalsApi.create(studentId, {
           title: goalForm.title,
@@ -270,37 +275,15 @@ export default function StudentGoalsPanel({
   }
 
   async function handleToggleMilestone(goal, milestone) {
-    if (!canManage) return;
+    if ((!canManage && !isStudent) || goal.rawStatus === "COMPLETED") return;
     try {
       await goalsApi.updateMilestone(goal.id, milestone.id, {
         isCompleted: !milestone.isCompleted,
       });
       reload();
+      if (typeof onProgressChanged === "function") onProgressChanged();
     } catch (err) {
       setFeedback({ type: "error", text: err instanceof Error ? err.message : "Failed." });
-    }
-  }
-
-  async function handleAddMilestone(e) {
-    e.preventDefault();
-    if (!milestoneModal || !milestoneTitle.trim()) return;
-    setBusy(true);
-    setModalError("");
-    try {
-      await goalsApi.addMilestone(milestoneModal.id, {
-        title: milestoneTitle,
-        description: milestoneDesc.trim() || undefined,
-        dueAt: milestoneDue || undefined,
-      });
-      setMilestoneModal(null);
-      setMilestoneTitle("");
-      setMilestoneDesc("");
-      setMilestoneDue("");
-      notify(tr("Milestone added.", "Этап добавлен."));
-    } catch (err) {
-      setModalError(err instanceof Error ? err.message : "Failed.");
-    } finally {
-      setBusy(false);
     }
   }
 
@@ -682,13 +665,9 @@ export default function StudentGoalsPanel({
                       <button
                         type="button"
                         className={styles.smallButton}
-                        onClick={() => {
-                          setModalError("");
-                          setMilestoneTitle("");
-                          setMilestoneDesc("");
-                          setMilestoneDue("");
-                          setMilestoneModal(goal);
-                        }}
+                        onClick={() =>
+                          setMilestoneEditor({ goal, milestone: null })
+                        }
                       >
                         <Plus size={12} />
                         {tr("Add milestone", "Добавить этап")}
@@ -702,77 +681,102 @@ export default function StudentGoalsPanel({
                     </p>
                   ) : (
                     <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-                      {goal.milestones.map((m) => (
-                        <div
-                          key={m.id}
-                          style={{
-                            border: "1px solid var(--wise-border, #e2e8f0)",
-                            borderRadius: 10,
-                            padding: "8px 10px",
-                            background: "var(--wise-surface-alt, #f8fafc)",
-                            display: "flex",
-                            flexDirection: "column",
-                            gap: 6,
-                          }}
-                        >
+                      {goal.milestones.map((m) => {
+                        const canToggleStep =
+                          (canManage || isStudent) &&
+                          goal.rawStatus !== "COMPLETED";
+                        const canEditStepResources =
+                          canManage ||
+                          (isStudent && goal.rawStatus !== "COMPLETED");
+                        return (
                           <div
+                            key={m.id}
                             style={{
+                              border: "1px solid var(--wise-border, #e2e8f0)",
+                              borderRadius: 10,
+                              padding: "8px 10px",
+                              background: "var(--wise-surface-alt, #f8fafc)",
                               display: "flex",
-                              alignItems: "center",
-                              justifyContent: "space-between",
-                              gap: 8,
-                              fontSize: 13,
-                              flexWrap: "wrap",
+                              flexDirection: "column",
+                              gap: 6,
                             }}
                           >
-                            <label style={{ display: "flex", alignItems: "center", gap: 8, cursor: canManage ? "pointer" : "default", flex: 1 }}>
-                              <input
-                                type="checkbox"
-                                checked={m.completed}
-                                disabled={!canManage}
-                                onChange={() => handleToggleMilestone(goal, m)}
-                              />
-                              <span
-                                style={{
-                                  textDecoration: m.completed ? "line-through" : "none",
-                                  color: m.completed ? "var(--wise-muted-2, #94a3b8)" : "var(--wise-text, #111c33)",
-                                  fontWeight: 600,
-                                }}
-                              >
-                                {m.title}
-                              </span>
-                              {m.dueDate && (
-                                <span style={{ fontSize: 11.5, color: "var(--wise-muted, #64748b)" }}>
-                                  ({m.dueDate})
+                            <div
+                              style={{
+                                display: "flex",
+                                alignItems: "center",
+                                justifyContent: "space-between",
+                                gap: 8,
+                                fontSize: 13,
+                                flexWrap: "wrap",
+                              }}
+                            >
+                              <label style={{ display: "flex", alignItems: "center", gap: 8, cursor: canToggleStep ? "pointer" : "default", flex: 1 }}>
+                                <input
+                                  type="checkbox"
+                                  checked={m.completed}
+                                  disabled={!canToggleStep}
+                                  onChange={() => handleToggleMilestone(goal, m)}
+                                />
+                                <span
+                                  style={{
+                                    textDecoration: m.completed ? "line-through" : "none",
+                                    color: m.completed ? "var(--wise-muted-2, #94a3b8)" : "var(--wise-text, #111c33)",
+                                    fontWeight: 600,
+                                  }}
+                                >
+                                  {m.title}
                                 </span>
-                              )}
-                            </label>
-                            {canManage && (
+                                {m.dueDate && (
+                                  <span style={{ fontSize: 11.5, color: "var(--wise-muted, #64748b)" }}>
+                                    ({m.dueDate})
+                                  </span>
+                                )}
+                              </label>
                               <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
-                                <button
-                                  type="button"
-                                  className={styles.smallButton}
-                                  onClick={() => openAttachTaskModal(goal, m)}
-                                  title={tr("Attach assignment to this step", "Прикрепить задание к этапу")}
-                                >
-                                  <ClipboardList size={12} /> {tr("Add Task", "Задание")}
-                                </button>
-                                <button
-                                  type="button"
-                                  className={styles.iconActionBtn}
-                                  onClick={() => handleArchiveMilestone(goal, m)}
-                                  title={tr("Remove milestone", "Удалить этап")}
-                                >
-                                  <Trash2 size={12} />
-                                </button>
+                                {canEditStepResources && (
+                                  <button
+                                    type="button"
+                                    className={styles.smallButton}
+                                    onClick={() =>
+                                      setMilestoneEditor({ goal, milestone: m })
+                                    }
+                                    title={tr("Edit milestone, links & documents", "Ссылки, документы и настройки")}
+                                  >
+                                    <Pencil size={12} />{" "}
+                                    {canManage
+                                      ? tr("Edit", "Изменить")
+                                      : tr("Links / Files", "Ссылки / Файлы")}
+                                  </button>
+                                )}
+                                {canManage && (
+                                  <>
+                                    <button
+                                      type="button"
+                                      className={styles.smallButton}
+                                      onClick={() => openAttachTaskModal(goal, m)}
+                                      title={tr("Attach assignment to this step", "Прикрепить задание к этапу")}
+                                    >
+                                      <ClipboardList size={12} /> {tr("Add Task", "Задание")}
+                                    </button>
+                                    <button
+                                      type="button"
+                                      className={styles.iconActionBtn}
+                                      onClick={() => handleArchiveMilestone(goal, m)}
+                                      title={tr("Remove milestone", "Удалить этап")}
+                                    >
+                                      <Trash2 size={12} />
+                                    </button>
+                                  </>
+                                )}
                               </div>
+                            </div>
+                            {m.description && (
+                              <p style={{ margin: "0 0 0 24px", fontSize: 12.5, color: "var(--wise-muted, #475569)" }}>
+                                {m.description}
+                              </p>
                             )}
-                          </div>
-                          {m.description && (
-                            <p style={{ margin: "0 0 0 24px", fontSize: 12.5, color: "var(--wise-muted, #475569)" }}>
-                              {m.description}
-                            </p>
-                          )}
+                            <MilestoneAttachmentsBar milestone={m} tr={tr} />
                           {Array.isArray(m.assignments) && m.assignments.length > 0 && (
                             <div style={{ marginLeft: 24, display: "flex", flexDirection: "column", gap: 4 }}>
                               {m.assignments.map((task) => (
@@ -804,8 +808,9 @@ export default function StudentGoalsPanel({
                               ))}
                             </div>
                           )}
-                        </div>
-                      ))}
+                          </div>
+                        );
+                      })}
                     </div>
                   )}
                 </div>
@@ -914,7 +919,13 @@ export default function StudentGoalsPanel({
                         ...p,
                         milestonesDraft: [
                           ...(p.milestonesDraft || []),
-                          { title: "", description: "", dueAt: "" },
+                          {
+                            title: "",
+                            description: "",
+                            dueAt: "",
+                            isCompleted: false,
+                            linkUrl: "",
+                          },
                         ],
                       }))
                     }
@@ -945,6 +956,22 @@ export default function StudentGoalsPanel({
                         }}
                       >
                         <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+                          <label
+                            title={tr("Completed", "Выполнен")}
+                            style={{ display: "inline-flex", alignItems: "center", cursor: "pointer" }}
+                          >
+                            <input
+                              type="checkbox"
+                              checked={Boolean(step.isCompleted)}
+                              onChange={(e) =>
+                                setGoalForm((p) => {
+                                  const next = [...(p.milestonesDraft || [])];
+                                  next[idx] = { ...next[idx], isCompleted: e.target.checked };
+                                  return { ...p, milestonesDraft: next };
+                                })
+                              }
+                            />
+                          </label>
                           <input
                             placeholder={tr(`Step ${idx + 1} title *`, `Шаг ${idx + 1}: название *`)}
                             value={step.title}
@@ -990,6 +1017,18 @@ export default function StudentGoalsPanel({
                             setGoalForm((p) => {
                               const next = [...(p.milestonesDraft || [])];
                               next[idx] = { ...next[idx], description: e.target.value };
+                              return { ...p, milestonesDraft: next };
+                            })
+                          }
+                        />
+                        <input
+                          type="url"
+                          placeholder={tr("Optional link (https://docs.google.com/...)", "Ссылка (опционально, https://...)")}
+                          value={step.linkUrl || ""}
+                          onChange={(e) =>
+                            setGoalForm((p) => {
+                              const next = [...(p.milestonesDraft || [])];
+                              next[idx] = { ...next[idx], linkUrl: e.target.value };
                               return { ...p, milestonesDraft: next };
                             })
                           }
@@ -1052,51 +1091,21 @@ export default function StudentGoalsPanel({
         </Modal>
       )}
 
-      {/* Add Milestone Modal */}
-      {milestoneModal && (
-        <Modal
-          title={tr("Add Milestone Step", "Добавить этап к цели")}
-          onClose={() => setMilestoneModal(null)}
-        >
-          <form className={styles.formStack} onSubmit={handleAddMilestone}>
-            {modalError && <div style={{ color: "var(--wise-danger-text)", fontSize: 13 }}>{modalError}</div>}
-            <div className={styles.formField}>
-              <label>{tr("Milestone Title *", "Название этапа *")}</label>
-              <input
-                required
-                value={milestoneTitle}
-                onChange={(e) => setMilestoneTitle(e.target.value)}
-                placeholder={tr("e.g., Complete first draft of Personal Statement", "Например: Написать первый черновик эссе")}
-              />
-            </div>
-            <div className={styles.formField}>
-              <label>{tr("Step Description", "Описание шага")}</label>
-              <textarea
-                rows={2}
-                value={milestoneDesc}
-                onChange={(e) => setMilestoneDesc(e.target.value)}
-                placeholder={tr("What should be done in this milestone...", "Что нужно выполнить на этом этапе...")}
-              />
-            </div>
-            <div className={styles.formField}>
-              <label>{tr("Due Date", "Срок")}</label>
-              <input
-                type="date"
-                value={milestoneDue}
-                onChange={(e) => setMilestoneDue(e.target.value)}
-              />
-            </div>
-            <div className={styles.modalActions}>
-              <button type="button" className={styles.secondaryButton} onClick={() => setMilestoneModal(null)}>
-                {tr("Cancel", "Отмена")}
-              </button>
-              <button type="submit" className={styles.primaryButton} disabled={busy}>
-                {busy ? tr("Adding...", "Добавление...") : tr("Add Milestone", "Добавить")}
-              </button>
-            </div>
-          </form>
-        </Modal>
-      )}
+      {/* Add / Edit Milestone Modal (title, checkbox, links, documents) */}
+      <MilestoneEditorModal
+        open={milestoneEditor}
+        studentId={studentId}
+        canEditMeta={canManage}
+        onSaved={() =>
+          notify(
+            milestoneEditor?.milestone
+              ? tr("Milestone updated.", "Этап обновлён.")
+              : tr("Milestone added.", "Этап добавлен."),
+          )
+        }
+        onClose={() => setMilestoneEditor(null)}
+        tr={tr}
+      />
 
       {/* Attach Assignment to Milestone Modal */}
       {attachTaskModal && (

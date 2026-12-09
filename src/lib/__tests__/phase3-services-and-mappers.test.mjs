@@ -403,3 +403,56 @@ test("curatorsApi self-profile endpoints use /curators/me/* and omit protected f
     },
   );
 });
+
+test("goalsApi milestones preserve links, document attachments, and completion checkbox", async () => {
+  await withMockFetch(
+    () => ({
+      id: "ms-1",
+      goalId: "goal-1",
+      title: "Draft Essay",
+      isCompleted: true,
+      links: [{ title: "Google Doc", url: "https://docs.google.com/document/d/1" }],
+      attachments: [
+        {
+          id: "att-1",
+          documentId: "doc-1",
+          document: {
+            id: "doc-1",
+            title: "Outline.pdf",
+            originalFileName: "Outline.pdf",
+            mimeType: "application/pdf",
+            fileSizeBytes: 2048,
+          },
+        },
+      ],
+    }),
+    async (calls) => {
+      const added = await goalsApi.addMilestone("goal-1", {
+        title: "Draft Essay",
+        isCompleted: true,
+        links: [{ title: "Google Doc", url: "https://docs.google.com/document/d/1" }],
+        documentIds: ["doc-1"],
+      });
+
+      assert.equal(calls[0].method, "POST");
+      assert.ok(calls[0].url.endsWith("/goals/goal-1/milestones"));
+      assert.equal(calls[0].body.isCompleted, true);
+      assert.equal(calls[0].body.links.length, 1);
+      assert.deepEqual(calls[0].body.documentIds, ["doc-1"]);
+
+      assert.equal(added.completed, true);
+      assert.equal(added.links[0].url, "https://docs.google.com/document/d/1");
+      assert.equal(added.attachments[0].documentId, "doc-1");
+      assert.equal(added.attachments[0].title, "Outline.pdf");
+
+      await goalsApi.updateMilestone("goal-1", "ms-1", {
+        isCompleted: false,
+        links: [],
+        documentIds: [],
+      });
+      assert.equal(calls[1].method, "PATCH");
+      assert.deepEqual(calls[1].body.links, []);
+      assert.deepEqual(calls[1].body.documentIds, []);
+    },
+  );
+});
