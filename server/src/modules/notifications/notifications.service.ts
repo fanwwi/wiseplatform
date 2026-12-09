@@ -420,22 +420,10 @@ export class NotificationsService implements OnModuleInit, OnModuleDestroy {
     }
 
     if (!isAdmin) {
-      if (!actor.curatorProfileId) {
-        throw new ForbiddenException('Curator profile is not linked.');
-      }
-      const primaryCount = await this.prisma.curatorStudentAssignment.count({
-        where: {
-          curatorId: actor.curatorProfileId,
-          assignmentRole: CuratorAssignmentRole.PRIMARY,
-          isActive: true,
-          student: { archivedAt: null },
-        },
-      });
-      if (primaryCount === 0) {
-        throw new ForbiddenException(
-          'Only Admin or active Primary Curators can send notification broadcasts.',
-        );
-      }
+      await this.ownershipService.assertHasActivePrimaryStudents(
+        actor,
+        'Only Admin or active Primary Curators can send notification broadcasts.',
+      );
     }
 
     let recipientUserIds: string[] = [];

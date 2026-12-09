@@ -17,8 +17,6 @@ import {
   Mail,
   Phone,
   MapPin,
-  Plus,
-  MessageSquareWarning,
   ShieldAlert,
   Lock,
   BookOpen,
@@ -63,7 +61,7 @@ export default function CuratorStudentProfilePage() {
   const params = useParams();
   const studentId = params?.id;
   const { user } = useAuth();
-  const { tr, translateStatus } = useLanguage();
+  const { tr } = useLanguage();
 
   const [student, setStudent] = useState(null);
   const [curatorHistory, setCuratorHistory] = useState([]);
@@ -93,10 +91,6 @@ export default function CuratorStudentProfilePage() {
     toeflScore: "",
     attentionReason: "",
   });
-
-  // Note creation (Primary Curator ONLY)
-  const [noteInput, setNoteInput] = useState("");
-  const [noteBusy, setNoteBusy] = useState(false);
 
   useEffect(() => {
     if (!feedback) return;
@@ -188,34 +182,6 @@ export default function CuratorStudentProfilePage() {
       );
     } finally {
       setEditSaving(false);
-    }
-  }
-
-  async function handleNoteSubmit(e) {
-    e.preventDefault();
-    if (!student || !isPrimaryCurator || !noteInput.trim()) return;
-    setNoteBusy(true);
-    try {
-      await studentsApi.createNote(student.id, {
-        body: noteInput,
-        adminOnly: false,
-      });
-      setNoteInput("");
-      setFeedback({
-        type: "success",
-        text: tr("Note saved.", "Заметка сохранена."),
-      });
-      await loadProfile();
-    } catch (err) {
-      setFeedback({
-        type: "error",
-        text:
-          err instanceof Error
-            ? err.message
-            : tr("Could not save note.", "Не удалось сохранить заметку."),
-      });
-    } finally {
-      setNoteBusy(false);
     }
   }
 
@@ -583,75 +549,6 @@ export default function CuratorStudentProfilePage() {
           readOnly={!isPrimaryCurator || student.isArchived}
           onMutated={loadProfile}
         />
-      )}
-
-      {/* INTERNAL NOTES — write form ONLY for PRIMARY Curator */}
-      {activeTab === "notes" && (
-        <section className={styles.panel}>
-          <div className={styles.panelHeader}>
-            <div>
-              <h2>{tr("Internal Staff Notes", "Внутренние заметки")}</h2>
-              <p>
-                {isPrimaryCurator
-                  ? tr("Shared staff notes visible to Admin and assigned curators. Admin-only notes remain confidential.", "Служебные заметки, видимые Администратору и назначенным кураторам.")
-                  : tr("Read-only view — only the Primary Curator and Admin can add notes.", "Только просмотр — добавлять заметки могут только основной куратор и Администратор.")}
-              </p>
-            </div>
-          </div>
-
-          {isPrimaryCurator && !student.isArchived && (
-            <form onSubmit={handleNoteSubmit} style={{ marginBottom: 18 }}>
-              <div className={styles.formField}>
-                <textarea
-                  rows={3}
-                  value={noteInput}
-                  onChange={(e) => setNoteInput(e.target.value)}
-                  placeholder={tr("Write a mentorship note...", "Напишите заметку по студенту...")}
-                  required
-                />
-              </div>
-              <div style={{ display: "flex", justifyContent: "flex-end" }}>
-                <button
-                  type="submit"
-                  className={styles.primaryButton}
-                  disabled={noteBusy || !noteInput.trim()}
-                >
-                  <Plus size={14} />
-                  {noteBusy ? tr("Saving...", "Сохранение...") : tr("Add note", "Добавить заметку")}
-                </button>
-              </div>
-            </form>
-          )}
-
-          {student.internalNotes.length === 0 ? (
-            <div className={styles.emptyState}>
-              <StickyNote size={28} />
-              <h3>{tr("No internal notes yet", "Заметок пока нет")}</h3>
-            </div>
-          ) : (
-            <div className={styles.listStack}>
-              {student.internalNotes.map((n) => (
-                <div
-                  key={n.id}
-                  style={{
-                    padding: 14,
-                    borderRadius: 12,
-                    border: "1px solid #e8edf5",
-                    background: "#fbfdff",
-                  }}
-                >
-                  <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 6, fontSize: 12, color: "#64748b" }}>
-                    <strong style={{ color: "#172b4d" }}>{n.author}</strong>
-                    <span>{n.date}</span>
-                  </div>
-                  <p style={{ margin: 0, fontSize: 13.5, color: "#334155", lineHeight: 1.55 }}>
-                    {n.text}
-                  </p>
-                </div>
-              ))}
-            </div>
-          )}
-        </section>
       )}
 
       {/* CURATOR HISTORY */}

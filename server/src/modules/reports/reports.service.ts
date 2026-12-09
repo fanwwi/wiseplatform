@@ -7,17 +7,9 @@ import {
   Prisma,
   StudentStatus,
 } from '@prisma/client';
+import { escapeCsvCell } from '../../common/utils/csv.util';
 import { PrismaService } from '../../prisma/prisma.service';
 import { ReportsAnalyticsQueryDto } from './dto/reports.dto';
-
-function escapeCsvCell(value: unknown): string {
-  const raw = value === null || value === undefined ? '' : String(value);
-  const safe = /^[=+\-@\t\r]/.test(raw) ? `'${raw}` : raw;
-  if (/[",\r\n]/.test(safe)) {
-    return `"${safe.replace(/"/g, '""')}"`;
-  }
-  return safe;
-}
 
 @Injectable()
 export class ReportsService {

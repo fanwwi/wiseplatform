@@ -9,12 +9,12 @@ import {
   IsNotEmpty,
   IsOptional,
   IsString,
-  IsUrl,
   IsUUID,
   MaxLength,
   ValidateNested,
 } from 'class-validator';
 import { PaginationQueryDto } from '../../../common/dto/pagination-query.dto';
+import { IsSafeHttpUrl } from '../../../common/validators/safe-url.validator';
 
 export class StudentRequestLinkDto {
   @ApiPropertyOptional({ example: 'Google Docs Essay Draft' })
@@ -29,7 +29,7 @@ export class StudentRequestLinkDto {
   @IsString()
   @IsNotEmpty()
   @MaxLength(2000)
-  @IsUrl({ protocols: ['http', 'https'], require_protocol: true })
+  @IsSafeHttpUrl()
   url!: string;
 }
 

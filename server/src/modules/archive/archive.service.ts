@@ -230,9 +230,28 @@ export class ArchiveService {
         const existing = await this.prisma.studentAssignment.findUnique({ where: { id } });
         if (!existing) throw new NotFoundException('Assignment not found.');
         await this.assertCuratorOwnsStudentRecord(actor, existing.studentId);
-        return this.prisma.studentAssignment.update({
-          where: { id },
-          data: { archivedAt: null },
+        return this.prisma.$transaction(async (tx) => {
+          const restored = await tx.studentAssignment.update({
+            where: { id },
+            data: { archivedAt: null },
+          });
+          await tx.deadline.updateMany({
+            where: { assignmentId: id },
+            data: { archivedAt: null },
+          });
+          await tx.activityLog.create({
+            data: {
+              actorUserId: actor.id,
+              studentId: existing.studentId,
+              curatorId: actor.curatorProfileId,
+              category: 'assignment',
+              actionType: 'ASSIGNMENT_RESTORED',
+              actionDescription: `${actor.fullName} restored assignment "${existing.title}" from archive`,
+              entityType: 'student_assignment',
+              entityId: id,
+            },
+          });
+          return restored;
         });
       }
       case 'deadlines': {

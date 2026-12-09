@@ -385,7 +385,7 @@ export default function ResourcesWorkspace({ role = "ADMIN" }) {
         </div>
 
         {error && (
-          <div style={{ margin: 16, padding: "10px 14px", borderRadius: 10, background: "#fef2f2", color: "#b91c1c", fontSize: 13 }}>
+          <div style={{ margin: 16, padding: "10px 14px", borderRadius: 10, background: "var(--wise-danger-bg)", border: "1px solid var(--wise-danger-border)", color: "var(--wise-danger-text)", fontSize: 13 }}>
             {error}
           </div>
         )}
@@ -415,10 +415,10 @@ export default function ResourcesWorkspace({ role = "ADMIN" }) {
                 <div
                   key={item.id}
                   style={{
-                    border: "1px solid #e2e8f0",
+                    border: "1px solid var(--wise-border)",
                     borderRadius: 14,
                     padding: 16,
-                    background: "#fff",
+                    background: "var(--wise-surface-alt)",
                     display: "flex",
                     flexDirection: "column",
                     justifyContent: "space-between",
@@ -427,11 +427,11 @@ export default function ResourcesWorkspace({ role = "ADMIN" }) {
                 >
                   <div>
                     <div style={{ display: "flex", justifyContent: "space-between", gap: 8, alignItems: "center" }}>
-                      <span style={{ fontSize: 11, fontWeight: 700, color: "#1d4ed8", textTransform: "uppercase" }}>
+                      <span style={{ fontSize: 11, fontWeight: 700, color: "var(--wise-accent-text)", textTransform: "uppercase" }}>
                         {item.category} · {item.resourceType}
                       </span>
                       <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
-                        <span style={{ fontSize: 11, color: "#64748b", textTransform: "uppercase" }}>
+                        <span style={{ fontSize: 11, color: "var(--wise-muted)", textTransform: "uppercase" }}>
                           {item.language}
                         </span>
                         {!isStudent && (
@@ -441,17 +441,17 @@ export default function ResourcesWorkspace({ role = "ADMIN" }) {
                       </div>
                     </div>
 
-                    <h3 style={{ margin: "8px 0 6px", fontSize: 15.5, color: "#0f172a" }}>
+                    <h3 style={{ margin: "8px 0 6px", fontSize: 15.5, color: "var(--wise-navy)" }}>
                       {item.title}
                     </h3>
                     {item.description && (
-                      <p style={{ margin: 0, fontSize: 13, color: "#475569", lineHeight: 1.5 }}>
+                      <p style={{ margin: 0, fontSize: 13, color: "var(--wise-text-secondary)", lineHeight: 1.5 }}>
                         {item.description}
                       </p>
                     )}
 
                     {!isStudent && (
-                      <div style={{ marginTop: 8, fontSize: 11.5, color: "#64748b" }}>
+                      <div style={{ marginTop: 8, fontSize: 11.5, color: "var(--wise-muted)" }}>
                         {tr("Audience", "Аудитория")}:{" "}
                         <strong>
                           {item.audienceType === "GROUP"
@@ -464,7 +464,7 @@ export default function ResourcesWorkspace({ role = "ADMIN" }) {
                     )}
                   </div>
 
-                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 6, paddingTop: 8, borderTop: "1px solid #f1f5f9" }}>
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 6, paddingTop: 8, borderTop: "1px solid var(--wise-border)" }}>
                     <div style={{ display: "flex", gap: 6 }}>
                       <button
                         type="button"
@@ -497,8 +497,8 @@ export default function ResourcesWorkspace({ role = "ADMIN" }) {
                         >
                           <Bookmark
                             size={13}
-                            fill={item.isBookmarked ? "#2563eb" : "none"}
-                            color={item.isBookmarked ? "#2563eb" : "#475569"}
+                            fill={item.isBookmarked ? "var(--wise-accent)" : "none"}
+                            color={item.isBookmarked ? "var(--wise-accent)" : "var(--wise-muted)"}
                           />
                         </button>
                       )}
@@ -540,7 +540,7 @@ export default function ResourcesWorkspace({ role = "ADMIN" }) {
         >
           <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
             {readerTarget.description && (
-              <p style={{ margin: 0, fontSize: 14, color: "#334155", lineHeight: 1.6 }}>
+              <p style={{ margin: 0, fontSize: 14, color: "var(--wise-text-secondary)", lineHeight: 1.6 }}>
                 {readerTarget.description}
               </p>
             )}
@@ -549,8 +549,8 @@ export default function ResourcesWorkspace({ role = "ADMIN" }) {
                 style={{
                   padding: 14,
                   borderRadius: 10,
-                  background: "#f8fafc",
-                  border: "1px solid #e2e8f0",
+                  background: "var(--wise-surface-alt)",
+                  border: "1px solid var(--wise-border)",
                   whiteSpace: "pre-wrap",
                   fontSize: 13.5,
                   lineHeight: 1.65,
@@ -572,7 +572,7 @@ export default function ResourcesWorkspace({ role = "ADMIN" }) {
               </a>
             )}
             {isStudent && (
-              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", paddingTop: 10, borderTop: "1px solid #e2e8f0" }}>
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", paddingTop: 10, borderTop: "1px solid var(--wise-border)" }}>
                 <button
                   type="button"
                   className={styles.secondaryButton}
@@ -616,9 +616,9 @@ export default function ResourcesWorkspace({ role = "ADMIN" }) {
                 style={{
                   padding: "10px 12px",
                   borderRadius: 10,
-                  background: "#fef2f2",
-                  border: "1px solid #fecaca",
-                  color: "#991b1b",
+                  background: "var(--wise-danger-bg)",
+                  border: "1px solid var(--wise-danger-border)",
+                  color: "var(--wise-danger-text)",
                   fontSize: 13,
                 }}
               >
@@ -838,12 +838,12 @@ export default function ResourcesWorkspace({ role = "ADMIN" }) {
                     alignItems: "center",
                     padding: "9px 12px",
                     borderRadius: 10,
-                    background: "#f8fbff",
-                    border: "1px solid #e2eaf5",
+                    background: "var(--wise-surface-alt)",
+                    border: "1px solid var(--wise-border)",
                     fontSize: 13.5,
                   }}
                 >
-                  <strong style={{ color: "#172b4d" }}>{c.name}</strong>
+                  <strong style={{ color: "var(--wise-navy)" }}>{c.name}</strong>
                   <button
                     type="button"
                     className={styles.iconBtn}

@@ -1,7 +1,7 @@
 import { ApiPropertyOptional } from '@nestjs/swagger';
 import { StudentStatus } from '@prisma/client';
 import { Transform } from 'class-transformer';
-import { IsBoolean, IsEnum, IsOptional, IsString, IsUUID } from 'class-validator';
+import { IsBoolean, IsEnum, IsOptional, IsString, IsUUID, MaxLength } from 'class-validator';
 import { PaginationQueryDto } from '../../../common/dto/pagination-query.dto';
 
 export enum StudentSortField {
@@ -19,7 +19,9 @@ export enum SortOrder {
 export class ListStudentsQueryDto extends PaginationQueryDto {
   @ApiPropertyOptional({ description: 'Search by name, email, major, country, or city' })
   @IsOptional()
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
   @IsString()
+  @MaxLength(150)
   search?: string;
 
   @ApiPropertyOptional({ enum: StudentStatus })
@@ -39,7 +41,9 @@ export class ListStudentsQueryDto extends PaginationQueryDto {
 
   @ApiPropertyOptional({ description: 'Filter by student group category (e.g. Honors, General, Summer Programs)' })
   @IsOptional()
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
   @IsString()
+  @MaxLength(80)
   groupCategory?: string;
 
   @ApiPropertyOptional({ description: 'Filter by actively assigned curator UUID (Admin only)' })
@@ -55,7 +59,9 @@ export class ListStudentsQueryDto extends PaginationQueryDto {
 
   @ApiPropertyOptional()
   @IsOptional()
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
   @IsString()
+  @MaxLength(100)
   targetCountry?: string;
 
   @ApiPropertyOptional({ enum: StudentSortField, default: StudentSortField.CreatedAt })

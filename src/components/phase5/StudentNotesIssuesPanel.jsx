@@ -21,49 +21,49 @@ export const NOTE_CATEGORIES = [
     value: "Missed Meeting",
     labelEn: "Missed Meeting",
     labelRu: "Пропустил встречу",
-    bg: "#fef2f2",
-    color: "#dc2626",
-    border: "#fecaca",
+    bg: "var(--wise-danger-bg)",
+    color: "var(--wise-danger-text)",
+    border: "var(--wise-danger-border)",
   },
   {
     value: "Late",
     labelEn: "Late / Tardy",
     labelRu: "Опоздал",
-    bg: "#fff7ed",
-    color: "#c2410c",
-    border: "#fed7aa",
+    bg: "var(--wise-warning-bg)",
+    color: "var(--wise-warning-text)",
+    border: "var(--wise-warning-border)",
   },
   {
     value: "Broken Agreement",
     labelEn: "Broken Agreement",
     labelRu: "Нарушение договорённости",
-    bg: "#fef3c7",
-    color: "#b45309",
-    border: "#fde68a",
+    bg: "var(--wise-warning-bg)",
+    color: "var(--wise-warning-text)",
+    border: "var(--wise-warning-border)",
   },
   {
     value: "Academic Progress",
     labelEn: "Academic Progress",
     labelRu: "Учёба и прогресс",
-    bg: "#eff6ff",
-    color: "#1d4ed8",
-    border: "#bfdbfe",
+    bg: "var(--wise-info-bg)",
+    color: "var(--wise-info-text)",
+    border: "var(--wise-info-border)",
   },
   {
     value: "Reminder",
     labelEn: "Reminder",
     labelRu: "Напоминание",
-    bg: "#f3e8ff",
-    color: "#7e22ce",
-    border: "#e9d5ff",
+    bg: "var(--wise-purple-bg)",
+    color: "var(--wise-purple-text)",
+    border: "var(--wise-purple-border)",
   },
   {
     value: "General",
     labelEn: "General Note",
     labelRu: "Общая заметка",
-    bg: "#f1f5f9",
-    color: "#334155",
-    border: "#cbd5e1",
+    bg: "var(--wise-neutral-bg)",
+    color: "var(--wise-neutral-text)",
+    border: "var(--wise-neutral-border)",
   },
 ];
 
@@ -196,7 +196,7 @@ export default function StudentNotesIssuesPanel({
       <div className={styles.panelHeader}>
         <div>
           <h2 style={{ display: "flex", alignItems: "center", gap: 8 }}>
-            <StickyNote size={18} color="#1769ea" />
+            <StickyNote size={18} color="var(--wise-accent-text)" />
             {tr("Personal Student Notes", "Индивидуальные заметки")}
           </h2>
           <p>
@@ -228,9 +228,9 @@ export default function StudentNotesIssuesPanel({
             marginBottom: 14,
             padding: "10px 14px",
             borderRadius: 10,
-            background: "#ecfdf5",
-            border: "1px solid #a7f3d0",
-            color: "#065f46",
+            background: "var(--wise-success-bg)",
+            border: "1px solid var(--wise-success-border)",
+            color: "var(--wise-success-text)",
             fontSize: 13,
             fontWeight: 600,
           }}
@@ -245,9 +245,9 @@ export default function StudentNotesIssuesPanel({
             marginBottom: 14,
             padding: "10px 14px",
             borderRadius: 10,
-            background: "#fef2f2",
-            border: "1px solid #fecaca",
-            color: "#b91c1c",
+            background: "var(--wise-danger-bg)",
+            border: "1px solid var(--wise-danger-border)",
+            color: "var(--wise-danger-text)",
             fontSize: 13,
           }}
         >
@@ -263,8 +263,8 @@ export default function StudentNotesIssuesPanel({
             marginBottom: 18,
             padding: 16,
             borderRadius: 14,
-            background: "#f8fbff",
-            border: "1px solid #e2eaf6",
+            background: "var(--wise-surface-alt)",
+            border: "1px solid var(--wise-border)",
             display: "flex",
             flexDirection: "column",
             gap: 12,
@@ -296,7 +296,7 @@ export default function StudentNotesIssuesPanel({
                   alignItems: "center",
                   gap: 8,
                   fontSize: 13,
-                  color: "#334155",
+                  color: "var(--wise-text)",
                   cursor: "pointer",
                 }}
               >
@@ -399,16 +399,16 @@ export default function StudentNotesIssuesPanel({
                   borderRadius: 14,
                   border: `1px solid ${
                     note.adminOnly
-                      ? "#fde68a"
+                      ? "var(--wise-warning-border)"
                       : note.curatorOnly
-                        ? "#c7d2fe"
-                        : "#e5ecf6"
+                        ? "var(--wise-purple-border)"
+                        : "var(--wise-border)"
                   }`,
                   background: note.adminOnly
-                    ? "#fffbeb"
+                    ? "var(--wise-warning-bg)"
                     : note.curatorOnly
-                      ? "#eef2ff"
-                      : "#ffffff",
+                      ? "var(--wise-purple-bg)"
+                      : "var(--wise-surface)",
                 }}
               >
                 <div
@@ -439,7 +439,7 @@ export default function StudentNotesIssuesPanel({
                       <Tag size={11} />
                       {lang === "ru" ? cat.labelRu : cat.labelEn}
                     </span>
-                    <strong style={{ fontSize: 13.5, color: "#172b4d" }}>
+                    <strong style={{ fontSize: 13.5, color: "var(--wise-navy)" }}>
                       {note.author?.fullName || tr("Staff", "Сотрудник")}
                     </strong>
                     {note.adminOnly && (
@@ -452,9 +452,9 @@ export default function StudentNotesIssuesPanel({
                       <span
                         className={`${styles.badge}`}
                         style={{
-                          background: "#e0e7ff",
-                          color: "#3730a3",
-                          border: "1px solid #c7d2fe",
+                          background: "var(--wise-purple-bg)",
+                          color: "var(--wise-purple-text)",
+                          border: "1px solid var(--wise-purple-border)",
                         }}
                       >
                         <Lock size={10} style={{ marginRight: 4 }} />
@@ -465,7 +465,7 @@ export default function StudentNotesIssuesPanel({
                   <span
                     style={{
                       fontSize: 11.5,
-                      color: "#64748b",
+                      color: "var(--wise-muted)",
                       display: "inline-flex",
                       alignItems: "center",
                       gap: 4,
@@ -479,7 +479,7 @@ export default function StudentNotesIssuesPanel({
                   style={{
                     margin: 0,
                     fontSize: 13.5,
-                    color: "#334155",
+                    color: "var(--wise-text)",
                     lineHeight: 1.55,
                     whiteSpace: "pre-wrap",
                   }}

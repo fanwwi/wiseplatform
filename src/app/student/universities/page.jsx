@@ -40,7 +40,7 @@ export default function StudentUniversitiesPage() {
                 {tr("MY UNIVERSITY APPLICATIONS", "МОИ УНИВЕРСИТЕТЫ И ЗАЯВКИ")}
               </div>
               <h1 style={{ display: "flex", alignItems: "center", gap: 10 }}>
-                <GraduationCap size={26} color="#1769ea" />
+                <GraduationCap size={26} color="var(--wise-accent-text)" />
                 {tr("My Universities", "Мои университеты")}
               </h1>
               <p>

@@ -149,13 +149,13 @@ export default function AdminSettingsPage() {
       </section>
 
       {notice && (
-        <div style={{ marginBottom: 14, padding: "10px 14px", borderRadius: 10, background: "#f0fdf4", border: "1px solid #bbf7d0", color: "#15803d", fontSize: 13.5, fontWeight: 600, display: "flex", alignItems: "center", gap: 8 }}>
+        <div style={{ marginBottom: 14, padding: "10px 14px", borderRadius: 10, background: "var(--wise-success-bg)", border: "1px solid var(--wise-success-border)", color: "var(--wise-success-text)", fontSize: 13.5, fontWeight: 600, display: "flex", alignItems: "center", gap: 8 }}>
           <CheckCircle2 size={16} />
           <span>{notice}</span>
         </div>
       )}
       {error && (
-        <div style={{ marginBottom: 14, padding: "10px 14px", borderRadius: 10, background: "#fef2f2", border: "1px solid #fecaca", color: "#b91c1c", fontSize: 13.5 }}>
+        <div style={{ marginBottom: 14, padding: "10px 14px", borderRadius: 10, background: "var(--wise-danger-bg)", border: "1px solid var(--wise-danger-border)", color: "var(--wise-danger-text)", fontSize: 13.5 }}>
           {error}
         </div>
       )}
@@ -171,7 +171,7 @@ export default function AdminSettingsPage() {
             <strong style={{ fontSize: 16, textTransform: "uppercase" }}>
               {runtime.mailProvider || "—"}
             </strong>
-            <small style={{ color: "#64748b", fontSize: 11 }}>
+            <small style={{ color: "var(--wise-muted)", fontSize: 11 }}>
               {runtime.smtpConfigured
                 ? tr("SMTP active", "SMTP активен")
                 : tr("Dev / Memory mode", "Режим разработки / памяти")}
@@ -188,7 +188,7 @@ export default function AdminSettingsPage() {
             <strong style={{ fontSize: 16 }}>
               {runtime.storageConfigured ? tr("Configured", "Подключено") : tr("Standby", "Ожидание")}
             </strong>
-            <small style={{ color: "#64748b", fontSize: 11 }}>
+            <small style={{ color: "var(--wise-muted)", fontSize: 11 }}>
               {runtime.storageConfigured
                 ? runtime.storageProvider
                 : tr("Metadata tracking active", "Учёт метаданных активен")}
@@ -205,7 +205,7 @@ export default function AdminSettingsPage() {
             <strong style={{ fontSize: 16 }}>
               {runtime.redisEnabled ? tr("Enabled", "Включён") : tr("In-Process", "В процессе")}
             </strong>
-            <small style={{ color: "#64748b", fontSize: 11 }}>
+            <small style={{ color: "var(--wise-muted)", fontSize: 11 }}>
               {tr("Idempotent DB dedupe active", "Идемпотентная защита БД")}
             </small>
           </div>
@@ -220,7 +220,7 @@ export default function AdminSettingsPage() {
             <strong style={{ fontSize: 16, textTransform: "uppercase" }}>
               {runtime.nodeEnv || "development"}
             </strong>
-            <small style={{ color: "#64748b", fontSize: 11 }}>
+            <small style={{ color: "var(--wise-muted)", fontSize: 11 }}>
               {tr("PostgreSQL connected", "PostgreSQL подключена")}
             </small>
           </div>
@@ -229,7 +229,7 @@ export default function AdminSettingsPage() {
 
       {loading || !form ? (
         <section className={styles.panel}>
-          <p style={{ color: "#64748b" }}>{tr("Loading settings...", "Загрузка настроек...")}</p>
+          <p style={{ color: "var(--wise-muted)" }}>{tr("Loading settings...", "Загрузка настроек...")}</p>
         </section>
       ) : (
         <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(300px, 1fr))", gap: 18, alignItems: "start" }}>
@@ -345,15 +345,15 @@ export default function AdminSettingsPage() {
                     style={{
                       padding: "12px 14px",
                       borderRadius: 12,
-                      border: "1px solid #e7edf6",
-                      background: isOn ? "#f8fbff" : "#fff",
+                      border: "1px solid var(--wise-border)",
+                      background: isOn ? "var(--wise-surface-alt)" : "var(--wise-surface)",
                     }}
                   >
                     <div>
-                      <strong style={{ display: "block", fontSize: 13.5, color: "#172b4d" }}>
+                      <strong style={{ display: "block", fontSize: 13.5, color: "var(--wise-navy)" }}>
                         {toggle.label}
                       </strong>
-                      <span style={{ fontSize: 12, color: "#64748b" }}>{toggle.desc}</span>
+                      <span style={{ fontSize: 12, color: "var(--wise-muted)" }}>{toggle.desc}</span>
                     </div>
                     <button
                       type="button"
@@ -439,7 +439,8 @@ export default function AdminSettingsPage() {
                       alignItems: "center",
                       padding: "6px 10px",
                       borderRadius: 8,
-                      background: "#f8fafc",
+                      background: "var(--wise-surface-alt)",
+                      border: "1px solid var(--wise-border)",
                       fontSize: 13,
                     }}
                   >
@@ -471,7 +472,7 @@ export default function AdminSettingsPage() {
                     <StatusBadge value={c.status === "ACTIVE" ? "Active" : "Archived"} />
                   </div>
                 ))}
-                <div style={{ borderTop: "1px solid #e2e8f0", paddingTop: 8, color: "#64748b" }}>
+                <div style={{ borderTop: "1px solid var(--wise-border)", paddingTop: 8, color: "var(--wise-muted)" }}>
                   {tr("Active student groups", "Активные группы студентов")}:{" "}
                   <strong>{(data?.groups || []).length}</strong>
                 </div>

@@ -19,6 +19,34 @@ export class RedisModule {
             imports: [ConfigModule],
             inject: [ConfigService],
             useFactory: (configService: ConfigService) => {
+              const redisUrl = configService.get<string>('REDIS_URL')?.trim();
+              if (redisUrl) {
+                const parsed = new URL(redisUrl);
+                const parsedDb = parsed.pathname?.replace('/', '');
+                return {
+                  connection: {
+                    host: parsed.hostname || 'localhost',
+                    port: Number(parsed.port || 6379),
+                    username: parsed.username
+                      ? decodeURIComponent(parsed.username)
+                      : undefined,
+                    password: parsed.password
+                      ? decodeURIComponent(parsed.password)
+                      : undefined,
+                    db: parsedDb ? Number(parsedDb) || 0 : 0,
+                    tls: parsed.protocol === 'rediss:' ? {} : undefined,
+                  },
+                  defaultJobOptions: {
+                    attempts: 3,
+                    backoff: {
+                      type: 'exponential',
+                      delay: 2000,
+                    },
+                    removeOnComplete: 500,
+                    removeOnFail: 1000,
+                  },
+                };
+              }
               const password = configService.get<string>('REDIS_PASSWORD');
               return {
                 connection: {

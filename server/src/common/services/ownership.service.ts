@@ -304,4 +304,27 @@ export class OwnershipService {
       'You do not have permission to access this curator profile.',
     );
   }
+
+  async assertHasActivePrimaryStudents(
+    actor: AuthenticatedUser,
+    errorMessage = 'Only curators with at least one active PRIMARY student can perform this action.',
+  ): Promise<void> {
+    if (actor.role === UserRole.ADMIN) {
+      return;
+    }
+    if (actor.role !== UserRole.CURATOR || !actor.curatorProfileId) {
+      throw new ForbiddenException(errorMessage);
+    }
+    const count = await this.prisma.curatorStudentAssignment.count({
+      where: {
+        curatorId: actor.curatorProfileId,
+        assignmentRole: CuratorAssignmentRole.PRIMARY,
+        isActive: true,
+        student: { archivedAt: null },
+      },
+    });
+    if (count === 0) {
+      throw new ForbiddenException(errorMessage);
+    }
+  }
 }

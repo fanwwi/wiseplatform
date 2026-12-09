@@ -144,7 +144,7 @@
   width: 82px;
   height: 82px;
   border-radius: 22px;
-  border: 4px solid #eef4ff;
+  border: 4px solid var(--wise-accent-border, #eef4ff);
   background: linear-gradient(145deg, #2879f3, #1251be);
   color: #ffffff;
   display: flex;
@@ -179,7 +179,7 @@
 
 .heroSpecialty {
   margin: 6px 0 10px;
-  color: #4b5c74;
+  color: var(--wise-text-secondary, #4b5c74);
   font-size: 13.5px;
   font-weight: 550;
 }
@@ -248,28 +248,28 @@
 }
 
 .iconBlue {
-  background: #eaf2ff;
-  color: #1769ea;
+  background: var(--wise-info-bg);
+  color: var(--wise-info-text);
 }
 
 .iconGreen {
-  background: #e8f8f0;
-  color: #199565;
+  background: var(--wise-success-bg);
+  color: var(--wise-success-text);
 }
 
 .iconPurple {
-  background: #f2ecff;
-  color: #7c4dff;
+  background: var(--wise-purple-bg);
+  color: var(--wise-purple-text);
 }
 
 .iconOrange {
-  background: #fff4e5;
-  color: #d98218;
+  background: var(--wise-warning-bg);
+  color: var(--wise-warning-text);
 }
 
 .iconRed {
-  background: #ffefef;
-  color: #d94a4a;
+  background: var(--wise-danger-bg);
+  color: var(--wise-danger-text);
 }
 
 .tabsBar {

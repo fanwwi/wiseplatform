@@ -244,7 +244,7 @@ export default function AdminReportsPage() {
       </section>
 
       {error && (
-        <div style={{ marginBottom: 14, padding: "10px 14px", borderRadius: 10, background: "#fef2f2", color: "#b91c1c", fontSize: 13 }}>
+        <div style={{ marginBottom: 14, padding: "10px 14px", borderRadius: 10, background: "var(--wise-danger-bg)", border: "1px solid var(--wise-danger-border)", color: "var(--wise-danger-text)", fontSize: 13 }}>
           {error}
         </div>
       )}
@@ -266,7 +266,7 @@ export default function AdminReportsPage() {
               <div className={styles.statInfo}>
                 <span>{tr("Active Students", "Активные студенты")}</span>
                 <strong>{analytics.students.active}</strong>
-                <small style={{ color: "#64748b", fontSize: 11.5 }}>
+                <small style={{ color: "var(--wise-muted)", fontSize: 11.5 }}>
                   {analytics.students.total} {tr("total", "всего")} · {analytics.students.unassigned}{" "}
                   {tr("unassigned", "без куратора")}
                 </small>
@@ -280,7 +280,7 @@ export default function AdminReportsPage() {
               <div className={styles.statInfo}>
                 <span>{tr("On-Time Submissions", "Сдача в срок")}</span>
                 <strong>{analytics.submissions.onTimeRatePercent}%</strong>
-                <small style={{ color: "#64748b", fontSize: 11.5 }}>
+                <small style={{ color: "var(--wise-muted)", fontSize: 11.5 }}>
                   {analytics.submissions.onTime} / {analytics.submissions.total} ·{" "}
                   {tr("avg", "сред.")} {analytics.submissions.averageAttemptsBeforeApproval}{" "}
                   {tr("attempts", "попыток")}
@@ -297,7 +297,7 @@ export default function AdminReportsPage() {
                 <strong>
                   {analytics.assignments.overdue} / {analytics.deadlines.overdue}
                 </strong>
-                <small style={{ color: "#64748b", fontSize: 11.5 }}>
+                <small style={{ color: "var(--wise-muted)", fontSize: 11.5 }}>
                   {analytics.assignments.awaitingReview} {tr("awaiting review", "на проверке")} ·{" "}
                   {analytics.issues.open} {tr("open issues", "откр. проблем")}
                 </small>
@@ -311,7 +311,7 @@ export default function AdminReportsPage() {
               <div className={styles.statInfo}>
                 <span>{tr("Goal Completion", "Выполнение целей")}</span>
                 <strong>{analytics.goals.completionRatePercent}%</strong>
-                <small style={{ color: "#64748b", fontSize: 11.5 }}>
+                <small style={{ color: "var(--wise-muted)", fontSize: 11.5 }}>
                   {analytics.goals.completed} / {analytics.goals.total} ·{" "}
                   {tr("avg progress", "ср. прогресс")} {analytics.students.averageProgressPercent}%
                 </small>
@@ -340,8 +340,8 @@ export default function AdminReportsPage() {
                         <span>{translateStatus(status)}</span>
                         <strong>{count} ({pct}%)</strong>
                       </div>
-                      <div style={{ height: 8, background: "#f1f5f9", borderRadius: 999, overflow: "hidden" }}>
-                        <div style={{ width: `${pct}%`, height: "100%", background: "#2563eb" }} />
+                      <div style={{ height: 8, background: "var(--wise-neutral-bg)", borderRadius: 999, overflow: "hidden" }}>
+                        <div style={{ width: `${pct}%`, height: "100%", background: "var(--wise-accent)" }} />
                       </div>
                     </div>
                   );
@@ -362,7 +362,7 @@ export default function AdminReportsPage() {
                 </div>
               </div>
               {(analytics.students.byCountry || []).length === 0 ? (
-                <p style={{ color: "#64748b", fontSize: 13 }}>
+                <p style={{ color: "var(--wise-muted)", fontSize: 13 }}>
                   {tr("No student country data for selected filters.", "Нет данных по странам.")}
                 </p>
               ) : (
@@ -378,8 +378,8 @@ export default function AdminReportsPage() {
                           <span>{row.country}</span>
                           <strong>{row.count} ({pct}%)</strong>
                         </div>
-                        <div style={{ height: 8, background: "#f1f5f9", borderRadius: 999, overflow: "hidden" }}>
-                          <div style={{ width: `${pct}%`, height: "100%", background: "#0ea5e9" }} />
+                        <div style={{ height: 8, background: "var(--wise-neutral-bg)", borderRadius: 999, overflow: "hidden" }}>
+                          <div style={{ width: `${pct}%`, height: "100%", background: "var(--wise-accent-hover)" }} />
                         </div>
                       </div>
                     );
@@ -391,7 +391,7 @@ export default function AdminReportsPage() {
 
           {/* Curator Workload Table */}
           <section className={styles.panelFlush} style={{ marginTop: 18 }}>
-            <div style={{ padding: "16px 20px", borderBottom: "1px solid #eef2f7" }}>
+            <div style={{ padding: "16px 20px", borderBottom: "1px solid var(--wise-border)" }}>
               <h2 style={{ margin: 0, fontSize: 16 }}>
                 {tr("Curator Workload & Review Performance", "Загрузка и эффективность кураторов")}
               </h2>
@@ -413,7 +413,7 @@ export default function AdminReportsPage() {
                     <tr key={c.curatorId}>
                       <td>
                         <div style={{ fontWeight: 650 }}>{c.name}</div>
-                        <div style={{ fontSize: 11.5, color: "#64748b" }}>{c.email}</div>
+                        <div style={{ fontSize: 11.5, color: "var(--wise-muted)" }}>{c.email}</div>
                       </td>
                       <td>
                         <strong>{c.primaryStudents}</strong> / {c.maxStudents}
@@ -422,7 +422,7 @@ export default function AdminReportsPage() {
                         <strong>{c.utilizationPercent}%</strong>
                       </td>
                       <td>{c.awaitingReview}</td>
-                      <td style={{ color: c.overdueAssignments > 0 ? "#dc2626" : "inherit", fontWeight: 600 }}>
+                      <td style={{ color: c.overdueAssignments > 0 ? "var(--wise-danger-text)" : "inherit", fontWeight: 600 }}>
                         {c.overdueAssignments}
                       </td>
                       <td>

@@ -44,5 +44,6 @@ export interface StorageProvider {
     expiresInSeconds?: number,
   ): Promise<PresignedUrlResult>;
   headObject(key: string): Promise<HeadObjectResult>;
+  getObjectPrefixBytes?(key: string, maxBytes?: number): Promise<Buffer | null>;
   deleteObject(key: string): Promise<void>;
 }

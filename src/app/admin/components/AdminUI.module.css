@@ -1,0 +1,29 @@
+.confirmCallout {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: var(--wise-surface-alt);
+  border: 1px solid var(--wise-border);
+  color: var(--wise-text);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.confirmCalloutDanger {
+  background: var(--wise-danger-bg);
+  border-color: var(--wise-danger-border);
+  color: var(--wise-danger-text);
+}
+
+.confirmIcon {
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+
+.dangerButton {
+  background: #dc2626;
+  border-color: #dc2626;
+  color: #ffffff;
+}

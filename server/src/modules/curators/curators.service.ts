@@ -977,6 +977,10 @@ export class CuratorsService {
       await tx.deadlineHistory.deleteMany({ where: { changedById: uid } });
       await tx.deadline.deleteMany({ where: { createdById: uid } });
       await tx.goalHistory.deleteMany({ where: { changedById: uid } });
+      await tx.academicRecordHistory.updateMany({
+        where: { changedById: uid },
+        data: { changedById: actor.id },
+      });
       await tx.goal.updateMany({
         where: { createdById: uid },
         data: { createdById: actor.id },

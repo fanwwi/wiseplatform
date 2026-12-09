@@ -10,45 +10,33 @@ import {
   ChevronRight,
   ClipboardList,
   Clock,
-  Copy,
-  ExternalLink,
   History,
   Lock,
   MessageSquare,
-  Paperclip,
-  Pencil,
   Plus,
   RefreshCw,
-  RotateCcw,
   Search,
   Send,
-  Trash2,
   X,
 } from "lucide-react";
 
 import styles from "../../admin/Admin.module.css";
-import { Modal, StatusBadge } from "../../admin/components/AdminUI";
+import { ConfirmDialog, Modal, StatusBadge } from "../../admin/components/AdminUI";
 import WiseSelect from "../../../components/common/WiseSelect";
+import AssignmentReviewModal from "../../../components/assignments/AssignmentReviewModal";
+import AssignmentHistoryModal from "../../../components/assignments/AssignmentHistoryModal";
+import AssignmentTemplateGrid from "../../../components/assignments/AssignmentTemplateGrid";
+import CategoryQuickCreateRow from "../../../components/assignments/CategoryQuickCreateRow";
 import { useAuth } from "../../providers/AuthProvider";
 import { useLanguage } from "../../../i18n/LanguageContext";
-import { toSafeExternalUrl } from "../../../lib/urlSafety";
 import {
   ASSIGNMENT_STATUS_OPTIONS,
-  PRIORITY_OPTIONS,
 } from "../../../lib/apiMappers";
 import { assignmentsApi } from "../../../lib/services/assignmentsApi";
-import { documentsApi } from "../../../lib/services/documentsApi";
 import { curatorsApi } from "../../../lib/services/curatorsApi";
-import { goalsApi } from "../../../lib/services/goalsApi";
 import AssignmentDistributionWizard from "../../../components/phase5/AssignmentDistributionWizard";
 
 const PAGE_SIZE = 20;
-
-function defaultDatePlusDays(days = 7) {
-  const d = new Date();
-  d.setDate(d.getDate() + days);
-  return d.toISOString().slice(0, 10);
-}
 
 /**
  * Live Curator Assignments & Reviews page (/curator/assignments).
@@ -56,7 +44,7 @@ function defaultDatePlusDays(days = 7) {
  */
 export default function CuratorAssignmentsPage() {
   const { user } = useAuth();
-  const { tr, translateStatus } = useLanguage();
+  const { locale, tr, translateStatus } = useLanguage();
 
   const [activeTab, setActiveTab] = useState("tasks"); // "tasks" | "templates"
   const [assignedRows, setAssignedRows] = useState([]);
@@ -97,10 +85,10 @@ export default function CuratorAssignmentsPage() {
   const [busy, setBusy] = useState(false);
   const [modalError, setModalError] = useState("");
 
-  // Assign modal (PRIMARY students only) + 5-step Distribution Wizard + Template Creator
-  const [showAssignModal, setShowAssignModal] = useState(false);
+  // 5-step Distribution Wizard + Template Creator
   const [showWizard, setShowWizard] = useState(false);
   const [wizardTemplate, setWizardTemplate] = useState(null);
+  const [confirmDeleteTemplate, setConfirmDeleteTemplate] = useState(null);
   const [showTemplateModal, setShowTemplateModal] = useState(false);
   const [editingTemplate, setEditingTemplate] = useState(null);
   const [inlineCategoryName, setInlineCategoryName] = useState("");
@@ -112,21 +100,6 @@ export default function CuratorAssignmentsPage() {
     categoryId: "",
     priority: "MEDIUM",
     defaultDays: 7,
-  });
-  const [assignForm, setAssignForm] = useState({
-    templateId: "",
-    title: "",
-    description: "",
-    categoryId: "",
-    priority: "MEDIUM",
-    defaultDeadlineAt: defaultDatePlusDays(7),
-    allowResubmission: true,
-    goalId: "",
-  });
-  const [selectedTargets, setSelectedTargets] = useState({});
-  const [studentGoalsState, setStudentGoalsState] = useState({
-    studentId: null,
-    items: [],
   });
 
   // Review / Inspect modal
@@ -231,36 +204,6 @@ export default function CuratorAssignmentsPage() {
     };
   }, [page, statusFilter, studentFilter, debouncedSearch, reloadTick, tr]);
 
-  const selectedIds = Object.keys(selectedTargets);
-  const singleSelectedId = selectedIds.length === 1 ? selectedIds[0] : null;
-  useEffect(() => {
-    if (!singleSelectedId) return;
-    let active = true;
-    goalsApi
-      .listByStudent(singleSelectedId)
-      .then((res) => {
-        if (active) {
-          setStudentGoalsState({
-            studentId: singleSelectedId,
-            items: res.goals || [],
-          });
-        }
-      })
-      .catch(() => {
-        if (active) {
-          setStudentGoalsState({ studentId: singleSelectedId, items: [] });
-        }
-      });
-    return () => {
-      active = false;
-    };
-  }, [singleSelectedId]);
-
-  const studentGoals =
-    studentGoalsState.studentId === singleSelectedId
-      ? studentGoalsState.items
-      : [];
-
   const filteredTemplates = useMemo(() => {
     const q = templateSearch.trim().toLowerCase();
     if (!q) return templates;
@@ -271,73 +214,6 @@ export default function CuratorAssignmentsPage() {
         t.description.toLowerCase().includes(q),
     );
   }, [templates, templateSearch]);
-
-  function openAssignModal(prefillTpl = null) {
-    if (primaryStudents.length === 0) return;
-    setModalError("");
-    setAssignForm({
-      templateId: prefillTpl?.id || "",
-      title: prefillTpl?.title || "",
-      description: prefillTpl?.description || "",
-      categoryId: prefillTpl?.categoryId || categories[0]?.id || "",
-      priority: prefillTpl?.rawPriority || "MEDIUM",
-      defaultDeadlineAt: defaultDatePlusDays(prefillTpl?.defaultDays ?? 7),
-      allowResubmission: true,
-      goalId: "",
-    });
-    setSelectedTargets({});
-    setShowAssignModal(true);
-  }
-
-  function togglePrimaryTarget(studentId) {
-    setSelectedTargets((prev) => {
-      const next = { ...prev };
-      if (next[studentId]) {
-        delete next[studentId];
-      } else {
-        next[studentId] = {
-          deadlineAt: assignForm.defaultDeadlineAt,
-          personalInstruction: "",
-        };
-      }
-      return next;
-    });
-  }
-
-  async function handleAssignSubmit(e) {
-    e.preventDefault();
-    const targets = Object.entries(selectedTargets).map(([studentId, cfg]) => ({
-      studentId,
-      deadlineAt: cfg.deadlineAt || assignForm.defaultDeadlineAt,
-      personalInstruction: cfg.personalInstruction || undefined,
-      goalId: selectedIds.length === 1 && assignForm.goalId ? assignForm.goalId : undefined,
-    }));
-    if (targets.length === 0) {
-      setModalError(tr("Select at least one PRIMARY student.", "Выберите хотя бы одного основного студента."));
-      return;
-    }
-    setBusy(true);
-    setModalError("");
-    try {
-      const res = await assignmentsApi.distribute({
-        ...assignForm,
-        targets,
-      });
-      setShowAssignModal(false);
-      setFeedback({
-        type: "success",
-        text: tr(
-          `Assigned task to ${res.assignedCount} student(s).`,
-          `Задание назначено ${res.assignedCount} студентам.`,
-        ),
-      });
-      reload();
-    } catch (err) {
-      setModalError(err instanceof Error ? err.message : "Failed.");
-    } finally {
-      setBusy(false);
-    }
-  }
 
   async function openReviewModal(item) {
     setModalError("");
@@ -353,7 +229,14 @@ export default function CuratorAssignmentsPage() {
   }
 
   async function handleReviewDecision(decision) {
-    if (!reviewTarget || reviewTarget.assignmentRole !== "PRIMARY") return;
+    if (
+      !reviewTarget ||
+      reviewTarget.assignmentRole !== "PRIMARY" ||
+      reviewTarget.rawStatus === "APPROVED" ||
+      reviewTarget.status === "APPROVED"
+    ) {
+      return;
+    }
     setBusy(true);
     setModalError("");
     try {
@@ -376,6 +259,8 @@ export default function CuratorAssignmentsPage() {
       reload();
     } catch (err) {
       setModalError(err instanceof Error ? err.message : "Failed.");
+      reload();
+      assignmentsApi.getById(reviewTarget.id).then(setReviewTarget).catch(() => {});
     } finally {
       setBusy(false);
     }
@@ -452,18 +337,10 @@ export default function CuratorAssignmentsPage() {
     }
   }
 
-  async function handleDeleteTemplate(tpl) {
-    if (
-      typeof window !== "undefined" &&
-      !window.confirm(
-        tr(
-          `Delete your template "${tpl.title}"?`,
-          `Удалить ваш шаблон «${tpl.title}»?`,
-        ),
-      )
-    ) {
-      return;
-    }
+  async function confirmRemoveTemplate() {
+    if (!confirmDeleteTemplate) return;
+    const tpl = confirmDeleteTemplate;
+    setConfirmDeleteTemplate(null);
     try {
       await assignmentsApi.deleteTemplate(tpl.id);
       setFeedback({
@@ -528,12 +405,12 @@ export default function CuratorAssignmentsPage() {
             display: "flex",
             alignItems: "center",
             justifyContent: "space-between",
-            background: feedback.type === "error" ? "#fef2f2" : "#ecfdf5",
-            color: feedback.type === "error" ? "#991b1b" : "#065f46",
+            background: feedback.type === "error" ? "var(--wise-danger-bg)" : "var(--wise-success-bg)",
+            color: feedback.type === "error" ? "var(--wise-danger-text)" : "var(--wise-success-text)",
             border:
               feedback.type === "error"
-                ? "1px solid #fecaca"
-                : "1px solid #a7f3d0",
+                ? "1px solid var(--wise-danger-border)"
+                : "1px solid var(--wise-success-border)",
           }}
         >
           <span>{feedback.text}</span>
@@ -716,14 +593,14 @@ export default function CuratorAssignmentsPage() {
                         <tr key={item.id}>
                           <td>
                             <strong>{item.title}</strong>
-                            <div style={{ fontSize: 12, color: "#64748b", marginTop: 2 }}>
+                            <div style={{ fontSize: 12, color: "var(--wise-muted)", marginTop: 2 }}>
                               {item.personalInstruction || item.category}
                             </div>
                           </td>
                           <td>
                             <Link
                               href={`/curator/students/${item.studentId}`}
-                              style={{ color: "#1769ea", fontWeight: 600 }}
+                              style={{ color: "var(--wise-accent-text)", fontWeight: 600 }}
                             >
                               {item.studentName || item.studentEmail}
                             </Link>
@@ -745,7 +622,7 @@ export default function CuratorAssignmentsPage() {
                                 onClick={() => openReviewModal(item)}
                               >
                                 {isPrimary ? <MessageSquare size={12} /> : <Lock size={12} />}
-                                {isPrimary
+                                {isPrimary && item.rawStatus !== "APPROVED"
                                   ? tr("Review", "Проверить")
                                   : tr("View", "Просмотр")}
                               </button>
@@ -842,327 +719,49 @@ export default function CuratorAssignmentsPage() {
               </button>
             </div>
           ) : (
-            <div
-              style={{
-                display: "grid",
-                gridTemplateColumns: "repeat(auto-fill, minmax(310px, 1fr))",
-                gap: 14,
-                padding: 18,
+            <AssignmentTemplateGrid
+              templates={filteredTemplates}
+              mode="curator"
+              currentUser={user}
+              canAssign={primaryStudents.length > 0}
+              onUseTemplate={(tpl) => {
+                setWizardTemplate(tpl);
+                setShowWizard(true);
               }}
-            >
-              {filteredTemplates.map((tpl) => {
-                const isOwner = Boolean(
-                  user?.id && (tpl.createdById === user.id || user.role === "ADMIN"),
-                );
-                return (
-                  <article
-                    key={tpl.id}
-                    style={{
-                      border: "1px solid var(--wise-border, #e2e8f0)",
-                      borderRadius: 16,
-                      padding: 16,
-                      background: "var(--wise-surface, #ffffff)",
-                      display: "flex",
-                      flexDirection: "column",
-                      justifyContent: "space-between",
-                      gap: 12,
-                      boxShadow: "0 4px 14px rgba(15, 23, 42, 0.04)",
-                    }}
-                  >
-                    <div>
-                      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, marginBottom: 8 }}>
-                        <span className={`${styles.badge} ${styles.badgeBlue}`}>
-                          {tpl.category || tr("General", "Общая")}
-                        </span>
-                        <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
-                          <StatusBadge value={tpl.priority} />
-                          {isOwner && (
-                            <span className={`${styles.badge} ${styles.badgeMuted}`}>
-                              {tr("Mine", "Мой")}
-                            </span>
-                          )}
-                        </div>
-                      </div>
-                      <h3 style={{ margin: "0 0 6px", fontSize: 15.5, fontWeight: 700, color: "var(--wise-text, #111c33)" }}>
-                        {tpl.title}
-                      </h3>
-                      <p style={{ margin: 0, fontSize: 13, color: "var(--wise-muted, #64748b)", lineHeight: 1.45 }}>
-                        {tpl.description || tr("Reusable admissions task template.", "Готовый шаблон задания для студентов.")}
-                      </p>
-                      {tpl.createdByName && (
-                        <div style={{ marginTop: 8, fontSize: 11.5, color: "var(--wise-muted-2, #64748b)" }}>
-                          {tr("Author:", "Автор:")} {tpl.createdByName}
-                        </div>
-                      )}
-                    </div>
-
-                    <div
-                      style={{
-                        display: "flex",
-                        justifyContent: "space-between",
-                        alignItems: "center",
-                        paddingTop: 10,
-                        borderTop: "1px solid var(--wise-border, #eef2f7)",
-                        gap: 8,
-                        flexWrap: "wrap",
-                      }}
-                    >
-                      <span style={{ fontSize: 12, color: "var(--wise-muted, #64748b)", display: "inline-flex", alignItems: "center", gap: 4 }}>
-                        <Clock size={12} /> {tpl.defaultDays} {tr("days", "дн.")}
-                      </span>
-                      <div className={styles.rowActions}>
-                        {primaryStudents.length > 0 ? (
-                          <button
-                            type="button"
-                            className={styles.smallButton}
-                            onClick={() => {
-                              setWizardTemplate(tpl);
-                              setShowWizard(true);
-                            }}
-                          >
-                            <Send size={12} /> {tr("Use & Assign", "Использовать")}
-                          </button>
-                        ) : (
-                          <span style={{ fontSize: 12, color: "#64748b" }}>
-                            <Lock size={12} style={{ verticalAlign: "middle" }} />{" "}
-                            {tr("Primary students required", "Нужны основные студенты")}
-                          </span>
-                        )}
-                        <button
-                          type="button"
-                          className={styles.iconActionBtn}
-                          onClick={() => handleDuplicateTemplate(tpl)}
-                          title={tr("Duplicate to customize", "Копировать под себя")}
-                        >
-                          <Copy size={13} />
-                        </button>
-                        {isOwner && (
-                          <>
-                            <button
-                              type="button"
-                              className={styles.iconActionBtn}
-                              onClick={() => openTemplateEditor(tpl)}
-                              title={tr("Edit my template", "Редактировать")}
-                            >
-                              <Pencil size={13} />
-                            </button>
-                            <button
-                              type="button"
-                              className={`${styles.iconActionBtn} ${styles.iconActionDanger}`}
-                              onClick={() => handleDeleteTemplate(tpl)}
-                              title={tr("Delete my template", "Удалить")}
-                            >
-                              <Trash2 size={13} />
-                            </button>
-                          </>
-                        )}
-                      </div>
-                    </div>
-                  </article>
-                );
-              })}
-            </div>
+              onDuplicate={handleDuplicateTemplate}
+              onEdit={openTemplateEditor}
+              onDelete={(tpl) => setConfirmDeleteTemplate(tpl)}
+              tr={tr}
+            />
           )}
         </section>
       )}
 
-      {/* MODAL: Assign to Primary Students */}
-      {showAssignModal && (
-        <Modal
-          title={tr("Assign Task to My Primary Students", "Назначить задание основным студентам")}
-          onClose={() => setShowAssignModal(false)}
-          maxWidth={680}
-        >
-          <form className={styles.formStack} onSubmit={handleAssignSubmit}>
-            {modalError && <div style={{ color: "#b91c1c", fontSize: 13 }}>{modalError}</div>}
-
-            <div className={styles.formField}>
-              <label>{tr("Title *", "Название *")}</label>
-              <input
-                required
-                value={assignForm.title}
-                onChange={(e) => setAssignForm((p) => ({ ...p, title: e.target.value }))}
-              />
-            </div>
-
-            <div className={styles.formGrid}>
-              <div className={styles.formField}>
-                <label>{tr("Category", "Категория")}</label>
-                <select
-                  value={assignForm.categoryId}
-                  onChange={(e) => setAssignForm((p) => ({ ...p, categoryId: e.target.value }))}
-                >
-                  <option value="">{tr("General", "Общая")}</option>
-                  {categories.map((c) => (
-                    <option key={c.id} value={c.id}>
-                      {c.name}
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <div className={styles.formField}>
-                <label>{tr("Priority", "Приоритет")}</label>
-                <select
-                  value={assignForm.priority}
-                  onChange={(e) => setAssignForm((p) => ({ ...p, priority: e.target.value }))}
-                >
-                  {PRIORITY_OPTIONS.map((o) => (
-                    <option key={o.value} value={o.value}>
-                      {translateStatus(o.label)}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            </div>
-
-            <div className={styles.formField}>
-              <label>{tr("Default Deadline *", "Общий дедлайн *")}</label>
-              <input
-                type="date"
-                required
-                value={assignForm.defaultDeadlineAt}
-                onChange={(e) =>
-                  setAssignForm((p) => ({ ...p, defaultDeadlineAt: e.target.value }))
-                }
-              />
-            </div>
-
-            <div className={styles.formField}>
-              <label>{tr("Description", "Описание")}</label>
-              <textarea
-                rows={2}
-                value={assignForm.description}
-                onChange={(e) => setAssignForm((p) => ({ ...p, description: e.target.value }))}
-              />
-            </div>
-
-            <div>
-              <div style={{ fontSize: 12.5, fontWeight: 650, color: "#43536a", marginBottom: 6 }}>
-                {tr("Select Primary Students", "Выберите основных студентов")} ({selectedIds.length})
-              </div>
-              <div
-                style={{
-                  maxHeight: 200,
-                  overflowY: "auto",
-                  border: "1px solid #dbe3ef",
-                  borderRadius: 10,
-                  padding: 10,
-                  display: "flex",
-                  flexDirection: "column",
-                  gap: 8,
-                }}
-              >
-                {primaryStudents.map((stu) => {
-                  const checked = Boolean(selectedTargets[stu.id]);
-                  return (
-                    <div
-                      key={stu.id}
-                      style={{
-                        padding: "8px 10px",
-                        borderRadius: 8,
-                        background: checked ? "#f2f7ff" : "#fafcff",
-                        border: `1px solid ${checked ? "#bcd6ff" : "#edf2f7"}`,
-                      }}
-                    >
-                      <label style={{ display: "flex", alignItems: "center", gap: 8, cursor: "pointer", fontSize: 13 }}>
-                        <input
-                          type="checkbox"
-                          checked={checked}
-                          onChange={() => togglePrimaryTarget(stu.id)}
-                        />
-                        <strong>{stu.name}</strong>
-                        <span style={{ color: "#64748b", fontSize: 12 }}>{stu.email}</span>
-                      </label>
-                      {checked && (
-                        <div className={styles.formGrid} style={{ marginTop: 8 }}>
-                          <input
-                            type="date"
-                            value={selectedTargets[stu.id].deadlineAt || ""}
-                            onChange={(e) =>
-                              setSelectedTargets((prev) => ({
-                                ...prev,
-                                [stu.id]: { ...prev[stu.id], deadlineAt: e.target.value },
-                              }))
-                            }
-                          />
-                          <input
-                            value={selectedTargets[stu.id].personalInstruction || ""}
-                            onChange={(e) =>
-                              setSelectedTargets((prev) => ({
-                                ...prev,
-                                [stu.id]: {
-                                  ...prev[stu.id],
-                                  personalInstruction: e.target.value,
-                                },
-                              }))
-                            }
-                            placeholder={tr("Personal note", "Персональная инструкция")}
-                          />
-                        </div>
-                      )}
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
-
-            {singleSelectedId && studentGoals.length > 0 && (
-              <div className={styles.formField}>
-                <label>{tr("Link to Student Goal", "Связать с целью студента")}</label>
-                <select
-                  value={assignForm.goalId}
-                  onChange={(e) => setAssignForm((p) => ({ ...p, goalId: e.target.value }))}
-                >
-                  <option value="">{tr("None", "Без привязки")}</option>
-                  {studentGoals.map((g) => (
-                    <option key={g.id} value={g.id}>
-                      {g.title} ({g.stage})
-                    </option>
-                  ))}
-                </select>
-              </div>
-            )}
-
-            <label style={{ display: "inline-flex", alignItems: "center", gap: 8, fontSize: 13 }}>
-              <input
-                type="checkbox"
-                checked={assignForm.allowResubmission}
-                onChange={(e) =>
-                  setAssignForm((p) => ({ ...p, allowResubmission: e.target.checked }))
-                }
-              />
-              {tr("Allow student resubmissions", "Разрешить пересдачу")}
-            </label>
-
-            <div className={styles.modalActions}>
-              <button type="button" className={styles.secondaryButton} onClick={() => setShowAssignModal(false)}>
-                {tr("Cancel", "Отмена")}
-              </button>
-              <button type="submit" className={styles.primaryButton} disabled={busy}>
-                {busy ? tr("Assigning...", "Назначение...") : tr("Assign Task", "Назначить")}
-              </button>
-            </div>
-          </form>
-        </Modal>
-      )}
-
       {/* MODAL: Review / Read-Only Inspect */}
       {reviewTarget && (
-        <Modal
-          title={reviewTarget.title}
-          subtitle={`${reviewTarget.studentName} · ${tr("Due", "Срок")}: ${reviewTarget.deadline || "—"}`}
+        <AssignmentReviewModal
+          target={reviewTarget}
           onClose={() => setReviewTarget(null)}
-          maxWidth={660}
-        >
-          <div className={styles.formStack}>
-            {!canMutateTarget && (
+          canReview={canMutateTarget}
+          reviewFeedback={reviewFeedback}
+          setReviewFeedback={setReviewFeedback}
+          commentBody={commentBody}
+          setCommentBody={setCommentBody}
+          modalError={modalError}
+          busy={busy}
+          feedbackLabel={tr("Curator Feedback", "Комментарий куратора")}
+          feedbackPlaceholder={tr("Provide feedback or revision instructions...", "Введите отзыв или правки...")}
+          onReviewDecision={handleReviewDecision}
+          onPostComment={handlePostComment}
+          bannerNode={
+            !canMutateTarget ? (
               <div
                 style={{
                   padding: "10px 12px",
                   borderRadius: 10,
-                  background: "#f5f3ff",
-                  border: "1px solid #ddd6fe",
-                  color: "#5b21b6",
+                  background: "var(--wise-purple-bg)",
+                  border: "1px solid var(--wise-purple-border)",
+                  color: "var(--wise-purple-text)",
                   fontSize: 12.5,
                   display: "flex",
                   alignItems: "center",
@@ -1175,226 +774,35 @@ export default function CuratorAssignmentsPage() {
                   "Дополнительный куратор (только чтение): проверки и комментарии доступны только основному куратору и Администратору.",
                 )}
               </div>
-            )}
-            {modalError && <div style={{ color: "#b91c1c", fontSize: 13 }}>{modalError}</div>}
-
-            <div>
-              <strong style={{ fontSize: 13 }}>
-                {tr("Submission Attempts", "Попытки сдачи")} ({reviewTarget.submissions.length})
-              </strong>
-              {reviewTarget.submissions.length === 0 ? (
-                <p style={{ margin: "6px 0 0", fontSize: 13, color: "#64748b" }}>
-                  {tr("Student has not submitted work yet.", "Студент ещё не отправил работу.")}
-                </p>
-              ) : (
-                <div className={styles.listStack} style={{ marginTop: 8, maxHeight: 220, overflowY: "auto" }}>
-                  {reviewTarget.submissions.map((sub) => (
-                    <div key={sub.id} className={styles.listItem}>
-                      <div style={{ width: "100%" }}>
-                        <div style={{ display: "flex", justifyContent: "space-between", gap: 8 }}>
-                          <strong>{tr("Attempt", "Попытка")} #{sub.attemptNumber}</strong>
-                          <span style={{ fontSize: 12, color: sub.isLate ? "#dc2626" : "#64748b" }}>
-                            {sub.submittedAt ? new Date(sub.submittedAt).toLocaleString() : ""}
-                            {sub.isLate ? ` · ${sub.daysLate}d late` : ""}
-                          </span>
-                        </div>
-                        {sub.textContent && (
-                          <p style={{ margin: "6px 0 0", fontSize: 13, color: "#334155", whiteSpace: "pre-wrap" }}>
-                            {sub.textContent}
-                          </p>
-                        )}
-                        {sub.structuredResponse && (
-                          <div style={{ marginTop: 6, padding: "8px 10px", borderRadius: 8, background: "#f1f5f9", fontSize: 12 }}>
-                            {Object.entries(sub.structuredResponse).map(([k, v]) => (
-                              <div key={k}>
-                                <strong>{k}:</strong> {typeof v === "object" ? JSON.stringify(v) : String(v)}
-                              </div>
-                            ))}
-                          </div>
-                        )}
-                        {toSafeExternalUrl(sub.externalLink) && (
-                          <a
-                            href={toSafeExternalUrl(sub.externalLink)}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            style={{ display: "inline-flex", alignItems: "center", gap: 4, fontSize: 12.5, color: "#1769ea", marginTop: 6 }}
-                          >
-                            <ExternalLink size={12} /> {sub.externalLink}
-                          </a>
-                        )}
-                        {sub.attachments.length > 0 && (
-                          <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginTop: 6 }}>
-                            {sub.attachments.map((att) =>
-                              att.documentId ? (
-                                <a
-                                  key={att.id}
-                                  href={documentsApi.getDirectDownloadUrl(att.documentId)}
-                                  target="_blank"
-                                  rel="noopener noreferrer"
-                                  className={`${styles.badge} ${styles.badgeBlue}`}
-                                  style={{ textDecoration: "none", cursor: "pointer" }}
-                                  title={tr("Download attached file", "Скачать прикреплённый файл")}
-                                >
-                                  <Paperclip size={11} /> {att.fileName} ({att.size}) ↓
-                                </a>
-                              ) : (
-                                <span key={att.id} className={`${styles.badge} ${styles.badgeBlue}`}>
-                                  <Paperclip size={11} /> {att.fileName} ({att.size})
-                                </span>
-                              ),
-                            )}
-                          </div>
-                        )}
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
-
-            {reviewTarget.reviews.length > 0 && (
-              <div>
-                <strong style={{ fontSize: 13 }}>
-                  {tr("Review History", "История проверок")} ({reviewTarget.reviews.length})
-                </strong>
-                <div className={styles.listStack} style={{ marginTop: 8 }}>
-                  {reviewTarget.reviews.map((rev) => (
-                    <div key={rev.id} className={styles.listItem}>
-                      <div>
-                        <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-                          <strong>{rev.reviewerName}</strong>
-                          <StatusBadge value={rev.decision} />
-                          <span style={{ fontSize: 11.5, color: "#94a3b8" }}>
-                            {rev.reviewedAt ? new Date(rev.reviewedAt).toLocaleString() : ""}
-                          </span>
-                        </div>
-                        {rev.feedback && (
-                          <p style={{ margin: "4px 0 0", fontSize: 13, color: "#475569" }}>{rev.feedback}</p>
-                        )}
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            )}
-
-            {canMutateTarget && (
-              <>
-                <div className={styles.formField}>
-                  <label>{tr("Curator Feedback", "Комментарий куратора")}</label>
-                  <textarea
-                    rows={3}
-                    value={reviewFeedback}
-                    onChange={(e) => setReviewFeedback(e.target.value)}
-                    placeholder={tr("Provide feedback or revision instructions...", "Введите отзыв или правки...")}
-                  />
-                </div>
-                <div className={styles.rowActions} style={{ justifyContent: "flex-end" }}>
-                  <button
-                    type="button"
-                    className={styles.secondaryButton}
-                    disabled={busy}
-                    onClick={() => handleReviewDecision("UNDER_REVIEW")}
-                  >
-                    {tr("Under Review", "На проверке")}
-                  </button>
-                  <button
-                    type="button"
-                    className={styles.primaryButton}
-                    style={{ background: "#dc5252" }}
-                    disabled={busy}
-                    onClick={() => handleReviewDecision("REVISION_REQUIRED")}
-                  >
-                    <RotateCcw size={14} /> {tr("Request Revision", "На доработку")}
-                  </button>
-                  <button
-                    type="button"
-                    className={styles.primaryButton}
-                    style={{ background: "#199565" }}
-                    disabled={busy}
-                    onClick={() => handleReviewDecision("APPROVED")}
-                  >
-                    <CheckCircle2 size={14} /> {tr("Approve", "Одобрить")}
-                  </button>
-                </div>
-              </>
-            )}
-
-            <div style={{ borderTop: "1px solid #e7edf6", paddingTop: 12 }}>
-              <strong style={{ fontSize: 13 }}>
-                {tr("Comments", "Комментарии")} ({reviewTarget.comments.length})
-              </strong>
-              {reviewTarget.comments.length > 0 && (
-                <div className={styles.listStack} style={{ marginTop: 8 }}>
-                  {reviewTarget.comments.map((c) => (
-                    <div key={c.id} className={styles.listItem}>
-                      <div>
-                        <strong style={{ fontSize: 12.5 }}>{c.authorName}</strong>{" "}
-                        <span style={{ fontSize: 11.5, color: "#94a3b8" }}>
-                          {c.createdAt ? new Date(c.createdAt).toLocaleString() : ""}
-                        </span>
-                        <p style={{ margin: "3px 0 0", fontSize: 13 }}>{c.body}</p>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              )}
-              {canMutateTarget && (
-                <form onSubmit={handlePostComment} style={{ display: "flex", gap: 8, marginTop: 8 }}>
-                  <input
-                    value={commentBody}
-                    onChange={(e) => setCommentBody(e.target.value)}
-                    placeholder={tr("Write a comment...", "Добавить комментарий...")}
-                    style={{ flex: 1, padding: "8px 10px", borderRadius: 8, border: "1px solid #dbe3ef" }}
-                  />
-                  <button type="submit" className={styles.secondaryButton} disabled={busy || !commentBody.trim()}>
-                    <Send size={13} /> {tr("Post", "Отправить")}
-                  </button>
-                </form>
-              )}
-            </div>
-          </div>
-        </Modal>
+            ) : null
+          }
+          locale={locale}
+          tr={tr}
+        />
       )}
 
       {/* MODAL: History */}
       {historyModal && (
-        <Modal
-          title={`${tr("Assignment History", "История задания")}: ${historyModal.item.title}`}
+        <AssignmentHistoryModal
+          historyModal={historyModal}
           onClose={() => setHistoryModal(null)}
-        >
-          {historyModal.loading ? (
-            <p>{tr("Loading history...", "Загрузка истории...")}</p>
-          ) : !historyModal.data ||
-            (historyModal.data.activityLogs.length === 0 &&
-              historyModal.data.deadlineHistory.length === 0) ? (
-            <p style={{ color: "#64748b", fontSize: 13.5 }}>
-              {tr("No audit entries yet.", "Записей истории пока нет.")}
-            </p>
-          ) : (
-            <div className={styles.listStack}>
-              {historyModal.data.deadlineHistory.map((d) => (
-                <div key={`dl-${d.id}`} className={styles.listItem}>
-                  <div>
-                    <strong>{tr("Deadline changed", "Перенос срока")}: {d.previousDueAt} → {d.newDueAt}</strong>
-                    {d.reason && <p style={{ margin: "3px 0 0", fontSize: 13 }}>{d.reason}</p>}
-                  </div>
-                </div>
-              ))}
-              {historyModal.data.activityLogs.map((l) => (
-                <div key={`log-${l.id}`} className={styles.listItem}>
-                  <div>
-                    <strong>{l.actionType}</strong>
-                    <p style={{ margin: "3px 0 0", fontSize: 13, color: "#475569" }}>{l.description}</p>
-                    <span style={{ fontSize: 11.5, color: "#94a3b8" }}>
-                      {l.actorName || ""} · {l.createdAt ? new Date(l.createdAt).toLocaleString() : ""}
-                    </span>
-                  </div>
-                </div>
-              ))}
-            </div>
+          locale={locale}
+          tr={tr}
+        />
+      )}
+
+      {confirmDeleteTemplate && (
+        <ConfirmDialog
+          title={tr("Delete Template", "Удалить шаблон")}
+          message={tr(
+            `Delete your template "${confirmDeleteTemplate.title}"?`,
+            `Удалить ваш шаблон «${confirmDeleteTemplate.title}»?`,
           )}
-        </Modal>
+          confirmLabel={tr("Delete", "Удалить")}
+          danger
+          onCancel={() => setConfirmDeleteTemplate(null)}
+          onConfirm={confirmRemoveTemplate}
+        />
       )}
       <AssignmentDistributionWizard
         open={showWizard}
@@ -1463,7 +871,7 @@ export default function CuratorAssignmentsPage() {
             }}
             style={{ display: "flex", flexDirection: "column", gap: 12 }}
           >
-            {modalError && <div style={{ color: "#b91c1c", fontSize: 13 }}>{modalError}</div>}
+            {modalError && <div style={{ color: "var(--wise-danger-text)", fontSize: 13 }}>{modalError}</div>}
             <div className={styles.formGrid}>
               <div className={styles.formGroup}>
                 <label>{tr("Title (EN) *", "Название (EN) *")}</label>
@@ -1496,37 +904,28 @@ export default function CuratorAssignmentsPage() {
                     </option>
                   ))}
                 </select>
-                <div style={{ display: "flex", gap: 6, marginTop: 6 }}>
-                  <input
-                    type="text"
-                    value={inlineCategoryName}
-                    onChange={(e) => setInlineCategoryName(e.target.value)}
-                    placeholder={tr("Or add new category...", "Или новая категория...")}
-                    style={{ flex: 1, fontSize: 12.5, padding: "6px 10px" }}
-                  />
-                  <button
-                    type="button"
-                    className={styles.smallButton}
-                    disabled={busy || !inlineCategoryName.trim()}
-                    onClick={async () => {
-                      if (!inlineCategoryName.trim()) return;
-                      setBusy(true);
-                      setModalError("");
-                      try {
-                        const created = await assignmentsApi.createCategory({ name: inlineCategoryName });
-                        setCategories((prev) => [...prev, created]);
-                        setNewTpl((f) => ({ ...f, categoryId: created.id }));
-                        setInlineCategoryName("");
-                      } catch (err) {
-                        setModalError(err instanceof Error ? err.message : "Failed.");
-                      } finally {
-                        setBusy(false);
-                      }
-                    }}
-                  >
-                    <Plus size={12} /> {tr("Add", "Добавить")}
-                  </button>
-                </div>
+                <CategoryQuickCreateRow
+                  value={inlineCategoryName}
+                  onChange={setInlineCategoryName}
+                  placeholder={tr("Or add new category...", "Или новая категория...")}
+                  addLabel={tr("Add", "Добавить")}
+                  disabled={busy}
+                  onAdd={async () => {
+                    if (!inlineCategoryName.trim()) return;
+                    setBusy(true);
+                    setModalError("");
+                    try {
+                      const created = await assignmentsApi.createCategory({ name: inlineCategoryName });
+                      setCategories((prev) => [...prev, created]);
+                      setNewTpl((f) => ({ ...f, categoryId: created.id }));
+                      setInlineCategoryName("");
+                    } catch (err) {
+                      setModalError(err instanceof Error ? err.message : "Failed.");
+                    } finally {
+                      setBusy(false);
+                    }
+                  }}
+                />
               </div>
               <div className={styles.formGroup}>
                 <label>{tr("Default Days", "Срок по умолчанию (дн.)")}</label>

@@ -23,7 +23,7 @@ import WiseSelect from "../common/WiseSelect";
 import { useLanguage } from "../../i18n/LanguageContext";
 import { requestsApi } from "../../lib/services/requestsApi";
 import { documentsApi } from "../../lib/services/documentsApi";
-import { toSafeExternalUrl } from "../../lib/urlSafety";
+import { toSafeDownloadUrl, toSafeExternalUrl } from "../../lib/urlSafety";
 
 const REQUEST_TYPE_OPTIONS = [
   { value: "ESSAY_REVIEW", en: "Essay Review", ru: "Проверка эссе" },
@@ -357,7 +357,7 @@ export default function StudentRequestsPanel({
 
   async function handleReviewSubmit(e) {
     e.preventDefault();
-    if (!reviewModal) return;
+    if (!reviewModal || reviewModal.item.rawStatus === "APPROVED") return;
     setBusy(true);
     setModalError("");
     try {
@@ -385,6 +385,8 @@ export default function StudentRequestsPanel({
           ? err.message
           : tr("Review failed.", "Не удалось сохранить решение."),
       );
+      reload();
+      onUpdated?.();
     } finally {
       setBusy(false);
     }
@@ -424,12 +426,12 @@ export default function StudentRequestsPanel({
             display: "flex",
             justifyContent: "space-between",
             alignItems: "center",
-            background: feedback.type === "error" ? "#fef2f2" : "#ecfdf5",
-            color: feedback.type === "error" ? "#991b1b" : "#065f46",
+            background: feedback.type === "error" ? "var(--wise-danger-bg)" : "var(--wise-success-bg)",
+            color: feedback.type === "error" ? "var(--wise-danger-text)" : "var(--wise-success-text)",
             border:
               feedback.type === "error"
-                ? "1px solid #fecaca"
-                : "1px solid #a7f3d0",
+                ? "1px solid var(--wise-danger-border)"
+                : "1px solid var(--wise-success-border)",
           }}
         >
           <span>{feedback.text}</span>
@@ -648,14 +650,16 @@ export default function StudentRequestsPanel({
                         <Trash2 size={13} />
                       </button>
                     )}
-                    {canReview && item.rawStatus !== "ARCHIVED" && (
+                    {canReview &&
+                      item.rawStatus !== "APPROVED" &&
+                      item.rawStatus !== "ARCHIVED" && (
                       <>
                         <button
                           type="button"
                           className={styles.smallButton}
                           style={{
-                            borderColor: "#86efac",
-                            color: "#15803d",
+                            borderColor: "var(--wise-success-border)",
+                            color: "var(--wise-success-text)",
                           }}
                           onClick={() => {
                             setModalError("");
@@ -669,8 +673,8 @@ export default function StudentRequestsPanel({
                           type="button"
                           className={styles.smallButton}
                           style={{
-                            borderColor: "#fcd34d",
-                            color: "#b45309",
+                            borderColor: "var(--wise-warning-border)",
+                            color: "var(--wise-warning-text)",
                           }}
                           onClick={() => {
                             setModalError("");
@@ -701,19 +705,23 @@ export default function StudentRequestsPanel({
 
                 {(item.attachments.length > 0 || (item.links && item.links.length > 0)) && (
                   <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-                    {item.attachments.map((att) => (
-                      <a
-                        key={att.id || att.documentId}
-                        href={documentsApi.getDirectDownloadUrl(att.documentId)}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className={styles.smallButton}
-                        style={{ textDecoration: "none" }}
-                      >
-                        <Paperclip size={12} /> {att.title}{" "}
-                        <ExternalLink size={11} />
-                      </a>
-                    ))}
+                    {item.attachments.map((att) => {
+                      const safeDownload = toSafeDownloadUrl(documentsApi.getDirectDownloadUrl(att.documentId));
+                      if (!safeDownload) return null;
+                      return (
+                        <a
+                          key={att.id || att.documentId}
+                          href={safeDownload}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className={styles.smallButton}
+                          style={{ textDecoration: "none" }}
+                        >
+                          <Paperclip size={12} /> {att.title}{" "}
+                          <ExternalLink size={11} />
+                        </a>
+                      );
+                    })}
                     {(item.links || []).map((lnk, idx) => {
                       const safeUrl = toSafeExternalUrl(lnk.url);
                       if (!safeUrl) return null;
@@ -787,7 +795,7 @@ export default function StudentRequestsPanel({
         >
           <form className={styles.formStack} onSubmit={handleCreateSubmit}>
             {modalError && (
-              <div style={{ color: "#b91c1c", fontSize: 13 }}>{modalError}</div>
+              <div style={{ color: "var(--wise-danger-text)", fontSize: 13 }}>{modalError}</div>
             )}
             <div className={styles.formField}>
               <label>{tr("Request Title *", "Тема запроса *")}</label>
@@ -1010,7 +1018,7 @@ export default function StudentRequestsPanel({
         >
           <form className={styles.formStack} onSubmit={handleResubmit}>
             {modalError && (
-              <div style={{ color: "#b91c1c", fontSize: 13 }}>{modalError}</div>
+              <div style={{ color: "var(--wise-danger-text)", fontSize: 13 }}>{modalError}</div>
             )}
             <div className={styles.formField}>
               <label>{tr("Updated Message / Changes Made", "Что было исправлено")}</label>
@@ -1156,7 +1164,7 @@ export default function StudentRequestsPanel({
         >
           <form className={styles.formStack} onSubmit={handleReviewSubmit}>
             {modalError && (
-              <div style={{ color: "#b91c1c", fontSize: 13 }}>{modalError}</div>
+              <div style={{ color: "var(--wise-danger-text)", fontSize: 13 }}>{modalError}</div>
             )}
             <div className={styles.formField}>
               <label>{tr("Feedback for Student", "Комментарий для студента")}</label>

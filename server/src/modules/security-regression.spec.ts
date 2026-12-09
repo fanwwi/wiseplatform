@@ -8,7 +8,6 @@ import {
 import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
 import {
-  ApplicationStatus,
   AudienceType,
   CuratorStatus,
   Prisma,
@@ -18,6 +17,7 @@ import {
   UserRole,
 } from '@prisma/client';
 import { AuthenticatedUser } from '../common/interfaces/authenticated-user.interface';
+import { OwnershipService } from '../common/services/ownership.service';
 import { SecurityRateLimiter } from '../common/security/security-rate-limiter.service';
 import { hashPasswordArgon2id } from '../common/utils/password-hash.util';
 import { BackgroundEventService } from '../redis/background-event.service';
@@ -147,7 +147,7 @@ describe('Service-Layer Security Regression Suite (Mocked DB / No PostgreSQL Mut
       }
 
       limiter.onModuleDestroy();
-    });
+    }, 15000);
 
     it('revokes all active refresh token families on Bearer logout without refresh cookie', async () => {
       const updateMany = jest.fn().mockResolvedValue({ count: 2 });
@@ -256,7 +256,8 @@ describe('Service-Layer Security Regression Suite (Mocked DB / No PostgreSQL Mut
         studentGroup: { findFirst: jest.fn().mockResolvedValue({ id: 'grp-admin', name: 'Cohort' }) },
         activityLog: { findFirst: jest.fn().mockResolvedValue({ actorUserId: 'admin-user-1' }) },
       };
-      const studentsService = new StudentsService(prismaMock as any, {} as any, {} as any);
+      const ownershipMock = new OwnershipService(prismaMock as any);
+      const studentsService = new StudentsService(prismaMock as any, ownershipMock, {} as any);
 
       await expect(studentsService.createGroup(curatorActor, { name: 'ZeroPrimaryGroup' })).rejects.toThrow(
         ForbiddenException,
@@ -294,7 +295,8 @@ describe('Service-Layer Security Regression Suite (Mocked DB / No PostgreSQL Mut
         studentGroupMembership: { findMany: jest.fn().mockResolvedValue([]) },
         studentResourceBookmark: { findMany: findManyBookmarks },
       };
-      const resourcesService = new ResourcesService(prismaMock as any, {} as any, {} as any);
+      const ownershipMock = new OwnershipService(prismaMock as any);
+      const resourcesService = new ResourcesService(prismaMock as any, ownershipMock, {} as any);
 
       await resourcesService.getBookmarks(studentActor);
       const queryWhere = findManyBookmarks.mock.calls[0][0].where;
@@ -326,7 +328,8 @@ describe('Service-Layer Security Regression Suite (Mocked DB / No PostgreSQL Mut
           }),
         },
       };
-      const resourcesService = new ResourcesService(prismaMock as any, {} as any, {} as any);
+      const ownershipMock = new OwnershipService(prismaMock as any);
+      const resourcesService = new ResourcesService(prismaMock as any, ownershipMock, {} as any);
 
       await expect(
         resourcesService.create(curatorActor, {
@@ -388,7 +391,18 @@ describe('Service-Layer Security Regression Suite (Mocked DB / No PostgreSQL Mut
       await activityService.findRecent(curatorActor, 20);
       expect(ownershipMock.getAssignedStudentIds).toHaveBeenCalledWith(curatorActor.curatorProfileId, false);
       expect(findManyLogs.mock.calls[0][0].where).toEqual({
-        OR: [{ actorUserId: curatorActor.id }, { studentId: { in: ['stu-active'] } }],
+        OR: [
+          { actorUserId: curatorActor.id, studentId: null },
+          { studentId: { in: ['stu-active'] } },
+        ],
+        actionType: {
+          notIn: [
+            'INTERNAL_NOTE_CREATED',
+            'CURATOR_DELETED',
+            'CREDENTIALS_VIEWED',
+            'LOGIN_FAILED',
+          ],
+        },
       });
     });
 

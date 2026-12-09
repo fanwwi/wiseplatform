@@ -632,16 +632,22 @@ export class GoalsService {
       throw new BadRequestException('Cannot review an archived goal.');
     }
 
+    if (existing.status === GoalStatus.COMPLETED) {
+      throw new ConflictException(
+        'This goal has already been approved and completed.',
+      );
+    }
+
     const isApproved = dto.decision === GoalReviewDecision.APPROVED;
     const now = new Date();
 
     const result = await this.prisma.$transaction(async (tx) => {
-      const student = await tx.studentProfile.findUnique({
-        where: { id: existing.studentId },
-        select: { userId: true },
-      });
-      const updated = await tx.goal.update({
-        where: { id: goalId },
+      const claimed = await tx.goal.updateMany({
+        where: {
+          id: goalId,
+          archivedAt: null,
+          status: { not: GoalStatus.COMPLETED },
+        },
         data: {
           status: isApproved ? GoalStatus.COMPLETED : GoalStatus.IN_PROGRESS,
           progressPercent: isApproved ? 100 : existing.progressPercent,
@@ -649,6 +655,19 @@ export class GoalsService {
           confirmedById: isApproved ? actor.id : null,
           confirmedAt: isApproved ? now : null,
         },
+      });
+      if (claimed.count !== 1) {
+        throw new ConflictException(
+          'This goal has already been approved or is no longer active.',
+        );
+      }
+
+      const student = await tx.studentProfile.findUnique({
+        where: { id: existing.studentId },
+        select: { userId: true },
+      });
+      const updated = await tx.goal.findUniqueOrThrow({
+        where: { id: goalId },
         include: {
           milestones: {
             where: { archivedAt: null },

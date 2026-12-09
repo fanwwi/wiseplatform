@@ -4,6 +4,7 @@ import {
   ForbiddenException,
   Injectable,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
 import {
   AssignmentStatus,
@@ -12,21 +13,22 @@ import {
   Prisma,
   UserRole,
 } from '@prisma/client';
+import { SAFE_USER_SELECT } from '../../common/constants/prisma-selects';
 import { AuthenticatedUser } from '../../common/interfaces/authenticated-user.interface';
 import { OwnershipService } from '../../common/services/ownership.service';
 import { computeDaysLateUtc } from '../../common/utils/date-time.util';
+import {
+  assertBufferMatchesMimeType,
+  assertFilenameMatchesMimeType,
+} from '../../common/utils/file-validation.util';
 import { PrismaService } from '../../prisma/prisma.service';
-import { ALLOWED_DOCUMENT_MIME_TYPES } from '../documents/dto/documents.dto';
+import { StorageService } from '../../storage/storage.service';
+import {
+  ALLOWED_DOCUMENT_MIME_TYPES,
+  MAX_DOCUMENT_SIZE_BYTES,
+} from '../documents/dto/documents.dto';
 import { NotificationsService } from '../notifications/notifications.service';
 import { CreateSubmissionDto } from './dto/submissions.dto';
-
-const SAFE_USER_SELECT = {
-  id: true,
-  fullName: true,
-  initials: true,
-  email: true,
-  role: true,
-} as const;
 
 const SUBMISSION_INCLUDE = {
   assignment: {
@@ -66,6 +68,7 @@ export class SubmissionsService {
     private readonly prisma: PrismaService,
     private readonly ownershipService: OwnershipService,
     private readonly notificationsService: NotificationsService,
+    @Optional() private readonly storageService?: StorageService,
   ) {}
 
   async findByStudent(actor: AuthenticatedUser, studentId: string) {
@@ -188,7 +191,9 @@ export class SubmissionsService {
     const uniqueDocIds = Array.from(new Set(dto.documentIds ?? []));
     const manualAttachments = dto.attachments ?? [];
 
-    for (const att of manualAttachments) {
+    const verifiedManualSizes = new Map<number, bigint>();
+    for (let i = 0; i < manualAttachments.length; i++) {
+      const att = manualAttachments[i];
       const normalizedMime = att.mimeType.trim().toLowerCase();
       if (
         !(ALLOWED_DOCUMENT_MIME_TYPES as readonly string[]).includes(
@@ -199,6 +204,8 @@ export class SubmissionsService {
           `Unsupported attachment MIME type "${att.mimeType}".`,
         );
       }
+      assertFilenameMatchesMimeType(att.fileName, normalizedMime);
+
       const rawKey = att.storageKey?.trim();
       if (rawKey) {
         if (rawKey.includes('..') || rawKey.startsWith('/')) {
@@ -212,6 +219,34 @@ export class SubmissionsService {
           throw new BadRequestException(
             'Attachment storage key must belong to the submitting student.',
           );
+        }
+
+        if (this.storageService?.isConfigured()) {
+          const head = await this.storageService.headObject(rawKey);
+          if (!head.exists) {
+            throw new BadRequestException(
+              'Uploaded attachment object was not found in private storage for the supplied storageKey.',
+            );
+          }
+          if (
+            typeof head.contentLength !== 'number' ||
+            head.contentLength <= 0 ||
+            head.contentLength > MAX_DOCUMENT_SIZE_BYTES
+          ) {
+            throw new BadRequestException(
+              'Uploaded attachment size is invalid or exceeds maximum permitted size.',
+            );
+          }
+          const prefixBytes = await this.storageService.getObjectPrefixBytes(
+            rawKey,
+            normalizedMime === 'text/plain' || normalizedMime === 'text/csv'
+              ? 65536
+              : 4096,
+          );
+          if (prefixBytes) {
+            assertBufferMatchesMimeType(prefixBytes, normalizedMime);
+          }
+          verifiedManualSizes.set(i, BigInt(head.contentLength));
         }
       }
     }
@@ -291,7 +326,8 @@ export class SubmissionsService {
           ...manualAttachments.map((att, idx) => ({
             fileName: att.fileName.trim(),
             mimeType: att.mimeType.trim().toLowerCase(),
-            fileSizeBytes: BigInt(Math.max(0, att.fileSizeBytes)),
+            fileSizeBytes:
+              verifiedManualSizes.get(idx) ?? BigInt(Math.max(0, att.fileSizeBytes)),
             storageKey:
               att.storageKey?.trim() ||
               `students/${actor.studentProfileId}/submissions/${assignment.id}/attempt-${nextAttemptNumber}-${idx}-${att.fileName.trim().replace(/[^a-zA-Z0-9._-]/g, '_')}`,

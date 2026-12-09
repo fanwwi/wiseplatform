@@ -17,6 +17,15 @@ export const ALLOWED_EXTENSIONS_BY_MIME: Record<string, readonly string[]> = {
   'application/zip': ['.zip'],
 };
 
+export const MIME_BY_EXTENSION: Record<string, string> = Object.entries(
+  ALLOWED_EXTENSIONS_BY_MIME,
+).reduce<Record<string, string>>((acc, [mime, exts]) => {
+  for (const ext of exts) {
+    acc[ext] = mime;
+  }
+  return acc;
+}, {});
+
 const OOXML_MIMES = new Set([
   'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
   'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
@@ -132,14 +141,14 @@ export function assertBufferMatchesMimeType(
   }
 
   if (normalizedMime === 'text/plain' || normalizedMime === 'text/csv') {
-    // Reject binary null bytes and disguised active HTML/SVG payloads
+    // Reject binary null bytes and disguised active HTML/SVG payloads across the entire text buffer
     if (buffer.includes(0x00)) {
       throw new BadRequestException(
         'Binary content is not permitted for text/csv uploads.',
       );
     }
-    const sample = buffer.slice(0, 4096).toString('utf8').toLowerCase();
-    if (/<\s*(script|html|iframe|svg|object|embed)\b/.test(sample)) {
+    const content = buffer.toString('utf8').toLowerCase();
+    if (/<\s*(script|html|iframe|svg|object|embed)\b/.test(content)) {
       throw new BadRequestException(
         'HTML or active script payloads are not permitted in document uploads.',
       );

@@ -118,7 +118,7 @@
   width: 78px;
   height: 78px;
   border-radius: 20px;
-  border: 4px solid #eef4ff;
+  border: 4px solid var(--wise-accent-border, #eef4ff);
   background: linear-gradient(145deg, #2879f3, #1251be);
   color: #ffffff;
   display: flex;
@@ -162,8 +162,8 @@
 .progressBox {
   padding: 10px 14px;
   border-radius: 11px;
-  border: 1px solid #e4ecfa;
-  background: #f6f9ff;
+  border: 1px solid var(--wise-border, #e4ecfa);
+  background: var(--surface-alt, #f6f9ff);
   min-width: 170px;
 }
 
@@ -177,13 +177,13 @@
 }
 
 .progressBoxTop strong {
-  color: var(--blue);
+  color: var(--wise-accent-text, var(--blue));
 }
 
 .progressTrack {
   height: 7px;
   border-radius: 999px;
-  background: #dce7fa;
+  background: var(--wise-neutral-bg, #dce7fa);
   overflow: hidden;
 }
 

@@ -97,15 +97,25 @@ export class SecurityRateLimiter implements OnModuleDestroy {
     windowMs: number,
   ): Promise<RateLimitDecision> {
     const redisKey = `wise:rl:${key}`;
-    const count = await redis.incr(redisKey);
-    if (count === 1) {
-      await redis.pexpire(redisKey, windowMs);
-    }
-    let ttlMs = await redis.pttl(redisKey);
-    if (ttlMs < 0) {
-      await redis.pexpire(redisKey, windowMs);
-      ttlMs = windowMs;
-    }
+    // Atomic increment + initial expiry + PTTL guard avoids race windows on Redis nodes.
+    const lua = `
+      local count = redis.call('INCR', KEYS[1])
+      if count == 1 then
+        redis.call('PEXPIRE', KEYS[1], ARGV[1])
+      end
+      local ttl = redis.call('PTTL', KEYS[1])
+      if ttl < 0 then
+        redis.call('PEXPIRE', KEYS[1], ARGV[1])
+        ttl = tonumber(ARGV[1])
+      end
+      return {count, ttl}
+    `;
+    const result = (await redis.eval(lua, 1, redisKey, String(windowMs))) as [
+      number | string,
+      number | string,
+    ];
+    const count = Number(result?.[0] ?? 1);
+    const ttlMs = Number(result?.[1] ?? windowMs);
 
     const allowed = count <= maxAttempts;
     return {

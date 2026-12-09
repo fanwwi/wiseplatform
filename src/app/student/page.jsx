@@ -192,9 +192,9 @@ export default function StudentSelfProfilePage() {
                     display: "flex",
                     alignItems: "center",
                     justifyContent: "space-between",
-                    background: "#ecfdf5",
-                    color: "#065f46",
-                    border: "1px solid #a7f3d0",
+                    background: "var(--wise-success-bg)",
+                    color: "var(--wise-success-text)",
+                    border: "1px solid var(--wise-success-border)",
                   }}
                 >
                   <span>{profileNotice}</span>
@@ -227,7 +227,7 @@ export default function StudentSelfProfilePage() {
                     </div>
                     <div>
                       <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
-                        <h1 style={{ margin: 0, fontSize: 22, color: "#142c4c" }}>
+                        <h1 style={{ margin: 0, fontSize: 22, color: "var(--wise-navy)" }}>
                           {student.name}
                         </h1>
                         <StatusBadge value={student.status} />
@@ -239,7 +239,7 @@ export default function StudentSelfProfilePage() {
                           gap: 14,
                           marginTop: 6,
                           fontSize: 13,
-                          color: "#64748b",
+                          color: "var(--wise-muted)",
                         }}
                       >
                         <span style={{ display: "inline-flex", alignItems: "center", gap: 5 }}>
@@ -289,50 +289,50 @@ export default function StudentSelfProfilePage() {
                     gap: 12,
                     marginTop: 18,
                     paddingTop: 16,
-                    borderTop: "1px solid #eef2f7",
+                    borderTop: "1px solid var(--wise-border)",
                   }}
                 >
                   <div>
-                    <div style={{ fontSize: 11.5, color: "#64748b" }}>
+                    <div style={{ fontSize: 11.5, color: "var(--wise-muted)" }}>
                       {tr("Primary Curator (read-only)", "Основной куратор")}
                     </div>
                     <div
                       style={{
                         fontSize: 14,
                         fontWeight: 600,
-                        color: "#142c4c",
+                        color: "var(--wise-navy)",
                         marginTop: 3,
                         display: "flex",
                         alignItems: "center",
                         gap: 6,
                       }}
                     >
-                      <UserCheck size={14} color="#1769ea" />
+                      <UserCheck size={14} color="var(--wise-accent-text)" />
                       {student.primaryCurator?.curatorName ||
                         tr("Not assigned yet", "Не назначен")}
                     </div>
                   </div>
                   <div>
-                    <div style={{ fontSize: 11.5, color: "#64748b" }}>
+                    <div style={{ fontSize: 11.5, color: "var(--wise-muted)" }}>
                       {tr("Target Major & Country", "Специальность и страна")}
                     </div>
-                    <div style={{ fontSize: 14, fontWeight: 600, color: "#142c4c", marginTop: 3 }}>
+                    <div style={{ fontSize: 14, fontWeight: 600, color: "var(--wise-navy)", marginTop: 3 }}>
                       {[student.major, student.targetCountry].filter(Boolean).join(" · ") || "—"}
                     </div>
                   </div>
                   <div>
-                    <div style={{ fontSize: 11.5, color: "#64748b" }}>
+                    <div style={{ fontSize: 11.5, color: "var(--wise-muted)" }}>
                       {tr("Grade & Graduation", "Класс и выпуск")}
                     </div>
-                    <div style={{ fontSize: 14, fontWeight: 600, color: "#142c4c", marginTop: 3 }}>
+                    <div style={{ fontSize: 14, fontWeight: 600, color: "var(--wise-navy)", marginTop: 3 }}>
                       {[student.grade, student.graduationYear].filter(Boolean).join(" · ") || "—"}
                     </div>
                   </div>
                   <div>
-                    <div style={{ fontSize: 11.5, color: "#64748b" }}>
+                    <div style={{ fontSize: 11.5, color: "var(--wise-muted)" }}>
                       {tr("Confirmed Goal Progress", "Подтверждённый прогресс")}
                     </div>
-                    <div style={{ fontSize: 14, fontWeight: 700, color: "#1769ea", marginTop: 3 }}>
+                    <div style={{ fontSize: 14, fontWeight: 700, color: "var(--wise-accent-text)", marginTop: 3 }}>
                       {student.progress}%
                     </div>
                   </div>
@@ -415,7 +415,7 @@ export default function StudentSelfProfilePage() {
           onClose={() => setShowEditModal(false)}
         >
           <form className={adminStyles.formStack} onSubmit={handleEditSubmit}>
-            {editError && <div style={{ color: "#b91c1c", fontSize: 13 }}>{editError}</div>}
+            {editError && <div style={{ color: "var(--wise-danger-text)", fontSize: 13 }}>{editError}</div>}
             <div className={adminStyles.formGrid}>
               <div className={adminStyles.formField}>
                 <label>{tr("Full Name", "ФИО")}</label>

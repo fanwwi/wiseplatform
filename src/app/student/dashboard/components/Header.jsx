@@ -2,16 +2,16 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useEffect, useState } from "react";
-import { Menu, Bell } from "lucide-react";
+import { Menu } from "lucide-react";
 
 import styles from "../Dashboard.module.css";
 import LanguageSwitcher from "../../../../components/common/LanguageSwitcher";
 import ThemeToggle from "../../../../components/common/ThemeToggle";
+import NotificationBellLink from "../../../../components/common/NotificationBellLink";
+import { useUnreadNotifications } from "../../../../hooks/useUnreadNotifications";
 import { useLanguage } from "../../../../i18n/LanguageContext";
 import { useAuth } from "../../../providers/AuthProvider";
 import { getInitials } from "../../../../lib/formatters";
-import { notificationsApi } from "../../../../lib/services/notificationsApi";
 
 const pathTitleKeys = {
   "/student": "nav.myProfile",
@@ -31,33 +31,10 @@ export default function Header({ onMenuClick }) {
   const pathname = usePathname();
   const { t, tr } = useLanguage();
   const { user, isAuthenticated } = useAuth();
-  const [unreadCount, setUnreadCount] = useState(0);
-
-  useEffect(() => {
-    if (!isAuthenticated) return;
-    let active = true;
-    const fetchUnread = () => {
-      notificationsApi
-        .getUnreadCount()
-        .then((count) => {
-          if (active) setUnreadCount(count);
-        })
-        .catch(() => {});
-    };
-    fetchUnread();
-    const handleUpdated = (event) => {
-      if (typeof event?.detail?.unreadCount === "number") {
-        setUnreadCount(event.detail.unreadCount);
-      } else {
-        fetchUnread();
-      }
-    };
-    window.addEventListener("wise:notifications-updated", handleUpdated);
-    return () => {
-      active = false;
-      window.removeEventListener("wise:notifications-updated", handleUpdated);
-    };
-  }, [isAuthenticated, pathname]);
+  const unreadCount = useUnreadNotifications({
+    enabled: Boolean(isAuthenticated),
+    resetKey: pathname,
+  });
 
   const titleKey = pathTitleKeys[pathname] || "nav.dashboard";
   const currentTitle =
@@ -92,36 +69,13 @@ export default function Header({ onMenuClick }) {
         <ThemeToggle compact />
         <LanguageSwitcher compact />
 
-        <Link
+        <NotificationBellLink
           href="/student/notifications"
+          label={t("nav.notifications")}
+          unreadCount={unreadCount}
+          iconSize={20}
           className={styles.headerIconButton}
-          aria-label={t("nav.notifications")}
-          style={{ position: "relative" }}
-        >
-          <Bell size={20} />
-          {unreadCount > 0 && (
-            <span
-              style={{
-                position: "absolute",
-                top: 4,
-                right: 4,
-                minWidth: 16,
-                height: 16,
-                padding: "0 4px",
-                borderRadius: 999,
-                background: "#ef4444",
-                color: "#fff",
-                fontSize: 10,
-                fontWeight: 700,
-                display: "inline-flex",
-                alignItems: "center",
-                justifyContent: "center",
-              }}
-            >
-              {unreadCount > 99 ? "99+" : unreadCount}
-            </span>
-          )}
-        </Link>
+        />
 
         <div className={styles.headerDivider} />
 

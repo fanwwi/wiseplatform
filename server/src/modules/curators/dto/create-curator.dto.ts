@@ -5,10 +5,8 @@ import {
   IsEmail,
   IsEnum,
   IsInt,
-  IsNotEmpty,
   IsOptional,
   IsString,
-  Matches,
   Max,
   MaxLength,
   Min,
@@ -21,6 +19,7 @@ export class CreateCuratorDto {
     typeof value === 'string' ? value.trim().toLowerCase() : value,
   )
   @IsEmail()
+  @MaxLength(255)
   email!: string;
 
   @ApiPropertyOptional({

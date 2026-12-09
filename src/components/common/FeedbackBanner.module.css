@@ -1,0 +1,58 @@
+.banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.45;
+  margin-bottom: 14px;
+}
+
+.success {
+  background: var(--wise-success-bg);
+  border: 1px solid var(--wise-success-border);
+  color: var(--wise-success-text);
+}
+
+.danger {
+  background: var(--wise-danger-bg);
+  border: 1px solid var(--wise-danger-border);
+  color: var(--wise-danger-text);
+}
+
+.warning {
+  background: var(--wise-warning-bg);
+  border: 1px solid var(--wise-warning-border);
+  color: var(--wise-warning-text);
+}
+
+.info {
+  background: var(--wise-info-bg);
+  border: 1px solid var(--wise-info-border);
+  color: var(--wise-info-text);
+}
+
+.content {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.closeBtn {
+  border: none;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  padding: 2px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  opacity: 0.75;
+}
+
+.closeBtn:hover {
+  opacity: 1;
+}

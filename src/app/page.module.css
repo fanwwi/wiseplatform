@@ -67,7 +67,7 @@
   height: 9px;
   border-radius: 50%;
   background: var(--blue);
-  box-shadow: 0 0 0 5px #e6f0ff;
+  box-shadow: 0 0 0 5px var(--wise-accent-light, #e6f0ff);
 }
 
 .hero h1 {
@@ -89,7 +89,7 @@
   max-width: 510px;
   font-size: 18px;
   line-height: 1.85;
-  color: #718096;
+  color: var(--muted);
   margin: 0;
 }
 
@@ -158,9 +158,9 @@
   display: grid;
   place-items: center;
   border-radius: 50%;
-  background: #e5efff;
-  border: 2px solid white;
-  color: var(--blue);
+  background: var(--wise-info-bg, #e5efff);
+  border: 2px solid var(--wise-surface, white);
+  color: var(--wise-info-text, var(--blue));
   font-size: 14px;
   font-weight: 700;
   margin-left: -7px;
@@ -173,12 +173,12 @@
 }
 
 .noteAvatars span:last-child {
-  background: #eaf4ff;
+  background: var(--wise-accent-light, #eaf4ff);
 }
 
 .heroNote p {
   font-size: 16px;
-  color: #8291a5;
+  color: var(--muted);
   margin: 0;
 }
 
@@ -202,7 +202,7 @@
   width: 470px;
   height: 470px;
   border-radius: 50%;
-  background: #eaf2ff;
+  background: var(--wise-accent-light, #eaf2ff);
   filter: blur(2px);
 }
 
@@ -228,11 +228,9 @@
   position: relative;
   z-index: 1;
   border-radius: 17px;
-  background: white;
-  border: 1px solid #e8eef7;
-  box-shadow:
-    0 30px 70px rgba(30, 76, 135, 0.12),
-    0 3px 10px rgba(30, 76, 135, 0.04);
+  background: var(--wise-surface, white);
+  border: 1px solid var(--border);
+  box-shadow: var(--wise-shadow-lg, 0 30px 70px rgba(30, 76, 135, 0.12));
   overflow: hidden;
   transform: rotate(-2deg);
   transition: transform 0.4s ease;
@@ -244,7 +242,7 @@
 
 .dashboardTop {
   height: 64px;
-  border-bottom: 1px solid #edf1f7;
+  border-bottom: 1px solid var(--border);
   display: flex;
   justify-content: space-between;
   align-items: center;
@@ -282,8 +280,8 @@
   border-radius: 50%;
   display: grid;
   place-items: center;
-  background: #edf4ff;
-  color: var(--blue);
+  background: var(--wise-info-bg, #edf4ff);
+  color: var(--wise-info-text, var(--blue));
   font-size: 12px;
   font-weight: 700;
 }
@@ -295,7 +293,7 @@
   place-items: center;
   border-radius: 50%;
   color: white;
-  background: #83a8ed;
+  background: var(--blue);
   font-size: 15px;
   font-weight: 600;
 }
@@ -308,7 +306,7 @@
   font-size: 12px;
   letter-spacing: 1.3px;
   font-weight: 700;
-  color: var(--blue);
+  color: var(--wise-accent-text, var(--blue));
 }
 
 .dashboardBody h3 {
@@ -318,14 +316,14 @@
 }
 
 .dashboardBody > p {
-  color: #94a0b0;
+  color: var(--muted);
   font-size: 14px;
   margin: 0;
 }
 
 .progressCard {
-  background: #f5f8fd;
-  border: 1px solid #edf1f7;
+  background: var(--wise-surface-alt, #f5f8fd);
+  border: 1px solid var(--border);
   border-radius: 11px;
   padding: 17px;
   margin-top: 23px;
@@ -344,7 +342,7 @@
 }
 
 .progressHeader div span {
-  color: #8a99ad;
+  color: var(--muted);
   font-size: 14px;
 }
 
@@ -353,14 +351,14 @@
 }
 
 .progressPercent {
-  color: var(--blue);
+  color: var(--wise-accent-text, var(--blue));
   font-size: 22px;
   font-weight: 700;
 }
 
 .progressTrack {
   height: 7px;
-  background: #e2eaf6;
+  background: var(--wise-neutral-bg, #e2eaf6);
   border-radius: 10px;
   overflow: hidden;
   margin: 14px 0 11px;
@@ -370,14 +368,14 @@
   width: 68%;
   height: 100%;
   border-radius: 10px;
-  background: linear-gradient(90deg, #1769ea, #65a3ff);
+  background: linear-gradient(90deg, var(--blue), #65a3ff);
 }
 
 .progressBottom {
   display: flex;
   justify-content: space-between;
   gap: 8px;
-  color: #8c9bae;
+  color: var(--muted);
   font-size: 12px;
 }
 
@@ -410,7 +408,7 @@
   align-items: center;
   gap: 11px;
   padding: 11px 0;
-  border-bottom: 1px solid #f0f3f8;
+  border-bottom: 1px solid var(--border);
 }
 
 .taskIcon {
@@ -420,8 +418,8 @@
   display: grid;
   place-items: center;
   border-radius: 9px;
-  background: #edf4ff;
-  color: var(--blue);
+  background: var(--wise-info-bg, #edf4ff);
+  color: var(--wise-info-text, var(--blue));
   font-size: 17px;
 }
 
@@ -438,7 +436,7 @@
 }
 
 .taskInfo span {
-  color: #96a2b2;
+  color: var(--muted);
   font-size: 12px;
 }
 
@@ -451,17 +449,17 @@
 }
 
 .taskStatus {
-  color: #d28d34;
-  background: #fff5e8;
+  color: var(--wise-warning-text, #d28d34);
+  background: var(--wise-warning-bg, #fff5e8);
 }
 
 .taskStatusUpcoming {
-  color: #74859a;
-  background: #f0f3f7;
+  color: var(--wise-neutral-text, #74859a);
+  background: var(--wise-neutral-bg, #f0f3f7);
 }
 
 .taskDone {
-  color: #20a477;
+  color: var(--wise-success-text, #20a477);
   font-size: 19px;
   font-weight: 700;
 }
@@ -473,10 +471,10 @@
   display: flex;
   align-items: center;
   gap: 12px;
-  background: white;
-  border: 1px solid #edf1f7;
+  background: var(--wise-surface, white);
+  border: 1px solid var(--border);
   border-radius: 12px;
-  box-shadow: 0 12px 35px rgba(33, 74, 130, 0.12);
+  box-shadow: var(--wise-shadow-md, 0 12px 35px rgba(33, 74, 130, 0.12));
   padding: 15px 17px;
 }
 
@@ -499,15 +497,15 @@
   display: grid;
   place-items: center;
   border-radius: 9px;
-  background: #eaf8f2;
-  color: #1b9d70;
+  background: var(--wise-success-bg, #eaf8f2);
+  color: var(--wise-success-text, #1b9d70);
   font-size: 18px;
   font-weight: 700;
 }
 
 .floatingCardIcon {
-  background: #edf4ff;
-  color: var(--blue);
+  background: var(--wise-info-bg, #edf4ff);
+  color: var(--wise-info-text, var(--blue));
 }
 
 .floatingBadge > div:last-child,
@@ -524,7 +522,7 @@
 
 .floatingBadge div span,
 .floatingCard div span {
-  color: #93a0b0;
+  color: var(--muted);
   font-size: 12px;
 }
 
@@ -532,12 +530,12 @@
 
 .heroBottom {
   height: 58px;
-  border-top: 1px solid #edf1f6;
+  border-top: 1px solid var(--border);
   display: flex;
   justify-content: space-between;
   align-items: center;
   padding: 0 max(calc((100% - 1184px) / 2), 28px);
-  color: #9aa8b9;
+  color: var(--muted);
   font-size: 12px;
   letter-spacing: 1.1px;
   font-weight: 600;
@@ -546,14 +544,14 @@
 .scrollLine {
   height: 1px;
   width: 75px;
-  background: #dce7f6;
+  background: var(--border);
 }
 
 /* STATS */
 
 .stats {
-  background: #f5f8fd;
-  border-bottom: 1px solid #edf1f7;
+  background: var(--wise-surface-alt, #f5f8fd);
+  border-bottom: 1px solid var(--border);
 }
 
 .statsInner {
@@ -575,7 +573,7 @@
 }
 
 .statsIntro p {
-  color: #8492a6;
+  color: var(--muted);
   font-size: 16px;
   line-height: 1.7;
   max-width: 210px;
@@ -585,7 +583,7 @@
   display: flex;
   flex-direction: column;
   gap: 9px;
-  border-left: 1px solid #e0e8f3;
+  border-left: 1px solid var(--border);
   padding-left: 27px;
 }
 
@@ -596,12 +594,12 @@
 }
 
 .statItem strong span {
-  color: var(--blue);
+  color: var(--wise-accent-text, var(--blue));
 }
 
 .statItem > span {
   font-size: 16px;
-  color: #8795a9;
+  color: var(--muted);
 }
 
 /* FEATURES */
@@ -634,7 +632,7 @@
 
 .sectionHeading > p {
   max-width: 390px;
-  color: #8492a5;
+  color: var(--muted);
   font-size: 17px;
   line-height: 1.9;
   margin-bottom: 5px;
@@ -653,7 +651,7 @@
   min-height: 300px;
   display: flex;
   flex-direction: column;
-  background: white;
+  background: var(--wise-surface, white);
   transition:
     transform 0.3s ease,
     border-color 0.3s ease,
@@ -662,8 +660,8 @@
 
 .featureCard:hover {
   transform: translateY(-7px);
-  border-color: #c9dcfa;
-  box-shadow: 0 18px 40px rgba(32, 83, 148, 0.08);
+  border-color: var(--wise-accent-border, #c9dcfa);
+  box-shadow: var(--wise-shadow-md, 0 18px 40px rgba(32, 83, 148, 0.08));
 }
 
 .featureTop {
@@ -674,7 +672,7 @@
 
 .featureNumber {
   font-size: 15px;
-  color: #9aabc0;
+  color: var(--muted);
   font-weight: 600;
 }
 
@@ -683,9 +681,9 @@
   place-items: center;
   width: 47px;
   height: 47px;
-  background: #edf4ff;
+  background: var(--wise-info-bg, #edf4ff);
   border-radius: 11px;
-  color: var(--blue);
+  color: var(--wise-info-text, var(--blue));
   font-size: 23px;
 }
 
@@ -697,7 +695,7 @@
 }
 
 .featureCard > p {
-  color: #8290a4;
+  color: var(--muted);
   font-size: 16px;
   line-height: 1.85;
   margin: 0 0 25px;
@@ -708,7 +706,7 @@
   display: inline-flex;
   align-items: center;
   gap: 9px;
-  color: var(--blue);
+  color: var(--wise-accent-text, var(--blue));
   font-size: 16px;
   font-weight: 600;
 }
@@ -725,7 +723,7 @@
 
 .process {
   padding: 110px 0;
-  background: #f5f8fd;
+  background: var(--wise-surface-alt, #f5f8fd);
 }
 
 .processHeading {
@@ -734,7 +732,7 @@
 
 .processHeading > p {
   max-width: 480px;
-  color: #8290a4;
+  color: var(--muted);
   font-size: 17px;
   line-height: 1.9;
   margin-top: 20px;
@@ -753,9 +751,9 @@
   display: grid;
   place-items: center;
   border-radius: 12px;
-  background: white;
-  border: 1px solid #e4ebf5;
-  color: var(--blue);
+  background: var(--wise-surface, white);
+  border: 1px solid var(--border);
+  color: var(--wise-accent-text, var(--blue));
   font-size: 15px;
   font-weight: 700;
 }
@@ -763,7 +761,7 @@
 .stepLine {
   height: 1px;
   width: 100%;
-  background: #dce6f3;
+  background: var(--border);
   margin: 28px 0;
   position: relative;
 }
@@ -786,7 +784,7 @@
 }
 
 .step p {
-  color: #8492a5;
+  color: var(--muted);
   font-size: 16px;
   line-height: 1.85;
   margin: 0;
@@ -849,15 +847,15 @@
 
 .ctaButton {
   position: relative;
-  background: white;
-  color: var(--blue);
+  background: #ffffff;
+  color: #1255c9;
   padding: 0 25px;
   margin-top: 34px;
 }
 
 .ctaButton:hover {
   background: #edf4ff;
-  color: var(--blue-dark);
+  color: #0f254a;
   transform: translateY(-3px);
 }
 

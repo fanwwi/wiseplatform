@@ -2,10 +2,15 @@
   --blue: var(--wise-accent, #183666);
   --blue-dark: var(--wise-accent-hover, #0f254a);
   --blue-light: var(--wise-accent-light, #edf1f8);
+  --blue-border: var(--wise-accent-border, #c7d6ec);
+  --blue-text: var(--wise-accent-text, #183666);
   --navy: var(--wise-navy, #0e1c36);
   --text: var(--wise-text, #1e293b);
   --muted: var(--wise-muted, #64748b);
+  --muted-2: var(--wise-muted-2, #94a3b8);
   --border: var(--wise-border, #e2e8f0);
+  --surface: var(--wise-surface, #ffffff);
+  --surface-alt: var(--wise-surface-alt, #f8fafc);
   --background: var(--wise-bg, #f4f6fa);
 
   display: flex;
@@ -37,18 +42,18 @@
   align-items: center;
   gap: 8px;
   margin-bottom: 16px;
-  color: #9aa6b7;
+  color: var(--muted);
   font-size: 14px;
 }
 
 .breadcrumb a {
-  color: #7d8ba0;
+  color: var(--muted);
   text-decoration: none;
   transition: color 0.2s ease;
 }
 
 .breadcrumb a:hover {
-  color: var(--blue);
+  color: var(--blue-text);
 }
 
 .breadcrumb span {
@@ -109,7 +114,7 @@
 .primaryButton:hover {
   background: var(--blue-dark);
   transform: translateY(-2px);
-  box-shadow: 0 6px 16px #1769ea30;
+  box-shadow: 0 6px 16px rgba(59, 130, 246, 0.25);
 }
 
 .primaryButton:active {
@@ -142,8 +147,8 @@
 
 .statCard:hover {
   transform: translateY(-3px);
-  border-color: #d5e3ff;
-  box-shadow: 0 9px 25px #243b5310;
+  border-color: var(--blue-border);
+  box-shadow: var(--wise-shadow-md, 0 9px 25px #243b5310);
 }
 
 .statIcon {
@@ -256,7 +261,7 @@
 
 .searchBox:focus-within {
   border-color: var(--blue);
-  box-shadow: 0 0 0 3px #1769ea12;
+  box-shadow: 0 0 0 3px var(--wise-focus-ring);
 }
 
 .searchBox svg {
@@ -275,7 +280,7 @@
 }
 
 .searchBox input::placeholder {
-  color: #a0aabb;
+  color: var(--muted-2);
 }
 
 .searchBox input::-webkit-search-cancel-button {
@@ -301,7 +306,7 @@
 
 .countrySelect:focus {
   border-color: var(--blue);
-  box-shadow: 0 0 0 3px #1769ea12;
+  box-shadow: 0 0 0 3px var(--wise-focus-ring);
 }
 
 /* UNIVERSITY GRID */
@@ -331,8 +336,8 @@
 
 .universityCard:hover {
   transform: translateY(-4px);
-  border-color: #cbdcff;
-  box-shadow: 0 10px 28px #203b6010;
+  border-color: var(--blue-border);
+  box-shadow: var(--wise-shadow-md, 0 10px 28px #203b6010);
 }
 
 .cardTop {
@@ -391,33 +396,33 @@
 }
 
 .researching {
-  background: #f1f3f6;
-  color: #778397;
+  background: var(--wise-neutral-bg);
+  color: var(--wise-neutral-text);
 }
 
 .shortlisted {
-  background: #edf2ff;
-  color: #5578d9;
+  background: var(--wise-info-bg);
+  color: var(--wise-info-text);
 }
 
 .applying {
-  background: #fff4e5;
-  color: #d28a2e;
+  background: var(--wise-warning-bg);
+  color: var(--wise-warning-text);
 }
 
 .submitted {
-  background: #f2edff;
-  color: #8062d5;
+  background: var(--wise-purple-bg);
+  color: var(--wise-purple-text);
 }
 
 .accepted {
-  background: #e8f8f0;
-  color: #249969;
+  background: var(--wise-success-bg);
+  color: var(--wise-success-text);
 }
 
 .rejected {
-  background: #fff0ef;
-  color: #df5b54;
+  background: var(--wise-danger-bg);
+  color: var(--wise-danger-text);
 }
 
 .location {
@@ -425,7 +430,7 @@
   align-items: flex-start;
   gap: 7px;
   margin-top: 13px;
-  color: #8794a7;
+  color: var(--muted);
   font-size: 13px;
   line-height: 1.55;
 }
@@ -440,7 +445,7 @@
 .cardDivider {
   height: 1px;
   margin: 18px 0;
-  background: #eef1f6;
+  background: var(--border);
 }
 
 .detailRow {
@@ -459,12 +464,12 @@
 
 .detailRow span {
   flex-shrink: 0;
-  color: #8a97a9;
+  color: var(--muted);
 }
 
 .detailRow strong {
   max-width: 60%;
-  color: #43536a;
+  color: var(--navy);
   font-weight: 600;
   text-align: right;
   overflow-wrap: anywhere;
@@ -479,7 +484,7 @@
   gap: 10px;
   margin-top: 20px;
   padding-top: 15px;
-  border-top: 1px solid #eef1f6;
+  border-top: 1px solid var(--border);
 }
 
 .websiteLink {
@@ -511,8 +516,8 @@
   height: 35px;
   border: 1px solid var(--border);
   border-radius: 9px;
-  background: #fff;
-  color: #748196;
+  background: var(--surface);
+  color: var(--muted);
   cursor: pointer;
   transition: all 0.2s ease;
 }
@@ -521,7 +526,7 @@
   transform: translateY(-2px);
   border-color: var(--blue);
   background: var(--blue-light);
-  color: var(--blue);
+  color: var(--blue-text);
 }
 
 .detailsButton:disabled {
@@ -539,12 +544,12 @@
   justify-content: center;
   min-height: 280px;
   padding: 50px 20px;
-  color: #9aa6b7;
+  color: var(--muted);
   text-align: center;
 }
 
 .emptyState > svg {
-  color: #b4c2d5;
+  color: var(--muted-2);
 }
 
 .emptyState h3 {
@@ -566,7 +571,7 @@
   border: none;
   border-radius: 9px;
   background: var(--blue-light);
-  color: var(--blue);
+  color: var(--blue-text);
   font-family: inherit;
   font-size: 13px;
   font-weight: 650;
@@ -575,7 +580,7 @@
 }
 
 .emptyState button:hover {
-  background: #dce9ff;
+  background: var(--wise-info-border);
 }
 
 /* INFO BANNER */
@@ -586,9 +591,9 @@
   gap: 14px;
   margin-top: 23px;
   padding: 19px 21px;
-  border: 1px solid #e1eaff;
+  border: 1px solid var(--wise-info-border);
   border-radius: 13px;
-  background: #f2f7ff;
+  background: var(--wise-info-bg);
 }
 
 .infoIcon {
@@ -599,8 +604,8 @@
   width: 38px;
   height: 38px;
   border-radius: 10px;
-  background: #e3eeff;
-  color: var(--blue);
+  background: var(--blue-light);
+  color: var(--blue-text);
 }
 
 .infoBanner strong {
@@ -612,7 +617,7 @@
 
 .infoBanner p {
   margin: 6px 0 0;
-  color: #71819a;
+  color: var(--muted);
   font-size: 13px;
   line-height: 1.65;
 }

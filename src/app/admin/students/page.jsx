@@ -570,22 +570,22 @@ function AdminStudentsContent() {
             gap: 12,
             background:
               feedback.type === "error"
-                ? "#fef2f2"
+                ? "var(--wise-danger-bg)"
                 : feedback.type === "warning"
-                  ? "#fffbeb"
-                  : "#ecfdf5",
+                  ? "var(--wise-warning-bg)"
+                  : "var(--wise-success-bg)",
             color:
               feedback.type === "error"
-                ? "#991b1b"
+                ? "var(--wise-danger-text)"
                 : feedback.type === "warning"
-                  ? "#92400e"
-                  : "#065f46",
+                  ? "var(--wise-warning-text)"
+                  : "var(--wise-success-text)",
             border:
               feedback.type === "error"
-                ? "1px solid #fecaca"
+                ? "1px solid var(--wise-danger-border)"
                 : feedback.type === "warning"
-                  ? "1px solid #fde68a"
-                  : "1px solid #a7f3d0",
+                  ? "1px solid var(--wise-warning-border)"
+                  : "1px solid var(--wise-success-border)",
           }}
         >
           <span>{feedback.text}</span>
@@ -865,14 +865,14 @@ function AdminStudentsContent() {
                                 alignItems: "center",
                                 gap: 6,
                                 fontWeight: 600,
-                                color: "#172b4d",
+                                color: "var(--wise-navy)",
                                 background: "transparent",
                                 border: 0,
                                 cursor: student.isArchived ? "default" : "pointer",
                                 padding: 0,
                               }}
                             >
-                              <UserCheck size={14} color="#1769ea" />
+                              <UserCheck size={14} color="var(--wise-accent-text)" />
                               {student.primaryCurator.curatorName}
                             </button>
                           ) : (
@@ -1067,9 +1067,9 @@ function AdminStudentsContent() {
                   marginBottom: 14,
                   padding: "10px 12px",
                   borderRadius: 10,
-                  background: "#fef2f2",
-                  border: "1px solid #fecaca",
-                  color: "#991b1b",
+                  background: "var(--wise-danger-bg)",
+                  border: "1px solid var(--wise-danger-border)",
+                  color: "var(--wise-danger-text)",
                   fontSize: 13,
                 }}
               >
@@ -1238,9 +1238,9 @@ function AdminStudentsContent() {
                 gap: 10,
                 padding: "10px 12px",
                 borderRadius: 10,
-                background: "#eff6ff",
-                border: "1px solid #bfdbfe",
-                color: "#1e40af",
+                background: "var(--wise-info-bg)",
+                border: "1px solid var(--wise-info-border)",
+                color: "var(--wise-info-text)",
                 fontSize: 12.5,
                 marginTop: 6,
                 marginBottom: 8,
@@ -1294,9 +1294,9 @@ function AdminStudentsContent() {
                 marginBottom: 14,
                 padding: "10px 12px",
                 borderRadius: 10,
-                background: "#fef2f2",
-                border: "1px solid #fecaca",
-                color: "#991b1b",
+                background: "var(--wise-danger-bg)",
+                border: "1px solid var(--wise-danger-border)",
+                color: "var(--wise-danger-text)",
                 fontSize: 13,
               }}
             >

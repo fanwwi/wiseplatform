@@ -356,9 +356,9 @@ export default function CuratorStudentsPage() {
             marginBottom: 16,
             padding: "12px 16px",
             borderRadius: 12,
-            background: notice.type === "error" ? "#fef2f2" : "#f0fdf4",
-            border: `1px solid ${notice.type === "error" ? "#fecaca" : "#bbf7d0"}`,
-            color: notice.type === "error" ? "#b91c1c" : "#15803d",
+            background: notice.type === "error" ? "var(--wise-danger-bg)" : "var(--wise-success-bg)",
+            border: `1px solid ${notice.type === "error" ? "var(--wise-danger-border)" : "var(--wise-success-border)"}`,
+            color: notice.type === "error" ? "var(--wise-danger-text)" : "var(--wise-success-text)",
             display: "flex",
             alignItems: "center",
             gap: 10,
@@ -492,7 +492,7 @@ export default function CuratorStudentsPage() {
                               <Link
                                 href={`/curator/students/${stu.id}`}
                                 style={{
-                                  color: "#172b4d",
+                                  color: "var(--wise-navy)",
                                   fontWeight: 650,
                                   textDecoration: "none",
                                 }}
@@ -571,9 +571,9 @@ export default function CuratorStudentsPage() {
                   alignItems: "center",
                   justifyContent: "space-between",
                   padding: "14px 20px",
-                  borderTop: "1px solid #eef2f7",
+                  borderTop: "1px solid var(--wise-border)",
                   fontSize: 13,
-                  color: "#64748b",
+                  color: "var(--wise-muted)",
                 }}
               >
                 <span>
@@ -625,9 +625,9 @@ export default function CuratorStudentsPage() {
               style={{
                 padding: "10px 12px",
                 borderRadius: 8,
-                background: "#fef2f2",
-                border: "1px solid #fecaca",
-                color: "#b91c1c",
+                background: "var(--wise-danger-bg)",
+                border: "1px solid var(--wise-danger-border)",
+                color: "var(--wise-danger-text)",
                 fontSize: 13,
               }}
             >
@@ -772,9 +772,9 @@ export default function CuratorStudentsPage() {
               gap: 10,
               padding: "10px 12px",
               borderRadius: 10,
-              background: "#eff6ff",
-              border: "1px solid #bfdbfe",
-              color: "#1e40af",
+              background: "var(--wise-info-bg)",
+              border: "1px solid var(--wise-info-border)",
+              color: "var(--wise-info-text)",
               fontSize: 12.5,
             }}
           >

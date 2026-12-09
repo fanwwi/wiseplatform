@@ -101,10 +101,10 @@ export default function StudentHelpPage() {
                     <div
                       key={item.qEn}
                       style={{
-                        border: "1px solid #e2e8f0",
+                        border: "1px solid var(--wise-border)",
                         borderRadius: 12,
                         overflow: "hidden",
-                        background: "#fff",
+                        background: "var(--wise-surface)",
                       }}
                     >
                       <button
@@ -113,7 +113,7 @@ export default function StudentHelpPage() {
                         style={{
                           width: "100%",
                           padding: "14px 16px",
-                          background: isOpen ? "#f8fafc" : "#fff",
+                          background: isOpen ? "var(--wise-surface-alt)" : "var(--wise-surface)",
                           border: 0,
                           display: "flex",
                           justifyContent: "space-between",
@@ -121,7 +121,7 @@ export default function StudentHelpPage() {
                           textAlign: "left",
                           fontWeight: 650,
                           fontSize: 14,
-                          color: "#0f172a",
+                          color: "var(--wise-navy)",
                           cursor: "pointer",
                         }}
                       >
@@ -129,7 +129,7 @@ export default function StudentHelpPage() {
                         {isOpen ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
                       </button>
                       {isOpen && (
-                        <div style={{ padding: "0 16px 14px", fontSize: 13.5, color: "#475569", lineHeight: 1.6 }}>
+                        <div style={{ padding: "0 16px 14px", fontSize: 13.5, color: "var(--wise-text-secondary)", lineHeight: 1.6 }}>
                           {lang === "ru" ? item.aRu : item.aEn}
                         </div>
                       )}
@@ -151,7 +151,7 @@ export default function StudentHelpPage() {
 
               {primaryCurator ? (
                 <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
-                  <div style={{ fontSize: 17, fontWeight: 750, color: "#172b4d" }}>
+                  <div style={{ fontSize: 17, fontWeight: 750, color: "var(--wise-navy)" }}>
                     {primaryCurator.curatorName}
                   </div>
                   <div
@@ -161,8 +161,8 @@ export default function StudentHelpPage() {
                       gap: 8,
                       padding: 12,
                       borderRadius: 12,
-                      background: "#f8fbff",
-                      border: "1px solid #e2eaf5",
+                      background: "var(--wise-surface-alt)",
+                      border: "1px solid var(--wise-border)",
                     }}
                   >
                     <a
@@ -171,13 +171,13 @@ export default function StudentHelpPage() {
                         display: "flex",
                         alignItems: "center",
                         gap: 8,
-                        color: primaryCurator.curatorPhone ? "#172b4d" : "#94a3b8",
+                        color: primaryCurator.curatorPhone ? "var(--wise-navy)" : "var(--wise-muted)",
                         fontSize: 14,
                         fontWeight: 650,
                         textDecoration: "none",
                       }}
                     >
-                      <Phone size={15} color="#1769ea" />
+                      <Phone size={15} color="var(--wise-accent-text)" />
                       <span>
                         {primaryCurator.curatorPhone ||
                           tr("Phone number not provided yet", "Номер телефона пока не указан")}
@@ -186,14 +186,14 @@ export default function StudentHelpPage() {
                     {primaryCurator.curatorEmail && (
                       <a
                         href={`mailto:${primaryCurator.curatorEmail}`}
-                        style={{ display: "flex", alignItems: "center", gap: 8, color: "#1769ea", fontSize: 13.5, textDecoration: "none" }}
+                        style={{ display: "flex", alignItems: "center", gap: 8, color: "var(--wise-accent-text)", fontSize: 13.5, textDecoration: "none" }}
                       >
                         <Mail size={15} />
                         {primaryCurator.curatorEmail}
                       </a>
                     )}
                   </div>
-                  <p style={{ margin: 0, fontSize: 12.5, color: "#64748b", lineHeight: 1.55 }}>
+                  <p style={{ margin: 0, fontSize: 12.5, color: "var(--wise-muted)", lineHeight: 1.55 }}>
                     {tr(
                       "Need a deadline review, essay feedback, or university shortlisting call? Call or email your curator directly, or leave a comment on any assignment.",
                       "Нужен перенос срока, разбор эссе или созвон по выбору вузов? Позвоните или напишите куратору, либо оставьте комментарий в задании.",
@@ -201,7 +201,7 @@ export default function StudentHelpPage() {
                   </p>
                 </div>
               ) : (
-                <p style={{ fontSize: 13.5, color: "#64748b" }}>
+                <p style={{ fontSize: 13.5, color: "var(--wise-muted)" }}>
                   {tr(
                     "Your Primary Curator will appear here as soon as an advisor is assigned to your profile.",
                     "Контакты вашего основного куратора появятся здесь сразу после назначения.",

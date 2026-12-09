@@ -136,7 +136,7 @@ export default function StudentIssuesPanel({
           <h3 style={{ margin: 0, fontSize: 16 }}>
             {tr("Internal Student Issues & Escalations", "Внутренние проблемы и эскалации")}
           </h3>
-          <p style={{ margin: "3px 0 0", fontSize: 12.5, color: "#64748b" }}>
+          <p style={{ margin: "3px 0 0", fontSize: 12.5, color: "var(--wise-muted)" }}>
             {tr(
               "Strictly staff-only. Students can never view internal issues or escalation history.",
               "Только для персонала. Студенты никогда не видят внутренние инциденты.",
@@ -152,13 +152,13 @@ export default function StudentIssuesPanel({
       </div>
 
       {error && (
-        <div style={{ padding: "8px 12px", borderRadius: 8, background: "#fef2f2", color: "#b91c1c", fontSize: 13 }}>
+        <div style={{ padding: "8px 12px", borderRadius: 8, background: "var(--wise-danger-bg)", border: "1px solid var(--wise-danger-border)", color: "var(--wise-danger-text)", fontSize: 13 }}>
           {error}
         </div>
       )}
 
       {loading ? (
-        <p style={{ color: "#64748b", fontSize: 13 }}>{tr("Loading issues...", "Загрузка...")}</p>
+        <p style={{ color: "var(--wise-muted)", fontSize: 13 }}>{tr("Loading issues...", "Загрузка...")}</p>
       ) : issues.length === 0 ? (
         <div className={styles.emptyState}>
           <AlertOctagon size={28} />
@@ -172,8 +172,8 @@ export default function StudentIssuesPanel({
               style={{
                 padding: 14,
                 borderRadius: 12,
-                border: "1px solid #e2e8f0",
-                background: "#fff",
+                border: "1px solid var(--wise-border)",
+                background: "var(--wise-surface)",
                 display: "flex",
                 justifyContent: "space-between",
                 gap: 12,
@@ -185,19 +185,19 @@ export default function StudentIssuesPanel({
                   <strong style={{ fontSize: 14.5 }}>{iss.title}</strong>
                   <StatusBadge value={iss.status} />
                   <StatusBadge value={iss.severity} />
-                  <span style={{ fontSize: 11.5, color: "#64748b" }}>{iss.category}</span>
+                  <span style={{ fontSize: 11.5, color: "var(--wise-muted)" }}>{iss.category}</span>
                 </div>
                 {iss.description && (
-                  <p style={{ margin: "6px 0 0", fontSize: 13, color: "#334155" }}>
+                  <p style={{ margin: "6px 0 0", fontSize: 13, color: "var(--wise-text-secondary)" }}>
                     {iss.description}
                   </p>
                 )}
                 {iss.nextAction && (
-                  <div style={{ marginTop: 6, fontSize: 12.5, color: "#1d4ed8", fontWeight: 600 }}>
+                  <div style={{ marginTop: 6, fontSize: 12.5, color: "var(--wise-accent-text)", fontWeight: 600 }}>
                     {tr("Next action", "Следующий шаг")}: {iss.nextAction}
                   </div>
                 )}
-                <div style={{ marginTop: 6, fontSize: 11.5, color: "#64748b" }}>
+                <div style={{ marginTop: 6, fontSize: 11.5, color: "var(--wise-muted)" }}>
                   {tr("Reported by", "Автор")}: {iss.reportedByName} · {iss.createdDate}
                   {iss.resolvedByName && ` · ${tr("Resolved by", "Решил")}: ${iss.resolvedByName}`}
                 </div>

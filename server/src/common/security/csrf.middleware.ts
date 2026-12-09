@@ -41,13 +41,8 @@ export function evaluateCsrfRequest(
     return { allowed: true };
   }
 
-  const hasAuthCookie = options.cookieNames.some((name) =>
-    Boolean(req.cookies?.[name]),
-  );
-  if (!hasAuthCookie) {
-    return { allowed: true };
-  }
-
+  // Always block explicit cross-site metadata, mismatched Origin, or mismatched Referer
+  // even when auth cookies are absent (protects against Login CSRF via browser forms/fetches).
   const secFetchSite = getHeaderFirst(req.headers, 'sec-fetch-site').toLowerCase();
   if (secFetchSite === 'cross-site') {
     return { allowed: false, reason: 'Blocked cross-site Sec-Fetch-Site.' };
@@ -59,7 +54,6 @@ export function evaluateCsrfRequest(
     if (!allowedOrigins.includes(normalizedOrigin)) {
       return { allowed: false, reason: 'Blocked cross-origin request.' };
     }
-    return { allowed: true };
   }
 
   const rawReferer = getHeaderFirst(req.headers, 'referer');
@@ -68,6 +62,16 @@ export function evaluateCsrfRequest(
     if (!refererOrigin || !allowedOrigins.includes(refererOrigin)) {
       return { allowed: false, reason: 'Blocked cross-origin Referer.' };
     }
+  }
+
+  const hasAuthCookie = options.cookieNames.some((name) =>
+    Boolean(req.cookies?.[name]),
+  );
+  if (!hasAuthCookie) {
+    return { allowed: true };
+  }
+
+  if (normalizedOrigin || rawReferer) {
     return { allowed: true };
   }
 

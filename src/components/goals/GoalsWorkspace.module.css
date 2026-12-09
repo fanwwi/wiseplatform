@@ -1,0 +1,150 @@
+.studentLink {
+  color: var(--wise-accent-text);
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.studentLink:hover {
+  text-decoration: underline;
+}
+
+.metaSubtext {
+  font-size: 12px;
+  color: var(--wise-muted);
+  margin-top: 2px;
+}
+
+.roleTagWrap {
+  margin-top: 4px;
+}
+
+.readOnlyTag {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+  color: var(--wise-muted);
+}
+
+.modalError {
+  color: var(--wise-danger-text);
+  font-size: 13px;
+}
+
+.modalBody {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.badgeRow {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  align-items: center;
+}
+
+.goalDescription {
+  margin: 0;
+  font-size: 13.5px;
+  color: var(--wise-text-secondary);
+}
+
+.milestonesList {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.milestonesHeading {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--wise-navy);
+}
+
+.emptyText {
+  margin: 0;
+  font-size: 13px;
+  color: var(--wise-muted);
+}
+
+.milestoneRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.milestoneLabel {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13.5px;
+  color: var(--wise-text);
+}
+
+.milestoneLabelEditable {
+  cursor: pointer;
+}
+
+.milestoneLabelDone {
+  text-decoration: line-through;
+  color: var(--wise-muted);
+}
+
+.addMilestoneForm {
+  display: flex;
+  gap: 8px;
+}
+
+.addMilestoneInput {
+  flex: 1;
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--wise-border);
+  background: var(--wise-input-bg);
+  color: var(--wise-text);
+  font-size: 13.5px;
+  outline: none;
+}
+
+.addMilestoneInput:focus {
+  border-color: var(--wise-accent);
+  box-shadow: 0 0 0 3px var(--wise-focus-ring);
+}
+
+.reviewSubject {
+  margin: 0;
+  font-size: 13.5px;
+  color: var(--wise-navy);
+}
+
+.historyHeaderRow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.historyFeedback {
+  margin: 4px 0 0;
+  font-size: 13px;
+  color: var(--wise-text-secondary);
+}
+
+.historyMeta {
+  font-size: 11.5px;
+  color: var(--wise-muted);
+}
+
+.actionsHead {
+  text-align: right;
+}
+
+.actionsGroupRight {
+  justify-content: flex-end;
+}
+
+.filterSelect {
+  min-width: 155px;
+}

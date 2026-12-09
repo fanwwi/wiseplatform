@@ -197,9 +197,9 @@ export default function StudentGroupsManager({
             marginBottom: 14,
             padding: "10px 14px",
             borderRadius: 10,
-            background: "#fef2f2",
-            border: "1px solid #fecaca",
-            color: "#b91c1c",
+            background: "var(--wise-danger-bg)",
+            border: "1px solid var(--wise-danger-border)",
+            color: "var(--wise-danger-text)",
             fontSize: 13,
           }}
         >
@@ -213,8 +213,8 @@ export default function StudentGroupsManager({
         style={{
           padding: 14,
           borderRadius: 14,
-          background: "#f8fbff",
-          border: "1px solid #e2eaf5",
+          background: "var(--wise-surface-alt)",
+          border: "1px solid var(--wise-border)",
           marginBottom: 16,
           display: "flex",
           flexDirection: "column",
@@ -268,7 +268,7 @@ export default function StudentGroupsManager({
               />
             </div>
           ) : (
-            <span style={{ fontSize: 12, color: "#64748b", display: "inline-flex", alignItems: "center", gap: 6 }}>
+            <span style={{ fontSize: 12, color: "var(--wise-muted)", display: "inline-flex", alignItems: "center", gap: 6 }}>
               <Tag size={13} />
               {tr("Filter students by category on the Students page.", "По категориям можно фильтровать студентов в каталоге.")}
             </span>
@@ -305,10 +305,10 @@ export default function StudentGroupsManager({
         {/* Left: Groups List */}
         <div
           style={{
-            border: "1px solid #e2eaf5",
+            border: "1px solid var(--wise-border)",
             borderRadius: 14,
             padding: 10,
-            background: "#fbfdff",
+            background: "var(--wise-surface-alt)",
             display: "flex",
             flexDirection: "column",
             gap: 6,
@@ -317,11 +317,11 @@ export default function StudentGroupsManager({
           }}
         >
           {loading ? (
-            <div style={{ padding: 14, fontSize: 13, color: "#64748b" }}>
+            <div style={{ padding: 14, fontSize: 13, color: "var(--wise-muted)" }}>
               {tr("Loading groups...", "Загрузка групп...")}
             </div>
           ) : visibleGroups.length === 0 ? (
-            <div style={{ padding: 14, fontSize: 13, color: "#64748b" }}>
+            <div style={{ padding: 14, fontSize: 13, color: "var(--wise-muted)" }}>
               {tr("No groups in this category.", "В этой категории пока нет групп.")}
             </div>
           ) : (
@@ -336,15 +336,15 @@ export default function StudentGroupsManager({
                     textAlign: "left",
                     padding: "10px 12px",
                     borderRadius: 11,
-                    border: active ? "1.5px solid #1769ea" : "1px solid #e8edf5",
-                    background: active ? "#eaf2ff" : "#ffffff",
+                    border: active ? "1.5px solid var(--wise-accent)" : "1px solid var(--wise-border)",
+                    background: active ? "var(--wise-info-bg)" : "var(--wise-surface)",
                     cursor: "pointer",
                     transition: "all 0.15s ease",
                   }}
                 >
                   <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 6 }}>
-                    <span style={{ fontWeight: 700, fontSize: 13.5, color: "#172b4d", display: "inline-flex", alignItems: "center", gap: 6 }}>
-                      <Layers size={13} color={active ? "#1769ea" : "#64748b"} />
+                    <span style={{ fontWeight: 700, fontSize: 13.5, color: "var(--wise-navy)", display: "inline-flex", alignItems: "center", gap: 6 }}>
+                      <Layers size={13} color={active ? "var(--wise-accent-text)" : "var(--wise-muted)"} />
                       {g.name}
                     </span>
                   </div>
@@ -355,7 +355,7 @@ export default function StudentGroupsManager({
                     >
                       {g.category || "General"}
                     </span>
-                    <span style={{ fontSize: 11.5, color: "#64748b", fontWeight: 600 }}>
+                    <span style={{ fontSize: 11.5, color: "var(--wise-muted)", fontWeight: 600 }}>
                       {g.memberCount} {tr("students", "студ.")}
                     </span>
                   </div>
@@ -368,10 +368,10 @@ export default function StudentGroupsManager({
         {/* Right: Selected Group Members */}
         <div
           style={{
-            border: "1px solid #e2eaf5",
+            border: "1px solid var(--wise-border)",
             borderRadius: 14,
             padding: 16,
-            background: "#ffffff",
+            background: "var(--wise-surface)",
             display: "flex",
             flexDirection: "column",
             gap: 14,
@@ -387,13 +387,13 @@ export default function StudentGroupsManager({
               <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 10 }}>
                 <div>
                   <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-                    <h4 style={{ margin: 0, fontSize: 16, color: "#172b4d" }}>{selectedGroup.name}</h4>
+                    <h4 style={{ margin: 0, fontSize: 16, color: "var(--wise-navy)" }}>{selectedGroup.name}</h4>
                     <span className={`${styles.badge} ${categoryBadgeClass(selectedGroup.category)}`}>
                       {selectedGroup.category || "General"}
                     </span>
                   </div>
                   {selectedGroup.description && (
-                    <p style={{ margin: "5px 0 0", fontSize: 12.5, color: "#64748b" }}>
+                    <p style={{ margin: "5px 0 0", fontSize: 12.5, color: "var(--wise-muted)" }}>
                       {selectedGroup.description}
                     </p>
                   )}
@@ -436,7 +436,7 @@ export default function StudentGroupsManager({
 
               <div style={{ display: "flex", flexDirection: "column", gap: 6, maxHeight: 210, overflowY: "auto" }}>
                 {(selectedGroup.members || []).length === 0 ? (
-                  <div style={{ fontSize: 13, color: "#64748b", padding: "16px 0", textAlign: "center" }}>
+                  <div style={{ fontSize: 13, color: "var(--wise-muted)", padding: "16px 0", textAlign: "center" }}>
                     <Users size={16} style={{ verticalAlign: "middle", marginRight: 6 }} />
                     {tr("No students in this group yet.", "В этой группе пока нет студентов.")}
                   </div>
@@ -450,13 +450,13 @@ export default function StudentGroupsManager({
                         alignItems: "center",
                         padding: "9px 12px",
                         borderRadius: 10,
-                        background: "#f8fbff",
-                        border: "1px solid #edf2fa",
+                        background: "var(--wise-surface-alt)",
+                        border: "1px solid var(--wise-border)",
                       }}
                     >
                       <div>
-                        <div style={{ fontWeight: 650, fontSize: 13, color: "#172b4d" }}>{m.studentName}</div>
-                        <div style={{ fontSize: 11.5, color: "#64748b" }}>{m.studentEmail}</div>
+                        <div style={{ fontWeight: 650, fontSize: 13, color: "var(--wise-navy)" }}>{m.studentName}</div>
+                        <div style={{ fontSize: 11.5, color: "var(--wise-muted)" }}>{m.studentEmail}</div>
                       </div>
                       <button
                         type="button"

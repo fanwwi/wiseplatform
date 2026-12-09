@@ -1,10 +1,16 @@
 .dashboardLayout {
   --blue: var(--wise-accent, #183666);
   --blue-dark: var(--wise-accent-hover, #0f254a);
+  --blue-light: var(--wise-accent-light, #edf1f8);
+  --blue-border: var(--wise-accent-border, #c7d6ec);
+  --blue-text: var(--wise-accent-text, #183666);
   --navy: var(--wise-navy, #0e1c36);
   --text: var(--wise-text, #1e293b);
   --muted: var(--wise-muted, #64748b);
+  --muted-2: var(--wise-muted-2, #94a3b8);
   --border: var(--wise-border, #e2e8f0);
+  --surface: var(--wise-surface, #ffffff);
+  --surface-alt: var(--wise-surface-alt, #f8fafc);
   --background: var(--wise-bg, #f4f6fa);
 
   display: flex;
@@ -34,12 +40,12 @@
   align-items: center;
   gap: 10px;
   margin-bottom: 16px;
-  color: #9aa6b7;
+  color: var(--muted);
   font-size: 14px;
 }
 
 .breadcrumbDivider {
-  color: #c0c9d5;
+  color: var(--muted-2);
 }
 
 .currentBreadcrumb {
@@ -79,15 +85,15 @@
   padding: 10px 14px;
   border: 1px solid var(--border);
   border-radius: 10px;
-  background: #fff;
-  color: #65748a;
+  background: var(--surface);
+  color: var(--muted);
   font-size: 13px;
   font-weight: 600;
   white-space: nowrap;
 }
 
 .resourceCount svg {
-  color: var(--blue);
+  color: var(--blue-text);
 }
 
 /* FEATURED RESOURCE */
@@ -100,11 +106,11 @@
   min-height: 245px;
   overflow: hidden;
   padding: 32px 45px;
-  border: 1px solid #dce8ff;
+  border: 1px solid var(--wise-info-border);
   border-radius: 17px;
   background:
-    radial-gradient(circle at 80% 20%, #d9e8ff 0, transparent 35%),
-    linear-gradient(115deg, #f0f6ff 0%, #eaf2ff 55%, #e5efff 100%);
+    radial-gradient(circle at 80% 20%, var(--blue-light) 0, transparent 42%),
+    var(--surface-alt);
 }
 
 .featuredContent {
@@ -119,7 +125,7 @@
   align-items: center;
   gap: 8px;
   margin-bottom: 15px;
-  color: #5279b9;
+  color: var(--blue-text);
   font-size: 11px;
   font-weight: 800;
   letter-spacing: 1.1px;
@@ -130,7 +136,7 @@
   height: 7px;
   border-radius: 50%;
   background: var(--blue);
-  box-shadow: 0 0 0 4px #1769ea18;
+  box-shadow: 0 0 0 4px var(--blue-light);
 }
 
 .featuredContent h2 {
@@ -144,7 +150,7 @@
 .featuredContent p {
   max-width: 520px;
   margin: 11px 0 22px;
-  color: #687c9a;
+  color: var(--muted);
   font-size: 14px;
   line-height: 1.7;
 }
@@ -168,7 +174,7 @@
 .featuredButton:hover {
   transform: translateY(-2px);
   background: var(--blue-dark);
-  box-shadow: 0 6px 16px #1769ea30;
+  box-shadow: 0 6px 16px rgba(59, 130, 246, 0.24);
 }
 
 /* FEATURED ILLUSTRATION */
@@ -189,13 +195,11 @@
   justify-content: center;
   width: 145px;
   height: 145px;
-  border: 1px solid #c9dcff;
+  border: 1px solid var(--blue-border);
   border-radius: 50%;
-  background: linear-gradient(145deg, #fff, #e4efff);
-  color: var(--blue);
-  box-shadow:
-    0 15px 35px #4979bf18,
-    inset 0 0 0 10px #ffffff80;
+  background: var(--surface);
+  color: var(--blue-text);
+  box-shadow: var(--wise-shadow-md);
 }
 
 .floatingIconOne,
@@ -302,7 +306,7 @@
 
 .typeSelect:focus {
   border-color: var(--blue);
-  box-shadow: 0 0 0 3px #1769ea12;
+  box-shadow: 0 0 0 3px var(--wise-focus-ring);
 }
 
 .searchBox {
@@ -322,7 +326,7 @@
 
 .searchBox:focus-within {
   border-color: var(--blue);
-  box-shadow: 0 0 0 3px #1769ea12;
+  box-shadow: 0 0 0 3px var(--wise-focus-ring);
 }
 
 .searchBox svg {
@@ -341,7 +345,7 @@
 }
 
 .searchBox input::placeholder {
-  color: #a0aabb;
+  color: var(--muted-2);
 }
 
 /* CATEGORY FILTERS */
@@ -353,7 +357,7 @@
   overflow-x: auto;
   padding: 2px 0 14px;
   scrollbar-width: thin;
-  scrollbar-color: #dce4ef transparent;
+  scrollbar-color: var(--wise-border-strong) transparent;
 }
 
 .categoryButton {
@@ -415,8 +419,8 @@
 
 .resourceCard:hover {
   transform: translateY(-4px);
-  border-color: #cbdcff;
-  box-shadow: 0 10px 26px #203b6010;
+  border-color: var(--blue-border);
+  box-shadow: var(--wise-shadow-md);
 }
 
 /* RESOURCE CARD TOP */
@@ -438,28 +442,28 @@
 }
 
 .blue {
-  background: #eaf2ff;
-  color: #1769ea;
+  background: var(--wise-info-bg);
+  color: var(--wise-info-text);
 }
 
 .purple {
-  background: #f1edff;
-  color: #8564d6;
+  background: var(--wise-purple-bg);
+  color: var(--wise-purple-text);
 }
 
 .orange {
-  background: #fff3e8;
-  color: #e28b3d;
+  background: var(--wise-warning-bg);
+  color: var(--wise-warning-text);
 }
 
 .green {
-  background: #e9f8f1;
-  color: #289c72;
+  background: var(--wise-success-bg);
+  color: var(--wise-success-text);
 }
 
 .red {
-  background: #fff0ef;
-  color: #df625d;
+  background: var(--wise-danger-bg);
+  color: var(--wise-danger-text);
 }
 
 .saveButton {
@@ -471,21 +475,21 @@
   border: 1px solid transparent;
   border-radius: 9px;
   background: transparent;
-  color: #a0aabb;
+  color: var(--muted-2);
   cursor: pointer;
   transition: all 0.2s ease;
 }
 
 .saveButton:hover {
-  border-color: #e1eaff;
-  background: #f4f7fc;
-  color: var(--blue);
+  border-color: var(--blue-border);
+  background: var(--surface-alt);
+  color: var(--blue-text);
 }
 
 .saveButton.saved {
-  border-color: #dce8ff;
-  background: #edf4ff;
-  color: var(--blue);
+  border-color: var(--blue-border);
+  background: var(--blue-light);
+  color: var(--blue-text);
 }
 
 /* RESOURCE CARD CONTENT */
@@ -497,7 +501,7 @@
 .resourceType {
   display: inline-block;
   margin-bottom: 8px;
-  color: #8a98aa;
+  color: var(--muted);
   font-size: 11px;
   font-weight: 650;
   letter-spacing: 0.25px;
@@ -515,7 +519,7 @@
 
 .cardContent p {
   margin: 9px 0 18px;
-  color: #8290a3;
+  color: var(--muted);
   font-size: 13px;
   line-height: 1.65;
 }
@@ -529,7 +533,7 @@
   gap: 10px;
   margin-top: auto;
   padding-top: 14px;
-  border-top: 1px solid #eef1f6;
+  border-top: 1px solid var(--border);
 }
 
 .duration {
@@ -537,7 +541,7 @@
   align-items: center;
   gap: 6px;
   min-width: 0;
-  color: #929eb0;
+  color: var(--muted);
   font-size: 11px;
 }
 
@@ -589,8 +593,8 @@
   width: 58px;
   height: 58px;
   border-radius: 16px;
-  background: #edf3fc;
-  color: #8ca3c5;
+  background: var(--wise-neutral-bg);
+  color: var(--muted);
 }
 
 .emptyState h3 {
@@ -610,8 +614,8 @@
   padding: 10px 16px;
   border: none;
   border-radius: 8px;
-  background: #eaf2ff;
-  color: var(--blue);
+  background: var(--blue-light);
+  color: var(--blue-text);
   font-family: inherit;
   font-size: 13px;
   font-weight: 650;
@@ -620,7 +624,7 @@
 }
 
 .emptyState button:hover {
-  background: #dce9ff;
+  background: var(--wise-info-border);
 }
 
 /* HELP BANNER */
@@ -631,9 +635,9 @@
   gap: 14px;
   margin-top: 27px;
   padding: 19px 21px;
-  border: 1px solid #e1eaff;
+  border: 1px solid var(--wise-info-border);
   border-radius: 13px;
-  background: #f2f7ff;
+  background: var(--wise-info-bg);
 }
 
 .helpIcon {
@@ -644,8 +648,8 @@
   width: 42px;
   height: 42px;
   border-radius: 11px;
-  background: #e3eeff;
-  color: var(--blue);
+  background: var(--blue-light);
+  color: var(--blue-text);
 }
 
 .helpBanner h3 {
@@ -657,7 +661,7 @@
 
 .helpBanner p {
   margin: 6px 0 0;
-  color: #71819a;
+  color: var(--muted);
   font-size: 13px;
   line-height: 1.6;
 }

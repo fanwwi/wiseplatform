@@ -21,6 +21,7 @@ import { OwnershipService } from '../../common/services/ownership.service';
 import { PrismaService } from '../../prisma/prisma.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import {
+  ApplicationReadinessStatus,
   CreateApplicationRequirementDto,
   CreateUniversityApplicationDto,
   RequirementReviewDecision,
@@ -160,6 +161,11 @@ export class ApplicationsService {
 
     const isStudent = actor.role === UserRole.STUDENT;
     const requestedStatus = dto.status ?? ApplicationStatus.RESEARCHING;
+    if (isStudent && !STUDENT_EDITABLE_STATUSES.includes(requestedStatus)) {
+      throw new ForbiddenException(
+        'Students can only set Researching, Shortlisted, Applying, or Submitted application statuses.',
+      );
+    }
 
     return this.prisma.$transaction(async (tx) => {
       const student = await tx.studentProfile.findFirst({
@@ -269,6 +275,19 @@ export class ApplicationsService {
           'Students cannot modify internal staff notes.',
         );
       }
+      if (
+        dto.status !== undefined &&
+        !STUDENT_EDITABLE_STATUSES.includes(dto.status)
+      ) {
+        throw new ForbiddenException(
+          'Students cannot set final admissions outcome statuses (Accepted, Waitlisted, Rejected).',
+        );
+      }
+      if (dto.submittedAt !== undefined) {
+        throw new ForbiddenException(
+          'Students cannot manually override submission timestamps.',
+        );
+      }
     }
 
     const updated = await this.prisma.$transaction(async (tx) => {
@@ -371,23 +390,71 @@ export class ApplicationsService {
       throw new BadRequestException('Cannot review an archived application.');
     }
 
-    const updated = await this.prisma.universityApplication.update({
-      where: { id: applicationId },
-      data: {
-        readinessStatus: dto.readinessStatus,
-        readinessReviewedById: actor.id,
-        readinessReviewedAt: new Date(),
-        ...(dto.internalNotes !== undefined
-          ? { internalNotes: dto.internalNotes }
-          : {}),
-      },
-      include: {
-        university: true,
-        program: true,
-        admissionCycle: true,
-        readinessReviewedBy: { select: { id: true, fullName: true, role: true } },
-        requirements: { where: { archivedAt: null } },
-      },
+    if (
+      existing.readinessStatus === ApplicationReadinessStatus.READY_TO_SUBMIT &&
+      dto.readinessStatus === ApplicationReadinessStatus.READY_TO_SUBMIT
+    ) {
+      throw new ConflictException(
+        'This application is already approved as ready to submit.',
+      );
+    }
+
+    const updated = await this.prisma.$transaction(async (tx) => {
+      if (dto.readinessStatus === ApplicationReadinessStatus.READY_TO_SUBMIT) {
+        const claimed = await tx.universityApplication.updateMany({
+          where: {
+            id: applicationId,
+            archivedAt: null,
+            NOT: { readinessStatus: ApplicationReadinessStatus.READY_TO_SUBMIT },
+          },
+          data: {
+            readinessStatus: dto.readinessStatus,
+            readinessReviewedById: actor.id,
+            readinessReviewedAt: new Date(),
+            ...(dto.internalNotes !== undefined
+              ? { internalNotes: dto.internalNotes }
+              : {}),
+          },
+        });
+        if (claimed.count !== 1) {
+          throw new ConflictException(
+            'This application has already been approved as ready to submit.',
+          );
+        }
+        return tx.universityApplication.findUniqueOrThrow({
+          where: { id: applicationId },
+          include: {
+            university: true,
+            program: true,
+            admissionCycle: true,
+            readinessReviewedBy: {
+              select: { id: true, fullName: true, role: true },
+            },
+            requirements: { where: { archivedAt: null } },
+          },
+        });
+      }
+
+      return tx.universityApplication.update({
+        where: { id: applicationId },
+        data: {
+          readinessStatus: dto.readinessStatus,
+          readinessReviewedById: actor.id,
+          readinessReviewedAt: new Date(),
+          ...(dto.internalNotes !== undefined
+            ? { internalNotes: dto.internalNotes }
+            : {}),
+        },
+        include: {
+          university: true,
+          program: true,
+          admissionCycle: true,
+          readinessReviewedBy: {
+            select: { id: true, fullName: true, role: true },
+          },
+          requirements: { where: { archivedAt: null } },
+        },
+      });
     });
 
     return this.sanitizeApplicationForRole(actor, updated);
@@ -405,10 +472,17 @@ export class ApplicationsService {
       throw new ConflictException('Application is already archived.');
     }
 
-    return this.prisma.universityApplication.update({
+    const archived = await this.prisma.universityApplication.update({
       where: { id: applicationId },
       data: { archivedAt: new Date() },
+      include: {
+        university: true,
+        program: true,
+        admissionCycle: true,
+        requirements: { where: { archivedAt: null } },
+      },
     });
+    return this.sanitizeApplicationForRole(actor, archived);
   }
 
   // --- College List Approval Workflow ---
@@ -526,13 +600,30 @@ export class ApplicationsService {
     dto: ReviewCollegeListDto,
   ) {
     await this.ownershipService.assertCanWriteStudent(actor, studentId, false);
+    const currentProfile = await this.prisma.studentProfile.findFirst({
+      where: { id: studentId, archivedAt: null },
+      select: { id: true, collegeListStatus: true },
+    });
+    if (!currentProfile) {
+      throw new NotFoundException(`Student "${studentId}" not found.`);
+    }
+    if (currentProfile.collegeListStatus === CollegeListStatus.APPROVED) {
+      throw new ConflictException(
+        'This College List has already been approved and cannot be reviewed again.',
+      );
+    }
+
     const isApproved = dto.decision === RequirementReviewDecision.APPROVED;
     const now = new Date();
     const trimmedFeedback = dto.feedback?.trim() || null;
 
     const updated = await this.prisma.$transaction(async (tx) => {
-      const profile = await tx.studentProfile.update({
-        where: { id: studentId },
+      const claimed = await tx.studentProfile.updateMany({
+        where: {
+          id: studentId,
+          archivedAt: null,
+          collegeListStatus: { not: CollegeListStatus.APPROVED },
+        },
         data: {
           collegeListStatus: isApproved
             ? CollegeListStatus.APPROVED
@@ -541,6 +632,15 @@ export class ApplicationsService {
           collegeListReviewedById: actor.id,
           collegeListFeedback: trimmedFeedback,
         },
+      });
+      if (claimed.count !== 1) {
+        throw new ConflictException(
+          'This College List has already been approved or is no longer active.',
+        );
+      }
+
+      const profile = await tx.studentProfile.findUniqueOrThrow({
+        where: { id: studentId },
         select: {
           id: true,
           userId: true,
@@ -845,13 +945,27 @@ export class ApplicationsService {
     if (!existing) {
       throw new NotFoundException(`Requirement "${requirementId}" not found.`);
     }
+    if (
+      existing.status === RequirementStatus.COMPLETED ||
+      existing.reviewStatus === RequirementReviewStatus.APPROVED
+    ) {
+      throw new ConflictException(
+        'This application requirement has already been approved.',
+      );
+    }
 
     const approved = dto.decision === RequirementReviewDecision.APPROVED;
     const now = new Date();
 
     return this.prisma.$transaction(async (tx) => {
-      const updated = await tx.applicationRequirement.update({
-        where: { id: requirementId },
+      const claimed = await tx.applicationRequirement.updateMany({
+        where: {
+          id: requirementId,
+          applicationId,
+          archivedAt: null,
+          status: { not: RequirementStatus.COMPLETED },
+          NOT: { reviewStatus: RequirementReviewStatus.APPROVED },
+        },
         data: {
           status: approved
             ? RequirementStatus.COMPLETED
@@ -864,6 +978,15 @@ export class ApplicationsService {
           reviewedAt: now,
           reviewFeedback: dto.feedback ?? null,
         },
+      });
+      if (claimed.count !== 1) {
+        throw new ConflictException(
+          'This application requirement has already been approved or is no longer active.',
+        );
+      }
+
+      const updated = await tx.applicationRequirement.findUniqueOrThrow({
+        where: { id: requirementId },
         include: {
           document: {
             select: { id: true, title: true, originalFileName: true },

@@ -590,23 +590,10 @@ export class ResourcesService {
   }
 
   private async assertCuratorCanPublishShared(actor: AuthenticatedUser) {
-    if (actor.role !== UserRole.CURATOR) return;
-    if (!actor.curatorProfileId) {
-      throw new ForbiddenException('Curator profile is not linked.');
-    }
-    const primaryCount = await this.prisma.curatorStudentAssignment.count({
-      where: {
-        curatorId: actor.curatorProfileId,
-        assignmentRole: CuratorAssignmentRole.PRIMARY,
-        isActive: true,
-        student: { archivedAt: null },
-      },
-    });
-    if (primaryCount === 0) {
-      throw new ForbiddenException(
-        'Only Admin or active Primary Curators can publish shared resources.',
-      );
-    }
+    await this.ownershipService.assertHasActivePrimaryStudents(
+      actor,
+      'Only Admin or active Primary Curators can publish shared resources.',
+    );
   }
 
   async create(actor: AuthenticatedUser, dto: CreateResourceDto) {
@@ -715,6 +702,15 @@ export class ResourcesService {
     const nextVisibility = dto.visibility ?? existing.visibility;
     if (nextAudience !== AudienceType.INDIVIDUAL_STUDENT) {
       await this.assertCuratorCanPublishShared(actor);
+    }
+    if (dto.categoryId !== undefined) {
+      const cat = await this.prisma.resourceCategory.findFirst({
+        where: { id: dto.categoryId, archivedAt: null },
+        select: { id: true },
+      });
+      if (!cat) {
+        throw new BadRequestException('Selected resource category not found or archived.');
+      }
     }
     await this.validateAudience(actor, nextAudience, nextGroupId, nextStudentId, nextVisibility);
     const nextDocId =

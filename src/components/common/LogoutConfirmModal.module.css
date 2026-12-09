@@ -1,0 +1,23 @@
+.identityCard {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: var(--wise-surface-alt);
+  border: 1px solid var(--wise-border);
+  font-size: 13px;
+  color: var(--wise-text);
+}
+
+.logoutConfirmBtn {
+  background: var(--wise-danger-text);
+  border-color: var(--wise-danger-border);
+  color: #ffffff;
+}
+
+html[data-theme="dark"] .logoutConfirmBtn {
+  background: #dc2626;
+  border-color: #ef4444;
+  color: #ffffff;
+}

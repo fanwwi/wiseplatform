@@ -194,6 +194,27 @@ export class S3StorageProvider implements StorageProvider {
     }
   }
 
+  async getObjectPrefixBytes(key: string, maxBytes = 65536): Promise<Buffer | null> {
+    const client = this.requireClient();
+    try {
+      const bounded = Math.max(64, Math.min(maxBytes, 1024 * 1024));
+      const response = await client.send(
+        new GetObjectCommand({
+          Bucket: this.bucket,
+          Key: key,
+          Range: `bytes=0-${bounded - 1}`,
+        }),
+      );
+      if (!response.Body || typeof response.Body.transformToByteArray !== 'function') {
+        return null;
+      }
+      const bytes = await response.Body.transformToByteArray();
+      return Buffer.from(bytes);
+    } catch {
+      return null;
+    }
+  }
+
   async deleteObject(key: string): Promise<void> {
     const client = this.requireClient();
     await client.send(

@@ -1,4 +1,5 @@
 import { apiClient } from "../apiClient.js";
+import { cleanPayload, toIsoDate as formatIsoDate } from "../payloadUtils.js";
 import {
   mapAcademicRecord,
   mapAcademicRecordHistoryEntry,
@@ -8,21 +9,7 @@ import {
   mapTestScore,
 } from "../apiMappers.js";
 
-function cleanPayload(obj) {
-  const cleaned = {};
-  for (const [key, value] of Object.entries(obj || {})) {
-    if (value !== undefined && value !== "") {
-      cleaned[key] = value;
-    }
-  }
-  return cleaned;
-}
-
-function toIsoDate(value) {
-  if (!value) return undefined;
-  if (typeof value === "string" && value.includes("T")) return value;
-  return `${value}T00:00:00.000Z`;
-}
+const toIsoDate = (value) => formatIsoDate(value, false);
 
 export const academicProfileApi = {
   async getFullProfile(studentId, options = {}) {

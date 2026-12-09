@@ -3,7 +3,6 @@
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import {
-  Activity,
   AlertCircle,
   Archive,
   ArrowUpRight,
@@ -57,7 +56,6 @@ export default function AdminDashboardPage() {
     coveredStudents: 0,
     totalActiveStudents: 0,
   });
-  const [activities, setActivities] = useState([]);
 
   // Quick Primary Curator assignment modal
   const [assignModalStudent, setAssignModalStudent] = useState(null);
@@ -90,7 +88,6 @@ export default function AdminDashboardPage() {
           curatorsRes,
           unisRes,
           cyclesRes,
-          logsRes,
         ] = await Promise.all([
           reportsApi.getOverview(),
           studentsApi.list({ page: 1, limit: 1, includeArchived: true }),
@@ -100,7 +97,6 @@ export default function AdminDashboardPage() {
           curatorsApi.list({ page: 1, limit: 50, includeArchived: false }),
           universitiesApi.list({ page: 1, limit: 1 }),
           universitiesApi.listCycles(),
-          reportsApi.listActivityLogs({ limit: 12 }),
         ]);
 
         if (!active) return;
@@ -118,7 +114,6 @@ export default function AdminDashboardPage() {
           universities: unisRes.meta.total,
           cycles: (cyclesRes || []).length,
         });
-        setActivities(logsRes || []);
 
         // Aggregate real goals & applications across loaded active students (up to 50)
         if (stuList.length > 0) {
@@ -328,12 +323,12 @@ export default function AdminDashboardPage() {
             display: "flex",
             justifyContent: "space-between",
             alignItems: "center",
-            background: feedback.type === "error" ? "#fef2f2" : "#ecfdf5",
-            color: feedback.type === "error" ? "#991b1b" : "#065f46",
+            background: feedback.type === "error" ? "var(--wise-danger-bg)" : "var(--wise-success-bg)",
+            color: feedback.type === "error" ? "var(--wise-danger-text)" : "var(--wise-success-text)",
             border:
               feedback.type === "error"
-                ? "1px solid #fecaca"
-                : "1px solid #a7f3d0",
+                ? "1px solid var(--wise-danger-border)"
+                : "1px solid var(--wise-success-border)",
           }}
         >
           <span>{feedback.text}</span>
@@ -371,7 +366,7 @@ export default function AdminDashboardPage() {
                 <span>{card.label}</span>
                 <strong>{loading ? "…" : card.value}</strong>
               </div>
-              <ArrowUpRight size={15} style={{ marginLeft: "auto", color: "#94a3b8" }} />
+              <ArrowUpRight size={15} style={{ marginLeft: "auto", color: "var(--wise-muted-2)" }} />
             </Link>
           );
         })}
@@ -398,7 +393,7 @@ export default function AdminDashboardPage() {
           </div>
 
           {curators.length === 0 ? (
-            <p style={{ color: "#64748b", fontSize: 13.5 }}>
+            <p style={{ color: "var(--wise-muted)", fontSize: 13.5 }}>
               {tr("No active curators yet.", "Активных кураторов пока нет.")}
             </p>
           ) : (
@@ -407,7 +402,7 @@ export default function AdminDashboardPage() {
                 <div key={c.id} className={styles.listRow}>
                   <div>
                     <strong>{c.name}</strong>
-                    <div style={{ fontSize: 12, color: "#64748b" }}>
+                    <div style={{ fontSize: 12, color: "var(--wise-muted)" }}>
                       {c.workload.activePrimaryCount}/{c.capacity} {tr("students", "студ.")} ·{" "}
                       {tr("Avg progress", "Ср. прогресс")}: {c.workload.averageStudentProgressPercent}%
                     </div>
@@ -429,7 +424,7 @@ export default function AdminDashboardPage() {
           </div>
 
           {attentionStudents.length === 0 ? (
-            <p style={{ color: "#64748b", fontSize: 13.5 }}>
+            <p style={{ color: "var(--wise-muted)", fontSize: 13.5 }}>
               {tr("All active students are assigned and up to date.", "У всех активных студентов назначен куратор.")}
             </p>
           ) : (
@@ -439,11 +434,11 @@ export default function AdminDashboardPage() {
                   <div>
                     <Link
                       href={`/admin/students/${s.id}`}
-                      style={{ fontWeight: 600, color: "#1769ea" }}
+                      style={{ fontWeight: 600, color: "var(--wise-accent-text)" }}
                     >
                       {s.name}
                     </Link>
-                    <div style={{ fontSize: 12, color: "#64748b" }}>
+                    <div style={{ fontSize: 12, color: "var(--wise-muted)" }}>
                       {[
                         !s.curatorId ? tr("No Primary Curator", "Нет основного куратора") : "",
                         s.attentionReason || "",

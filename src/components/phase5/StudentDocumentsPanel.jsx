@@ -16,6 +16,7 @@ import { Modal, StatusBadge } from "../../app/admin/components/AdminUI";
 import WiseSelect from "../common/WiseSelect";
 import { useLanguage } from "../../i18n/LanguageContext";
 import { documentsApi } from "../../lib/services/documentsApi";
+import { toSafeDownloadUrl } from "../../lib/urlSafety";
 
 const DOC_TYPES = [
   { value: "TRANSCRIPT", label: "Transcript", labelRu: "Транскрипт" },
@@ -115,6 +116,7 @@ export default function StudentDocumentsPanel({
   };
 
   const handleVerify = async (doc, status) => {
+    if (doc.rawVerificationStatus === "VERIFIED") return;
     setBusy(true);
     setError("");
     try {
@@ -123,6 +125,8 @@ export default function StudentDocumentsPanel({
       onMutated?.();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed.");
+      load();
+      onMutated?.();
     } finally {
       setBusy(false);
     }
@@ -145,10 +149,10 @@ export default function StudentDocumentsPanel({
     <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
         <div>
-          <h3 style={{ margin: 0, fontSize: 16.5, color: "#172b4d" }}>
+          <h3 style={{ margin: 0, fontSize: 16.5, color: "var(--wise-navy)" }}>
             {tr("Documents & Files", "Документы и файлы")}
           </h3>
-          <p style={{ margin: "3px 0 0", fontSize: 12.5, color: "#64748b" }}>
+          <p style={{ margin: "3px 0 0", fontSize: 12.5, color: "var(--wise-muted)" }}>
             {tr(
               "Upload real PDF, DOCX, or image files privately; curators and admins can download and verify them.",
               "Загружайте реальные PDF, DOCX и изображения; кураторы и администраторы могут их скачивать и проверять.",
@@ -164,13 +168,13 @@ export default function StudentDocumentsPanel({
       </div>
 
       {error && (
-        <div style={{ padding: "10px 14px", borderRadius: 10, background: "#fef2f2", border: "1px solid #fecaca", color: "#b91c1c", fontSize: 13 }}>
+        <div style={{ padding: "10px 14px", borderRadius: 10, background: "var(--wise-danger-bg)", border: "1px solid var(--wise-danger-border)", color: "var(--wise-danger-text)", fontSize: 13 }}>
           {error}
         </div>
       )}
 
       {loading ? (
-        <p style={{ color: "#64748b", fontSize: 13 }}>{tr("Loading documents...", "Загрузка документов...")}</p>
+        <p style={{ color: "var(--wise-muted)", fontSize: 13 }}>{tr("Loading documents...", "Загрузка документов...")}</p>
       ) : docs.length === 0 ? (
         <div className={styles.emptyState}>
           <FileText size={28} />
@@ -192,21 +196,21 @@ export default function StudentDocumentsPanel({
               {docs.map((doc) => (
                 <tr key={doc.id}>
                   <td>
-                    <div style={{ fontWeight: 650, color: "#172b4d" }}>{doc.title}</div>
-                    <div style={{ fontSize: 11.5, color: "#64748b" }}>
+                    <div style={{ fontWeight: 650, color: "var(--wise-navy)" }}>{doc.title}</div>
+                    <div style={{ fontSize: 11.5, color: "var(--wise-muted)" }}>
                       {doc.originalFileName} · {doc.uploadedDate}
                     </div>
                   </td>
                   <td>{doc.documentType}</td>
-                  <td style={{ fontSize: 12.5, color: "#475569" }}>{doc.fileSizeLabel}</td>
+                  <td style={{ fontSize: 12.5, color: "var(--wise-text-secondary)" }}>{doc.fileSizeLabel}</td>
                   <td>
                     <StatusBadge value={doc.verificationStatus} />
                   </td>
                   <td style={{ textAlign: "right" }}>
                     <div style={{ display: "inline-flex", gap: 6, alignItems: "center" }}>
-                      {doc.hasBinaryObject && (
+                      {doc.hasBinaryObject && toSafeDownloadUrl(documentsApi.getDirectDownloadUrl(doc.id)) && (
                         <a
-                          href={documentsApi.getDirectDownloadUrl(doc.id)}
+                          href={toSafeDownloadUrl(documentsApi.getDirectDownloadUrl(doc.id))}
                           target="_blank"
                           rel="noopener noreferrer"
                           className={styles.smallButton}
@@ -224,10 +228,13 @@ export default function StudentDocumentsPanel({
                           onClick={() => handleVerify(doc, "VERIFIED")}
                           title={tr("Verify document", "Подтвердить")}
                         >
-                          <CheckCircle2 size={13} color="#16a34a" />
+                          <CheckCircle2 size={13} color="var(--wise-success-text)" />
                         </button>
                       )}
-                      {canVerify && !readOnly && doc.rawVerificationStatus !== "REJECTED" && (
+                      {canVerify &&
+                        !readOnly &&
+                        doc.rawVerificationStatus !== "REJECTED" &&
+                        doc.rawVerificationStatus !== "VERIFIED" && (
                         <button
                           type="button"
                           className={styles.smallButton}
@@ -235,7 +242,7 @@ export default function StudentDocumentsPanel({
                           onClick={() => handleVerify(doc, "REJECTED")}
                           title={tr("Reject document", "Отклонить")}
                         >
-                          <XCircle size={13} color="#dc2626" />
+                          <XCircle size={13} color="var(--wise-danger-text)" />
                         </button>
                       )}
                       {!readOnly && (

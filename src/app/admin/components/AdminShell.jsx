@@ -21,17 +21,18 @@ import {
   ChevronRight,
   Menu,
   CheckCircle2,
-  ShieldCheck,
 } from "lucide-react";
 
 import styles from "../Admin.module.css";
 import { getInitials } from "../../../lib/formatters";
 import { useToast } from "../../providers/ToastProvider";
-import { notificationsApi } from "../../../lib/services/notificationsApi";
 import { getHomeDashboardForRole, ROLES } from "../context/permissions";
 import { useAuth } from "../../providers/AuthProvider";
 import LanguageSwitcher from "../../../components/common/LanguageSwitcher";
 import ThemeToggle from "../../../components/common/ThemeToggle";
+import NotificationBellLink from "../../../components/common/NotificationBellLink";
+import LogoutConfirmModal from "../../../components/common/LogoutConfirmModal";
+import { useUnreadNotifications } from "../../../hooks/useUnreadNotifications";
 import { useLanguage } from "../../../i18n/LanguageContext";
 
 const routeTitleKeys = {
@@ -64,33 +65,10 @@ function AdminShellContent({ children }) {
   const { t } = useLanguage();
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [showLogoutModal, setShowLogoutModal] = useState(false);
-  const [unreadCount, setUnreadCount] = useState(0);
-
-  useEffect(() => {
-    if (!isAuthenticated || user?.role !== ROLES.ADMIN) return;
-    let active = true;
-    const fetchUnread = () => {
-      notificationsApi
-        .getUnreadCount()
-        .then((count) => {
-          if (active) setUnreadCount(count);
-        })
-        .catch(() => {});
-    };
-    fetchUnread();
-    const handleUpdated = (event) => {
-      if (typeof event?.detail?.unreadCount === "number") {
-        setUnreadCount(event.detail.unreadCount);
-      } else {
-        fetchUnread();
-      }
-    };
-    window.addEventListener("wise:notifications-updated", handleUpdated);
-    return () => {
-      active = false;
-      window.removeEventListener("wise:notifications-updated", handleUpdated);
-    };
-  }, [isAuthenticated, user?.role, pathname]);
+  const unreadCount = useUnreadNotifications({
+    enabled: Boolean(isAuthenticated && user?.role === ROLES.ADMIN),
+    resetKey: pathname,
+  });
 
   useEffect(() => {
     if (isLoading) return;
@@ -328,37 +306,12 @@ function AdminShellContent({ children }) {
             <ThemeToggle compact />
             <LanguageSwitcher compact />
 
-            <Link
+            <NotificationBellLink
               href="/admin/notifications"
+              label={t("nav.notifications")}
+              unreadCount={unreadCount}
               className={styles.headerIconButton}
-              aria-label={t("nav.notifications")}
-              title={t("nav.notifications")}
-              style={{ position: "relative" }}
-            >
-              <Bell size={19} />
-              {unreadCount > 0 && (
-                <span
-                  style={{
-                    position: "absolute",
-                    top: 4,
-                    right: 4,
-                    minWidth: 16,
-                    height: 16,
-                    padding: "0 4px",
-                    borderRadius: 999,
-                    background: "#ef4444",
-                    color: "#fff",
-                    fontSize: 10,
-                    fontWeight: 700,
-                    display: "inline-flex",
-                    alignItems: "center",
-                    justifyContent: "center",
-                  }}
-                >
-                  {unreadCount > 99 ? "99+" : unreadCount}
-                </span>
-              )}
-            </Link>
+            />
 
             <div className={styles.headerDivider} />
 
@@ -384,66 +337,14 @@ function AdminShellContent({ children }) {
       </main>
 
       {showLogoutModal && (
-        <div
-          className={styles.modalOverlay}
-          onMouseDown={(e) => {
-            if (e.target === e.currentTarget) setShowLogoutModal(false);
-          }}
-        >
-          <div className={styles.modal} style={{ maxWidth: 420 }}>
-            <div className={styles.modalHeader}>
-              <div>
-                <h2>{t("adminShell.logoutTitle")}</h2>
-                <p>{t("adminShell.logoutSub")}</p>
-              </div>
-              <button
-                type="button"
-                className={styles.modalClose}
-                onClick={() => setShowLogoutModal(false)}
-                aria-label="Close"
-              >
-                <X size={18} />
-              </button>
-            </div>
-
-            <div
-              style={{
-                display: "flex",
-                alignItems: "center",
-                gap: 10,
-                padding: "12px 14px",
-                borderRadius: 10,
-                background: "#f5f8fd",
-                fontSize: 13,
-                color: "#43536a",
-              }}
-            >
-              <ShieldCheck size={18} color="#1769ea" />
-              <span>
-                {t("adminShell.signedInAs")} {adminEmail}
-              </span>
-            </div>
-
-            <div className={styles.modalActions}>
-              <button
-                type="button"
-                className={styles.secondaryButton}
-                onClick={() => setShowLogoutModal(false)}
-              >
-                {t("common.staySignedIn")}
-              </button>
-              <button
-                type="button"
-                className={styles.primaryButton}
-                style={{ background: "#dc5252" }}
-                onClick={handleConfirmLogout}
-              >
-                <LogOut size={16} />
-                {t("common.logout")}
-              </button>
-            </div>
-          </div>
-        </div>
+        <LogoutConfirmModal
+          title={t("adminShell.logoutTitle")}
+          subtitle={t("adminShell.logoutSub")}
+          signedInLabel={t("adminShell.signedInAs")}
+          email={adminEmail}
+          onCancel={() => setShowLogoutModal(false)}
+          onConfirm={handleConfirmLogout}
+        />
       )}
 
       {toast && (

@@ -296,11 +296,13 @@ export default function AcademicProfilePanel({
     setModalError("");
     try {
       if (recordModal?.editing) {
+        const verificationChanged =
+          recordForm.verificationStatus !== recordModal.editing.rawVerificationStatus;
         await academicProfileApi.updateRecord(
           studentId,
           recordModal.editing.id,
           recordForm,
-          { allowVerification: canVerify },
+          { allowVerification: canVerify && verificationChanged },
         );
       } else {
         await academicProfileApi.addRecord(studentId, recordForm, {
@@ -357,11 +359,13 @@ export default function AcademicProfilePanel({
     setModalError("");
     try {
       if (scoreModal?.editing) {
+        const verificationChanged =
+          Boolean(scoreForm.isVerified) !== Boolean(scoreModal.editing.isVerified);
         await academicProfileApi.updateTestScore(
           studentId,
           scoreModal.editing.id,
           scoreForm,
-          { allowVerification: canVerify },
+          { allowVerification: canVerify && verificationChanged },
         );
       } else {
         await academicProfileApi.addTestScore(studentId, scoreForm, {
@@ -472,9 +476,9 @@ export default function AcademicProfilePanel({
           style={{
             padding: "11px 15px",
             borderRadius: 11,
-            background: "#f8fafc",
-            border: "1px solid #e2e8f0",
-            color: "#475569",
+            background: "var(--wise-surface-alt)",
+            border: "1px solid var(--wise-border)",
+            color: "var(--wise-text-secondary)",
             fontSize: 13,
             display: "flex",
             alignItems: "center",
@@ -499,12 +503,12 @@ export default function AcademicProfilePanel({
             display: "flex",
             alignItems: "center",
             justifyContent: "space-between",
-            background: feedback.type === "error" ? "#fef2f2" : "#ecfdf5",
-            color: feedback.type === "error" ? "#991b1b" : "#065f46",
+            background: feedback.type === "error" ? "var(--wise-danger-bg)" : "var(--wise-success-bg)",
+            color: feedback.type === "error" ? "var(--wise-danger-text)" : "var(--wise-success-text)",
             border:
               feedback.type === "error"
-                ? "1px solid #fecaca"
-                : "1px solid #a7f3d0",
+                ? "1px solid var(--wise-danger-border)"
+                : "1px solid var(--wise-success-border)",
           }}
         >
           <span>{feedback.text}</span>
@@ -563,14 +567,14 @@ export default function AcademicProfilePanel({
               style={{
                 padding: "12px 14px",
                 borderRadius: 11,
-                border: "1px solid #e7edf5",
-                background: "#f8fafd",
+                border: "1px solid var(--wise-border)",
+                background: "var(--wise-surface-alt)",
               }}
             >
-              <div style={{ fontSize: 11.5, color: "#64748b", fontWeight: 600 }}>
+              <div style={{ fontSize: 11.5, color: "var(--wise-muted)", fontWeight: 600 }}>
                 {item.label}
               </div>
-              <div style={{ fontSize: 16, fontWeight: 700, color: "#142c4c", marginTop: 4 }}>
+              <div style={{ fontSize: 16, fontWeight: 700, color: "var(--wise-navy)", marginTop: 4 }}>
                 {item.value}
               </div>
             </div>
@@ -588,7 +592,7 @@ export default function AcademicProfilePanel({
         )}
 
         {profile.academicSummary && (
-          <p style={{ margin: 0, fontSize: 13.5, color: "#475569", lineHeight: 1.6 }}>
+          <p style={{ margin: 0, fontSize: 13.5, color: "var(--wise-text-secondary)", lineHeight: 1.6 }}>
             {profile.academicSummary}
           </p>
         )}
@@ -631,7 +635,7 @@ export default function AcademicProfilePanel({
                       </span>
                     )}
                   </div>
-                  <p style={{ margin: "4px 0 0", fontSize: 13, color: "#64748b" }}>
+                  <p style={{ margin: "4px 0 0", fontSize: 13, color: "var(--wise-muted)" }}>
                     {[school.location, school.years, school.curriculum, school.gpa ? `GPA: ${school.gpa}` : ""]
                       .filter(Boolean)
                       .join(" · ") || "—"}
@@ -710,13 +714,13 @@ export default function AcademicProfilePanel({
                     <td>
                       <strong>{rec.term}</strong>
                       {rec.academicYear && (
-                        <div style={{ fontSize: 12, color: "#64748b" }}>{rec.academicYear}</div>
+                        <div style={{ fontSize: 12, color: "var(--wise-muted)" }}>{rec.academicYear}</div>
                       )}
                     </td>
                     <td>
                       <strong>{rec.gpa}</strong>
                       {rec.gradingScale && (
-                        <div style={{ fontSize: 11.5, color: "#64748b" }}>{rec.gradingScale}</div>
+                        <div style={{ fontSize: 11.5, color: "var(--wise-muted)" }}>{rec.gradingScale}</div>
                       )}
                     </td>
                     <td>{rec.classRank || "—"}</td>
@@ -800,7 +804,7 @@ export default function AcademicProfilePanel({
                   <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
                     <span className={`${styles.badge} ${styles.badgeBlue}`}>{ts.testType}</span>
                     <strong>{ts.name}</strong>
-                    <span style={{ fontWeight: 700, color: "#1769ea" }}>
+                    <span style={{ fontWeight: 700, color: "var(--wise-accent-text)" }}>
                       {ts.score}
                       {ts.maxScore ? ` / ${ts.maxScore}` : ""}
                     </span>
@@ -810,7 +814,7 @@ export default function AcademicProfilePanel({
                       </span>
                     )}
                   </div>
-                  <p style={{ margin: "4px 0 0", fontSize: 12.5, color: "#64748b" }}>
+                  <p style={{ margin: "4px 0 0", fontSize: 12.5, color: "var(--wise-muted)" }}>
                     {[ts.testDate, ts.notes].filter(Boolean).join(" · ") || "—"}
                   </p>
                 </div>
@@ -883,7 +887,7 @@ export default function AcademicProfilePanel({
                       </span>
                     )}
                   </div>
-                  <p style={{ margin: "4px 0 0", fontSize: 13, color: "#475569" }}>
+                  <p style={{ margin: "4px 0 0", fontSize: 13, color: "var(--wise-text-secondary)" }}>
                     {[
                       act.organization,
                       act.role,
@@ -894,7 +898,7 @@ export default function AcademicProfilePanel({
                       .join(" · ")}
                   </p>
                   {act.impact && (
-                    <p style={{ margin: "4px 0 0", fontSize: 12.5, color: "#64748b" }}>
+                    <p style={{ margin: "4px 0 0", fontSize: 12.5, color: "var(--wise-muted)" }}>
                       {act.impact}
                     </p>
                   )}
@@ -908,7 +912,7 @@ export default function AcademicProfilePanel({
                         alignItems: "center",
                         gap: 4,
                         fontSize: 12.5,
-                        color: "#1769ea",
+                        color: "var(--wise-accent-text)",
                         marginTop: 4,
                       }}
                     >
@@ -950,7 +954,7 @@ export default function AcademicProfilePanel({
           onClose={() => setShowSummaryModal(false)}
         >
           <form className={styles.formStack} onSubmit={saveSummary}>
-            {modalError && <div style={{ color: "#b91c1c", fontSize: 13 }}>{modalError}</div>}
+            {modalError && <div style={{ color: "var(--wise-danger-text)", fontSize: 13 }}>{modalError}</div>}
             <div className={styles.formGrid}>
               <div className={styles.formField}>
                 <label>GPA</label>
@@ -1047,7 +1051,7 @@ export default function AcademicProfilePanel({
           onClose={() => setSchoolModal(null)}
         >
           <form className={styles.formStack} onSubmit={saveSchool}>
-            {modalError && <div style={{ color: "#b91c1c", fontSize: 13 }}>{modalError}</div>}
+            {modalError && <div style={{ color: "var(--wise-danger-text)", fontSize: 13 }}>{modalError}</div>}
             <div className={styles.formField}>
               <label>{tr("School Name *", "Название школы *")}</label>
               <input
@@ -1118,7 +1122,7 @@ export default function AcademicProfilePanel({
           onClose={() => setRecordModal(null)}
         >
           <form className={styles.formStack} onSubmit={saveRecord}>
-            {modalError && <div style={{ color: "#b91c1c", fontSize: 13 }}>{modalError}</div>}
+            {modalError && <div style={{ color: "var(--wise-danger-text)", fontSize: 13 }}>{modalError}</div>}
             <div className={styles.formGrid}>
               <div className={styles.formField}>
                 <label>{tr("Term *", "Семестр / период *")}</label>
@@ -1200,7 +1204,7 @@ export default function AcademicProfilePanel({
           {historyModal.loading ? (
             <p>{tr("Loading history...", "Загрузка истории...")}</p>
           ) : historyModal.items.length === 0 ? (
-            <p style={{ color: "#64748b", fontSize: 13.5 }}>
+            <p style={{ color: "var(--wise-muted)", fontSize: 13.5 }}>
               {tr("No previous revisions recorded yet.", "Предыдущих версий пока нет.")}
             </p>
           ) : (
@@ -1223,11 +1227,11 @@ export default function AcademicProfilePanel({
                       )}
                     </div>
                     {h.changeReason && (
-                      <p style={{ margin: "4px 0 0", fontSize: 13, color: "#475569" }}>
+                      <p style={{ margin: "4px 0 0", fontSize: 13, color: "var(--wise-text-secondary)" }}>
                         {h.changeReason}
                       </p>
                     )}
-                    <span style={{ fontSize: 11.5, color: "#94a3b8" }}>
+                    <span style={{ fontSize: 11.5, color: "var(--wise-muted)" }}>
                       {[
                         h.changedByName || "",
                         h.createdAt ? new Date(h.createdAt).toLocaleString() : "",
@@ -1253,7 +1257,7 @@ export default function AcademicProfilePanel({
           onClose={() => setScoreModal(null)}
         >
           <form className={styles.formStack} onSubmit={saveScore}>
-            {modalError && <div style={{ color: "#b91c1c", fontSize: 13 }}>{modalError}</div>}
+            {modalError && <div style={{ color: "var(--wise-danger-text)", fontSize: 13 }}>{modalError}</div>}
             <div className={styles.formGrid}>
               <div className={styles.formField}>
                 <label>{tr("Test Type *", "Тип теста *")}</label>
@@ -1307,7 +1311,7 @@ export default function AcademicProfilePanel({
                     setScoreForm((p) => ({ ...p, isVerified: e.target.checked }))
                   }
                 />
-                <CheckCircle2 size={14} color="#16a34a" />
+                <CheckCircle2 size={14} color="var(--wise-success-text)" />
                 {tr("Verified score (Staff only)", "Подтверждённый балл")}
               </label>
             )}
@@ -1333,7 +1337,7 @@ export default function AcademicProfilePanel({
           onClose={() => setActivityModal(null)}
         >
           <form className={styles.formStack} onSubmit={saveActivity}>
-            {modalError && <div style={{ color: "#b91c1c", fontSize: 13 }}>{modalError}</div>}
+            {modalError && <div style={{ color: "var(--wise-danger-text)", fontSize: 13 }}>{modalError}</div>}
             <div className={styles.formGrid}>
               <div className={styles.formField}>
                 <label>{tr("Category *", "Категория *")}</label>

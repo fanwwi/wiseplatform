@@ -55,9 +55,9 @@ export default function CredentialsRevealModal({ credentials, onClose }) {
           style={{
             padding: "12px 14px",
             borderRadius: 11,
-            background: "#fffbeb",
-            border: "1px solid #fde68a",
-            color: "#92400e",
+            background: "var(--wise-warning-bg)",
+            border: "1px solid var(--wise-warning-border)",
+            color: "var(--wise-warning-text)",
             fontSize: 13,
             display: "flex",
             gap: 10,
@@ -78,15 +78,15 @@ export default function CredentialsRevealModal({ credentials, onClose }) {
           style={{
             padding: 16,
             borderRadius: 14,
-            background: "#f4f8ff",
-            border: "1px solid #d5e5ff",
+            background: "var(--wise-info-bg)",
+            border: "1px solid var(--wise-info-border)",
             display: "flex",
             flexDirection: "column",
             gap: 12,
           }}
         >
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-            <span style={{ fontSize: 12, fontWeight: 700, color: "#64748b", textTransform: "uppercase" }}>
+            <span style={{ fontSize: 12, fontWeight: 700, color: "var(--wise-muted)", textTransform: "uppercase" }}>
               {credentials.fullName}
             </span>
             <span className={`${styles.badge} ${styles.badgeBlue}`}>
@@ -101,13 +101,13 @@ export default function CredentialsRevealModal({ credentials, onClose }) {
               alignItems: "center",
               padding: "10px 12px",
               borderRadius: 10,
-              background: "#ffffff",
-              border: "1px solid #e2eaf5",
+              background: "var(--wise-surface)",
+              border: "1px solid var(--wise-border)",
             }}
           >
             <div>
-              <div style={{ fontSize: 11, color: "#64748b", fontWeight: 600 }}>Email</div>
-              <div style={{ fontSize: 14, fontWeight: 700, color: "#172b4d", fontFamily: "monospace" }}>
+              <div style={{ fontSize: 11, color: "var(--wise-muted)", fontWeight: 600 }}>Email</div>
+              <div style={{ fontSize: 14, fontWeight: 700, color: "var(--wise-navy)", fontFamily: "monospace" }}>
                 {credentials.email}
               </div>
             </div>
@@ -116,7 +116,7 @@ export default function CredentialsRevealModal({ credentials, onClose }) {
               className={styles.smallButton}
               onClick={() => copyValue("email", credentials.email)}
             >
-              {copiedKey === "email" ? <Check size={13} color="#16a34a" /> : <Copy size={13} />}
+              {copiedKey === "email" ? <Check size={13} color="var(--wise-success-text)" /> : <Copy size={13} />}
               {copiedKey === "email" ? tr("Copied", "Скопировано") : tr("Copy", "Копировать")}
             </button>
           </div>
@@ -128,12 +128,12 @@ export default function CredentialsRevealModal({ credentials, onClose }) {
               alignItems: "center",
               padding: "10px 12px",
               borderRadius: 10,
-              background: "#ffffff",
-              border: "1px solid #e2eaf5",
+              background: "var(--wise-surface)",
+              border: "1px solid var(--wise-border)",
             }}
           >
             <div>
-              <div style={{ fontSize: 11, color: "#64748b", fontWeight: 600, display: "flex", alignItems: "center", gap: 4 }}>
+              <div style={{ fontSize: 11, color: "var(--wise-muted)", fontWeight: 600, display: "flex", alignItems: "center", gap: 4 }}>
                 <KeyRound size={11} />
                 {tr("Generated Password", "Сгенерированный пароль")}
               </div>
@@ -141,7 +141,7 @@ export default function CredentialsRevealModal({ credentials, onClose }) {
                 style={{
                   fontSize: 18,
                   fontWeight: 800,
-                  color: "#1769ea",
+                  color: "var(--wise-accent-text)",
                   fontFamily: "monospace",
                   letterSpacing: 1.2,
                   marginTop: 2,
@@ -155,7 +155,7 @@ export default function CredentialsRevealModal({ credentials, onClose }) {
               className={styles.smallButton}
               onClick={() => copyValue("pass", credentials.password)}
             >
-              {copiedKey === "pass" ? <Check size={13} color="#16a34a" /> : <Copy size={13} />}
+              {copiedKey === "pass" ? <Check size={13} color="var(--wise-success-text)" /> : <Copy size={13} />}
               {copiedKey === "pass" ? tr("Copied", "Скопировано") : tr("Copy", "Копировать")}
             </button>
           </div>

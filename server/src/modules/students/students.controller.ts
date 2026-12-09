@@ -40,6 +40,7 @@ import {
 } from './dto/groups.dto';
 import { ListStudentsQueryDto } from './dto/list-students-query.dto';
 import { UpdateStudentDto } from './dto/update-student.dto';
+import { StudentGroupsService } from './student-groups.service';
 import { StudentsService } from './students.service';
 
 @ApiTags('Students')
@@ -49,7 +50,10 @@ import { StudentsService } from './students.service';
 @ApiResponse({ status: 403, description: 'Forbidden — insufficient role or student ownership permissions' })
 @Controller('students')
 export class StudentsController {
-  constructor(private readonly studentsService: StudentsService) {}
+  constructor(
+    private readonly studentsService: StudentsService,
+    private readonly groupsService: StudentGroupsService,
+  ) {}
 
   @Post()
   @Roles(UserRole.ADMIN, UserRole.CURATOR)
@@ -88,7 +92,7 @@ export class StudentsController {
       'List active student groups with role-scoped active members (Admin: all; Curator: own assigned students)',
   })
   listGroups(@CurrentUser() user: AuthenticatedUser) {
-    return this.studentsService.listGroups(user);
+    return this.groupsService.listGroups(user);
   }
 
   @Post('groups')
@@ -98,7 +102,7 @@ export class StudentsController {
     @CurrentUser() user: AuthenticatedUser,
     @Body() dto: CreateStudentGroupDto,
   ) {
-    return this.studentsService.createGroup(user, dto);
+    return this.groupsService.createGroup(user, dto);
   }
 
   @Patch('groups/:groupId')
@@ -109,7 +113,7 @@ export class StudentsController {
     @Param('groupId', ParseUUIDPipe) groupId: string,
     @Body() dto: UpdateStudentGroupDto,
   ) {
-    return this.studentsService.updateGroup(user, groupId, dto);
+    return this.groupsService.updateGroup(user, groupId, dto);
   }
 
   @Post('groups/:groupId/archive')
@@ -120,7 +124,7 @@ export class StudentsController {
     @CurrentUser() user: AuthenticatedUser,
     @Param('groupId', ParseUUIDPipe) groupId: string,
   ) {
-    return this.studentsService.archiveGroup(user, groupId);
+    return this.groupsService.archiveGroup(user, groupId);
   }
 
   @Post('groups/:groupId/members')
@@ -135,7 +139,7 @@ export class StudentsController {
     @Param('groupId', ParseUUIDPipe) groupId: string,
     @Body() dto: ManageGroupMembersDto,
   ) {
-    return this.studentsService.addGroupMembers(user, groupId, dto.studentIds);
+    return this.groupsService.addGroupMembers(user, groupId, dto.studentIds);
   }
 
   @Delete('groups/:groupId/members/:studentId')
@@ -149,7 +153,7 @@ export class StudentsController {
     @Param('groupId', ParseUUIDPipe) groupId: string,
     @Param('studentId', ParseUUIDPipe) studentId: string,
   ) {
-    return this.studentsService.removeGroupMember(user, groupId, studentId);
+    return this.groupsService.removeGroupMember(user, groupId, studentId);
   }
 
   @Get('groups/:groupId/history')
@@ -161,7 +165,7 @@ export class StudentsController {
     @CurrentUser() user: AuthenticatedUser,
     @Param('groupId', ParseUUIDPipe) groupId: string,
   ) {
-    return this.studentsService.getGroupHistory(user, groupId);
+    return this.groupsService.getGroupHistory(user, groupId);
   }
 
   @Get(':studentId')

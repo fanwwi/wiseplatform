@@ -18,10 +18,7 @@ import {
   Phone,
   MapPin,
   UserCheck,
-  Plus,
-  MessageSquareWarning,
   ShieldAlert,
-  Lock,
   Archive,
   BookOpen,
   X,
@@ -63,7 +60,7 @@ const profileTabs = [
 export default function AdminStudentProfilePage() {
   const params = useParams();
   const studentId = params?.id;
-  const { tr, translateStatus } = useLanguage();
+  const { tr } = useLanguage();
 
   const [student, setStudent] = useState(null);
   const [curators, setCurators] = useState([]);
@@ -105,11 +102,6 @@ export default function AdminStudentProfilePage() {
   const [primaryReason, setPrimaryReason] = useState("");
   const [curatorBusy, setCuratorBusy] = useState(false);
   const [revealedCredentials, setRevealedCredentials] = useState(null);
-
-  // Notes state
-  const [noteInput, setNoteInput] = useState("");
-  const [noteAdminOnly, setNoteAdminOnly] = useState(false);
-  const [noteBusy, setNoteBusy] = useState(false);
 
   // Archive confirm
   const [showArchiveConfirm, setShowArchiveConfirm] = useState(false);
@@ -237,35 +229,6 @@ export default function AdminStudentProfilePage() {
       });
     } finally {
       setCuratorBusy(false);
-    }
-  }
-
-  async function handleNoteSubmit(e) {
-    e.preventDefault();
-    if (!student || !noteInput.trim()) return;
-    setNoteBusy(true);
-    try {
-      await studentsApi.createNote(student.id, {
-        body: noteInput,
-        adminOnly: noteAdminOnly,
-      });
-      setNoteInput("");
-      setNoteAdminOnly(false);
-      setFeedback({
-        type: "success",
-        text: tr("Internal note saved.", "Внутренняя заметка сохранена."),
-      });
-      await loadAll();
-    } catch (err) {
-      setFeedback({
-        type: "error",
-        text:
-          err instanceof Error
-            ? err.message
-            : tr("Could not save note.", "Не удалось сохранить заметку."),
-      });
-    } finally {
-      setNoteBusy(false);
     }
   }
 
@@ -846,88 +809,6 @@ export default function AdminStudentProfilePage() {
           readOnly={student.isArchived}
           onMutated={loadAll}
         />
-      )}
-
-      {/* TAB: INTERNAL NOTES (LIVE API) */}
-      {activeTab === "notes" && (
-        <section className={styles.panel}>
-          <div className={styles.panelHeader}>
-            <div>
-              <h2>{tr("Internal Staff Notes", "Внутренние заметки персонала")}</h2>
-              <p>{tr("Hidden from students. Admin-only notes are also hidden from curators.", "Скрыты от студентов. Заметки «Только для админа» также скрыты от кураторов.")}</p>
-            </div>
-          </div>
-
-          {!student.isArchived && (
-            <form onSubmit={handleNoteSubmit} style={{ marginBottom: 18 }}>
-              <div className={styles.formField}>
-                <textarea
-                  rows={3}
-                  value={noteInput}
-                  onChange={(e) => setNoteInput(e.target.value)}
-                  placeholder={tr("Write an internal staff note...", "Напишите внутреннюю заметку...")}
-                  required
-                />
-              </div>
-              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 10 }}>
-                <label style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 13, color: "#334155", cursor: "pointer" }}>
-                  <input
-                    type="checkbox"
-                    checked={noteAdminOnly}
-                    onChange={(e) => setNoteAdminOnly(e.target.checked)}
-                  />
-                  <Lock size={13} />
-                  {tr("Admin-only confidential note (hidden from curators)", "Только для админа (скрыто от кураторов)")}
-                </label>
-                <button
-                  type="submit"
-                  className={styles.primaryButton}
-                  disabled={noteBusy || !noteInput.trim()}
-                >
-                  <Plus size={14} />
-                  {noteBusy ? tr("Saving...", "Сохранение...") : tr("Add note", "Добавить заметку")}
-                </button>
-              </div>
-            </form>
-          )}
-
-          {student.internalNotes.length === 0 ? (
-            <div className={styles.emptyState}>
-              <StickyNote size={28} />
-              <h3>{tr("No internal notes yet", "Внутренних заметок пока нет")}</h3>
-            </div>
-          ) : (
-            <div className={styles.listStack}>
-              {student.internalNotes.map((n) => (
-                <div
-                  key={n.id}
-                  style={{
-                    padding: 14,
-                    borderRadius: 12,
-                    border: "1px solid #e8edf5",
-                    background: n.adminOnly ? "#fff8f1" : "#fbfdff",
-                  }}
-                >
-                  <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 6, fontSize: 12, color: "#64748b" }}>
-                    <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
-                      <strong style={{ color: "#172b4d" }}>{n.author}</strong> ({n.role})
-                      {n.adminOnly && (
-                        <span className={`${styles.badge} ${styles.badgeWarning}`}>
-                          <Lock size={10} style={{ marginRight: 3 }} />
-                          {tr("Admin only", "Только админ")}
-                        </span>
-                      )}
-                    </span>
-                    <span>{n.date}</span>
-                  </div>
-                  <p style={{ margin: 0, fontSize: 13.5, color: "#334155", lineHeight: 1.55 }}>
-                    {n.text}
-                  </p>
-                </div>
-              ))}
-            </div>
-          )}
-        </section>
       )}
 
       {/* Edit Profile Modal */}

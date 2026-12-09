@@ -2,7 +2,6 @@
 
 import { useCallback, useEffect, useState } from "react";
 import {
-  AlertTriangle,
   Archive,
   CalendarClock,
   CheckCircle2,
@@ -140,7 +139,7 @@ export default function StudentDeadlinesPanel({
           <h3 style={{ margin: 0, fontSize: 16 }}>
             {tr("Deadlines & Reschedule History", "Дедлайны и история переносов")}
           </h3>
-          <p style={{ margin: "3px 0 0", fontSize: 12.5, color: "#64748b" }}>
+          <p style={{ margin: "3px 0 0", fontSize: 12.5, color: "var(--wise-muted)" }}>
             {tr(
               "All reschedules require a mandatory reason and preserve the initial deadline date.",
               "Все переносы требуют обязательной причины и сохраняют исходную дату.",
@@ -156,13 +155,13 @@ export default function StudentDeadlinesPanel({
       </div>
 
       {error && (
-        <div style={{ padding: "8px 12px", borderRadius: 8, background: "#fef2f2", color: "#b91c1c", fontSize: 13 }}>
+        <div style={{ padding: "8px 12px", borderRadius: 8, background: "var(--wise-danger-bg)", border: "1px solid var(--wise-danger-border)", color: "var(--wise-danger-text)", fontSize: 13 }}>
           {error}
         </div>
       )}
 
       {loading ? (
-        <p style={{ color: "#64748b", fontSize: 13 }}>{tr("Loading deadlines...", "Загрузка дедлайнов...")}</p>
+        <p style={{ color: "var(--wise-muted)", fontSize: 13 }}>{tr("Loading deadlines...", "Загрузка дедлайнов...")}</p>
       ) : items.length === 0 ? (
         <div className={styles.emptyState}>
           <CalendarClock size={28} />
@@ -187,19 +186,19 @@ export default function StudentDeadlinesPanel({
                   <td>
                     <div style={{ fontWeight: 600 }}>{dl.title}</div>
                     {dl.notes && (
-                      <div style={{ fontSize: 11.5, color: "#64748b" }}>{dl.notes}</div>
+                      <div style={{ fontSize: 11.5, color: "var(--wise-muted)" }}>{dl.notes}</div>
                     )}
                   </td>
                   <td>{dl.category}</td>
                   <td>
                     <strong>{dl.date}</strong>
                     {dl.rescheduleCount > 0 && (
-                      <div style={{ fontSize: 11, color: "#b45309" }}>
+                      <div style={{ fontSize: 11, color: "var(--wise-warning-text)" }}>
                         {tr(`Rescheduled ${dl.rescheduleCount}x`, `Перенесён ${dl.rescheduleCount}×`)}
                       </div>
                     )}
                   </td>
-                  <td style={{ color: "#64748b" }}>{dl.initialDate}</td>
+                  <td style={{ color: "var(--wise-muted)" }}>{dl.initialDate}</td>
                   <td>
                     {dl.isCompleted ? (
                       <StatusBadge value="Completed" />
@@ -337,7 +336,7 @@ export default function StudentDeadlinesPanel({
           maxWidth={480}
         >
           <form onSubmit={handleReschedule} style={{ display: "flex", flexDirection: "column", gap: 12 }}>
-            <div style={{ fontSize: 12.5, color: "#475569" }}>
+            <div style={{ fontSize: 12.5, color: "var(--wise-text-secondary)" }}>
               {tr("Current due date", "Текущий срок")}: <strong>{rescheduleTarget.date}</strong> ·{" "}
               {tr("Initial", "Исходный")}: <strong>{rescheduleTarget.initialDate}</strong>
             </div>
@@ -386,8 +385,8 @@ export default function StudentDeadlinesPanel({
                 style={{
                   padding: 10,
                   borderRadius: 10,
-                  background: "#f8fafc",
-                  border: "1px solid #e2e8f0",
+                  background: "var(--wise-surface-alt)",
+                  border: "1px solid var(--wise-border)",
                   fontSize: 13,
                 }}
               >
@@ -395,7 +394,7 @@ export default function StudentDeadlinesPanel({
                   {h.previousDate} → {h.newDate}
                 </div>
                 <div style={{ marginTop: 4 }}>{h.reason}</div>
-                <div style={{ marginTop: 4, fontSize: 11.5, color: "#64748b" }}>
+                <div style={{ marginTop: 4, fontSize: 11.5, color: "var(--wise-muted)" }}>
                   {h.changedByName} · {h.changedAt ? new Date(h.changedAt).toLocaleString() : ""}
                 </div>
               </div>

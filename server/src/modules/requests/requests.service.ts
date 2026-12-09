@@ -1,5 +1,6 @@
 import {
   BadRequestException,
+  ConflictException,
   ForbiddenException,
   Injectable,
   NotFoundException,
@@ -345,6 +346,12 @@ export class RequestsService {
       true,
     );
 
+    if (existing.status === StudentRequestStatus.APPROVED) {
+      throw new ConflictException(
+        'Approved requests cannot be modified or resubmitted.',
+      );
+    }
+
     const validDocIds =
       dto.documentIds !== undefined
         ? await this.validateDocumentsForStudent(
@@ -354,17 +361,12 @@ export class RequestsService {
         : null;
 
     const updated = await this.prisma.$transaction(async (tx) => {
-      if (validDocIds !== null) {
-        await tx.studentRequestAttachment.deleteMany({ where: { requestId } });
-        if (validDocIds.length > 0) {
-          await tx.studentRequestAttachment.createMany({
-            data: validDocIds.map((documentId) => ({ requestId, documentId })),
-          });
-        }
-      }
-
-      return tx.studentRequest.update({
-        where: { id: requestId },
+      const claimed = await tx.studentRequest.updateMany({
+        where: {
+          id: requestId,
+          archivedAt: null,
+          status: { not: StudentRequestStatus.APPROVED },
+        },
         data: {
           ...(dto.description !== undefined
             ? { description: dto.description || null }
@@ -378,6 +380,24 @@ export class RequestsService {
           status: StudentRequestStatus.RESUBMITTED,
           resubmittedAt: new Date(),
         },
+      });
+      if (claimed.count !== 1) {
+        throw new ConflictException(
+          'This request has already been approved or is no longer active.',
+        );
+      }
+
+      if (validDocIds !== null) {
+        await tx.studentRequestAttachment.deleteMany({ where: { requestId } });
+        if (validDocIds.length > 0) {
+          await tx.studentRequestAttachment.createMany({
+            data: validDocIds.map((documentId) => ({ requestId, documentId })),
+          });
+        }
+      }
+
+      return tx.studentRequest.findUniqueOrThrow({
+        where: { id: requestId },
         include: REQUEST_INCLUDE,
       });
     });
@@ -421,13 +441,23 @@ export class RequestsService {
       false,
     );
 
+    if (existing.status === StudentRequestStatus.APPROVED) {
+      throw new ConflictException(
+        'This request has already been approved and cannot be reviewed again.',
+      );
+    }
+
     const isApproved = dto.decision === StudentRequestReviewDecision.APPROVED;
     const now = new Date();
     const trimmedFeedback = dto.feedback?.trim() || null;
 
     const updated = await this.prisma.$transaction(async (tx) => {
-      const req = await tx.studentRequest.update({
-        where: { id: requestId },
+      const claimed = await tx.studentRequest.updateMany({
+        where: {
+          id: requestId,
+          archivedAt: null,
+          status: { not: StudentRequestStatus.APPROVED },
+        },
         data: {
           status: isApproved
             ? StudentRequestStatus.APPROVED
@@ -437,6 +467,15 @@ export class RequestsService {
           reviewedAt: now,
           ...(isApproved ? {} : { revisionCount: { increment: 1 } }),
         },
+      });
+      if (claimed.count !== 1) {
+        throw new ConflictException(
+          'This request has already been approved or is no longer active.',
+        );
+      }
+
+      const req = await tx.studentRequest.findUniqueOrThrow({
+        where: { id: requestId },
         include: REQUEST_INCLUDE,
       });
 

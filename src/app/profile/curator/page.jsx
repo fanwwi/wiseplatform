@@ -220,9 +220,9 @@ export default function CuratorProfilePage() {
             display: "flex",
             justifyContent: "space-between",
             alignItems: "center",
-            background: "#ecfdf5",
-            color: "#065f46",
-            border: "1px solid #a7f3d0",
+            background: "var(--wise-success-bg)",
+            color: "var(--wise-success-text)",
+            border: "1px solid var(--wise-success-border)",
           }}
         >
           <span>{feedback.text}</span>
@@ -256,7 +256,7 @@ export default function CuratorProfilePage() {
             </div>
             <div>
               <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
-                <h1 style={{ margin: 0, fontSize: 23, color: "#142c4c" }}>
+                <h1 style={{ margin: 0, fontSize: 23, color: "var(--wise-navy)" }}>
                   {curator.name}
                 </h1>
                 <StatusBadge value={curator.status} />
@@ -268,7 +268,7 @@ export default function CuratorProfilePage() {
                   gap: 14,
                   marginTop: 6,
                   fontSize: 13,
-                  color: "#64748b",
+                  color: "var(--wise-muted)",
                 }}
               >
                 <span style={{ display: "inline-flex", alignItems: "center", gap: 5 }}>
@@ -358,7 +358,7 @@ export default function CuratorProfilePage() {
               <div className={adminStyles.statInfo}>
                 <span>{tr("Capacity Utilization", "Загрузка квоты")}</span>
                 <strong>{workload?.workloadUtilizationPercent ?? 0}%</strong>
-                <small style={{ color: "#64748b", fontSize: 11.5 }}>
+                <small style={{ color: "var(--wise-muted)", fontSize: 11.5 }}>
                   {workload?.activePrimaryCount ?? 0} / {workload?.capacity ?? curator.capacity}
                 </small>
               </div>
@@ -423,7 +423,7 @@ export default function CuratorProfilePage() {
                 </div>
               </div>
               {curator.bio && (
-                <p style={{ marginTop: 14, fontSize: 13.5, color: "#475569", lineHeight: 1.6 }}>
+                <p style={{ marginTop: 14, fontSize: 13.5, color: "var(--wise-text-secondary)", lineHeight: 1.6 }}>
                   {curator.bio}
                 </p>
               )}
@@ -436,7 +436,7 @@ export default function CuratorProfilePage() {
                 </div>
               </div>
               {(workload?.students || []).length === 0 ? (
-                <p style={{ color: "#64748b", fontSize: 13.5 }}>
+                <p style={{ color: "var(--wise-muted)", fontSize: 13.5 }}>
                   {tr("No active students assigned yet.", "Активных назначенных студентов пока нет.")}
                 </p>
               ) : (
@@ -446,15 +446,15 @@ export default function CuratorProfilePage() {
                       <div>
                         <Link
                           href={`/curator/students/${s.studentId}`}
-                          style={{ fontWeight: 600, color: "#1769ea" }}
+                          style={{ fontWeight: 600, color: "var(--wise-accent-text)" }}
                         >
                           {s.fullName}
                         </Link>
-                        <div style={{ fontSize: 12, color: "#64748b" }}>
+                        <div style={{ fontSize: 12, color: "var(--wise-muted)" }}>
                           {s.email}
                         </div>
                       </div>
-                      <strong style={{ color: "#142c4c" }}>
+                      <strong style={{ color: "var(--wise-navy)" }}>
                         {s.weightedProgressPercent}%
                       </strong>
                     </div>
@@ -471,7 +471,7 @@ export default function CuratorProfilePage() {
         <section className={adminStyles.panelFlush}>
           <div className={adminStyles.toolbar}>
             <div className={adminStyles.filterGroup}>
-              <span style={{ fontSize: 13, fontWeight: 600, color: "#475569" }}>
+              <span style={{ fontSize: 13, fontWeight: 600, color: "var(--wise-text-secondary)" }}>
                 {tr("Assigned Students", "Мои студенты")} ({filteredStudents.length})
               </span>
             </div>
@@ -512,7 +512,7 @@ export default function CuratorProfilePage() {
                       <tr key={row.assignmentId}>
                         <td>
                           <strong>{s.name}</strong>
-                          <div style={{ fontSize: 12, color: "#64748b" }}>{s.email}</div>
+                          <div style={{ fontSize: 12, color: "var(--wise-muted)" }}>{s.email}</div>
                         </td>
                         <td>
                           <span
@@ -564,7 +564,7 @@ export default function CuratorProfilePage() {
                 <div key={a.id} className={adminStyles.listItem}>
                   <div>
                     <strong>{a.description}</strong>
-                    <div style={{ fontSize: 12, color: "#64748b", marginTop: 3 }}>
+                    <div style={{ fontSize: 12, color: "var(--wise-muted)", marginTop: 3 }}>
                       {a.category} · {a.createdAt ? new Date(a.createdAt).toLocaleString() : ""}
                     </div>
                   </div>
@@ -621,7 +621,7 @@ export default function CuratorProfilePage() {
           onClose={() => setShowEditModal(false)}
         >
           <form className={adminStyles.formStack} onSubmit={handleSaveProfile}>
-            {modalError && <div style={{ color: "#b91c1c", fontSize: 13 }}>{modalError}</div>}
+            {modalError && <div style={{ color: "var(--wise-danger-text)", fontSize: 13 }}>{modalError}</div>}
             <div className={adminStyles.formGrid}>
               <div className={adminStyles.formField}>
                 <label>{tr("Full Name", "ФИО")}</label>

@@ -1,15 +1,6 @@
 import { apiClient } from "../apiClient.js";
+import { cleanPayload } from "../payloadUtils.js";
 import { mapIssue, normalizePaginatedResponse } from "../apiMappers.js";
-
-function cleanPayload(obj) {
-  const cleaned = {};
-  for (const [key, value] of Object.entries(obj || {})) {
-    if (value !== undefined && value !== "") {
-      cleaned[key] = value;
-    }
-  }
-  return cleaned;
-}
 
 export const issuesApi = {
   async list(params = {}, options = {}) {

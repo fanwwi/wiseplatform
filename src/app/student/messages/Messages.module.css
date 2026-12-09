@@ -1,10 +1,16 @@
 .dashboardLayout {
   --blue: var(--wise-accent, #183666);
   --blue-dark: var(--wise-accent-hover, #0f254a);
+  --blue-light: var(--wise-accent-light, #edf1f8);
+  --blue-border: var(--wise-accent-border, #c7d6ec);
+  --blue-text: var(--wise-accent-text, #183666);
   --navy: var(--wise-navy, #0e1c36);
   --text: var(--wise-text, #1e293b);
   --muted: var(--wise-muted, #64748b);
+  --muted-2: var(--wise-muted-2, #94a3b8);
   --border: var(--wise-border, #e2e8f0);
+  --surface: var(--wise-surface, #ffffff);
+  --surface-alt: var(--wise-surface-alt, #f8fafc);
   --background: var(--wise-bg, #f4f6fa);
 
   display: flex;
@@ -34,12 +40,12 @@
   align-items: center;
   gap: 10px;
   margin-bottom: 16px;
-  color: #9aa6b7;
+  color: var(--muted);
   font-size: 14px;
 }
 
 .breadcrumbDivider {
-  color: #c0c9d5;
+  color: var(--muted-2);
 }
 
 .currentBreadcrumb {
@@ -86,8 +92,8 @@
   height: 23px;
   padding: 0 7px;
   border-radius: 20px;
-  background: #fff0e8;
-  color: #dc7938;
+  background: var(--wise-warning-bg);
+  color: var(--wise-warning-text);
   font-size: 12px;
   font-weight: 750;
 }
@@ -113,8 +119,8 @@
 
 .markAllButton:hover {
   border-color: var(--blue);
-  background: var(--wise-accent-light, #f3f7ff);
-  color: var(--blue);
+  background: var(--blue-light);
+  color: var(--blue-text);
 }
 
 /* STATISTICS */
@@ -134,14 +140,14 @@
   padding: 19px;
   border: 1px solid var(--border);
   border-radius: 13px;
-  background: #fff;
+  background: var(--surface);
   transition: all 0.2s ease;
 }
 
 .statCard:hover {
   transform: translateY(-3px);
-  border-color: #d5e3ff;
-  box-shadow: 0 8px 23px #243b530c;
+  border-color: var(--blue-border);
+  box-shadow: var(--wise-shadow-md);
 }
 
 .statIcon {
@@ -155,18 +161,18 @@
 }
 
 .blue {
-  background: #eaf2ff;
-  color: #1769ea;
+  background: var(--wise-info-bg);
+  color: var(--wise-info-text);
 }
 
 .orange {
-  background: #fff3e8;
-  color: #e28b3d;
+  background: var(--wise-warning-bg);
+  color: var(--wise-warning-text);
 }
 
 .green {
-  background: #e9f8f1;
-  color: #289c72;
+  background: var(--wise-success-bg);
+  color: var(--wise-success-text);
 }
 
 .statCard span {
@@ -253,7 +259,7 @@
 
 .eventSelect:focus {
   border-color: var(--blue);
-  box-shadow: 0 0 0 3px #1769ea12;
+  box-shadow: 0 0 0 3px var(--wise-focus-ring);
 }
 
 .searchBox {
@@ -273,7 +279,7 @@
 
 .searchBox:focus-within {
   border-color: var(--blue);
-  box-shadow: 0 0 0 3px #1769ea12;
+  box-shadow: 0 0 0 3px var(--wise-focus-ring);
 }
 
 .searchBox svg {
@@ -292,7 +298,7 @@
 }
 
 .searchBox input::placeholder {
-  color: #a0aabb;
+  color: var(--muted-2);
 }
 
 /* FILTERS */
@@ -313,7 +319,7 @@
   padding: 8px 13px;
   border: 1px solid var(--border);
   border-radius: 8px;
-  background: var(--wise-surface, #ffffff);
+  background: var(--surface);
   color: var(--muted);
   font-family: inherit;
   font-size: 12px;
@@ -323,8 +329,8 @@
 }
 
 .filterButton:hover {
-  border-color: #cbdcff;
-  color: var(--blue);
+  border-color: var(--blue-border);
+  color: var(--blue-text);
 }
 
 .filterActive {
@@ -347,14 +353,14 @@
   height: 18px;
   padding: 0 5px;
   border-radius: 10px;
-  background: #fff;
-  color: #dc7938;
+  background: var(--wise-warning-bg);
+  color: var(--wise-warning-text);
   font-size: 10px;
   font-weight: 750;
 }
 
 .filterActive .filterCount {
-  background: #ffffff30;
+  background: rgba(255, 255, 255, 0.22);
   color: #fff;
 }
 
@@ -389,7 +395,7 @@
 }
 
 .unreadCard:hover {
-  background: #f4f8ff;
+  background: var(--wise-surface-hover, var(--surface-alt));
 }
 
 .messageMain {
@@ -411,23 +417,23 @@
 }
 
 .feedback {
-  background: #edf2ff;
-  color: #647bd7;
+  background: var(--wise-purple-bg);
+  color: var(--wise-purple-text);
 }
 
 .reminder {
-  background: #fff4e8;
-  color: #d98a3d;
+  background: var(--wise-warning-bg);
+  color: var(--wise-warning-text);
 }
 
 .notice {
-  background: #eaf4ff;
-  color: #4489d2;
+  background: var(--wise-info-bg);
+  color: var(--wise-info-text);
 }
 
 .important {
-  background: #fff0ef;
-  color: #dc625d;
+  background: var(--wise-danger-bg);
+  color: var(--wise-danger-text);
 }
 
 /* MESSAGE CONTENT */
@@ -461,8 +467,8 @@
   align-items: center;
   padding: 4px 8px;
   border-radius: 6px;
-  background: #fff0e8;
-  color: #dc7938;
+  background: var(--wise-warning-bg);
+  color: var(--wise-warning-text);
   font-size: 10px;
   font-weight: 750;
   text-transform: uppercase;
@@ -477,13 +483,13 @@
 }
 
 .unreadCard .messageContent h3 {
-  color: #15366b;
+  color: var(--navy);
 }
 
 .messageContent > p {
   max-width: 850px;
   margin: 8px 0 14px;
-  color: #78869a;
+  color: var(--muted);
   font-size: 13px;
   line-height: 1.75;
 }
@@ -501,7 +507,7 @@
   display: inline-flex;
   align-items: center;
   gap: 7px;
-  color: #66758a;
+  color: var(--wise-text-secondary);
   font-size: 12px;
   font-weight: 600;
 }
@@ -513,8 +519,8 @@
   width: 23px;
   height: 23px;
   border-radius: 50%;
-  background: #eaf2ff;
-  color: var(--blue);
+  background: var(--blue-light);
+  color: var(--blue-text);
   font-size: 10px;
   font-weight: 800;
 }
@@ -523,7 +529,7 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  color: #9aa6b7;
+  color: var(--muted);
   font-size: 11px;
 }
 
@@ -545,10 +551,10 @@
   gap: 7px;
   min-height: 35px;
   padding: 8px 11px;
-  border: 1px solid #dce8ff;
+  border: 1px solid var(--blue-border);
   border-radius: 8px;
-  background: #fff;
-  color: var(--blue);
+  background: var(--surface);
+  color: var(--blue-text);
   font-family: inherit;
   font-size: 11px;
   font-weight: 700;
@@ -559,14 +565,14 @@
 
 .seenButton:hover {
   border-color: var(--blue);
-  background: #edf4ff;
+  background: var(--blue-light);
 }
 
 .readStatus {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  color: #289c72;
+  color: var(--wise-success-text);
   font-size: 12px;
   font-weight: 650;
 }
@@ -590,8 +596,8 @@
   width: 58px;
   height: 58px;
   border-radius: 16px;
-  background: #edf3fc;
-  color: #8ca3c5;
+  background: var(--wise-neutral-bg);
+  color: var(--muted);
 }
 
 .emptyState h3 {
@@ -613,8 +619,8 @@
   padding: 10px 15px;
   border: none;
   border-radius: 8px;
-  background: #eaf2ff;
-  color: var(--blue);
+  background: var(--blue-light);
+  color: var(--blue-text);
   font-family: inherit;
   font-size: 13px;
   font-weight: 650;
@@ -622,7 +628,7 @@
 }
 
 .emptyState button:hover {
-  background: #dce9ff;
+  background: var(--wise-info-border);
 }
 
 /* INFO BANNER */
@@ -633,9 +639,9 @@
   gap: 14px;
   margin-top: 24px;
   padding: 19px 21px;
-  border: 1px solid #e1eaff;
+  border: 1px solid var(--wise-info-border);
   border-radius: 13px;
-  background: #f2f7ff;
+  background: var(--wise-info-bg);
 }
 
 .infoIcon {
@@ -646,8 +652,8 @@
   width: 39px;
   height: 39px;
   border-radius: 10px;
-  background: #e3eeff;
-  color: var(--blue);
+  background: var(--blue-light);
+  color: var(--blue-text);
 }
 
 .infoBanner h3 {
@@ -659,7 +665,7 @@
 
 .infoBanner p {
   margin: 6px 0 0;
-  color: #71819a;
+  color: var(--muted);
   font-size: 13px;
   line-height: 1.7;
 }

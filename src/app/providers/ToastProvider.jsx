@@ -75,7 +75,8 @@ export function ToastProvider({ children }) {
                 : toast.type === "warning"
                   ? "#d97706"
                   : "#0f172a",
-            boxShadow: "0 12px 32px rgba(15, 23, 42, 0.22)",
+            border: "1px solid var(--wise-border-strong)",
+            boxShadow: "var(--wise-shadow-lg)",
             display: "flex",
             alignItems: "center",
             gap: 12,

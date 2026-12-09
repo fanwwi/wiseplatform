@@ -75,6 +75,13 @@ export class StorageService {
     return this.provider.headObject(key);
   }
 
+  getObjectPrefixBytes(key: string, maxBytes = 65536): Promise<Buffer | null> {
+    if (typeof this.provider.getObjectPrefixBytes === 'function') {
+      return this.provider.getObjectPrefixBytes(key, maxBytes);
+    }
+    return Promise.resolve(null);
+  }
+
   deleteObject(key: string): Promise<void> {
     return this.provider.deleteObject(key);
   }

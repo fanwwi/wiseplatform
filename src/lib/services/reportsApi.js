@@ -1,4 +1,5 @@
-import { API_BASE_URL, apiClient } from "../apiClient.js";
+import { apiClient, apiRequest } from "../apiClient.js";
+import { cleanPayload } from "../payloadUtils.js";
 import { mapActivityLog } from "../apiMappers.js";
 
 export const reportsApi = {
@@ -20,21 +21,16 @@ export const reportsApi = {
     });
   },
 
-  async exportCsv(params = {}) {
-    const url = new URL(`${API_BASE_URL}/reports/export`);
-    for (const [key, value] of Object.entries(params || {})) {
-      if (value !== undefined && value !== null && value !== "") {
-        url.searchParams.set(key, String(value));
-      }
-    }
-    const response = await fetch(url.toString(), {
+  async exportCsv(params = {}, options = {}) {
+    const result = await apiRequest("/reports/export", {
+      ...options,
       method: "GET",
-      credentials: "include",
+      query: cleanPayload(params),
+      headers: {
+        Accept: "text/csv, */*",
+      },
     });
-    if (!response.ok) {
-      throw new Error(`Export failed with status ${response.status}`);
-    }
-    return response.text();
+    return typeof result === "string" ? result : "";
   },
 
   async listActivityLogs({ limit = 20 } = {}, options = {}) {

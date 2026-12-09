@@ -442,44 +442,48 @@ export class AuthService {
 
     const nextTokenHash = this.hashToken(refreshToken);
 
-    const rotated = await this.prisma.$transaction(async (tx) => {
-      await tx.refreshToken.create({
-        data: {
-          id: nextTokenId,
-          userId: user.id,
-          tokenHash: nextTokenHash,
-          familyId: storedToken.familyId,
-          expiresAt: nextExpiresAt,
-          ipAddress: meta.ipAddress,
-          userAgent: meta.userAgent,
-        },
-      });
+    class TokenReuseDetectedError extends Error {}
 
-      // Atomic conditional revoke prevents concurrent double-rotation race (TOCTOU)
-      const claimed = await tx.refreshToken.updateMany({
-        where: { id: storedToken.id, revokedAt: null },
-        data: {
-          revokedAt: new Date(),
-          revokedReason: 'ROTATED',
-          replacedByTokenId: nextTokenId,
-        },
+    try {
+      await this.prisma.$transaction(async (tx) => {
+        // Atomic conditional revoke MUST succeed before creating the replacement token
+        // so concurrent double-rotation rolls back cleanly without orphan rows.
+        const claimed = await tx.refreshToken.updateMany({
+          where: { id: storedToken.id, revokedAt: null },
+          data: {
+            revokedAt: new Date(),
+            revokedReason: 'ROTATED',
+            replacedByTokenId: nextTokenId,
+          },
+        });
+        if (claimed.count !== 1) {
+          throw new TokenReuseDetectedError('TOKEN_REUSE_DETECTED');
+        }
+
+        await tx.refreshToken.create({
+          data: {
+            id: nextTokenId,
+            userId: user.id,
+            tokenHash: nextTokenHash,
+            familyId: storedToken.familyId,
+            expiresAt: nextExpiresAt,
+            ipAddress: meta.ipAddress,
+            userAgent: meta.userAgent,
+          },
+        });
       });
-      if (claimed.count !== 1) {
-        // Concurrent reuse detected — revoke entire family outside rolled-back tx
-        return false;
+    } catch (err) {
+      if (err instanceof TokenReuseDetectedError) {
+        await this.prisma.refreshToken.updateMany({
+          where: { familyId: storedToken.familyId, revokedAt: null },
+          data: {
+            revokedAt: new Date(),
+            revokedReason: 'TOKEN_REUSE_DETECTED',
+          },
+        });
+        throw new UnauthorizedException('Session revoked due to token reuse.');
       }
-      return true;
-    });
-
-    if (!rotated) {
-      await this.prisma.refreshToken.updateMany({
-        where: { familyId: storedToken.familyId, revokedAt: null },
-        data: {
-          revokedAt: new Date(),
-          revokedReason: 'TOKEN_REUSE_DETECTED',
-        },
-      });
-      throw new UnauthorizedException('Session revoked due to token reuse.');
+      throw err;
     }
 
     return {

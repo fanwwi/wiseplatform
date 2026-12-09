@@ -1,19 +1,10 @@
 import { apiClient } from "../apiClient.js";
+import { cleanPayload } from "../payloadUtils.js";
 import {
   mapResource,
   mapResourceCategory,
   normalizePaginatedResponse,
 } from "../apiMappers.js";
-
-function cleanPayload(obj) {
-  const cleaned = {};
-  for (const [key, value] of Object.entries(obj || {})) {
-    if (value !== undefined && value !== "") {
-      cleaned[key] = value;
-    }
-  }
-  return cleaned;
-}
 
 export const resourcesApi = {
   async list(params = {}, options = {}) {

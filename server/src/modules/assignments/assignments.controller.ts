@@ -29,6 +29,8 @@ import { AuthenticatedUser } from '../../common/interfaces/authenticated-user.in
 import { AUTH_COOKIE_NAMES } from '../auth/auth.constants';
 import { CreateSubmissionDto } from '../submissions/dto/submissions.dto';
 import { SubmissionsService } from '../submissions/submissions.service';
+import { AssignmentCategoriesService } from './assignment-categories.service';
+import { AssignmentTemplatesService } from './assignment-templates.service';
 import { AssignmentsService } from './assignments.service';
 import {
   CreateAssignmentCategoryDto,
@@ -53,6 +55,8 @@ import { UpdateStudentAssignmentDto } from './dto/update-student-assignment.dto'
 export class AssignmentsController {
   constructor(
     private readonly assignmentsService: AssignmentsService,
+    private readonly categoriesService: AssignmentCategoriesService,
+    private readonly templatesService: AssignmentTemplatesService,
     private readonly submissionsService: SubmissionsService,
   ) {}
 
@@ -86,7 +90,7 @@ export class AssignmentsController {
   ) {
     const includeArchived =
       user.role === UserRole.ADMIN ? query.includeArchived : false;
-    return this.assignmentsService.findCategories(includeArchived);
+    return this.categoriesService.findCategories(includeArchived);
   }
 
   @Post('categories')
@@ -96,7 +100,7 @@ export class AssignmentsController {
     @CurrentUser() user: AuthenticatedUser,
     @Body() dto: CreateAssignmentCategoryDto,
   ) {
-    return this.assignmentsService.createCategory(user, dto);
+    return this.categoriesService.createCategory(user, dto);
   }
 
   @Patch('categories/:categoryId')
@@ -107,7 +111,7 @@ export class AssignmentsController {
     @Param('categoryId', ParseUUIDPipe) categoryId: string,
     @Body() dto: UpdateAssignmentCategoryDto,
   ) {
-    return this.assignmentsService.updateCategory(user, categoryId, dto);
+    return this.categoriesService.updateCategory(user, categoryId, dto);
   }
 
   @Post('categories/:categoryId/archive')
@@ -118,7 +122,7 @@ export class AssignmentsController {
     @CurrentUser() user: AuthenticatedUser,
     @Param('categoryId', ParseUUIDPipe) categoryId: string,
   ) {
-    return this.assignmentsService.archiveCategory(user, categoryId);
+    return this.categoriesService.archiveCategory(user, categoryId);
   }
 
   // ===========================================================================
@@ -134,7 +138,7 @@ export class AssignmentsController {
     @CurrentUser() user: AuthenticatedUser,
     @Query() query: ListAssignmentTemplatesQueryDto,
   ) {
-    return this.assignmentsService.findTemplates(user, query);
+    return this.templatesService.findTemplates(user, query);
   }
 
   @Post('templates')
@@ -146,7 +150,7 @@ export class AssignmentsController {
     @CurrentUser() user: AuthenticatedUser,
     @Body() dto: CreateAssignmentTemplateDto,
   ) {
-    return this.assignmentsService.createTemplate(user, dto);
+    return this.templatesService.createTemplate(user, dto);
   }
 
   @Get('templates/:templateId')
@@ -156,7 +160,7 @@ export class AssignmentsController {
     @CurrentUser() user: AuthenticatedUser,
     @Param('templateId', ParseUUIDPipe) templateId: string,
   ) {
-    return this.assignmentsService.findTemplateById(user, templateId);
+    return this.templatesService.findTemplateById(user, templateId);
   }
 
   @Patch('templates/:templateId')
@@ -170,7 +174,7 @@ export class AssignmentsController {
     @Param('templateId', ParseUUIDPipe) templateId: string,
     @Body() dto: UpdateAssignmentTemplateDto,
   ) {
-    return this.assignmentsService.updateTemplate(user, templateId, dto);
+    return this.templatesService.updateTemplate(user, templateId, dto);
   }
 
   @Post('templates/:templateId/duplicate')
@@ -180,7 +184,7 @@ export class AssignmentsController {
     @CurrentUser() user: AuthenticatedUser,
     @Param('templateId', ParseUUIDPipe) templateId: string,
   ) {
-    return this.assignmentsService.duplicateTemplate(user, templateId);
+    return this.templatesService.duplicateTemplate(user, templateId);
   }
 
   @Post('templates/:templateId/archive')
@@ -191,7 +195,7 @@ export class AssignmentsController {
     @CurrentUser() user: AuthenticatedUser,
     @Param('templateId', ParseUUIDPipe) templateId: string,
   ) {
-    return this.assignmentsService.archiveTemplate(user, templateId);
+    return this.templatesService.archiveTemplate(user, templateId);
   }
 
   @Delete('templates/:templateId')
@@ -201,7 +205,7 @@ export class AssignmentsController {
     @CurrentUser() user: AuthenticatedUser,
     @Param('templateId', ParseUUIDPipe) templateId: string,
   ) {
-    return this.assignmentsService.archiveTemplate(user, templateId);
+    return this.templatesService.archiveTemplate(user, templateId);
   }
 
   @Post('templates/:templateId/restore')
@@ -212,7 +216,7 @@ export class AssignmentsController {
     @CurrentUser() user: AuthenticatedUser,
     @Param('templateId', ParseUUIDPipe) templateId: string,
   ) {
-    return this.assignmentsService.restoreTemplate(user, templateId);
+    return this.templatesService.restoreTemplate(user, templateId);
   }
 
   // ===========================================================================

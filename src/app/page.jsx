@@ -431,10 +431,10 @@ function PublicFaqSection() {
         <span className={styles.sectionEyebrow}>
           {tr("FREQUENTLY ASKED QUESTIONS", "ЧАСТЫЕ ВОПРОСЫ")}
         </span>
-        <h2 style={{ fontSize: 32, margin: "10px 0 8px", color: "#0f172a" }}>
+        <h2 style={{ fontSize: 32, margin: "10px 0 8px", color: "var(--wise-navy)" }}>
           {tr("Everything you need to know", "Ответы на главные вопросы")}
         </h2>
-        <p style={{ color: "#475569", fontSize: 15, margin: 0 }}>
+        <p style={{ color: "var(--wise-muted)", fontSize: 15, margin: 0 }}>
           {tr(
             "Clear workflows for students, curators, and admissions teams.",
             "Понятный процесс для студентов, кураторов и приёмных команд.",
@@ -449,9 +449,9 @@ function PublicFaqSection() {
             <div
               key={item.qEn}
               style={{
-                border: "1px solid #e2e8f0",
+                border: "1px solid var(--wise-border)",
                 borderRadius: 14,
-                background: "#fff",
+                background: "var(--wise-surface)",
                 overflow: "hidden",
               }}
             >
@@ -463,19 +463,19 @@ function PublicFaqSection() {
                   width: "100%",
                   padding: "18px 20px",
                   border: 0,
-                  background: isOpen ? "#f8fafc" : "#fff",
+                  background: isOpen ? "var(--wise-surface-alt)" : "var(--wise-surface)",
                   display: "flex",
                   justifyContent: "space-between",
                   alignItems: "center",
                   textAlign: "left",
                   fontWeight: 650,
                   fontSize: 15.5,
-                  color: "#0f172a",
+                  color: "var(--wise-navy)",
                   cursor: "pointer",
                 }}
               >
                 <span>{lang === "ru" ? item.qRu : item.qEn}</span>
-                <span style={{ fontSize: 18, color: "#2563eb", marginLeft: 12 }}>
+                <span style={{ fontSize: 18, color: "var(--wise-accent-text)", marginLeft: 12 }}>
                   {isOpen ? "−" : "+"}
                 </span>
               </button>
@@ -484,7 +484,7 @@ function PublicFaqSection() {
                   style={{
                     padding: "0 20px 18px",
                     fontSize: 14.5,
-                    color: "#475569",
+                    color: "var(--wise-text-secondary)",
                     lineHeight: 1.65,
                   }}
                 >

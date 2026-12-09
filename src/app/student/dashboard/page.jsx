@@ -8,7 +8,6 @@ import {
   CheckCircle2,
   Clock3,
   GraduationCap,
-  History,
   RefreshCw,
   Target,
   UserCheck,
@@ -22,7 +21,6 @@ import { useLanguage } from "../../../i18n/LanguageContext";
 import { studentsApi } from "../../../lib/services/studentsApi";
 import { goalsApi } from "../../../lib/services/goalsApi";
 import { applicationsApi } from "../../../lib/services/applicationsApi";
-import { reportsApi } from "../../../lib/services/reportsApi";
 
 export default function StudentDashboard() {
   const { user, isLoading: authLoading } = useAuth();
@@ -33,7 +31,6 @@ export default function StudentDashboard() {
   const [student, setStudent] = useState(null);
   const [goalsData, setGoalsData] = useState({ weightedProgressPercent: 0, goals: [] });
   const [applications, setApplications] = useState([]);
-  const [activities, setActivities] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [reloadTick, setReloadTick] = useState(0);
@@ -44,17 +41,15 @@ export default function StudentDashboard() {
 
     async function load() {
       try {
-        const [detail, goalsRes, appsRes, logsRes] = await Promise.all([
+        const [detail, goalsRes, appsRes] = await Promise.all([
           studentsApi.getById(studentId),
           goalsApi.listByStudent(studentId),
           applicationsApi.listByStudent(studentId),
-          reportsApi.listActivityLogs({ limit: 8 }),
         ]);
         if (!active) return;
         setStudent(detail);
         setGoalsData(goalsRes);
         setApplications(appsRes);
-        setActivities(logsRes);
         setError("");
       } catch (err) {
         if (!active) return;
@@ -156,7 +151,7 @@ export default function StudentDashboard() {
           </section>
 
           {error && (
-            <div style={{ padding: 14, borderRadius: 12, background: "#fef2f2", color: "#991b1b", display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+            <div style={{ padding: 14, borderRadius: 12, background: "var(--wise-danger-bg)", border: "1px solid var(--wise-danger-border)", color: "var(--wise-danger-text)", display: "flex", justifyContent: "space-between", alignItems: "center" }}>
               <span>{error}</span>
               <button
                 type="button"
@@ -164,7 +159,7 @@ export default function StudentDashboard() {
                   setLoading(true);
                   setReloadTick((n) => n + 1);
                 }}
-                style={{ background: "none", border: "1px solid #fca5a5", borderRadius: 8, padding: "5px 10px", cursor: "pointer", color: "inherit" }}
+                style={{ background: "none", border: "1px solid var(--wise-danger-border)", borderRadius: 8, padding: "5px 10px", cursor: "pointer", color: "inherit" }}
               >
                 <RefreshCw size={13} /> {tr("Retry", "Повторить")}
               </button>
@@ -241,13 +236,13 @@ export default function StudentDashboard() {
                     <h2>{tr("Goals & Plan", "Цели и план")}</h2>
                     <p>{tr("Your active admission goals", "Ваши активные цели поступления")}</p>
                   </div>
-                  <Link href="/student/profile?tab=goals" style={{ fontSize: 13, color: "#1769ea", fontWeight: 600 }}>
+                  <Link href="/student/profile?tab=goals" style={{ fontSize: 13, color: "var(--wise-accent-text)", fontWeight: 600 }}>
                     {tr("Open all", "Все цели")}
                   </Link>
                 </div>
 
                 {goalsData.goals.length === 0 ? (
-                  <p style={{ color: "#64748b", fontSize: 13.5, margin: 0 }}>
+                  <p style={{ color: "var(--muted)", fontSize: 13.5, margin: 0 }}>
                     {tr("No goals assigned yet.", "Цели пока не назначены.")}
                   </p>
                 ) : (
@@ -258,20 +253,20 @@ export default function StudentDashboard() {
                         style={{
                           padding: "12px 14px",
                           borderRadius: 11,
-                          border: "1px solid #e9eef5",
-                          background: "#fbfdff",
+                          border: "1px solid var(--border)",
+                          background: "var(--surface-alt)",
                         }}
                       >
                         <div style={{ display: "flex", justifyContent: "space-between", gap: 10 }}>
-                          <strong style={{ fontSize: 14, color: "#142c4c" }}>
-                            <Target size={13} style={{ marginRight: 6, verticalAlign: "middle", color: "#1769ea" }} />
+                          <strong style={{ fontSize: 14, color: "var(--navy)" }}>
+                            <Target size={13} style={{ marginRight: 6, verticalAlign: "middle", color: "var(--wise-accent-text)" }} />
                             {g.title}
                           </strong>
-                          <span style={{ fontSize: 12, fontWeight: 600, color: "#1769ea" }}>
+                          <span style={{ fontSize: 12, fontWeight: 600, color: "var(--wise-accent-text)" }}>
                             {g.status} · {g.progress}%
                           </span>
                         </div>
-                        <div style={{ fontSize: 12, color: "#64748b", marginTop: 4 }}>
+                        <div style={{ fontSize: 12, color: "var(--muted)", marginTop: 4 }}>
                           {g.stage} · {tr("Weight", "Вес")}: {g.weight}
                           {g.targetDate ? ` · ${g.targetDate}` : ""}
                         </div>
@@ -288,13 +283,13 @@ export default function StudentDashboard() {
                     <h2>{tr("University Applications", "Заявки в университеты")}</h2>
                     <p>{tr("Tracked universities and checklist readiness", "Ваши заявки и готовность чек-листов")}</p>
                   </div>
-                  <Link href="/student/universities" style={{ fontSize: 13, color: "#1769ea", fontWeight: 600 }}>
+                  <Link href="/student/universities" style={{ fontSize: 13, color: "var(--wise-accent-text)", fontWeight: 600 }}>
                     {tr("Open all", "Открыть все")}
                   </Link>
                 </div>
 
                 {applications.length === 0 ? (
-                  <p style={{ color: "#64748b", fontSize: 13.5, margin: 0 }}>
+                  <p style={{ color: "var(--muted)", fontSize: 13.5, margin: 0 }}>
                     {tr("No university applications tracked yet.", "Заявок в вузы пока нет.")}
                   </p>
                 ) : (
@@ -305,7 +300,8 @@ export default function StudentDashboard() {
                         style={{
                           padding: "12px 14px",
                           borderRadius: 11,
-                          border: "1px solid #e9eef5",
+                          border: "1px solid var(--border)",
+                          background: "var(--surface-alt)",
                           display: "flex",
                           justifyContent: "space-between",
                           alignItems: "center",
@@ -313,14 +309,14 @@ export default function StudentDashboard() {
                         }}
                       >
                         <div>
-                          <strong style={{ fontSize: 14, color: "#142c4c" }}>{app.name}</strong>
-                          <div style={{ fontSize: 12, color: "#64748b" }}>
+                          <strong style={{ fontSize: 14, color: "var(--navy)" }}>{app.name}</strong>
+                          <div style={{ fontSize: 12, color: "var(--muted)" }}>
                             {[app.country, app.intendedProgram || app.major, app.deadline]
                               .filter(Boolean)
                               .join(" · ")}
                           </div>
                         </div>
-                        <span style={{ fontSize: 12, fontWeight: 600, color: "#1769ea" }}>
+                        <span style={{ fontSize: 12, fontWeight: 600, color: "var(--wise-accent-text)" }}>
                           {app.status} ({app.requirementProgress.completionPercent}%)
                         </span>
                       </div>
@@ -336,13 +332,13 @@ export default function StudentDashboard() {
                     <h2>{tr("My Assignments", "Мои задания")}</h2>
                     <p>{tr("Active tasks, deadlines, and review status", "Актуальные задания, дедлайны и статусы проверки")}</p>
                   </div>
-                  <Link href="/student/assignments" style={{ fontSize: 13, color: "#1769ea", fontWeight: 600 }}>
+                  <Link href="/student/assignments" style={{ fontSize: 13, color: "var(--wise-accent-text)", fontWeight: 600 }}>
                     {tr("Open all", "Открыть все")}
                   </Link>
                 </div>
 
                 {!student?.assignments || student.assignments.length === 0 ? (
-                  <p style={{ color: "#64748b", fontSize: 13.5, margin: 0 }}>
+                  <p style={{ color: "var(--muted)", fontSize: 13.5, margin: 0 }}>
                     {tr("No assignments assigned yet.", "Заданий пока нет.")}
                   </p>
                 ) : (
@@ -353,7 +349,8 @@ export default function StudentDashboard() {
                         style={{
                           padding: "12px 14px",
                           borderRadius: 11,
-                          border: "1px solid #e9eef5",
+                          border: "1px solid var(--border)",
+                          background: "var(--surface-alt)",
                           display: "flex",
                           justifyContent: "space-between",
                           alignItems: "center",
@@ -361,8 +358,8 @@ export default function StudentDashboard() {
                         }}
                       >
                         <div>
-                          <strong style={{ fontSize: 14, color: "#142c4c" }}>{a.title}</strong>
-                          <div style={{ fontSize: 12, color: "#64748b" }}>
+                          <strong style={{ fontSize: 14, color: "var(--navy)" }}>{a.title}</strong>
+                          <div style={{ fontSize: 12, color: "var(--muted)" }}>
                             {a.category} · {tr("Due", "Срок")}: {a.deadline || "—"}
                           </div>
                         </div>
@@ -370,7 +367,7 @@ export default function StudentDashboard() {
                           style={{
                             fontSize: 12,
                             fontWeight: 600,
-                            color: a.rawStatus === "REVISION_REQUIRED" ? "#dc2626" : "#1769ea",
+                            color: a.rawStatus === "REVISION_REQUIRED" ? "var(--wise-danger-text)" : "var(--wise-accent-text)",
                           }}
                         >
                           {a.status}
@@ -397,8 +394,8 @@ export default function StudentDashboard() {
                         width: 44,
                         height: 44,
                         borderRadius: 12,
-                        background: "#edf4ff",
-                        color: "#1769ea",
+                        background: "var(--wise-info-bg)",
+                        color: "var(--wise-info-text)",
                         display: "grid",
                         placeItems: "center",
                       }}
@@ -406,16 +403,16 @@ export default function StudentDashboard() {
                       <UserCheck size={20} />
                     </div>
                     <div>
-                      <strong style={{ fontSize: 15, color: "#142c4c" }}>
+                      <strong style={{ fontSize: 15, color: "var(--navy)" }}>
                         {student.primaryCurator.curatorName}
                       </strong>
-                      <div style={{ fontSize: 12.5, color: "#64748b" }}>
+                      <div style={{ fontSize: 12.5, color: "var(--muted)" }}>
                         {student.primaryCurator.curatorEmail}
                       </div>
                     </div>
                   </div>
                 ) : (
-                  <p style={{ color: "#64748b", fontSize: 13.5, margin: 0 }}>
+                  <p style={{ color: "var(--muted)", fontSize: 13.5, margin: 0 }}>
                     {tr("Primary curator not assigned yet.", "Основной куратор ещё не назначен.")}
                   </p>
                 )}

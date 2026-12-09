@@ -79,7 +79,7 @@
 }
 
 .login {
-  color: #263b56;
+  color: var(--wise-navy, #263b56);
 }
 
 .register {

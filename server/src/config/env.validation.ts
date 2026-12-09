@@ -138,6 +138,10 @@ export class EnvironmentVariables {
   @IsBoolean()
   SWAGGER_PRODUCTION_OPT_IN = false;
 
+  @Transform(toBoolean)
+  @IsBoolean()
+  RATE_LIMIT_DISABLED = false;
+
   @Transform(toOptionalNumber(1))
   @IsInt()
   @Min(0)
@@ -294,6 +298,11 @@ export function validateEnvironment(config: Record<string, unknown>): Environmen
     if (validated.DEV_MAILBOX_ENABLED) {
       prodErrors.push(
         '  - DEV_MAILBOX_ENABLED: development mailbox inspection is strictly disabled in production',
+      );
+    }
+    if (validated.RATE_LIMIT_DISABLED) {
+      prodErrors.push(
+        '  - RATE_LIMIT_DISABLED: rate limiting cannot be disabled in production',
       );
     }
     if (!validated.COOKIE_SECURE) {

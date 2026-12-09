@@ -11,12 +11,9 @@ import {
   ChevronRight,
   ClipboardList,
   Clock,
-  Copy,
-  ExternalLink,
   FolderPlus,
   History,
   MessageSquare,
-  Paperclip,
   Pencil,
   Plus,
   RefreshCw,
@@ -31,25 +28,20 @@ import {
 import styles from "../Admin.module.css";
 import { ConfirmDialog, Modal, StatusBadge } from "../components/AdminUI";
 import WiseSelect from "../../../components/common/WiseSelect";
+import AssignmentReviewModal from "../../../components/assignments/AssignmentReviewModal";
+import AssignmentHistoryModal from "../../../components/assignments/AssignmentHistoryModal";
+import AssignmentTemplateGrid from "../../../components/assignments/AssignmentTemplateGrid";
+import CategoryQuickCreateRow from "../../../components/assignments/CategoryQuickCreateRow";
 import { useLanguage } from "../../../i18n/LanguageContext";
-import { toSafeExternalUrl } from "../../../lib/urlSafety";
 import {
   ASSIGNMENT_STATUS_OPTIONS,
   PRIORITY_OPTIONS,
 } from "../../../lib/apiMappers";
 import { assignmentsApi } from "../../../lib/services/assignmentsApi";
-import { documentsApi } from "../../../lib/services/documentsApi";
 import { studentsApi } from "../../../lib/services/studentsApi";
-import { goalsApi } from "../../../lib/services/goalsApi";
 import AssignmentDistributionWizard from "../../../components/phase5/AssignmentDistributionWizard";
 
 const PAGE_SIZE = 20;
-
-function defaultDatePlusDays(days = 7) {
-  const d = new Date();
-  d.setDate(d.getDate() + days);
-  return d.toISOString().slice(0, 10);
-}
 
 export default function AdminAssignmentsPage() {
   return (
@@ -61,7 +53,7 @@ export default function AdminAssignmentsPage() {
 
 function AdminAssignmentsContent() {
   const searchParams = useSearchParams();
-  const { tr, translateStatus } = useLanguage();
+  const { locale, tr, translateStatus } = useLanguage();
 
   const initialStatusParam = searchParams.get("status") || "ALL";
   const validStatuses = new Set([
@@ -132,11 +124,6 @@ function AdminAssignmentsContent() {
   // Reference data
   const [categories, setCategories] = useState([]);
   const [activeStudents, setActiveStudents] = useState([]);
-  const [groups, setGroups] = useState([]);
-  const [studentGoalsState, setStudentGoalsState] = useState({
-    studentId: null,
-    items: [],
-  });
 
   const [feedback, setFeedback] = useState(null);
   const [reloadTick, setReloadTick] = useState(0);
@@ -158,22 +145,9 @@ function AdminAssignmentsContent() {
     defaultDays: 7,
   });
 
-  // Distribute modal & 5-step Distribution Wizard
-  const [showDistributeModal, setShowDistributeModal] = useState(false);
+  // 5-step Distribution Wizard
   const [showWizard, setShowWizard] = useState(false);
   const [wizardTemplate, setWizardTemplate] = useState(null);
-  const [distForm, setDistForm] = useState({
-    templateId: "",
-    title: "",
-    description: "",
-    categoryId: "",
-    priority: "MEDIUM",
-    defaultDeadlineAt: defaultDatePlusDays(7),
-    allowResubmission: true,
-    goalId: "",
-    targetLabel: "",
-  });
-  const [selectedTargets, setSelectedTargets] = useState({}); // { [studentId]: { deadlineAt, personalInstruction } }
 
   // Edit assignment modal
   const [editTarget, setEditTarget] = useState(null);
@@ -220,20 +194,18 @@ function AdminAssignmentsContent() {
     setReloadTick((n) => n + 1);
   }, []);
 
-  // Load reference data (categories, active students, groups)
+  // Load reference data (categories, active students)
   useEffect(() => {
     let active = true;
     async function loadRefs() {
       try {
-        const [cats, stuRes, settingsRef] = await Promise.all([
+        const [cats, stuRes] = await Promise.all([
           assignmentsApi.listCategories(),
           studentsApi.list({ page: 1, limit: 100, status: "ACTIVE" }),
-          studentsApi.getSettingsReference().catch(() => ({ groups: [] })),
         ]);
         if (!active) return;
         setCategories(cats);
         setActiveStudents(stuRes.data || []);
-        setGroups(settingsRef.groups || []);
       } catch {
         // non-fatal
       }
@@ -355,37 +327,6 @@ function AdminAssignmentsContent() {
     };
   }, [activeTab, distPage, reloadTick]);
 
-  // Load goals when exactly 1 student is selected in distribute wizard
-  const selectedIds = Object.keys(selectedTargets);
-  const singleSelectedStudentId = selectedIds.length === 1 ? selectedIds[0] : null;
-  useEffect(() => {
-    if (!singleSelectedStudentId) return;
-    let active = true;
-    goalsApi
-      .listByStudent(singleSelectedStudentId)
-      .then((res) => {
-        if (active) {
-          setStudentGoalsState({
-            studentId: singleSelectedStudentId,
-            items: res.goals || [],
-          });
-        }
-      })
-      .catch(() => {
-        if (active) {
-          setStudentGoalsState({ studentId: singleSelectedStudentId, items: [] });
-        }
-      });
-    return () => {
-      active = false;
-    };
-  }, [singleSelectedStudentId]);
-
-  const studentGoals =
-    studentGoalsState.studentId === singleSelectedStudentId
-      ? studentGoalsState.items
-      : [];
-
   // --- Handlers ---
 
   async function handleCreateCategory(e) {
@@ -458,116 +399,6 @@ function AdminAssignmentsContent() {
     }
   }
 
-  function openDistributeWizard(prefillTemplate = null) {
-    setModalError("");
-    const days = prefillTemplate?.defaultDays ?? 7;
-    setDistForm({
-      templateId: prefillTemplate?.id || "",
-      title: prefillTemplate?.title || "",
-      description: prefillTemplate?.description || "",
-      categoryId: prefillTemplate?.categoryId || categories[0]?.id || "",
-      priority: prefillTemplate?.rawPriority || "MEDIUM",
-      defaultDeadlineAt: defaultDatePlusDays(days),
-      allowResubmission: true,
-      goalId: "",
-      targetLabel: "",
-    });
-    setSelectedTargets({});
-    setShowDistributeModal(true);
-  }
-
-  function handleWizardTemplateChange(templateId) {
-    const tpl = templates.find((t) => t.id === templateId);
-    if (!tpl) {
-      setDistForm((p) => ({ ...p, templateId: "" }));
-      return;
-    }
-    setDistForm((p) => ({
-      ...p,
-      templateId: tpl.id,
-      title: tpl.title,
-      description: tpl.description || "",
-      categoryId: tpl.categoryId || p.categoryId,
-      priority: tpl.rawPriority || "MEDIUM",
-      defaultDeadlineAt: defaultDatePlusDays(tpl.defaultDays || 7),
-    }));
-  }
-
-  function toggleStudentTarget(studentId) {
-    setSelectedTargets((prev) => {
-      const next = { ...prev };
-      if (next[studentId]) {
-        delete next[studentId];
-      } else {
-        next[studentId] = {
-          deadlineAt: distForm.defaultDeadlineAt,
-          personalInstruction: "",
-        };
-      }
-      return next;
-    });
-  }
-
-  function quickAddGroup(group) {
-    const matching = activeStudents.filter(
-      (s) => s.group === group.name || (Array.isArray(s.groups) && s.groups.includes(group.name)),
-    );
-    if (matching.length === 0) return;
-    setSelectedTargets((prev) => {
-      const next = { ...prev };
-      for (const s of matching) {
-        if (!next[s.id]) {
-          next[s.id] = {
-            deadlineAt: distForm.defaultDeadlineAt,
-            personalInstruction: "",
-          };
-        }
-      }
-      return next;
-    });
-    setDistForm((p) => ({ ...p, targetLabel: p.targetLabel || group.name }));
-  }
-
-  async function handleDistributeSubmit(e) {
-    e.preventDefault();
-    const targets = Object.entries(selectedTargets).map(([studentId, cfg]) => ({
-      studentId,
-      deadlineAt: cfg.deadlineAt || distForm.defaultDeadlineAt,
-      personalInstruction: cfg.personalInstruction || undefined,
-      goalId: selectedIds.length === 1 && distForm.goalId ? distForm.goalId : undefined,
-    }));
-    if (targets.length === 0) {
-      setModalError(tr("Select at least one student.", "Выберите хотя бы одного студента."));
-      return;
-    }
-    if (!distForm.title.trim() && !distForm.templateId) {
-      setModalError(tr("Provide a title or select a template.", "Укажите название или выберите шаблон."));
-      return;
-    }
-
-    setBusy(true);
-    setModalError("");
-    try {
-      const res = await assignmentsApi.distribute({
-        ...distForm,
-        targets,
-      });
-      setShowDistributeModal(false);
-      setFeedback({
-        type: "success",
-        text: tr(
-          `Distributed assignment to ${res.assignedCount} student(s).`,
-          `Задание назначено ${res.assignedCount} студентам.`,
-        ),
-      });
-      reloadAll();
-    } catch (err) {
-      setModalError(err instanceof Error ? err.message : "Failed.");
-    } finally {
-      setBusy(false);
-    }
-  }
-
   function openEditModal(item) {
     setModalError("");
     setEditForm({
@@ -615,7 +446,13 @@ function AdminAssignmentsContent() {
   }
 
   async function handleReviewDecision(decision) {
-    if (!reviewTarget) return;
+    if (
+      !reviewTarget ||
+      reviewTarget.rawStatus === "APPROVED" ||
+      reviewTarget.status === "APPROVED"
+    ) {
+      return;
+    }
     setBusy(true);
     setModalError("");
     try {
@@ -638,6 +475,8 @@ function AdminAssignmentsContent() {
       reloadAll();
     } catch (err) {
       setModalError(err instanceof Error ? err.message : "Failed.");
+      reloadAll();
+      assignmentsApi.getById(reviewTarget.id).then(setReviewTarget).catch(() => {});
     } finally {
       setBusy(false);
     }
@@ -760,12 +599,12 @@ function AdminAssignmentsContent() {
             display: "flex",
             alignItems: "center",
             justifyContent: "space-between",
-            background: feedback.type === "error" ? "#fef2f2" : "#ecfdf5",
-            color: feedback.type === "error" ? "#991b1b" : "#065f46",
+            background: feedback.type === "error" ? "var(--wise-danger-bg)" : "var(--wise-success-bg)",
+            color: feedback.type === "error" ? "var(--wise-danger-text)" : "var(--wise-success-text)",
             border:
               feedback.type === "error"
-                ? "1px solid #fecaca"
-                : "1px solid #a7f3d0",
+                ? "1px solid var(--wise-danger-border)"
+                : "1px solid var(--wise-success-border)",
           }}
         >
           <span>{feedback.text}</span>
@@ -948,7 +787,7 @@ function AdminAssignmentsContent() {
                       <tr key={item.id} style={{ opacity: item.isArchived ? 0.65 : 1 }}>
                         <td>
                           <strong>{item.title}</strong>
-                          <div style={{ fontSize: 12, color: "#64748b", marginTop: 2 }}>
+                          <div style={{ fontSize: 12, color: "var(--wise-muted)", marginTop: 2 }}>
                             {item.personalInstruction ||
                               item.description ||
                               (item.curatorName ? `${tr("Curator", "Куратор")}: ${item.curatorName}` : "—")}
@@ -957,7 +796,7 @@ function AdminAssignmentsContent() {
                         <td>
                           <Link
                             href={`/admin/students/${item.studentId}`}
-                            style={{ color: "#1769ea", fontWeight: 600 }}
+                            style={{ color: "var(--wise-accent-text)", fontWeight: 600 }}
                           >
                             {item.studentName || item.studentEmail}
                           </Link>
@@ -965,7 +804,7 @@ function AdminAssignmentsContent() {
                         <td>
                           <span>{item.category}</span>
                           {item.goalTitle && (
-                            <div style={{ fontSize: 12, color: "#64748b" }}>{item.goalTitle}</div>
+                            <div style={{ fontSize: 12, color: "var(--wise-muted)" }}>{item.goalTitle}</div>
                           )}
                         </td>
                         <td>
@@ -976,7 +815,7 @@ function AdminAssignmentsContent() {
                         <td>
                           <span>{item.deadline || "—"}</span>
                           {item.rescheduleCount > 0 && (
-                            <div style={{ fontSize: 11, color: "#c97d14" }}>
+                            <div style={{ fontSize: 11, color: "var(--wise-warning-text)" }}>
                               {tr(`Moved ${item.rescheduleCount}x`, `Перенос: ${item.rescheduleCount}x`)}
                             </div>
                           )}
@@ -992,7 +831,9 @@ function AdminAssignmentsContent() {
                               onClick={() => openReviewModal(item)}
                             >
                               <MessageSquare size={12} />
-                              {tr("Review", "Проверка")}
+                              {item.rawStatus === "APPROVED"
+                                ? tr("View", "Просмотр")
+                                : tr("Review", "Проверка")}
                             </button>
                             <button
                               type="button"
@@ -1140,140 +981,31 @@ function AdminAssignmentsContent() {
               </button>
             </div>
           ) : (
-            <div
-              style={{
-                display: "grid",
-                gridTemplateColumns: "repeat(auto-fill, minmax(310px, 1fr))",
-                gap: 14,
-                padding: 18,
+            <AssignmentTemplateGrid
+              templates={templates.filter((t) => !categoryFilter || t.categoryId === categoryFilter)}
+              mode="admin"
+              onUseTemplate={(tpl) => {
+                setWizardTemplate(tpl);
+                setShowWizard(true);
               }}
-            >
-              {templates
-                .filter((t) => !categoryFilter || t.categoryId === categoryFilter)
-                .map((tpl) => (
-                  <article
-                    key={tpl.id}
-                    style={{
-                      border: "1px solid #e6edf7",
-                      borderRadius: 16,
-                      padding: 16,
-                      background: tpl.isArchived ? "#f8fafc" : "#ffffff",
-                      opacity: tpl.isArchived ? 0.72 : 1,
-                      display: "flex",
-                      flexDirection: "column",
-                      justifyContent: "space-between",
-                      gap: 12,
-                      boxShadow: "0 4px 14px rgba(15, 23, 42, 0.03)",
-                    }}
-                  >
-                    <div>
-                      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, marginBottom: 8 }}>
-                        <span className={`${styles.badge} ${styles.badgeBlue}`}>
-                          <Tag size={11} style={{ marginRight: 4 }} />
-                          {tpl.category || tr("General", "Общая")}
-                        </span>
-                        <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
-                          <StatusBadge value={tpl.priority} />
-                          <span className={`${styles.badge} ${styles.badgeMuted}`}>
-                            v{tpl.currentVersion}
-                          </span>
-                        </div>
-                      </div>
-                      <h3 style={{ margin: "0 0 6px", fontSize: 15.5, fontWeight: 700, color: "var(--wise-text, #111c33)" }}>
-                        {tpl.title}
-                      </h3>
-                      <p style={{ margin: 0, fontSize: 13, color: "var(--wise-muted, #5c6b82)", lineHeight: 1.45 }}>
-                        {tpl.description || tr("Reusable admissions task template.", "Готовый шаблон задания для студентов.")}
-                      </p>
-                      {tpl.createdByName && (
-                        <div style={{ marginTop: 8, fontSize: 11.5, color: "var(--wise-muted-2, #64748b)" }}>
-                          {tr("Author:", "Автор:")} {tpl.createdByName}
-                        </div>
-                      )}
-                    </div>
-
-                    <div
-                      style={{
-                        display: "flex",
-                        justifyContent: "space-between",
-                        alignItems: "center",
-                        paddingTop: 10,
-                        borderTop: "1px solid var(--wise-border, #e2e8f0)",
-                        gap: 8,
-                        flexWrap: "wrap",
-                      }}
-                    >
-                      <span style={{ fontSize: 12, color: "var(--wise-muted, #64748b)", display: "inline-flex", alignItems: "center", gap: 4 }}>
-                        <Clock size={12} /> {tpl.defaultDays} {tr("days window", "дн. на выполнение")}
-                      </span>
-                      <div className={styles.rowActions}>
-                        {!tpl.isArchived && (
-                          <button
-                            type="button"
-                            className={styles.smallButton}
-                            onClick={() => {
-                              setWizardTemplate(tpl);
-                              setShowWizard(true);
-                            }}
-                          >
-                            <Send size={12} /> {tr("Use & Assign", "Использовать")}
-                          </button>
-                        )}
-                        <button
-                          type="button"
-                          className={styles.iconActionBtn}
-                          onClick={() => handleDuplicateTemplate(tpl)}
-                          title={tr("Duplicate", "Копировать")}
-                        >
-                          <Copy size={13} />
-                        </button>
-                        {!tpl.isArchived && (
-                          <button
-                            type="button"
-                            className={styles.iconActionBtn}
-                            onClick={() => openTemplateModal(tpl)}
-                            title={tr("Edit", "Редактировать")}
-                          >
-                            <Pencil size={13} />
-                          </button>
-                        )}
-                        <button
-                          type="button"
-                          className={`${styles.iconActionBtn} ${!tpl.isArchived ? styles.iconActionDanger : ""}`}
-                          onClick={() =>
-                            setConfirmAction({
-                              kind: "template",
-                              item: tpl,
-                              restore: tpl.isArchived,
-                            })
-                          }
-                          title={
-                            tpl.isArchived
-                              ? tr("Restore", "Восстановить")
-                              : tr("Archive", "Архивировать")
-                          }
-                        >
-                          {tpl.isArchived ? <RotateCcw size={13} /> : <Archive size={13} />}
-                        </button>
-                        <button
-                          type="button"
-                          className={`${styles.iconActionBtn} ${styles.iconActionDanger}`}
-                          onClick={() =>
-                            setConfirmAction({
-                              kind: "template-delete",
-                              item: tpl,
-                              restore: false,
-                            })
-                          }
-                          title={tr("Delete permanently", "Удалить")}
-                        >
-                          <Trash2 size={13} />
-                        </button>
-                      </div>
-                    </div>
-                  </article>
-                ))}
-            </div>
+              onDuplicate={handleDuplicateTemplate}
+              onEdit={openTemplateModal}
+              onToggleArchive={(tpl) =>
+                setConfirmAction({
+                  kind: "template",
+                  item: tpl,
+                  restore: tpl.isArchived,
+                })
+              }
+              onDelete={(tpl) =>
+                setConfirmAction({
+                  kind: "template-delete",
+                  item: tpl,
+                  restore: false,
+                })
+              }
+              tr={tr}
+            />
           )}
         </section>
       )}
@@ -1361,7 +1093,7 @@ function AdminAssignmentsContent() {
           maxWidth={440}
         >
           <form className={styles.formStack} onSubmit={handleCreateCategory}>
-            {modalError && <div style={{ color: "#b91c1c", fontSize: 13 }}>{modalError}</div>}
+            {modalError && <div style={{ color: "var(--wise-danger-text)", fontSize: 13 }}>{modalError}</div>}
             <div className={styles.formField}>
               <label>{tr("New Category Name *", "Название новой категории *")}</label>
               <input
@@ -1402,7 +1134,7 @@ function AdminAssignmentsContent() {
           maxWidth={540}
         >
           <form className={styles.formStack} onSubmit={handleSaveTemplate}>
-            {modalError && <div style={{ color: "#b91c1c", fontSize: 13 }}>{modalError}</div>}
+            {modalError && <div style={{ color: "var(--wise-danger-text)", fontSize: 13 }}>{modalError}</div>}
             <div className={styles.formField}>
               <label>{tr("Title *", "Название *")}</label>
               <input
@@ -1428,36 +1160,28 @@ function AdminAssignmentsContent() {
                     ))}
                   </select>
                 </div>
-                <div style={{ display: "flex", gap: 6, marginTop: 6 }}>
-                  <input
-                    value={inlineCategoryName}
-                    onChange={(e) => setInlineCategoryName(e.target.value)}
-                    placeholder={tr("Or type new category...", "Или новая категория...")}
-                    style={{ flex: 1, fontSize: 12.5, padding: "6px 10px" }}
-                  />
-                  <button
-                    type="button"
-                    className={styles.smallButton}
-                    disabled={busy || !inlineCategoryName.trim()}
-                    onClick={async () => {
-                      if (!inlineCategoryName.trim()) return;
-                      setBusy(true);
-                      setModalError("");
-                      try {
-                        const created = await assignmentsApi.createCategory({ name: inlineCategoryName });
-                        setInlineCategoryName("");
-                        setTemplateForm((p) => ({ ...p, categoryId: created.id }));
-                        reloadAll();
-                      } catch (err) {
-                        setModalError(err instanceof Error ? err.message : "Failed.");
-                      } finally {
-                        setBusy(false);
-                      }
-                    }}
-                  >
-                    <Plus size={12} /> {tr("Add", "Добавить")}
-                  </button>
-                </div>
+                <CategoryQuickCreateRow
+                  value={inlineCategoryName}
+                  onChange={setInlineCategoryName}
+                  placeholder={tr("Or type new category...", "Или новая категория...")}
+                  addLabel={tr("Add", "Добавить")}
+                  disabled={busy}
+                  onAdd={async () => {
+                    if (!inlineCategoryName.trim()) return;
+                    setBusy(true);
+                    setModalError("");
+                    try {
+                      const created = await assignmentsApi.createCategory({ name: inlineCategoryName });
+                      setInlineCategoryName("");
+                      setTemplateForm((p) => ({ ...p, categoryId: created.id }));
+                      reloadAll();
+                    } catch (err) {
+                      setModalError(err instanceof Error ? err.message : "Failed.");
+                    } finally {
+                      setBusy(false);
+                    }
+                  }}
+                />
               </div>
               <div className={styles.formField}>
                 <label>{tr("Priority", "Приоритет")}</label>
@@ -1503,232 +1227,6 @@ function AdminAssignmentsContent() {
         </Modal>
       )}
 
-      {/* MODAL: Distribute Assignment Wizard */}
-      {showDistributeModal && (
-        <Modal
-          title={tr("Distribute Assignment", "Назначить задание студентам")}
-          onClose={() => setShowDistributeModal(false)}
-          maxWidth={720}
-        >
-          <form className={styles.formStack} onSubmit={handleDistributeSubmit}>
-            {modalError && <div style={{ color: "#b91c1c", fontSize: 13 }}>{modalError}</div>}
-
-            <div className={styles.formGrid}>
-              <div className={styles.formField}>
-                <label>{tr("Load from Template", "Из шаблона")}</label>
-                <select
-                  value={distForm.templateId}
-                  onChange={(e) => handleWizardTemplateChange(e.target.value)}
-                >
-                  <option value="">{tr("— Custom assignment —", "— Произвольное задание —")}</option>
-                  {templates
-                    .filter((t) => !t.isArchived)
-                    .map((t) => (
-                      <option key={t.id} value={t.id}>
-                        {t.title} ({t.category})
-                      </option>
-                    ))}
-                </select>
-              </div>
-              <div className={styles.formField}>
-                <label>{tr("Default Deadline *", "Общий дедлайн *")}</label>
-                <input
-                  type="date"
-                  required
-                  value={distForm.defaultDeadlineAt}
-                  onChange={(e) =>
-                    setDistForm((p) => ({ ...p, defaultDeadlineAt: e.target.value }))
-                  }
-                />
-              </div>
-            </div>
-
-            <div className={styles.formField}>
-              <label>{tr("Title *", "Название *")}</label>
-              <input
-                required
-                value={distForm.title}
-                onChange={(e) => setDistForm((p) => ({ ...p, title: e.target.value }))}
-              />
-            </div>
-
-            <div className={styles.formGrid}>
-              <div className={styles.formField}>
-                <label>{tr("Category", "Категория")}</label>
-                <select
-                  value={distForm.categoryId}
-                  onChange={(e) => setDistForm((p) => ({ ...p, categoryId: e.target.value }))}
-                >
-                  <option value="">{tr("General", "Общая")}</option>
-                  {categories.map((c) => (
-                    <option key={c.id} value={c.id}>
-                      {c.name}
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <div className={styles.formField}>
-                <label>{tr("Priority", "Приоритет")}</label>
-                <select
-                  value={distForm.priority}
-                  onChange={(e) => setDistForm((p) => ({ ...p, priority: e.target.value }))}
-                >
-                  {PRIORITY_OPTIONS.map((o) => (
-                    <option key={o.value} value={o.value}>
-                      {translateStatus(o.label)}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            </div>
-
-            <div className={styles.formField}>
-              <label>{tr("Instructions / Description", "Описание / Инструкции")}</label>
-              <textarea
-                rows={2}
-                value={distForm.description}
-                onChange={(e) => setDistForm((p) => ({ ...p, description: e.target.value }))}
-              />
-            </div>
-
-            {groups.length > 0 && (
-              <div>
-                <div style={{ fontSize: 12, fontWeight: 600, color: "#475569", marginBottom: 6 }}>
-                  {tr("Quick-Add by Group", "Быстрый выбор по группе")}
-                </div>
-                <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
-                  {groups.map((grp) => (
-                    <button
-                      key={grp.id}
-                      type="button"
-                      className={styles.smallButton}
-                      onClick={() => quickAddGroup(grp)}
-                    >
-                      + {grp.name}
-                    </button>
-                  ))}
-                </div>
-              </div>
-            )}
-
-            <div>
-              <div style={{ fontSize: 12.5, fontWeight: 650, color: "#43536a", marginBottom: 6 }}>
-                {tr("Select Students", "Выберите студентов")} ({selectedIds.length})
-              </div>
-              <div
-                style={{
-                  maxHeight: 220,
-                  overflowY: "auto",
-                  border: "1px solid #dbe3ef",
-                  borderRadius: 10,
-                  padding: 10,
-                  display: "flex",
-                  flexDirection: "column",
-                  gap: 8,
-                }}
-              >
-                {activeStudents.length === 0 ? (
-                  <p style={{ margin: 0, fontSize: 13, color: "#64748b" }}>
-                    {tr("No active students found.", "Активных студентов нет.")}
-                  </p>
-                ) : (
-                  activeStudents.map((stu) => {
-                    const checked = Boolean(selectedTargets[stu.id]);
-                    return (
-                      <div
-                        key={stu.id}
-                        style={{
-                          padding: "8px 10px",
-                          borderRadius: 8,
-                          background: checked ? "#f2f7ff" : "#fafcff",
-                          border: `1px solid ${checked ? "#bcd6ff" : "#edf2f7"}`,
-                        }}
-                      >
-                        <label style={{ display: "flex", alignItems: "center", gap: 8, cursor: "pointer", fontSize: 13 }}>
-                          <input
-                            type="checkbox"
-                            checked={checked}
-                            onChange={() => toggleStudentTarget(stu.id)}
-                          />
-                          <strong>{stu.name}</strong>
-                          <span style={{ color: "#64748b", fontSize: 12 }}>{stu.email}</span>
-                        </label>
-                        {checked && (
-                          <div className={styles.formGrid} style={{ marginTop: 8 }}>
-                            <input
-                              type="date"
-                              value={selectedTargets[stu.id].deadlineAt || ""}
-                              onChange={(e) =>
-                                setSelectedTargets((prev) => ({
-                                  ...prev,
-                                  [stu.id]: { ...prev[stu.id], deadlineAt: e.target.value },
-                                }))
-                              }
-                            />
-                            <input
-                              value={selectedTargets[stu.id].personalInstruction || ""}
-                              onChange={(e) =>
-                                setSelectedTargets((prev) => ({
-                                  ...prev,
-                                  [stu.id]: {
-                                    ...prev[stu.id],
-                                    personalInstruction: e.target.value,
-                                  },
-                                }))
-                              }
-                              placeholder={tr("Personal note (optional)", "Персональная инструкция")}
-                            />
-                          </div>
-                        )}
-                      </div>
-                    );
-                  })
-                )}
-              </div>
-            </div>
-
-            {singleSelectedStudentId && studentGoals.length > 0 && (
-              <div className={styles.formField}>
-                <label>{tr("Link to Student Goal (optional)", "Связать с целью студента")}</label>
-                <select
-                  value={distForm.goalId}
-                  onChange={(e) => setDistForm((p) => ({ ...p, goalId: e.target.value }))}
-                >
-                  <option value="">{tr("None", "Без привязки")}</option>
-                  {studentGoals.map((g) => (
-                    <option key={g.id} value={g.id}>
-                      {g.title} ({g.stage})
-                    </option>
-                  ))}
-                </select>
-              </div>
-            )}
-
-            <label style={{ display: "inline-flex", alignItems: "center", gap: 8, fontSize: 13 }}>
-              <input
-                type="checkbox"
-                checked={distForm.allowResubmission}
-                onChange={(e) =>
-                  setDistForm((p) => ({ ...p, allowResubmission: e.target.checked }))
-                }
-              />
-              {tr("Allow student resubmissions", "Разрешить пересдачу")}
-            </label>
-
-            <div className={styles.modalActions}>
-              <button type="button" className={styles.secondaryButton} onClick={() => setShowDistributeModal(false)}>
-                {tr("Cancel", "Отмена")}
-              </button>
-              <button type="submit" className={styles.primaryButton} disabled={busy}>
-                {busy
-                  ? tr("Distributing...", "Назначение...")
-                  : tr(`Distribute (${selectedIds.length})`, `Назначить (${selectedIds.length})`)}
-              </button>
-            </div>
-          </form>
-        </Modal>
-      )}
-
       {/* MODAL: Edit Single Assignment */}
       {editTarget && (
         <Modal
@@ -1737,7 +1235,7 @@ function AdminAssignmentsContent() {
           maxWidth={540}
         >
           <form className={styles.formStack} onSubmit={handleEditSubmit}>
-            {modalError && <div style={{ color: "#b91c1c", fontSize: 13 }}>{modalError}</div>}
+            {modalError && <div style={{ color: "var(--wise-danger-text)", fontSize: 13 }}>{modalError}</div>}
             <div className={styles.formField}>
               <label>{tr("Title *", "Название *")}</label>
               <input
@@ -1812,232 +1310,31 @@ function AdminAssignmentsContent() {
 
       {/* MODAL: Review Submissions & Comments */}
       {reviewTarget && (
-        <Modal
-          title={reviewTarget.title}
-          subtitle={`${reviewTarget.studentName} · ${tr("Due", "Срок")}: ${reviewTarget.deadline || "—"}`}
+        <AssignmentReviewModal
+          target={reviewTarget}
           onClose={() => setReviewTarget(null)}
-          maxWidth={680}
-        >
-          <div className={styles.formStack}>
-            {modalError && <div style={{ color: "#b91c1c", fontSize: 13 }}>{modalError}</div>}
-
-            <div>
-              <strong style={{ fontSize: 13 }}>
-                {tr("Submission Attempts", "Попытки сдачи")} ({reviewTarget.submissions.length})
-              </strong>
-              {reviewTarget.submissions.length === 0 ? (
-                <p style={{ margin: "6px 0 0", fontSize: 13, color: "#64748b" }}>
-                  {tr("No submissions yet.", "Студент ещё не отправил работу.")}
-                </p>
-              ) : (
-                <div className={styles.listStack} style={{ marginTop: 8, maxHeight: 230, overflowY: "auto" }}>
-                  {reviewTarget.submissions.map((sub) => (
-                    <div key={sub.id} className={styles.listItem}>
-                      <div style={{ width: "100%" }}>
-                        <div style={{ display: "flex", justifyContent: "space-between", gap: 8, flexWrap: "wrap" }}>
-                          <strong>{tr("Attempt", "Попытка")} #{sub.attemptNumber}</strong>
-                          <span style={{ fontSize: 12, color: sub.isLate ? "#dc2626" : "#64748b" }}>
-                            {sub.submittedAt ? new Date(sub.submittedAt).toLocaleString() : ""}
-                            {sub.isLate ? ` · ${sub.daysLate}d late` : ""}
-                          </span>
-                        </div>
-                        {sub.textContent && (
-                          <p style={{ margin: "6px 0 0", fontSize: 13, color: "#334155", whiteSpace: "pre-wrap" }}>
-                            {sub.textContent}
-                          </p>
-                        )}
-                        {sub.structuredResponse && (
-                          <div style={{ marginTop: 6, padding: "8px 10px", borderRadius: 8, background: "#f1f5f9", fontSize: 12 }}>
-                            {Object.entries(sub.structuredResponse).map(([k, v]) => (
-                              <div key={k}>
-                                <strong>{k}:</strong> {typeof v === "object" ? JSON.stringify(v) : String(v)}
-                              </div>
-                            ))}
-                          </div>
-                        )}
-                        {toSafeExternalUrl(sub.externalLink) && (
-                          <a
-                            href={toSafeExternalUrl(sub.externalLink)}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            style={{ display: "inline-flex", alignItems: "center", gap: 4, fontSize: 12.5, color: "#1769ea", marginTop: 6 }}
-                          >
-                            <ExternalLink size={12} /> {sub.externalLink}
-                          </a>
-                        )}
-                        {sub.attachments.length > 0 && (
-                          <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginTop: 6 }}>
-                            {sub.attachments.map((att) =>
-                              att.documentId ? (
-                                <a
-                                  key={att.id}
-                                  href={documentsApi.getDirectDownloadUrl(att.documentId)}
-                                  target="_blank"
-                                  rel="noopener noreferrer"
-                                  className={`${styles.badge} ${styles.badgeBlue}`}
-                                  style={{ textDecoration: "none", cursor: "pointer" }}
-                                  title={tr("Download attached file", "Скачать прикреплённый файл")}
-                                >
-                                  <Paperclip size={11} /> {att.fileName} ({att.size}) ↓
-                                </a>
-                              ) : (
-                                <span key={att.id} className={`${styles.badge} ${styles.badgeBlue}`}>
-                                  <Paperclip size={11} /> {att.fileName} ({att.size})
-                                </span>
-                              ),
-                            )}
-                          </div>
-                        )}
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
-
-            {reviewTarget.reviews.length > 0 && (
-              <div>
-                <strong style={{ fontSize: 13 }}>
-                  {tr("Review History", "История проверок")} ({reviewTarget.reviews.length})
-                </strong>
-                <div className={styles.listStack} style={{ marginTop: 8 }}>
-                  {reviewTarget.reviews.map((rev) => (
-                    <div key={rev.id} className={styles.listItem}>
-                      <div>
-                        <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-                          <strong>{rev.reviewerName}</strong>
-                          <StatusBadge value={rev.decision} />
-                          <span style={{ fontSize: 11.5, color: "#94a3b8" }}>
-                            {rev.reviewedAt ? new Date(rev.reviewedAt).toLocaleString() : ""}
-                          </span>
-                        </div>
-                        {rev.feedback && (
-                          <p style={{ margin: "4px 0 0", fontSize: 13, color: "#475569" }}>
-                            {rev.feedback}
-                          </p>
-                        )}
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            )}
-
-            <div className={styles.formField}>
-              <label>{tr("Review Feedback", "Комментарий проверки")}</label>
-              <textarea
-                rows={3}
-                value={reviewFeedback}
-                onChange={(e) => setReviewFeedback(e.target.value)}
-                placeholder={tr("Enter review feedback or revision notes...", "Введите комментарий или правки...")}
-              />
-            </div>
-
-            <div className={styles.rowActions} style={{ justifyContent: "flex-end" }}>
-              <button
-                type="button"
-                className={styles.secondaryButton}
-                disabled={busy}
-                onClick={() => handleReviewDecision("UNDER_REVIEW")}
-              >
-                {tr("Under Review", "На проверке")}
-              </button>
-              <button
-                type="button"
-                className={styles.primaryButton}
-                style={{ background: "#dc5252" }}
-                disabled={busy}
-                onClick={() => handleReviewDecision("REVISION_REQUIRED")}
-              >
-                <RotateCcw size={14} /> {tr("Request Revision", "На доработку")}
-              </button>
-              <button
-                type="button"
-                className={styles.primaryButton}
-                style={{ background: "#199565" }}
-                disabled={busy}
-                onClick={() => handleReviewDecision("APPROVED")}
-              >
-                <CheckCircle2 size={14} /> {tr("Approve", "Одобрить")}
-              </button>
-            </div>
-
-            <div style={{ borderTop: "1px solid #e7edf6", paddingTop: 12 }}>
-              <strong style={{ fontSize: 13 }}>
-                {tr("Comments", "Комментарии")} ({reviewTarget.comments.length})
-              </strong>
-              {reviewTarget.comments.length > 0 && (
-                <div className={styles.listStack} style={{ marginTop: 8 }}>
-                  {reviewTarget.comments.map((c) => (
-                    <div key={c.id} className={styles.listItem}>
-                      <div>
-                        <strong style={{ fontSize: 12.5 }}>{c.authorName}</strong>{" "}
-                        <span style={{ fontSize: 11.5, color: "#94a3b8" }}>
-                          {c.createdAt ? new Date(c.createdAt).toLocaleString() : ""}
-                        </span>
-                        <p style={{ margin: "3px 0 0", fontSize: 13 }}>{c.body}</p>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              )}
-              <form onSubmit={handlePostComment} style={{ display: "flex", gap: 8, marginTop: 8 }}>
-                <input
-                  value={commentBody}
-                  onChange={(e) => setCommentBody(e.target.value)}
-                  placeholder={tr("Write a comment...", "Добавить комментарий...")}
-                  style={{ flex: 1, padding: "8px 10px", borderRadius: 8, border: "1px solid #dbe3ef" }}
-                />
-                <button type="submit" className={styles.secondaryButton} disabled={busy || !commentBody.trim()}>
-                  <Send size={13} /> {tr("Post", "Отправить")}
-                </button>
-              </form>
-            </div>
-          </div>
-        </Modal>
+          canReview
+          reviewFeedback={reviewFeedback}
+          setReviewFeedback={setReviewFeedback}
+          commentBody={commentBody}
+          setCommentBody={setCommentBody}
+          modalError={modalError}
+          busy={busy}
+          onReviewDecision={handleReviewDecision}
+          onPostComment={handlePostComment}
+          locale={locale}
+          tr={tr}
+        />
       )}
 
       {/* MODAL: Audit History */}
       {historyModal && (
-        <Modal
-          title={`${tr("Assignment History", "История задания")}: ${historyModal.item.title}`}
+        <AssignmentHistoryModal
+          historyModal={historyModal}
           onClose={() => setHistoryModal(null)}
-        >
-          {historyModal.loading ? (
-            <p>{tr("Loading history...", "Загрузка истории...")}</p>
-          ) : !historyModal.data ||
-            (historyModal.data.activityLogs.length === 0 &&
-              historyModal.data.deadlineHistory.length === 0) ? (
-            <p style={{ color: "#64748b", fontSize: 13.5 }}>
-              {tr("No audit entries recorded yet.", "Записей истории пока нет.")}
-            </p>
-          ) : (
-            <div className={styles.listStack}>
-              {historyModal.data.deadlineHistory.map((d) => (
-                <div key={`dl-${d.id}`} className={styles.listItem}>
-                  <div>
-                    <strong>{tr("Deadline changed", "Перенос срока")}: {d.previousDueAt} → {d.newDueAt}</strong>
-                    {d.reason && <p style={{ margin: "3px 0 0", fontSize: 13 }}>{d.reason}</p>}
-                    <span style={{ fontSize: 11.5, color: "#94a3b8" }}>
-                      {d.changedByName} · {d.changedAt ? new Date(d.changedAt).toLocaleString() : ""}
-                    </span>
-                  </div>
-                </div>
-              ))}
-              {historyModal.data.activityLogs.map((l) => (
-                <div key={`log-${l.id}`} className={styles.listItem}>
-                  <div>
-                    <strong>{l.actionType}</strong>
-                    <p style={{ margin: "3px 0 0", fontSize: 13, color: "#475569" }}>{l.description}</p>
-                    <span style={{ fontSize: 11.5, color: "#94a3b8" }}>
-                      {l.actorName || ""} · {l.createdAt ? new Date(l.createdAt).toLocaleString() : ""}
-                    </span>
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
-        </Modal>
+          locale={locale}
+          tr={tr}
+        />
       )}
 
       {/* Confirm Archive / Restore */}

@@ -37,7 +37,7 @@
 .brand p {
   max-width: 270px;
   margin: 0;
-  color: #718096;
+  color: var(--wise-muted, #718096);
   font-size: 15px;
   line-height: 1.8;
 }
@@ -58,7 +58,7 @@
 }
 
 .column > a {
-  color: #718096;
+  color: var(--wise-muted, #718096);
   font-size: 14px;
   font-weight: 500;
   text-decoration: none;
@@ -68,13 +68,13 @@
 }
 
 .column > a:hover {
-  color: #1769ea;
+  color: var(--wise-accent-text, #1769ea);
   transform: translateX(3px);
 }
 
 .column > p {
   margin: 0;
-  color: #718096;
+  color: var(--wise-muted, #718096);
   font-size: 14px;
   line-height: 1.7;
 }
@@ -84,7 +84,7 @@
   align-items: center;
   gap: 9px;
   margin-top: 3px;
-  color: #1769ea !important;
+  color: var(--wise-accent-text, #1769ea) !important;
   font-size: 14px !important;
   font-weight: 600 !important;
   text-decoration: none;
@@ -109,11 +109,11 @@
   align-items: center;
   justify-content: space-between;
   gap: 20px;
-  border-top: 1px solid #e5eaf1;
+  border-top: 1px solid var(--wise-border, #e5eaf1);
 }
 
 .bottom span {
-  color: #8996a8;
+  color: var(--wise-muted, #8996a8);
   font-size: 13px;
   font-weight: 500;
 }

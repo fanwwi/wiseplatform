@@ -211,9 +211,9 @@ export default function ArchiveCenterWorkspace({ role = "ADMIN" }) {
             marginBottom: 14,
             padding: "11px 16px",
             borderRadius: 12,
-            background: "#ecfdf5",
-            border: "1px solid #a7f3d0",
-            color: "#065f46",
+            background: "var(--wise-success-bg)",
+            border: "1px solid var(--wise-success-border)",
+            color: "var(--wise-success-text)",
             fontSize: 13.5,
             fontWeight: 600,
             display: "flex",
@@ -241,9 +241,9 @@ export default function ArchiveCenterWorkspace({ role = "ADMIN" }) {
             marginBottom: 14,
             padding: "11px 16px",
             borderRadius: 12,
-            background: "#fef2f2",
-            border: "1px solid #fecaca",
-            color: "#b91c1c",
+            background: "var(--wise-danger-bg)",
+            border: "1px solid var(--wise-danger-border)",
+            color: "var(--wise-danger-text)",
             fontSize: 13.5,
           }}
         >
@@ -345,13 +345,13 @@ export default function ArchiveCenterWorkspace({ role = "ADMIN" }) {
                   flexWrap: "wrap",
                   padding: "13px 16px",
                   borderRadius: 14,
-                  border: "1px solid #e6edf7",
-                  background: "#ffffff",
+                  border: "1px solid var(--wise-border)",
+                  background: "var(--wise-surface)",
                 }}
               >
                 <div style={{ minWidth: 0, flex: 1 }}>
                   <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-                    <strong style={{ fontSize: 14.5, color: "#172b4d" }}>
+                    <strong style={{ fontSize: 14.5, color: "var(--wise-navy)" }}>
                       {item.title}
                     </strong>
                     {item.meta && (
@@ -360,7 +360,7 @@ export default function ArchiveCenterWorkspace({ role = "ADMIN" }) {
                       </span>
                     )}
                   </div>
-                  <div style={{ fontSize: 12.5, color: "#64748b", marginTop: 3 }}>
+                  <div style={{ fontSize: 12.5, color: "var(--wise-muted)", marginTop: 3 }}>
                     {[
                       item.subtitle,
                       item.archivedAt

@@ -1,5 +1,6 @@
 import {
   BadRequestException,
+  ConflictException,
   ForbiddenException,
   Injectable,
   NotFoundException,
@@ -20,6 +21,7 @@ import { OwnershipService } from '../../common/services/ownership.service';
 import {
   assertBufferMatchesMimeType,
   assertFilenameMatchesMimeType,
+  MIME_BY_EXTENSION,
 } from '../../common/utils/file-validation.util';
 import { PrismaService } from '../../prisma/prisma.service';
 import { StorageService } from '../../storage/storage.service';
@@ -336,9 +338,37 @@ export class DocumentsService {
         head.contentLength <= 0 ||
         head.contentLength > MAX_DOCUMENT_SIZE_BYTES
       ) {
+        await this.storageService.deleteObject(rawKey).catch(() => undefined);
         throw new BadRequestException(
           'Uploaded object size is invalid or exceeds maximum permitted size.',
         );
+      }
+      if (head.contentType) {
+        const normalizedHeadMime = head.contentType.split(';')[0].trim().toLowerCase();
+        if (
+          normalizedHeadMime &&
+          normalizedHeadMime !== 'application/octet-stream' &&
+          normalizedHeadMime !== mimeType
+        ) {
+          await this.storageService.deleteObject(rawKey).catch(() => undefined);
+          throw new BadRequestException(
+            `Uploaded object Content-Type "${normalizedHeadMime}" does not match declared MIME type "${mimeType}".`,
+          );
+        }
+      }
+      const prefixMaxBytes =
+        mimeType === 'text/plain' || mimeType === 'text/csv' ? 65536 : 4096;
+      const prefixBytes = await this.storageService.getObjectPrefixBytes(
+        rawKey,
+        prefixMaxBytes,
+      );
+      if (prefixBytes) {
+        try {
+          assertBufferMatchesMimeType(prefixBytes, mimeType);
+        } catch (err) {
+          await this.storageService.deleteObject(rawKey).catch(() => undefined);
+          throw err;
+        }
       }
       verifiedFileSizeBytes = head.contentLength;
     }
@@ -441,29 +471,66 @@ export class DocumentsService {
       );
     }
 
-    const updateData: Prisma.DocumentUpdateInput = {};
-    if (dto.title !== undefined) updateData.title = dto.title;
-    if (dto.documentType !== undefined) updateData.documentType = dto.documentType;
-    if (dto.verificationStatus !== undefined) {
-      updateData.verificationStatus = dto.verificationStatus;
-      if (
-        dto.verificationStatus === VerificationStatus.VERIFIED ||
-        dto.verificationStatus === VerificationStatus.REJECTED
-      ) {
-        updateData.verifiedBy = { connect: { id: actor.id } };
-        updateData.verifiedAt = new Date();
-      } else {
-        updateData.verifiedBy = { disconnect: true };
-        updateData.verifiedAt = null;
-      }
+    if (
+      dto.verificationStatus !== undefined &&
+      existing.verificationStatus === VerificationStatus.VERIFIED
+    ) {
+      throw new ConflictException(
+        'This document has already been verified and cannot be verified or changed via review again.',
+      );
     }
 
+    const now = new Date();
+    const atomicVerificationUpdate: Prisma.DocumentUpdateManyMutationInput = {
+      ...(dto.title !== undefined ? { title: dto.title } : {}),
+      ...(dto.documentType !== undefined ? { documentType: dto.documentType } : {}),
+      ...(dto.verificationStatus !== undefined
+        ? {
+            verificationStatus: dto.verificationStatus,
+            verifiedById:
+              dto.verificationStatus === VerificationStatus.VERIFIED ||
+              dto.verificationStatus === VerificationStatus.REJECTED
+                ? actor.id
+                : null,
+            verifiedAt:
+              dto.verificationStatus === VerificationStatus.VERIFIED ||
+              dto.verificationStatus === VerificationStatus.REJECTED
+                ? now
+                : null,
+          }
+        : {}),
+    };
+
     const updated = await this.prisma.$transaction(async (tx) => {
-      const doc = await tx.document.update({
-        where: { id: existing.id },
-        data: updateData,
-        include: DOCUMENT_INCLUDE,
-      });
+      let doc;
+      if (dto.verificationStatus !== undefined) {
+        const claimed = await tx.document.updateMany({
+          where: {
+            id: existing.id,
+            archivedAt: null,
+            verificationStatus: { not: VerificationStatus.VERIFIED },
+          },
+          data: atomicVerificationUpdate,
+        });
+        if (claimed.count !== 1) {
+          throw new ConflictException(
+            'This document has already been verified or is no longer active.',
+          );
+        }
+        doc = await tx.document.findUniqueOrThrow({
+          where: { id: existing.id },
+          include: DOCUMENT_INCLUDE,
+        });
+      } else {
+        const updateData: Prisma.DocumentUpdateInput = {};
+        if (dto.title !== undefined) updateData.title = dto.title;
+        if (dto.documentType !== undefined) updateData.documentType = dto.documentType;
+        doc = await tx.document.update({
+          where: { id: existing.id },
+          data: updateData,
+          include: DOCUMENT_INCLUDE,
+        });
+      }
 
       await tx.activityLog.create({
         data: {
@@ -572,27 +639,10 @@ export class DocumentsService {
         .toString('utf8')
         .trim() || 'attachment';
 
-    const extToMime: Record<string, string> = {
-      '.pdf': 'application/pdf',
-      '.doc': 'application/msword',
-      '.docx': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
-      '.xls': 'application/vnd.ms-excel',
-      '.xlsx': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-      '.ppt': 'application/vnd.ms-powerpoint',
-      '.pptx': 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
-      '.png': 'image/png',
-      '.jpg': 'image/jpeg',
-      '.jpeg': 'image/jpeg',
-      '.webp': 'image/webp',
-      '.txt': 'text/plain',
-      '.md': 'text/plain',
-      '.csv': 'text/csv',
-      '.zip': 'application/zip',
-    };
     const rawDeclaredMime = (file.mimetype || '').trim().toLowerCase();
     const inferredMime =
       !rawDeclaredMime || rawDeclaredMime === 'application/octet-stream'
-        ? extToMime[path.extname(originalName).toLowerCase()] || 'application/octet-stream'
+        ? MIME_BY_EXTENSION[path.extname(originalName).toLowerCase()] || 'application/octet-stream'
         : rawDeclaredMime;
 
     const mimeType = this.assertSafeMimeType(inferredMime);

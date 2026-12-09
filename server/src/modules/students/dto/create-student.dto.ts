@@ -8,7 +8,6 @@ import {
   IsEmail,
   IsEnum,
   IsInt,
-  IsNotEmpty,
   IsOptional,
   IsString,
   IsUUID,
@@ -24,6 +23,7 @@ export class CreateStudentDto {
     typeof value === 'string' ? value.trim().toLowerCase() : value,
   )
   @IsEmail()
+  @MaxLength(255)
   email!: string;
 
   @ApiPropertyOptional({ example: 'Alex Morgan' })

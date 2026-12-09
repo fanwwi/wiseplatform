@@ -22,7 +22,7 @@ import {
   ApiResponse,
   ApiTags,
 } from '@nestjs/swagger';
-import { DocumentType, UserRole } from '@prisma/client';
+import { UserRole } from '@prisma/client';
 import type { Response } from 'express';
 import * as fs from 'fs';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';

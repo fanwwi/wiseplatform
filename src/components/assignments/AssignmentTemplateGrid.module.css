@@ -1,0 +1,87 @@
+.grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(310px, 1fr));
+  gap: 14px;
+  padding: 18px;
+}
+
+.card {
+  border: 1px solid var(--wise-border);
+  border-radius: 16px;
+  padding: 16px;
+  background: var(--wise-surface);
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 12px;
+  box-shadow: var(--wise-shadow-sm);
+}
+
+.cardArchived {
+  background: var(--wise-surface-alt);
+  opacity: 0.72;
+}
+
+.topRow {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.badgeGroup {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+
+.tagIcon {
+  margin-right: 4px;
+}
+
+.title {
+  margin: 0 0 6px;
+  font-size: 15.5px;
+  font-weight: 700;
+  color: var(--wise-text);
+}
+
+.description {
+  margin: 0;
+  font-size: 13px;
+  color: var(--wise-muted);
+  line-height: 1.45;
+}
+
+.author {
+  margin-top: 8px;
+  font-size: 11.5px;
+  color: var(--wise-muted-2);
+}
+
+.footer {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding-top: 10px;
+  border-top: 1px solid var(--wise-border);
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.daysLabel {
+  font-size: 12px;
+  color: var(--wise-muted);
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.lockedText {
+  font-size: 12px;
+  color: var(--wise-muted);
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}

@@ -6,5 +6,3 @@ export const WISE_QUEUES = {
 } as const;
 
 export type WiseQueueName = (typeof WISE_QUEUES)[keyof typeof WISE_QUEUES];
-
-export const REDIS_CLIENT = Symbol('REDIS_CLIENT');

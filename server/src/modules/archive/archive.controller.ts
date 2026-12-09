@@ -5,6 +5,7 @@ import {
   HttpCode,
   HttpStatus,
   Param,
+  ParseEnumPipe,
   ParseUUIDPipe,
   Post,
 } from '@nestjs/common';
@@ -21,6 +22,16 @@ import { Roles } from '../../common/decorators/roles.decorator';
 import { AuthenticatedUser } from '../../common/interfaces/authenticated-user.interface';
 import { AUTH_COOKIE_NAMES } from '../auth/auth.constants';
 import { ArchiveCategory, ArchiveService } from './archive.service';
+
+enum ArchiveCategoryEnum {
+  students = 'students',
+  curators = 'curators',
+  assignments = 'assignments',
+  deadlines = 'deadlines',
+  goals = 'goals',
+  resources = 'resources',
+  groups = 'groups',
+}
 
 @ApiTags('Archive')
 @ApiCookieAuth(AUTH_COOKIE_NAMES.ACCESS_TOKEN)
@@ -46,7 +57,8 @@ export class ArchiveController {
   @ApiOperation({ summary: 'Restore an archived item by category' })
   restore(
     @CurrentUser() user: AuthenticatedUser,
-    @Param('category') category: ArchiveCategory,
+    @Param('category', new ParseEnumPipe(ArchiveCategoryEnum))
+    category: ArchiveCategory,
     @Param('id', ParseUUIDPipe) id: string,
   ) {
     return this.archiveService.restoreItem(user, category, id);
@@ -57,7 +69,8 @@ export class ArchiveController {
   @ApiOperation({ summary: 'Permanently delete an archived item by category (Admin only)' })
   deletePermanent(
     @CurrentUser() user: AuthenticatedUser,
-    @Param('category') category: ArchiveCategory,
+    @Param('category', new ParseEnumPipe(ArchiveCategoryEnum))
+    category: ArchiveCategory,
     @Param('id', ParseUUIDPipe) id: string,
   ) {
     return this.archiveService.deleteItemPermanently(user, category, id);

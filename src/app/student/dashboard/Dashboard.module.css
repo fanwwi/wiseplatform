@@ -7,12 +7,17 @@
   --blue-dark: var(--wise-accent-hover, #0f254a);
   --blue-light: var(--wise-accent-light, #edf1f8);
   --blue-soft: var(--wise-accent-soft, #f5f7fb);
+  --blue-border: var(--wise-accent-border, #c7d6ec);
+  --blue-text: var(--wise-accent-text, #183666);
   --navy: var(--wise-navy, #0e1c36);
   --text: var(--wise-text, #1e293b);
   --muted: var(--wise-muted, #64748b);
+  --muted-2: var(--wise-muted-2, #94a3b8);
   --border: var(--wise-border, #e2e8f0);
+  --border-strong: var(--wise-border-strong, #cbd5e1);
   --surface: var(--wise-surface, #ffffff);
   --surface-alt: var(--wise-surface-alt, #f8fafc);
+  --sidebar-bg: var(--wise-sidebar-bg, #ffffff);
   --background: var(--wise-bg, #f4f6fa);
 
   min-height: 100vh;
@@ -33,7 +38,7 @@
   height: 100dvh;
   display: flex;
   flex-direction: column;
-  background: var(--surface);
+  background: var(--sidebar-bg);
   border-right: 1px solid var(--border);
   transition: transform 0.3s ease;
 }
@@ -80,7 +85,7 @@
 }
 
 .sidebarNavigation::-webkit-scrollbar-thumb {
-  background: #dce5f2;
+  background: var(--border-strong);
   border-radius: 10px;
 }
 
@@ -90,7 +95,7 @@
 
 .navGroupTitle {
   margin: 0 0 12px 11px;
-  color: #94a3b8;
+  color: var(--muted-2);
   font-size: 10px;
   font-weight: 750;
   letter-spacing: 1.15px;
@@ -109,7 +114,7 @@
   align-items: center;
   gap: 12px;
   border-radius: 9px;
-  color: #64748b;
+  color: var(--muted);
   font-size: 13.5px;
   font-weight: 500;
   text-decoration: none;
@@ -120,23 +125,23 @@
 
 .navItem svg {
   flex-shrink: 0;
-  color: #94a3b8;
+  color: var(--muted-2);
   transition: color 0.2s ease;
 }
 
 .navItem:hover {
   background: var(--blue-soft);
-  color: var(--blue);
+  color: var(--blue-text);
 }
 
 .navItem:hover svg {
-  color: var(--blue);
+  color: var(--blue-text);
 }
 
 .navItemActive {
   position: relative;
   background: var(--blue-light);
-  color: var(--blue);
+  color: var(--blue-text);
   font-weight: 650;
 }
 
@@ -152,7 +157,7 @@
 }
 
 .navItemActive svg {
-  color: var(--blue);
+  color: var(--blue-text);
 }
 
 .navBadge {
@@ -164,20 +169,20 @@
   align-items: center;
   justify-content: center;
   border-radius: 6px;
-  background: #edf1f7;
-  color: #64748b;
+  background: var(--wise-neutral-bg);
+  color: var(--wise-neutral-text);
   font-size: 11px;
   font-weight: 700;
 }
 
 .navItemActive .navBadge {
-  background: #d5e5ff;
-  color: var(--blue);
+  background: var(--blue-soft);
+  color: var(--blue-text);
 }
 
 .navArrow {
   margin-left: auto;
-  color: var(--blue) !important;
+  color: var(--blue-text) !important;
 }
 
 .sidebarBottom {
@@ -292,7 +297,7 @@
   display: flex;
   align-items: center;
   gap: 10px;
-  color: #94a3b8;
+  color: var(--muted);
   font-size: 13px;
 }
 
@@ -302,7 +307,7 @@
 }
 
 .breadcrumbDivider {
-  color: #cbd5e1;
+  color: var(--border-strong);
 }
 
 .menuButton {
@@ -350,16 +355,16 @@
 }
 
 .searchBox input::placeholder {
-  color: #a0adbd;
+  color: var(--muted-2);
 }
 
 .searchShortcut {
   flex-shrink: 0;
   padding: 3px 5px;
-  border: 1px solid #e4eaf2;
+  border: 1px solid var(--border);
   border-radius: 4px;
-  background: #ffffff;
-  color: #94a3b8;
+  background: var(--surface);
+  color: var(--muted);
   font-size: 10px;
 }
 
@@ -372,15 +377,16 @@
   justify-content: center;
   border: 1px solid var(--border);
   border-radius: 9px;
-  color: #64748b;
+  color: var(--muted);
+  background: var(--surface);
   text-decoration: none;
   transition: 0.2s ease;
 }
 
 .headerIconButton:hover {
   background: var(--blue-light);
-  border-color: #d5e5ff;
-  color: var(--blue);
+  border-color: var(--blue-border);
+  color: var(--blue-text);
 }
 
 .notificationDot {
@@ -389,9 +395,9 @@
   right: 8px;
   width: 7px;
   height: 7px;
-  border: 1.5px solid white;
+  border: 1.5px solid var(--surface);
   border-radius: 50%;
-  background: #ee6262;
+  background: #ef4444;
 }
 
 .headerDivider {
@@ -469,7 +475,7 @@
   height: 7px;
   border-radius: 50%;
   background: var(--blue);
-  box-shadow: 0 0 0 4px #dceaff;
+  box-shadow: 0 0 0 4px var(--blue-light);
 }
 
 .welcomeSection h1 {
@@ -495,10 +501,10 @@
 
 .statusBadge {
   padding: 7px 11px;
-  border: 1px solid #ccebdc;
+  border: 1px solid var(--wise-success-border);
   border-radius: 7px;
-  background: #effaf5;
-  color: #178657;
+  background: var(--wise-success-bg);
+  color: var(--wise-success-text);
   font-size: 11px;
   font-weight: 650;
 }
@@ -507,7 +513,7 @@
   display: flex;
   align-items: center;
   gap: 6px;
-  color: #64748b;
+  color: var(--muted);
   font-size: 12px;
 }
 
@@ -662,23 +668,23 @@
 }
 
 .primary {
-  background: var(--blue-light);
-  color: var(--blue);
+  background: var(--wise-info-bg);
+  color: var(--wise-info-text);
 }
 
 .success {
-  background: rgba(22, 163, 74, 0.14);
-  color: #22c55e;
+  background: var(--wise-success-bg);
+  color: var(--wise-success-text);
 }
 
 .warning {
-  background: rgba(217, 119, 6, 0.15);
-  color: #f59e0b;
+  background: var(--wise-warning-bg);
+  color: var(--wise-warning-text);
 }
 
 .danger {
-  background: rgba(220, 38, 38, 0.14);
-  color: #f87171;
+  background: var(--wise-danger-bg);
+  color: var(--wise-danger-text);
 }
 
 .statInfo {
@@ -707,7 +713,7 @@
 .statArrow {
   flex-shrink: 0;
   align-self: flex-start;
-  color: #c0cad8;
+  color: var(--muted-2);
 }
 
 /* =========================================
@@ -838,15 +844,15 @@
 }
 
 .goalCompleted {
-  color: #169565;
+  color: var(--wise-success-text);
 }
 
 .goalInProgress {
-  color: var(--blue);
+  color: var(--blue-text);
 }
 
 .goalNotStarted {
-  color: #94a3b8;
+  color: var(--muted);
 }
 
 .goalTrack {
@@ -935,12 +941,12 @@
 }
 
 .deadlineInfo small {
-  color: #7b8da4;
+  color: var(--muted);
   font-size: 10px;
 }
 
 .deadlineInfo .urgentText {
-  color: #dc9227;
+  color: var(--wise-warning-text);
   font-weight: 650;
 }
 
@@ -1056,12 +1062,12 @@
 
 .quickArrow {
   flex-shrink: 0;
-  color: #a3b2c5;
+  color: var(--muted-2);
   transition: 0.2s ease;
 }
 
 .quickAction:hover .quickArrow {
-  color: var(--blue);
+  color: var(--blue-text);
   transform: translate(2px, -2px);
 }
 
@@ -1076,7 +1082,7 @@
   justify-content: space-between;
   gap: 12px;
   border-top: 1px solid var(--border);
-  color: #9aa7b8;
+  color: var(--muted);
   font-size: 10px;
 }
 
@@ -1125,7 +1131,7 @@
     inset: 0;
     z-index: 99;
     display: block;
-    background: rgba(15, 30, 55, 0.38);
+    background: var(--wise-backdrop, rgba(15, 30, 55, 0.38));
     backdrop-filter: blur(3px);
   }
 

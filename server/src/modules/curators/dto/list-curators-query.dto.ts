@@ -1,7 +1,7 @@
 import { ApiPropertyOptional } from '@nestjs/swagger';
 import { CuratorStatus } from '@prisma/client';
 import { Transform } from 'class-transformer';
-import { IsBoolean, IsEnum, IsOptional, IsString } from 'class-validator';
+import { IsBoolean, IsEnum, IsOptional, IsString, MaxLength } from 'class-validator';
 import { PaginationQueryDto } from '../../../common/dto/pagination-query.dto';
 import { SortOrder } from '../../students/dto/list-students-query.dto';
 
@@ -15,7 +15,9 @@ export enum CuratorSortField {
 export class ListCuratorsQueryDto extends PaginationQueryDto {
   @ApiPropertyOptional({ description: 'Search by fullName, email, specialization, or region' })
   @IsOptional()
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
   @IsString()
+  @MaxLength(150)
   search?: string;
 
   @ApiPropertyOptional({ enum: CuratorStatus })
@@ -25,7 +27,9 @@ export class ListCuratorsQueryDto extends PaginationQueryDto {
 
   @ApiPropertyOptional()
   @IsOptional()
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
   @IsString()
+  @MaxLength(100)
   region?: string;
 
   @ApiPropertyOptional({ enum: CuratorSortField, default: CuratorSortField.CreatedAt })

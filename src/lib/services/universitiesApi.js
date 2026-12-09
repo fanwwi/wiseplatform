@@ -1,26 +1,11 @@
 import { apiClient } from "../apiClient.js";
+import { cleanPayload, toIsoDate } from "../payloadUtils.js";
 import {
   mapAdmissionCycle,
   mapCatalogUniversity,
   mapUniversityProgram,
   normalizePaginatedResponse,
 } from "../apiMappers.js";
-
-function cleanPayload(obj) {
-  const cleaned = {};
-  for (const [key, value] of Object.entries(obj || {})) {
-    if (value !== undefined && value !== "") {
-      cleaned[key] = value;
-    }
-  }
-  return cleaned;
-}
-
-function toIsoDate(value) {
-  if (!value) return undefined;
-  if (typeof value === "string" && value.includes("T")) return value;
-  return `${value}T23:59:59.000Z`;
-}
 
 /**
  * Shared University Catalog & Admission Cycles service.

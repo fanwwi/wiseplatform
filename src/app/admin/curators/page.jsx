@@ -511,12 +511,12 @@ export default function AdminCuratorsPage() {
             alignItems: "center",
             justifyContent: "space-between",
             gap: 12,
-            background: feedback.type === "error" ? "#fef2f2" : "#ecfdf5",
-            color: feedback.type === "error" ? "#991b1b" : "#065f46",
+            background: feedback.type === "error" ? "var(--wise-danger-bg)" : "var(--wise-success-bg)",
+            color: feedback.type === "error" ? "var(--wise-danger-text)" : "var(--wise-success-text)",
             border:
               feedback.type === "error"
-                ? "1px solid #fecaca"
-                : "1px solid #a7f3d0",
+                ? "1px solid var(--wise-danger-border)"
+                : "1px solid var(--wise-success-border)",
           }}
         >
           <span>{feedback.text}</span>
@@ -689,7 +689,7 @@ export default function AdminCuratorsPage() {
                                 className={styles.progressMiniFill}
                                 style={{
                                   width: `${workloadPct}%`,
-                                  background: workloadPct > 85 ? "#dc9227" : "#1769ea",
+                                  background: workloadPct > 85 ? "var(--wise-warning-text)" : "var(--wise-accent)",
                                 }}
                               />
                             </div>
@@ -794,9 +794,9 @@ export default function AdminCuratorsPage() {
                 alignItems: "center",
                 justifyContent: "space-between",
                 padding: "14px 20px",
-                borderTop: "1px solid #eef2f7",
+                borderTop: "1px solid var(--wise-border)",
                 fontSize: 13,
-                color: "#64748b",
+                color: "var(--wise-muted)",
               }}
             >
               <span>
@@ -854,9 +854,9 @@ export default function AdminCuratorsPage() {
                   marginBottom: 14,
                   padding: "10px 12px",
                   borderRadius: 10,
-                  background: "#fef2f2",
-                  border: "1px solid #fecaca",
-                  color: "#991b1b",
+                  background: "var(--wise-danger-bg)",
+                  border: "1px solid var(--wise-danger-border)",
+                  color: "var(--wise-danger-text)",
                   fontSize: 13,
                 }}
               >
@@ -906,9 +906,9 @@ export default function AdminCuratorsPage() {
                   marginBottom: 12,
                   padding: "10px 12px",
                   borderRadius: 10,
-                  background: "#eff6ff",
-                  border: "1px solid #bfdbfe",
-                  color: "#1e40af",
+                  background: "var(--wise-info-bg)",
+                  border: "1px solid var(--wise-info-border)",
+                  color: "var(--wise-info-text)",
                   fontSize: 12.5,
                 }}
               >
@@ -1018,20 +1018,20 @@ export default function AdminCuratorsPage() {
           onClose={() => setViewTarget(null)}
         >
           {viewLoading ? (
-            <p style={{ fontSize: 13.5, color: "#64748b" }}>
+            <p style={{ fontSize: 13.5, color: "var(--wise-muted)" }}>
               {tr("Loading curator workload & roster...", "Загрузка нагрузки и списка студентов...")}
             </p>
           ) : (
             <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
-              <div style={{ display: "flex", flexWrap: "wrap", gap: 14, fontSize: 13, color: "#475569" }}>
+              <div style={{ display: "flex", flexWrap: "wrap", gap: 14, fontSize: 13, color: "var(--wise-text-secondary)" }}>
                 <span style={{ display: "flex", alignItems: "center", gap: 6 }}>
-                  <Mail size={14} color="#1769ea" /> {viewTarget.email}
+                  <Mail size={14} color="var(--wise-accent-text)" /> {viewTarget.email}
                 </span>
                 <span style={{ display: "flex", alignItems: "center", gap: 6 }}>
-                  <Phone size={14} color="#1769ea" /> {viewTarget.phone || "—"}
+                  <Phone size={14} color="var(--wise-accent-text)" /> {viewTarget.phone || "—"}
                 </span>
                 <span style={{ display: "flex", alignItems: "center", gap: 6 }}>
-                  <Globe2 size={14} color="#1769ea" /> {viewTarget.region || "—"}
+                  <Globe2 size={14} color="var(--wise-accent-text)" /> {viewTarget.region || "—"}
                 </span>
                 {viewTarget.rating !== null && (
                   <span style={{ display: "flex", alignItems: "center", gap: 6 }}>
@@ -1042,24 +1042,24 @@ export default function AdminCuratorsPage() {
 
               {viewWorkload && (
                 <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 10 }}>
-                  <div style={{ padding: 10, borderRadius: 10, background: "#f8fafd", border: "1px solid #e8edf5" }}>
-                    <span style={{ fontSize: 11.5, color: "#64748b", display: "block" }}>
+                  <div style={{ padding: 10, borderRadius: 10, background: "var(--wise-surface-alt)", border: "1px solid var(--wise-border)" }}>
+                    <span style={{ fontSize: 11.5, color: "var(--wise-muted)", display: "block" }}>
                       {tr("Utilization", "Загрузка")}
                     </span>
                     <strong style={{ fontSize: 16 }}>
                       {viewDetail?.workload?.workloadUtilizationPercent ?? 0}%
                     </strong>
                   </div>
-                  <div style={{ padding: 10, borderRadius: 10, background: "#f8fafd", border: "1px solid #e8edf5" }}>
-                    <span style={{ fontSize: 11.5, color: "#64748b", display: "block" }}>
+                  <div style={{ padding: 10, borderRadius: 10, background: "var(--wise-surface-alt)", border: "1px solid var(--wise-border)" }}>
+                    <span style={{ fontSize: 11.5, color: "var(--wise-muted)", display: "block" }}>
                       {tr("Pending Reviews", "На проверке")}
                     </span>
                     <strong style={{ fontSize: 16 }}>
                       {viewWorkload.pendingReviewsCount ?? 0}
                     </strong>
                   </div>
-                  <div style={{ padding: 10, borderRadius: 10, background: "#f8fafd", border: "1px solid #e8edf5" }}>
-                    <span style={{ fontSize: 11.5, color: "#64748b", display: "block" }}>
+                  <div style={{ padding: 10, borderRadius: 10, background: "var(--wise-surface-alt)", border: "1px solid var(--wise-border)" }}>
+                    <span style={{ fontSize: 11.5, color: "var(--wise-muted)", display: "block" }}>
                       {tr("Overdue Tasks", "Просрочено")}
                     </span>
                     <strong style={{ fontSize: 16 }}>
@@ -1074,10 +1074,10 @@ export default function AdminCuratorsPage() {
                   margin: 0,
                   padding: 12,
                   borderRadius: 10,
-                  background: "#f8fafd",
-                  border: "1px solid #e8edf5",
+                  background: "var(--wise-surface-alt)",
+                  border: "1px solid var(--wise-border)",
                   fontSize: 13,
-                  color: "#334155",
+                  color: "var(--wise-text)",
                   lineHeight: 1.55,
                 }}
               >
@@ -1091,7 +1091,7 @@ export default function AdminCuratorsPage() {
                 </strong>
                 <div className={styles.listStack}>
                   {!viewDetail?.studentAssignments?.length ? (
-                    <span style={{ fontSize: 12.5, color: "#7d8ba0" }}>
+                    <span style={{ fontSize: 12.5, color: "var(--wise-muted)" }}>
                       {tr("No active students currently assigned.", "Активные студенты пока не назначены.")}
                     </span>
                   ) : (
@@ -1114,7 +1114,7 @@ export default function AdminCuratorsPage() {
                             {a.assignmentRole}
                           </span>
                         </div>
-                        <span style={{ fontSize: 12, color: "#64748b" }}>
+                        <span style={{ fontSize: 12, color: "var(--wise-muted)" }}>
                           {a.student?.progress ?? 0}% {tr("progress", "прогресс")}
                         </span>
                       </div>
@@ -1138,7 +1138,7 @@ export default function AdminCuratorsPage() {
           onClose={() => setAssignTarget(null)}
         >
           {modalError && (
-            <div style={{ marginBottom: 12, padding: "10px 12px", borderRadius: 10, background: "#fef2f2", border: "1px solid #fecaca", color: "#991b1b", fontSize: 13 }}>
+            <div style={{ marginBottom: 12, padding: "10px 12px", borderRadius: 10, background: "var(--wise-danger-bg)", border: "1px solid var(--wise-danger-border)", color: "var(--wise-danger-text)", fontSize: 13 }}>
               {modalError}
             </div>
           )}
@@ -1153,11 +1153,11 @@ export default function AdminCuratorsPage() {
           </div>
 
           {assignLoading ? (
-            <p style={{ fontSize: 13, color: "#64748b" }}>
+            <p style={{ fontSize: 13, color: "var(--wise-muted)" }}>
               {tr("Loading active students...", "Загрузка студентов...")}
             </p>
           ) : activeStudents.length === 0 ? (
-            <p style={{ fontSize: 13, color: "#64748b" }}>
+            <p style={{ fontSize: 13, color: "var(--wise-muted)" }}>
               {tr("No active students available to assign.", "Нет активных студентов для назначения.")}
             </p>
           ) : (
@@ -1183,7 +1183,7 @@ export default function AdminCuratorsPage() {
                         onChange={() => toggleStudentCheck(stu.id)}
                       />
                       <strong>{stu.name}</strong>
-                      <span style={{ color: "#7d8ba0", fontSize: 12 }}>
+                      <span style={{ color: "var(--wise-muted)", fontSize: 12 }}>
                         ({stu.major || tr("Undecided", "Без спец.")})
                       </span>
                     </span>

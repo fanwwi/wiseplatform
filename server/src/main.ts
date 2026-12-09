@@ -3,7 +3,7 @@ import { ConfigService } from '@nestjs/config';
 import { NestFactory } from '@nestjs/core';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import cookieParser from 'cookie-parser';
-import { json, urlencoded } from 'express';
+import { json } from 'express';
 import helmet from 'helmet';
 import { AppModule } from './app.module';
 import { evaluateCsrfRequest } from './common/security/csrf.middleware';
@@ -48,20 +48,63 @@ async function bootstrap(): Promise<void> {
   app.setGlobalPrefix(apiPrefix);
 
   app.use(json({ limit: '1mb' }));
-  app.use(urlencoded({ extended: true, limit: '1mb' }));
 
+  const defaultHelmet = helmet({
+    strictTransportSecurity:
+      nodeEnv === 'production'
+        ? { maxAge: 31536000, includeSubDomains: true }
+        : false,
+  });
+  const docsHelmet = helmet({
+    contentSecurityPolicy: false,
+    strictTransportSecurity:
+      nodeEnv === 'production'
+        ? { maxAge: 31536000, includeSubDomains: true }
+        : false,
+  });
   app.use(
-    helmet({
-      contentSecurityPolicy: swaggerEnabled ? false : undefined,
-      strictTransportSecurity:
-        nodeEnv === 'production'
-          ? { maxAge: 31536000, includeSubDomains: true }
-          : false,
-    }),
+    (
+      req: { path?: string },
+      res: unknown,
+      next: () => void,
+    ) => {
+      const normalized = (req.path || '').toLowerCase();
+      if (swaggerEnabled && normalized.startsWith(`/${apiPrefix.toLowerCase()}/docs`)) {
+        (docsHelmet as (r: unknown, s: unknown, n: () => void) => void)(req, res, next);
+        return;
+      }
+      (defaultHelmet as (r: unknown, s: unknown, n: () => void) => void)(req, res, next);
+    },
   );
   app.use(cookieParser());
 
-  // Strict CSRF protection for cookie-authenticated state-changing requests
+  // Enable CORS before CSRF/rate-limit middleware so 403/429 responses retain CORS headers
+  app.enableCors({
+    origin: (
+      origin: string | undefined,
+      callback: (err: Error | null, allow?: boolean) => void,
+    ) => {
+      // Allow same-origin / server-to-server / healthcheck calls with no Origin header
+      if (!origin) {
+        callback(null, true);
+        return;
+      }
+      const normalized = origin.trim().replace(/\/+$/, '');
+      if (allowedOrigins.includes(normalized)) {
+        callback(null, true);
+        return;
+      }
+      logger.warn(`Blocked CORS request from disallowed origin: ${origin}`);
+      callback(null, false);
+    },
+    credentials: true,
+    methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
+    allowedHeaders: ['Content-Type', 'Authorization', 'X-Requested-With'],
+    exposedHeaders: ['Content-Disposition'],
+    maxAge: 86400,
+  });
+
+  // Strict CSRF protection for cookie-authenticated state-changing requests and browser form/origin checks
   app.use(
     (
       req: {
@@ -94,13 +137,14 @@ async function bootstrap(): Promise<void> {
   if (nodeEnv !== 'test' && process.env.RATE_LIMIT_DISABLED !== 'true') {
     const rateLimiter = app.get(SecurityRateLimiter);
     const windowMs = 15 * 60 * 1000;
+    const normalizedPrefix = `/${apiPrefix.toLowerCase()}`;
     const rateLimits = new Map<string, number>([
-      [`/${apiPrefix}/auth/login`, 30],
-      [`/${apiPrefix}/auth/refresh`, 40],
-      [`/${apiPrefix}/auth/change-password`, 15],
-      [`/${apiPrefix}/documents/upload`, 60],
-      [`/${apiPrefix}/documents/presign-upload`, 60],
-      [`/${apiPrefix}/reports/export`, 30],
+      [`${normalizedPrefix}/auth/login`, 30],
+      [`${normalizedPrefix}/auth/refresh`, 40],
+      [`${normalizedPrefix}/auth/change-password`, 15],
+      [`${normalizedPrefix}/documents/upload`, 60],
+      [`${normalizedPrefix}/documents/presign-upload`, 60],
+      [`${normalizedPrefix}/reports/export`, 30],
     ]);
     app.use(
       async (
@@ -111,9 +155,12 @@ async function bootstrap(): Promise<void> {
         },
         next: () => void,
       ) => {
-        const maxAttempts = req.path ? rateLimits.get(req.path) : undefined;
-        if (maxAttempts && req.path) {
-          const key = `http:${req.ip || 'unknown'}:${req.path}`;
+        const normalizedPath = req.path
+          ? req.path.toLowerCase().replace(/\/+$/, '')
+          : '';
+        const maxAttempts = normalizedPath ? rateLimits.get(normalizedPath) : undefined;
+        if (maxAttempts && normalizedPath) {
+          const key = `http:${req.ip || 'unknown'}:${normalizedPath}`;
           const decision = await rateLimiter.consume(key, maxAttempts, windowMs);
           if (!decision.allowed) {
             res.setHeader('Retry-After', String(decision.retryAfterSeconds));
@@ -128,31 +175,6 @@ async function bootstrap(): Promise<void> {
       },
     );
   }
-
-  app.enableCors({
-    origin: (
-      origin: string | undefined,
-      callback: (err: Error | null, allow?: boolean) => void,
-    ) => {
-      // Allow same-origin / server-to-server / healthcheck calls with no Origin header
-      if (!origin) {
-        callback(null, true);
-        return;
-      }
-      const normalized = origin.trim().replace(/\/+$/, '');
-      if (allowedOrigins.includes(normalized)) {
-        callback(null, true);
-        return;
-      }
-      logger.warn(`Blocked CORS request from disallowed origin: ${origin}`);
-      callback(null, false);
-    },
-    credentials: true,
-    methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
-    allowedHeaders: ['Content-Type', 'Authorization', 'X-Requested-With'],
-    exposedHeaders: ['Content-Disposition'],
-    maxAge: 86400,
-  });
 
   app.useGlobalPipes(
     new ValidationPipe({

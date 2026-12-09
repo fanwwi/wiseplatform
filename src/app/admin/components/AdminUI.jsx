@@ -3,6 +3,7 @@
 import { useEffect } from "react";
 import { AlertTriangle, X } from "lucide-react";
 import styles from "../Admin.module.css";
+import uiStyles from "./AdminUI.module.css";
 import { useLanguage } from "../../../i18n/LanguageContext";
 
 export function Modal({ title, subtitle, onClose, maxWidth = 540, children }) {
@@ -60,23 +61,14 @@ export function ConfirmDialog({
   return (
     <Modal title={title} onClose={onCancel} maxWidth={420}>
       <div
-        style={{
-          display: "flex",
-          alignItems: "flex-start",
-          gap: 12,
-          padding: "12px 14px",
-          borderRadius: 10,
-          background: danger ? "#fff5f5" : "#f5f8fd",
-          border: `1px solid ${danger ? "#ffd9d9" : "#e8edf5"}`,
-          color: "#27364b",
-          fontSize: 13,
-          lineHeight: 1.5,
-        }}
+        className={`${uiStyles.confirmCallout} ${
+          danger ? uiStyles.confirmCalloutDanger : ""
+        }`}
       >
         <AlertTriangle
           size={18}
-          color={danger ? "#d94a4a" : "#1769ea"}
-          style={{ flexShrink: 0, marginTop: 2 }}
+          color={danger ? "var(--wise-danger-text)" : "var(--wise-accent-text)"}
+          className={uiStyles.confirmIcon}
         />
         <span>{message}</span>
       </div>
@@ -91,8 +83,7 @@ export function ConfirmDialog({
         </button>
         <button
           type="button"
-          className={styles.primaryButton}
-          style={danger ? { background: "#dc5252" } : undefined}
+          className={`${styles.primaryButton} ${danger ? uiStyles.dangerButton : ""}`}
           onClick={onConfirm}
         >
           {confirmLabel}
@@ -114,6 +105,7 @@ const badgeToneMap = {
   Read: "badgeSuccess",
   Applying: "badgeBlue",
   Submitted: "badgeBlue",
+  Resubmitted: "badgeBlue",
   "Under Review": "badgeBlue",
   "Ready for Review": "badgePurple",
   Assigned: "badgeBlue",
@@ -123,6 +115,8 @@ const badgeToneMap = {
   "In Progress": "badgePurple",
   Shortlisted: "badgePurple",
   "Partially Read": "badgeWarning",
+  "Pending Review": "badgeWarning",
+  "Revision Requested": "badgeWarning",
   "Revision Required": "badgeWarning",
   "Deadline Changed": "badgeWarning",
   "Deadline Reminder": "badgeWarning",
@@ -141,7 +135,21 @@ const badgeToneMap = {
   Closed: "badgeMuted",
   Draft: "badgeMuted",
   "Not Started": "badgeMuted",
+  "Not Submitted": "badgeMuted",
+  "Not Ready": "badgeMuted",
+  "Pending Verification": "badgeWarning",
+  "Ready to Submit": "badgeBlue",
+  Waived: "badgeMuted",
+  InProgress: "badgePurple",
+  "In Review": "badgeBlue",
+  Deferred: "badgeWarning",
+  Planned: "badgeMuted",
+  Paused: "badgeWarning",
+  Blocked: "badgeDanger",
+  Denied: "badgeDanger",
+  Withdrawn: "badgeMuted",
   Researching: "badgeMuted",
+  Critical: "badgeDanger",
   High: "badgeDanger",
   Medium: "badgeWarning",
   Low: "badgeMuted",

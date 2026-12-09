@@ -5,38 +5,28 @@ import {
   Archive,
   CheckCircle2,
   ClipboardList,
-  Download,
-  ExternalLink,
   History,
   Lock,
   MessageSquare,
-  Paperclip,
   Pencil,
   Plus,
   RefreshCw,
-  RotateCcw,
-  Send,
   X,
 } from "lucide-react";
 
 import styles from "../../app/admin/Admin.module.css";
 import { Modal, StatusBadge } from "../../app/admin/components/AdminUI";
 import WiseSelect from "../common/WiseSelect";
+import AssignmentReviewModal from "../assignments/AssignmentReviewModal";
+import AssignmentHistoryModal from "../assignments/AssignmentHistoryModal";
 import { useLanguage } from "../../i18n/LanguageContext";
-import { toSafeExternalUrl } from "../../lib/urlSafety";
+import { defaultDatePlusDays } from "../../lib/payloadUtils";
 import {
   ASSIGNMENT_STATUS_OPTIONS,
   PRIORITY_OPTIONS,
 } from "../../lib/apiMappers";
 import { assignmentsApi } from "../../lib/services/assignmentsApi";
-import { documentsApi } from "../../lib/services/documentsApi";
 import { goalsApi } from "../../lib/services/goalsApi";
-
-function defaultDatePlusDays(days = 7) {
-  const d = new Date();
-  d.setDate(d.getDate() + days);
-  return d.toISOString().slice(0, 10);
-}
 
 /**
  * Reusable live Assignments, Submissions & Reviews panel for Student 360° profiles.
@@ -50,14 +40,13 @@ export default function StudentAssignmentsPanel({
   readOnly = false,
   onUpdated,
 }) {
-  const { tr, translateStatus } = useLanguage();
+  const { locale, tr, translateStatus } = useLanguage();
   const isReadOnly = readOnly || mode === "secondary-curator";
   const canManage =
     !isReadOnly && (mode === "admin" || mode === "primary-curator");
 
   const [assignments, setAssignments] = useState([]);
   const [categories, setCategories] = useState([]);
-  const [templates, setTemplates] = useState([]);
   const [goals, setGoals] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -122,21 +111,14 @@ export default function StudentAssignmentsPanel({
 
     async function load() {
       try {
-        const [items, cats, tplRes, goalsRes] = await Promise.all([
+        const [items, cats, goalsRes] = await Promise.all([
           assignmentsApi.listByStudent(studentId, { signal: controller.signal }),
           assignmentsApi.listCategories({}, { signal: controller.signal }),
-          canManage
-            ? assignmentsApi.listTemplates(
-                { page: 1, limit: 100 },
-                { signal: controller.signal },
-              )
-            : Promise.resolve({ data: [] }),
           goalsApi.listByStudent(studentId, {}, { signal: controller.signal }),
         ]);
         if (!active || controller.signal.aborted) return;
         setAssignments(items);
         setCategories(cats);
-        setTemplates(tplRes.data || []);
         setGoals(goalsRes.goals || []);
         setError("");
       } catch (err) {
@@ -178,23 +160,6 @@ export default function StudentAssignmentsPanel({
       allowResubmission: true,
     });
     setShowCreateModal(true);
-  }
-
-  function handleSelectTemplate(templateId) {
-    const tpl = templates.find((t) => t.id === templateId);
-    if (!tpl) {
-      setCreateForm((p) => ({ ...p, templateId: "" }));
-      return;
-    }
-    setCreateForm((p) => ({
-      ...p,
-      templateId: tpl.id,
-      title: tpl.title,
-      description: tpl.description || "",
-      categoryId: tpl.categoryId || p.categoryId,
-      priority: tpl.rawPriority || "MEDIUM",
-      deadlineAt: defaultDatePlusDays(tpl.defaultDays || 7),
-    }));
   }
 
   async function handleCreateSubmit(e) {
@@ -263,7 +228,14 @@ export default function StudentAssignmentsPanel({
   }
 
   async function handleSubmitReview(decision) {
-    if (!reviewTarget || !canManage) return;
+    if (
+      !reviewTarget ||
+      !canManage ||
+      reviewTarget.rawStatus === "APPROVED" ||
+      reviewTarget.status === "APPROVED"
+    ) {
+      return;
+    }
     setBusy(true);
     setModalError("");
     try {
@@ -283,6 +255,8 @@ export default function StudentAssignmentsPanel({
       );
     } catch (err) {
       setModalError(err instanceof Error ? err.message : "Failed.");
+      reload();
+      assignmentsApi.getById(reviewTarget.id).then(setReviewTarget).catch(() => {});
     } finally {
       setBusy(false);
     }
@@ -362,9 +336,9 @@ export default function StudentAssignmentsPanel({
           style={{
             padding: "11px 14px",
             borderRadius: 10,
-            background: "#f5f3ff",
-            border: "1px solid #ddd6fe",
-            color: "#5b21b6",
+            background: "var(--wise-purple-bg)",
+            border: "1px solid var(--wise-purple-border)",
+            color: "var(--wise-purple-text)",
             fontSize: 13,
             display: "flex",
             alignItems: "center",
@@ -391,12 +365,12 @@ export default function StudentAssignmentsPanel({
             display: "flex",
             alignItems: "center",
             justifyContent: "space-between",
-            background: feedback.type === "error" ? "#fef2f2" : "#ecfdf5",
-            color: feedback.type === "error" ? "#991b1b" : "#065f46",
+            background: feedback.type === "error" ? "var(--wise-danger-bg)" : "var(--wise-success-bg)",
+            color: feedback.type === "error" ? "var(--wise-danger-text)" : "var(--wise-success-text)",
             border:
               feedback.type === "error"
-                ? "1px solid #fecaca"
-                : "1px solid #a7f3d0",
+                ? "1px solid var(--wise-danger-border)"
+                : "1px solid var(--wise-success-border)",
           }}
         >
           <span>{feedback.text}</span>
@@ -459,11 +433,11 @@ export default function StudentAssignmentsPanel({
                     )}
                   </div>
                   {(item.personalInstruction || item.description) && (
-                    <p style={{ margin: "4px 0 0", fontSize: 12.5, color: "#475569" }}>
+                    <p style={{ margin: "4px 0 0", fontSize: 12.5, color: "var(--wise-text-secondary)" }}>
                       {item.personalInstruction || item.description}
                     </p>
                   )}
-                  <div style={{ fontSize: 12, color: "#64748b", marginTop: 4 }}>
+                  <div style={{ fontSize: 12, color: "var(--wise-muted)", marginTop: 4 }}>
                     {[
                       item.category,
                       `${tr("Due", "Срок")}: ${item.deadline || "—"}`,
@@ -530,7 +504,7 @@ export default function StudentAssignmentsPanel({
           maxWidth={600}
         >
           <form className={styles.formStack} onSubmit={handleCreateSubmit}>
-            {modalError && <div style={{ color: "#b91c1c", fontSize: 13 }}>{modalError}</div>}
+            {modalError && <div style={{ color: "var(--wise-danger-text)", fontSize: 13 }}>{modalError}</div>}
 
             <div className={styles.formField}>
               <label>{tr("Title *", "Название *")}</label>
@@ -641,7 +615,7 @@ export default function StudentAssignmentsPanel({
           maxWidth={560}
         >
           <form className={styles.formStack} onSubmit={handleEditSubmit}>
-            {modalError && <div style={{ color: "#b91c1c", fontSize: 13 }}>{modalError}</div>}
+            {modalError && <div style={{ color: "var(--wise-danger-text)", fontSize: 13 }}>{modalError}</div>}
             <div className={styles.formField}>
               <label>{tr("Title *", "Название *")}</label>
               <input
@@ -717,249 +691,39 @@ export default function StudentAssignmentsPanel({
 
       {/* Review, Submissions & Comments Modal */}
       {reviewTarget && (
-        <Modal
-          title={reviewTarget.title}
+        <AssignmentReviewModal
+          target={reviewTarget}
           subtitle={`${tr("Due", "Срок")}: ${reviewTarget.deadline || "—"} · ${translateStatus(reviewTarget.status)}`}
           onClose={() => setReviewTarget(null)}
-          maxWidth={680}
-        >
-          <div className={styles.formStack}>
-            {modalError && <div style={{ color: "#b91c1c", fontSize: 13 }}>{modalError}</div>}
-            {reviewLoading && (
-              <p style={{ margin: 0, fontSize: 12.5, color: "#64748b" }}>
-                {tr("Refreshing latest submissions...", "Загрузка последних попыток...")}
-              </p>
-            )}
-
-            <div>
-              <strong style={{ fontSize: 13 }}>
-                {tr("Submission Attempts", "Попытки сдачи")} ({reviewTarget.submissions.length})
-              </strong>
-              {reviewTarget.submissions.length === 0 ? (
-                <p style={{ margin: "6px 0 0", fontSize: 13, color: "#64748b" }}>
-                  {tr("Student has not submitted work yet.", "Студент ещё не отправил работу.")}
-                </p>
-              ) : (
-                <div className={styles.listStack} style={{ marginTop: 8, maxHeight: 230, overflowY: "auto" }}>
-                  {reviewTarget.submissions.map((sub) => (
-                    <div key={sub.id} className={styles.listItem}>
-                      <div style={{ width: "100%" }}>
-                        <div style={{ display: "flex", justifyContent: "space-between", gap: 8, flexWrap: "wrap" }}>
-                          <strong>
-                            {tr("Attempt", "Попытка")} #{sub.attemptNumber}
-                          </strong>
-                          <span style={{ fontSize: 12, color: sub.isLate ? "#dc2626" : "#64748b" }}>
-                            {sub.submittedAt ? new Date(sub.submittedAt).toLocaleString() : ""}
-                            {sub.isLate ? ` · ${tr(`${sub.daysLate}d late`, `опоздание ${sub.daysLate}д`)}` : ""}
-                          </span>
-                        </div>
-                        {sub.textContent && (
-                          <p style={{ margin: "6px 0 0", fontSize: 13, color: "#334155", whiteSpace: "pre-wrap" }}>
-                            {sub.textContent}
-                          </p>
-                        )}
-                        {sub.structuredResponse && (
-                          <div style={{ marginTop: 6, padding: "8px 10px", borderRadius: 8, background: "#f1f5f9", fontSize: 12 }}>
-                            {Object.entries(sub.structuredResponse).map(([k, v]) => (
-                              <div key={k}>
-                                <strong>{k}:</strong> {typeof v === "object" ? JSON.stringify(v) : String(v)}
-                              </div>
-                            ))}
-                          </div>
-                        )}
-                        {toSafeExternalUrl(sub.externalLink) && (
-                          <a
-                            href={toSafeExternalUrl(sub.externalLink)}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            style={{ display: "inline-flex", alignItems: "center", gap: 4, fontSize: 12.5, color: "#1769ea", marginTop: 6 }}
-                          >
-                            <ExternalLink size={12} /> {sub.externalLink}
-                          </a>
-                        )}
-                        {sub.attachments.length > 0 && (
-                          <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginTop: 6 }}>
-                            {sub.attachments.map((att) =>
-                              att.documentId ? (
-                                <a
-                                  key={att.id}
-                                  href={documentsApi.getDirectDownloadUrl(att.documentId)}
-                                  target="_blank"
-                                  rel="noreferrer"
-                                  className={`${styles.badge} ${styles.badgeBlue}`}
-                                  style={{ textDecoration: "none", display: "inline-flex", alignItems: "center", gap: 4 }}
-                                >
-                                  <Download size={11} /> {att.fileName} ({att.size})
-                                </a>
-                              ) : (
-                                <span key={att.id} className={`${styles.badge} ${styles.badgeBlue}`}>
-                                  <Paperclip size={11} /> {att.fileName} ({att.size})
-                                </span>
-                              ),
-                            )}
-                          </div>
-                        )}
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
-
-            {reviewTarget.reviews.length > 0 && (
-              <div>
-                <strong style={{ fontSize: 13 }}>
-                  {tr("Review History", "История проверок")} ({reviewTarget.reviews.length})
-                </strong>
-                <div className={styles.listStack} style={{ marginTop: 8 }}>
-                  {reviewTarget.reviews.map((rev) => (
-                    <div key={rev.id} className={styles.listItem}>
-                      <div>
-                        <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-                          <strong>{rev.reviewerName}</strong>
-                          <StatusBadge value={rev.decision} />
-                          <span style={{ fontSize: 11.5, color: "#94a3b8" }}>
-                            {rev.reviewedAt ? new Date(rev.reviewedAt).toLocaleString() : ""}
-                          </span>
-                        </div>
-                        {rev.feedback && (
-                          <p style={{ margin: "4px 0 0", fontSize: 13, color: "#475569" }}>
-                            {rev.feedback}
-                          </p>
-                        )}
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            )}
-
-            {canManage && (
-              <>
-                <div className={styles.formField}>
-                  <label>{tr("Review Feedback", "Комментарий проверки")}</label>
-                  <textarea
-                    rows={3}
-                    value={reviewFeedback}
-                    onChange={(e) => setReviewFeedback(e.target.value)}
-                    placeholder={tr(
-                      "Provide detailed feedback or revision instructions...",
-                      "Укажите подробный отзыв или правки...",
-                    )}
-                  />
-                </div>
-                <div className={styles.rowActions} style={{ justifyContent: "flex-end" }}>
-                  <button
-                    type="button"
-                    className={styles.secondaryButton}
-                    disabled={busy}
-                    onClick={() => handleSubmitReview("UNDER_REVIEW")}
-                  >
-                    {tr("Mark Under Review", "На проверке")}
-                  </button>
-                  <button
-                    type="button"
-                    className={styles.primaryButton}
-                    style={{ background: "#dc5252" }}
-                    disabled={busy}
-                    onClick={() => handleSubmitReview("REVISION_REQUIRED")}
-                  >
-                    <RotateCcw size={14} /> {tr("Request Revision", "На доработку")}
-                  </button>
-                  <button
-                    type="button"
-                    className={styles.primaryButton}
-                    style={{ background: "#199565" }}
-                    disabled={busy}
-                    onClick={() => handleSubmitReview("APPROVED")}
-                  >
-                    <CheckCircle2 size={14} /> {tr("Approve", "Одобрить")}
-                  </button>
-                </div>
-              </>
-            )}
-
-            {/* Discussion Comments */}
-            <div style={{ borderTop: "1px solid #e7edf6", paddingTop: 12 }}>
-              <strong style={{ fontSize: 13 }}>
-                {tr("Comments", "Комментарии")} ({reviewTarget.comments.length})
-              </strong>
-              {reviewTarget.comments.length > 0 && (
-                <div className={styles.listStack} style={{ marginTop: 8 }}>
-                  {reviewTarget.comments.map((c) => (
-                    <div key={c.id} className={styles.listItem}>
-                      <div>
-                        <strong style={{ fontSize: 12.5 }}>{c.authorName}</strong>{" "}
-                        <span style={{ fontSize: 11.5, color: "#94a3b8" }}>
-                          {c.createdAt ? new Date(c.createdAt).toLocaleString() : ""}
-                        </span>
-                        <p style={{ margin: "3px 0 0", fontSize: 13, color: "#334155" }}>{c.body}</p>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              )}
-              {canManage && (
-                <form onSubmit={handleAddComment} style={{ display: "flex", gap: 8, marginTop: 8 }}>
-                  <input
-                    value={commentBody}
-                    onChange={(e) => setCommentBody(e.target.value)}
-                    placeholder={tr("Add a comment...", "Добавить комментарий...")}
-                    style={{ flex: 1, padding: "8px 10px", borderRadius: 8, border: "1px solid #dbe3ef" }}
-                  />
-                  <button type="submit" className={styles.secondaryButton} disabled={busy || !commentBody.trim()}>
-                    <Send size={13} /> {tr("Post", "Отправить")}
-                  </button>
-                </form>
-              )}
-            </div>
-          </div>
-        </Modal>
+          canReview={canManage}
+          reviewFeedback={reviewFeedback}
+          setReviewFeedback={setReviewFeedback}
+          commentBody={commentBody}
+          setCommentBody={setCommentBody}
+          modalError={modalError}
+          busy={busy}
+          refreshing={reviewLoading}
+          feedbackPlaceholder={tr(
+            "Provide detailed feedback or revision instructions...",
+            "Укажите подробный отзыв или правки...",
+          )}
+          underReviewLabel={tr("Mark Under Review", "На проверке")}
+          commentPlaceholder={tr("Add a comment...", "Добавить комментарий...")}
+          onReviewDecision={handleSubmitReview}
+          onPostComment={handleAddComment}
+          locale={locale}
+          tr={tr}
+        />
       )}
 
       {/* History Modal */}
       {historyModal && (
-        <Modal
-          title={`${tr("Assignment History", "История задания")}: ${historyModal.item.title}`}
+        <AssignmentHistoryModal
+          historyModal={historyModal}
           onClose={() => setHistoryModal(null)}
-        >
-          {historyModal.loading ? (
-            <p>{tr("Loading history...", "Загрузка истории...")}</p>
-          ) : !historyModal.data ||
-            (historyModal.data.activityLogs.length === 0 &&
-              historyModal.data.deadlineHistory.length === 0) ? (
-            <p style={{ color: "#64748b", fontSize: 13.5 }}>
-              {tr("No audit events yet.", "Записей аудита пока нет.")}
-            </p>
-          ) : (
-            <div className={styles.listStack}>
-              {historyModal.data.deadlineHistory.map((d) => (
-                <div key={`dl-${d.id}`} className={styles.listItem}>
-                  <div>
-                    <strong>
-                      {tr("Deadline changed", "Перенос срока")}: {d.previousDueAt} → {d.newDueAt}
-                    </strong>
-                    {d.reason && <p style={{ margin: "3px 0 0", fontSize: 13 }}>{d.reason}</p>}
-                    <span style={{ fontSize: 11.5, color: "#94a3b8" }}>
-                      {d.changedByName} · {d.changedAt ? new Date(d.changedAt).toLocaleString() : ""}
-                    </span>
-                  </div>
-                </div>
-              ))}
-              {historyModal.data.activityLogs.map((l) => (
-                <div key={`log-${l.id}`} className={styles.listItem}>
-                  <div>
-                    <strong>{l.actionType}</strong>
-                    <p style={{ margin: "3px 0 0", fontSize: 13, color: "#475569" }}>{l.description}</p>
-                    <span style={{ fontSize: 11.5, color: "#94a3b8" }}>
-                      {l.actorName || ""} · {l.createdAt ? new Date(l.createdAt).toLocaleString() : ""}
-                    </span>
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
-        </Modal>
+          locale={locale}
+          tr={tr}
+        />
       )}
     </div>
   );

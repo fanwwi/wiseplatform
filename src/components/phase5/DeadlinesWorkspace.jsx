@@ -280,7 +280,7 @@ export default function DeadlinesWorkspace({ role = "ADMIN" }) {
         </div>
 
         <div className={styles.headerActions}>
-          <div style={{ display: "inline-flex", border: "1px solid #cbd5e1", borderRadius: 10, overflow: "hidden" }}>
+          <div style={{ display: "inline-flex", border: "1px solid var(--wise-border)", borderRadius: 10, overflow: "hidden" }}>
             <button
               type="button"
               onClick={() => setViewMode("list")}
@@ -288,8 +288,8 @@ export default function DeadlinesWorkspace({ role = "ADMIN" }) {
                 padding: "8px 12px",
                 border: 0,
                 cursor: "pointer",
-                background: viewMode === "list" ? "#0f172a" : "#fff",
-                color: viewMode === "list" ? "#fff" : "#334155",
+                background: viewMode === "list" ? "var(--wise-accent)" : "var(--wise-surface)",
+                color: viewMode === "list" ? "#ffffff" : "var(--wise-text-secondary)",
                 display: "inline-flex",
                 alignItems: "center",
                 gap: 6,
@@ -307,8 +307,8 @@ export default function DeadlinesWorkspace({ role = "ADMIN" }) {
                 padding: "8px 12px",
                 border: 0,
                 cursor: "pointer",
-                background: viewMode === "calendar" ? "#1769ea" : "#fff",
-                color: viewMode === "calendar" ? "#fff" : "#334155",
+                background: viewMode === "calendar" ? "var(--wise-accent)" : "var(--wise-surface)",
+                color: viewMode === "calendar" ? "#ffffff" : "var(--wise-text-secondary)",
                 display: "inline-flex",
                 alignItems: "center",
                 gap: 6,
@@ -326,8 +326,8 @@ export default function DeadlinesWorkspace({ role = "ADMIN" }) {
                 padding: "8px 12px",
                 border: 0,
                 cursor: "pointer",
-                background: viewMode === "history" ? "#1769ea" : "#fff",
-                color: viewMode === "history" ? "#fff" : "#334155",
+                background: viewMode === "history" ? "var(--wise-accent)" : "var(--wise-surface)",
+                color: viewMode === "history" ? "#ffffff" : "var(--wise-text-secondary)",
                 display: "inline-flex",
                 alignItems: "center",
                 gap: 6,
@@ -444,7 +444,7 @@ export default function DeadlinesWorkspace({ role = "ADMIN" }) {
         </div>
 
         {error && (
-          <div style={{ margin: 16, padding: "10px 14px", borderRadius: 10, background: "#fef2f2", color: "#b91c1c", fontSize: 13 }}>
+          <div style={{ margin: 16, padding: "10px 14px", borderRadius: 10, background: "var(--wise-danger-bg)", border: "1px solid var(--wise-danger-border)", color: "var(--wise-danger-text)", fontSize: 13 }}>
             {error}
           </div>
         )}
@@ -470,8 +470,8 @@ export default function DeadlinesWorkspace({ role = "ADMIN" }) {
                     style={{
                       padding: 14,
                       borderRadius: 12,
-                      border: "1px solid #e2eaf5",
-                      background: "#f8fbff",
+                      border: "1px solid var(--wise-border)",
+                      background: "var(--wise-surface-alt)",
                       display: "flex",
                       justifyContent: "space-between",
                       alignItems: "flex-start",
@@ -481,7 +481,7 @@ export default function DeadlinesWorkspace({ role = "ADMIN" }) {
                   >
                     <div>
                       <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-                        <strong style={{ fontSize: 14, color: "#172b4d" }}>{entry.deadlineTitle}</strong>
+                        <strong style={{ fontSize: 14, color: "var(--wise-navy)" }}>{entry.deadlineTitle}</strong>
                         {entry.studentName && (
                           <span className={`${styles.badge} ${styles.badgeBlue}`}>{entry.studentName}</span>
                         )}
@@ -489,11 +489,11 @@ export default function DeadlinesWorkspace({ role = "ADMIN" }) {
                           {entry.previousDate} → {entry.newDate}
                         </span>
                       </div>
-                      <p style={{ margin: "6px 0 0", fontSize: 13, color: "#334155" }}>
+                      <p style={{ margin: "6px 0 0", fontSize: 13, color: "var(--wise-text-secondary)" }}>
                         <strong>{tr("Reason", "Причина")}:</strong> {entry.reason}
                       </p>
                     </div>
-                    <div style={{ fontSize: 12, color: "#64748b", textAlign: "right" }}>
+                    <div style={{ fontSize: 12, color: "var(--wise-muted)", textAlign: "right" }}>
                       <div>{entry.changedByName}</div>
                       <div>{entry.changedAt ? new Date(entry.changedAt).toLocaleString() : ""}</div>
                     </div>
@@ -545,14 +545,14 @@ export default function DeadlinesWorkspace({ role = "ADMIN" }) {
                 ].map((d) => (
                   <div
                     key={d}
-                    style={{ fontSize: 11.5, fontWeight: 700, color: "#64748b", textAlign: "center", padding: 4 }}
+                    style={{ fontSize: 11.5, fontWeight: 700, color: "var(--wise-muted)", textAlign: "center", padding: 4 }}
                   >
                     {d}
                   </div>
                 ))}
                 {calendarDays.map((cell, idx) =>
                   !cell ? (
-                    <div key={`empty-${idx}`} style={{ minHeight: 86, background: "#f8fafc", borderRadius: 8 }} />
+                    <div key={`empty-${idx}`} style={{ minHeight: 86, background: "var(--wise-surface-alt)", borderRadius: 8, opacity: 0.55 }} />
                   ) : (
                     <div
                       key={cell.iso}
@@ -560,14 +560,14 @@ export default function DeadlinesWorkspace({ role = "ADMIN" }) {
                         minHeight: 86,
                         padding: 6,
                         borderRadius: 8,
-                        border: "1px solid #e2e8f0",
-                        background: "#fff",
+                        border: "1px solid var(--wise-border)",
+                        background: "var(--wise-surface)",
                         display: "flex",
                         flexDirection: "column",
                         gap: 4,
                       }}
                     >
-                      <span style={{ fontSize: 11.5, fontWeight: 700, color: "#475569" }}>
+                      <span style={{ fontSize: 11.5, fontWeight: 700, color: "var(--wise-text-secondary)" }}>
                         {cell.day}
                       </span>
                       {cell.deadlines.slice(0, 3).map((dl) => (
@@ -579,15 +579,15 @@ export default function DeadlinesWorkspace({ role = "ADMIN" }) {
                             padding: "2px 5px",
                             borderRadius: 5,
                             background: dl.isCompleted
-                              ? "#dcfce7"
+                              ? "var(--wise-success-bg)"
                               : dl.isOverdue
-                                ? "#fee2e2"
-                                : "#dbeafe",
+                                ? "var(--wise-danger-bg)"
+                                : "var(--wise-info-bg)",
                             color: dl.isCompleted
-                              ? "#166534"
+                              ? "var(--wise-success-text)"
                               : dl.isOverdue
-                                ? "#991b1b"
-                                : "#1e40af",
+                                ? "var(--wise-danger-text)"
+                                : "var(--wise-info-text)",
                             overflow: "hidden",
                             textOverflow: "ellipsis",
                             whiteSpace: "nowrap",
@@ -597,7 +597,7 @@ export default function DeadlinesWorkspace({ role = "ADMIN" }) {
                         </div>
                       ))}
                       {cell.deadlines.length > 3 && (
-                        <span style={{ fontSize: 10, color: "#64748b" }}>
+                        <span style={{ fontSize: 10, color: "var(--wise-muted)" }}>
                           +{cell.deadlines.length - 3} {tr("more", "ещё")}
                         </span>
                       )}
@@ -640,25 +640,25 @@ export default function DeadlinesWorkspace({ role = "ADMIN" }) {
                         <td>
                           <div style={{ fontWeight: 650 }}>{dl.title}</div>
                           {dl.notes && (
-                            <div style={{ fontSize: 11.5, color: "#64748b" }}>{dl.notes}</div>
+                            <div style={{ fontSize: 11.5, color: "var(--wise-muted)" }}>{dl.notes}</div>
                           )}
                         </td>
                         {!isStudent && (
                           <td>
                             <div style={{ fontWeight: 600 }}>{dl.studentName || "—"}</div>
-                            <div style={{ fontSize: 11.5, color: "#64748b" }}>{dl.studentEmail}</div>
+                            <div style={{ fontSize: 11.5, color: "var(--wise-muted)" }}>{dl.studentEmail}</div>
                           </td>
                         )}
                         <td>{dl.category}</td>
                         <td>
                           <strong>{dl.date}</strong>
                           {dl.rescheduleCount > 0 && (
-                            <div style={{ fontSize: 11, color: "#b45309" }}>
+                            <div style={{ fontSize: 11, color: "var(--wise-warning-text)" }}>
                               {tr(`Rescheduled ${dl.rescheduleCount}x`, `Перенесён ${dl.rescheduleCount}×`)}
                             </div>
                           )}
                         </td>
-                        <td style={{ color: "#64748b" }}>{dl.initialDate}</td>
+                        <td style={{ color: "var(--wise-muted)" }}>{dl.initialDate}</td>
                         <td>
                           {dl.isCompleted ? (
                             <StatusBadge value="Completed" />
@@ -731,9 +731,9 @@ export default function DeadlinesWorkspace({ role = "ADMIN" }) {
                   display: "flex",
                   justifyContent: "space-between",
                   padding: "12px 18px",
-                  borderTop: "1px solid #eef2f7",
+                  borderTop: "1px solid var(--wise-border)",
                   fontSize: 13,
-                  color: "#64748b",
+                  color: "var(--wise-muted)",
                 }}
               >
                 <span>
@@ -842,7 +842,7 @@ export default function DeadlinesWorkspace({ role = "ADMIN" }) {
           maxWidth={480}
         >
           <form onSubmit={handleReschedule} style={{ display: "flex", flexDirection: "column", gap: 12 }}>
-            <div style={{ fontSize: 12.5, color: "#475569" }}>
+            <div style={{ fontSize: 12.5, color: "var(--wise-text-secondary)" }}>
               {tr("Current due", "Текущий")}: <strong>{rescheduleTarget.date}</strong> ·{" "}
               {tr("Initial", "Исходный")}: <strong>{rescheduleTarget.initialDate}</strong>
             </div>
@@ -890,14 +890,14 @@ export default function DeadlinesWorkspace({ role = "ADMIN" }) {
                 style={{
                   padding: 10,
                   borderRadius: 10,
-                  background: "#f8fafc",
-                  border: "1px solid #e2e8f0",
+                  background: "var(--wise-surface-alt)",
+                  border: "1px solid var(--wise-border)",
                   fontSize: 13,
                 }}
               >
                 <strong>{h.previousDate} → {h.newDate}</strong>
                 <div style={{ marginTop: 4 }}>{h.reason}</div>
-                <div style={{ marginTop: 4, fontSize: 11.5, color: "#64748b" }}>
+                <div style={{ marginTop: 4, fontSize: 11.5, color: "var(--wise-muted)" }}>
                   {h.changedByName} · {h.changedAt ? new Date(h.changedAt).toLocaleString() : ""}
                 </div>
               </div>

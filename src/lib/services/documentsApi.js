@@ -1,15 +1,6 @@
 import { API_BASE_URL, apiClient } from "../apiClient.js";
+import { cleanPayload } from "../payloadUtils.js";
 import { mapDocument, normalizePaginatedResponse } from "../apiMappers.js";
-
-function cleanPayload(obj) {
-  const cleaned = {};
-  for (const [key, value] of Object.entries(obj || {})) {
-    if (value !== undefined && value !== "") {
-      cleaned[key] = value;
-    }
-  }
-  return cleaned;
-}
 
 export const documentsApi = {
   async getStorageStatus(options = {}) {

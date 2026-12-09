@@ -4,6 +4,58 @@ import { AuthenticatedUser } from '../../common/interfaces/authenticated-user.in
 import { OwnershipService } from '../../common/services/ownership.service';
 import { PrismaService } from '../../prisma/prisma.service';
 
+const STUDENT_SAFE_ACTION_TYPES = [
+  'GOAL_CREATED',
+  'GOAL_UPDATED',
+  'GOAL_REVIEWED',
+  'GOAL_ARCHIVED',
+  'GOAL_MILESTONE_CREATED',
+  'GOAL_MILESTONE_UPDATED',
+  'GOAL_MILESTONE_ARCHIVED',
+  'ASSIGNMENT_CREATED',
+  'ASSIGNMENT_DISTRIBUTED',
+  'ASSIGNMENT_UPDATED',
+  'ASSIGNMENT_REVIEWED',
+  'SUBMISSION_CREATED',
+  'REVIEW_COMMENT_CREATED',
+  'DEADLINE_CREATED',
+  'DEADLINE_RESCHEDULED',
+  'DEADLINE_COMPLETED',
+  'DOCUMENT_UPLOADED',
+  'DOCUMENT_VERIFIED',
+  'DOCUMENT_ARCHIVED',
+  'APPLICATION_CREATED',
+  'APPLICATION_UPDATED',
+  'REQUIREMENT_UPDATED',
+  'COLLEGE_LIST_SUBMITTED',
+  'COLLEGE_LIST_REVIEWED',
+  'ACADEMIC_RECORD_CREATED',
+  'ACADEMIC_RECORD_UPDATED',
+  'ACADEMIC_RECORD_VERIFIED',
+  'ACADEMIC_RECORD_ARCHIVED',
+  'ACADEMIC_PROFILE_UPDATED',
+  'SCHOOL_CREATED',
+  'SCHOOL_UPDATED',
+  'SCHOOL_ARCHIVED',
+  'TEST_SCORE_CREATED',
+  'TEST_SCORE_UPDATED',
+  'TEST_SCORE_ARCHIVED',
+  'ACTIVITY_CREATED',
+  'ACTIVITY_UPDATED',
+  'ACTIVITY_ARCHIVED',
+  'STUDENT_REQUEST_CREATED',
+  'STUDENT_REQUEST_RESUBMITTED',
+  'STUDENT_REQUEST_REVIEWED',
+  'STUDENT_REQUEST_DELETED',
+];
+
+const CURATOR_EXCLUDED_ACTION_TYPES = [
+  'INTERNAL_NOTE_CREATED',
+  'CURATOR_DELETED',
+  'CREDENTIALS_VIEWED',
+  'LOGIN_FAILED',
+];
+
 @Injectable()
 export class ActivityLogsService {
   constructor(
@@ -22,15 +74,16 @@ export class ActivityLogsService {
     }
 
     if (actor.role === UserRole.CURATOR && actor.curatorProfileId) {
-      // Respect current assignments: curators do not see student activity after unassignment
+      // Respect current assignments: curators do not see unassigned students or admin-only confidential actions.
       const assignedIds = await this.ownershipService.getAssignedStudentIds(
         actor.curatorProfileId,
         false,
       );
       return this.prisma.activityLog.findMany({
         where: {
+          actionType: { notIn: CURATOR_EXCLUDED_ACTION_TYPES },
           OR: [
-            { actorUserId: actor.id },
+            { actorUserId: actor.id, studentId: null },
             ...(assignedIds.length > 0
               ? [{ studentId: { in: assignedIds } }]
               : []),
@@ -45,21 +98,7 @@ export class ActivityLogsService {
       return this.prisma.activityLog.findMany({
         where: {
           studentId: actor.studentProfileId,
-          actionType: {
-            notIn: [
-              'INTERNAL_NOTE_CREATED',
-              'STUDENT_ISSUE_LOGGED',
-              'STUDENT_ISSUE_UPDATED',
-              'STUDENT_ISSUE_ARCHIVED',
-              'CURATOR_ASSIGNED',
-              'CURATOR_UNASSIGNED',
-              'SECONDARY_CURATOR_ASSIGNED',
-              'SECONDARY_CURATOR_REMOVED',
-              'CREDENTIALS_VIEWED',
-              'LOGIN_FAILED',
-              'PASSWORD_CHANGED',
-            ],
-          },
+          actionType: { in: STUDENT_SAFE_ACTION_TYPES },
         },
         orderBy: { createdAt: 'desc' },
         take: safeLimit,

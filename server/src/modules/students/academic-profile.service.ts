@@ -1,4 +1,5 @@
 import {
+  ConflictException,
   ForbiddenException,
   Injectable,
   NotFoundException,
@@ -359,20 +360,14 @@ export class AcademicProfileService {
         throw new NotFoundException(`Academic record "${recordId}" not found.`);
       }
 
-      // Preserve previous academic record values before updating
-      await tx.academicRecordHistory.create({
-        data: {
-          recordId: existing.id,
-          term: existing.term,
-          academicYear: existing.academicYear,
-          gpa: existing.gpa,
-          gradingScale: existing.gradingScale,
-          classRank: existing.classRank,
-          verificationStatus: existing.verificationStatus,
-          changedById: actor.id,
-          changeReason: dto.changeReason ?? 'Academic record updated',
-        },
-      });
+      if (
+        dto.verificationStatus === VerificationStatus.VERIFIED &&
+        existing.verificationStatus === VerificationStatus.VERIFIED
+      ) {
+        throw new ConflictException(
+          'This academic record has already been verified.',
+        );
+      }
 
       const studentModifiedVerified =
         actor.role === UserRole.STUDENT &&
@@ -387,35 +382,83 @@ export class AcademicProfileService {
         ? VerificationStatus.PENDING
         : (dto.verificationStatus ?? existing.verificationStatus);
 
-      const updated = await tx.academicRecord.update({
-        where: { id: recordId },
+      const now = new Date();
+      let updated;
+      if (dto.verificationStatus === VerificationStatus.VERIFIED) {
+        const claimed = await tx.academicRecord.updateMany({
+          where: {
+            id: recordId,
+            studentId,
+            archivedAt: null,
+            verificationStatus: { not: VerificationStatus.VERIFIED },
+          },
+          data: {
+            ...(dto.term !== undefined ? { term: dto.term.trim() } : {}),
+            ...(dto.academicYear !== undefined
+              ? { academicYear: dto.academicYear }
+              : {}),
+            ...(dto.gpa !== undefined ? { gpa: dto.gpa.trim() } : {}),
+            ...(dto.gradingScale !== undefined
+              ? { gradingScale: dto.gradingScale }
+              : {}),
+            ...(dto.classRank !== undefined ? { classRank: dto.classRank } : {}),
+            ...(dto.notes !== undefined ? { notes: dto.notes } : {}),
+            verificationStatus: VerificationStatus.VERIFIED,
+            verifiedById: actor.id,
+            verifiedAt: now,
+          },
+        });
+        if (claimed.count !== 1) {
+          throw new ConflictException(
+            'This academic record has already been verified or is no longer active.',
+          );
+        }
+        updated = await tx.academicRecord.findUniqueOrThrow({
+          where: { id: recordId },
+          include: {
+            history: { orderBy: { createdAt: 'desc' } },
+          },
+        });
+      } else {
+        updated = await tx.academicRecord.update({
+          where: { id: recordId },
+          data: {
+            ...(dto.term !== undefined ? { term: dto.term.trim() } : {}),
+            ...(dto.academicYear !== undefined
+              ? { academicYear: dto.academicYear }
+              : {}),
+            ...(dto.gpa !== undefined ? { gpa: dto.gpa.trim() } : {}),
+            ...(dto.gradingScale !== undefined
+              ? { gradingScale: dto.gradingScale }
+              : {}),
+            ...(dto.classRank !== undefined ? { classRank: dto.classRank } : {}),
+            ...(dto.notes !== undefined ? { notes: dto.notes } : {}),
+            ...(dto.verificationStatus !== undefined || studentModifiedVerified
+              ? {
+                  verificationStatus: nextVerificationStatus,
+                  verifiedById: null,
+                  verifiedAt: null,
+                }
+              : {}),
+          },
+          include: {
+            history: { orderBy: { createdAt: 'desc' } },
+          },
+        });
+      }
+
+      // Preserve previous academic record values only after successful transition
+      await tx.academicRecordHistory.create({
         data: {
-          ...(dto.term !== undefined ? { term: dto.term.trim() } : {}),
-          ...(dto.academicYear !== undefined
-            ? { academicYear: dto.academicYear }
-            : {}),
-          ...(dto.gpa !== undefined ? { gpa: dto.gpa.trim() } : {}),
-          ...(dto.gradingScale !== undefined
-            ? { gradingScale: dto.gradingScale }
-            : {}),
-          ...(dto.classRank !== undefined ? { classRank: dto.classRank } : {}),
-          ...(dto.notes !== undefined ? { notes: dto.notes } : {}),
-          ...(dto.verificationStatus !== undefined || studentModifiedVerified
-            ? {
-                verificationStatus: nextVerificationStatus,
-                verifiedById:
-                  nextVerificationStatus === VerificationStatus.VERIFIED
-                    ? actor.id
-                    : null,
-                verifiedAt:
-                  nextVerificationStatus === VerificationStatus.VERIFIED
-                    ? new Date()
-                    : null,
-              }
-            : {}),
-        },
-        include: {
-          history: { orderBy: { createdAt: 'desc' } },
+          recordId: existing.id,
+          term: existing.term,
+          academicYear: existing.academicYear,
+          gpa: existing.gpa,
+          gradingScale: existing.gradingScale,
+          classRank: existing.classRank,
+          verificationStatus: existing.verificationStatus,
+          changedById: actor.id,
+          changeReason: dto.changeReason ?? 'Academic record updated',
         },
       });
 
@@ -472,6 +515,14 @@ export class AcademicProfileService {
     });
     if (!existing) {
       throw new NotFoundException(`Academic record "${recordId}" not found.`);
+    }
+    if (
+      actor.role === UserRole.STUDENT &&
+      existing.verificationStatus === VerificationStatus.VERIFIED
+    ) {
+      throw new ForbiddenException(
+        'Verified academic records can only be archived by Admin or Primary Curator.',
+      );
     }
 
     return this.prisma.academicRecord.update({
@@ -558,6 +609,10 @@ export class AcademicProfileService {
       throw new NotFoundException(`Test score "${testScoreId}" not found.`);
     }
 
+    if (dto.isVerified === true && existing.isVerified) {
+      throw new ConflictException('This test score has already been verified.');
+    }
+
     const nextType = dto.testType ?? existing.testType;
     const nextScore = dto.score ?? existing.score;
     validateStandardizedTestScore(nextType, nextScore);
@@ -571,6 +626,41 @@ export class AcademicProfileService {
         dto.maxScore !== undefined ||
         dto.sectionScores !== undefined ||
         dto.testDate !== undefined);
+
+    if (dto.isVerified === true) {
+      return this.prisma.$transaction(async (tx) => {
+        const claimed = await tx.testScore.updateMany({
+          where: {
+            id: testScoreId,
+            studentId,
+            archivedAt: null,
+            isVerified: false,
+          },
+          data: {
+            ...(dto.testType !== undefined ? { testType: dto.testType } : {}),
+            ...(dto.name !== undefined ? { name: dto.name.trim() } : {}),
+            ...(dto.score !== undefined ? { score: dto.score.trim() } : {}),
+            ...(dto.maxScore !== undefined ? { maxScore: dto.maxScore } : {}),
+            ...(dto.sectionScores !== undefined
+              ? { sectionScores: dto.sectionScores as Prisma.InputJsonValue }
+              : {}),
+            ...(dto.testDate !== undefined
+              ? { testDate: new Date(dto.testDate) }
+              : {}),
+            ...(dto.notes !== undefined ? { notes: dto.notes } : {}),
+            isVerified: true,
+            verifiedById: actor.id,
+            verifiedAt: new Date(),
+          },
+        });
+        if (claimed.count !== 1) {
+          throw new ConflictException(
+            'This test score has already been verified or is no longer active.',
+          );
+        }
+        return tx.testScore.findUniqueOrThrow({ where: { id: testScoreId } });
+      });
+    }
 
     return this.prisma.testScore.update({
       where: { id: testScoreId },
@@ -613,6 +703,11 @@ export class AcademicProfileService {
     });
     if (!existing) {
       throw new NotFoundException(`Test score "${testScoreId}" not found.`);
+    }
+    if (actor.role === UserRole.STUDENT && existing.isVerified) {
+      throw new ForbiddenException(
+        'Verified test scores can only be archived by Admin or Primary Curator.',
+      );
     }
 
     return this.prisma.testScore.update({

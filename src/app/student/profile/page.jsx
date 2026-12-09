@@ -209,7 +209,7 @@ function StudentProfileContent() {
                         <div key={a.id} className={adminStyles.listItem}>
                           <div>
                             <strong>{a.description}</strong>
-                            <div style={{ fontSize: 12, color: "#64748b", marginTop: 3 }}>
+                            <div style={{ fontSize: 12, color: "var(--wise-muted)", marginTop: 3 }}>
                               {a.category} · {a.createdAt ? new Date(a.createdAt).toLocaleString() : ""}
                             </div>
                           </div>

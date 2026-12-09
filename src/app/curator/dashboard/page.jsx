@@ -3,11 +3,9 @@
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import {
-  AlertCircle,
   ArrowUpRight,
   Clock3,
   GraduationCap,
-  History,
   RefreshCw,
   Target,
   TrendingUp,
@@ -20,7 +18,6 @@ import { useLanguage } from "../../../i18n/LanguageContext";
 import { curatorsApi } from "../../../lib/services/curatorsApi";
 import { goalsApi } from "../../../lib/services/goalsApi";
 import { applicationsApi } from "../../../lib/services/applicationsApi";
-import { reportsApi } from "../../../lib/services/reportsApi";
 
 export default function CuratorDashboardPage() {
   const { user, isLoading: authLoading } = useAuth();
@@ -36,7 +33,6 @@ export default function CuratorDashboardPage() {
   const [assignedRows, setAssignedRows] = useState([]);
   const [goalStats, setGoalStats] = useState({ total: 0, readyForReview: 0, approved: 0 });
   const [appCount, setAppCount] = useState(0);
-  const [activities, setActivities] = useState([]);
 
   const reload = useCallback(() => {
     setLoading(true);
@@ -49,11 +45,10 @@ export default function CuratorDashboardPage() {
 
     async function load() {
       try {
-        const [profileData, workloadData, studentsRes, logsRes] = await Promise.all([
+        const [profileData, workloadData, studentsRes] = await Promise.all([
           curatorsApi.getById(curatorId),
           curatorsApi.getMyWorkload(),
           curatorsApi.getMyStudents({ page: 1, limit: 50 }),
-          reportsApi.listActivityLogs({ limit: 12 }),
         ]);
         if (!active) return;
 
@@ -61,7 +56,6 @@ export default function CuratorDashboardPage() {
         setWorkload(workloadData);
         const rows = (studentsRes.data || []).filter((r) => r.student);
         setAssignedRows(rows);
-        setActivities(logsRes || []);
 
         if (rows.length > 0) {
           const [goalSets, appSets] = await Promise.all([
@@ -180,7 +174,7 @@ export default function CuratorDashboardPage() {
           <div className={styles.statInfo}>
             <span>{tr("Assigned Students", "Назначенные студенты")}</span>
             <strong>{loading ? "…" : workload?.activeStudentCount ?? 0}</strong>
-            <small style={{ color: "#64748b", fontSize: 11.5 }}>
+            <small style={{ color: "var(--wise-muted)", fontSize: 11.5 }}>
               {tr("Utilization", "Загрузка")}: {workload?.workloadUtilizationPercent ?? 0}%
             </small>
           </div>
@@ -215,7 +209,7 @@ export default function CuratorDashboardPage() {
           <div className={styles.statInfo}>
             <span>{tr("Tracked Applications", "Заявки в вузы")}</span>
             <strong>{loading ? "…" : appCount}</strong>
-            <small style={{ color: "#64748b", fontSize: 11.5 }}>
+            <small style={{ color: "var(--wise-muted)", fontSize: 11.5 }}>
               {tr("Overdue tasks", "Просрочено")}: {workload?.overdueAssignmentsCount ?? 0}
             </small>
           </div>
@@ -250,15 +244,13 @@ export default function CuratorDashboardPage() {
             <div className={styles.listStack}>
               {assignedRows.map((row) => {
                 const s = row.student;
-                const effectiveLoading = authLoading || (Boolean(curatorId) && loading);
-
-  return (
+                return (
                   <div key={row.assignmentId} className={styles.listRow}>
                     <div>
                       <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
                         <Link
                           href={`/curator/students/${s.id}`}
-                          style={{ fontWeight: 600, color: "#1769ea" }}
+                          style={{ fontWeight: 600, color: "var(--wise-accent-text)" }}
                         >
                           {s.name}
                         </Link>
@@ -272,7 +264,7 @@ export default function CuratorDashboardPage() {
                           {row.assignmentRole}
                         </span>
                       </div>
-                      <div style={{ fontSize: 12, color: "#64748b", marginTop: 2 }}>
+                      <div style={{ fontSize: 12, color: "var(--wise-muted)", marginTop: 2 }}>
                         {s.email} · {tr("Progress", "Прогресс")}: {s.progress}%
                       </div>
                     </div>

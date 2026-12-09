@@ -246,7 +246,7 @@ export default function StudentGoalsPanel({
 
   async function submitReviewDecision(e) {
     e.preventDefault();
-    if (!reviewModal) return;
+    if (!reviewModal || reviewModal.goal.rawStatus === "COMPLETED") return;
     setBusy(true);
     setModalError("");
     try {
@@ -263,6 +263,7 @@ export default function StudentGoalsPanel({
       );
     } catch (err) {
       setModalError(err instanceof Error ? err.message : tr("Review failed.", "Ошибка проверки."));
+      reload();
     } finally {
       setBusy(false);
     }
@@ -432,9 +433,9 @@ export default function StudentGoalsPanel({
           style={{
             padding: "11px 15px",
             borderRadius: 11,
-            background: "#f8fafc",
-            border: "1px solid #e2e8f0",
-            color: "#475569",
+            background: "var(--wise-surface-alt)",
+            border: "1px solid var(--wise-border)",
+            color: "var(--wise-text-secondary)",
             fontSize: 13,
             display: "flex",
             alignItems: "center",
@@ -459,12 +460,12 @@ export default function StudentGoalsPanel({
             display: "flex",
             alignItems: "center",
             justifyContent: "space-between",
-            background: feedback.type === "error" ? "#fef2f2" : "#ecfdf5",
-            color: feedback.type === "error" ? "#991b1b" : "#065f46",
+            background: feedback.type === "error" ? "var(--wise-danger-bg)" : "var(--wise-success-bg)",
+            color: feedback.type === "error" ? "var(--wise-danger-text)" : "var(--wise-success-text)",
             border:
               feedback.type === "error"
-                ? "1px solid #fecaca"
-                : "1px solid #a7f3d0",
+                ? "1px solid var(--wise-danger-border)"
+                : "1px solid var(--wise-success-border)",
           }}
         >
           <span>{feedback.text}</span>
@@ -531,8 +532,8 @@ export default function StudentGoalsPanel({
                 style={{
                   padding: 16,
                   borderRadius: 12,
-                  border: "1px solid #e6edf6",
-                  background: "#fbfdff",
+                  border: "1px solid var(--wise-border)",
+                  background: "var(--wise-surface-alt)",
                   display: "flex",
                   flexDirection: "column",
                   gap: 12,
@@ -549,25 +550,25 @@ export default function StudentGoalsPanel({
                 >
                   <div>
                     <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-                      <strong style={{ fontSize: 15, color: "#142c4c" }}>{goal.title}</strong>
+                      <strong style={{ fontSize: 15, color: "var(--wise-navy)" }}>{goal.title}</strong>
                       <StatusBadge value={goal.status} />
                       <span className={`${styles.badge} ${styles.badgeBlue}`}>{goal.stage}</span>
                       <span className={`${styles.badge} ${styles.badgeGray}`}>
                         {tr("Weight", "Вес")}: {goal.weight}
                       </span>
-                      <span style={{ fontSize: 11.5, color: "#94a3b8" }}>v{goal.planVersion}</span>
+                      <span style={{ fontSize: 11.5, color: "var(--wise-muted)" }}>v{goal.planVersion}</span>
                     </div>
                     {goal.description && (
-                      <p style={{ margin: "6px 0 0", fontSize: 13, color: "#475569" }}>
+                      <p style={{ margin: "6px 0 0", fontSize: 13, color: "var(--wise-text-secondary)" }}>
                         {goal.description}
                       </p>
                     )}
-                    <div style={{ marginTop: 6, fontSize: 12, color: "#64748b", display: "flex", gap: 14, flexWrap: "wrap" }}>
+                    <div style={{ marginTop: 6, fontSize: 12, color: "var(--wise-muted)", display: "flex", gap: 14, flexWrap: "wrap" }}>
                       <span>{tr("Priority", "Приоритет")}: {goal.priority}</span>
                       {goal.targetDate && <span>{tr("Target", "Срок")}: {goal.targetDate}</span>}
                       <span>{tr("Draft progress", "Черновой прогресс")}: {goal.progress}%</span>
                       {goal.confirmedByName && (
-                        <span style={{ color: "#15803d", fontWeight: 600 }}>
+                        <span style={{ color: "var(--wise-success-text)", fontWeight: 600 }}>
                           {tr("Approved by", "Подтверждено")}: {goal.confirmedByName}
                         </span>
                       )}
@@ -620,7 +621,7 @@ export default function StudentGoalsPanel({
                               setReviewModal({ goal, decision: "APPROVED" });
                             }}
                           >
-                            <CheckCircle2 size={13} color="#16a34a" />
+                            <CheckCircle2 size={13} color="var(--wise-success-text)" />
                             {tr("Approve", "Утвердить")}
                           </button>
                         )}
@@ -634,7 +635,7 @@ export default function StudentGoalsPanel({
                               setReviewModal({ goal, decision: "REVISION_REQUIRED" });
                             }}
                           >
-                            <RotateCcw size={13} color="#d97706" />
+                            <RotateCcw size={13} color="var(--wise-warning-text)" />
                             {tr("Request revision", "На доработку")}
                           </button>
                         )}
@@ -660,21 +661,21 @@ export default function StudentGoalsPanel({
                 </div>
 
                 {goal.studentProgressNote && (
-                  <div style={{ fontSize: 12.5, padding: "8px 11px", borderRadius: 8, background: "#f1f5f9", color: "#334155" }}>
+                  <div style={{ fontSize: 12.5, padding: "8px 11px", borderRadius: 8, background: "var(--wise-neutral-bg)", color: "var(--wise-text)" }}>
                     <strong>{tr("Student note:", "Комментарий студента:")}</strong> {goal.studentProgressNote}
                   </div>
                 )}
 
                 {goal.curatorFeedback && (
-                  <div style={{ fontSize: 12.5, padding: "8px 11px", borderRadius: 8, background: "#eff6ff", color: "#1e40af" }}>
+                  <div style={{ fontSize: 12.5, padding: "8px 11px", borderRadius: 8, background: "var(--wise-info-bg)", border: "1px solid var(--wise-info-border)", color: "var(--wise-info-text)" }}>
                     <strong>{tr("Curator feedback:", "Отзыв куратора:")}</strong> {goal.curatorFeedback}
                   </div>
                 )}
 
                 {/* Milestones */}
-                <div style={{ borderTop: "1px solid #e9eef5", paddingTop: 10 }}>
+                <div style={{ borderTop: "1px solid var(--wise-border)", paddingTop: 10 }}>
                   <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 8 }}>
-                    <span style={{ fontSize: 12, fontWeight: 700, color: "#475569", textTransform: "uppercase" }}>
+                    <span style={{ fontSize: 12, fontWeight: 700, color: "var(--wise-text-secondary)", textTransform: "uppercase" }}>
                       {tr("Milestones", "Этапы")} ({goal.milestones.filter((m) => m.completed).length}/{goal.milestones.length})
                     </span>
                     {canManage && (
@@ -696,7 +697,7 @@ export default function StudentGoalsPanel({
                   </div>
 
                   {goal.milestones.length === 0 ? (
-                    <p style={{ margin: 0, fontSize: 12.5, color: "#94a3b8" }}>
+                    <p style={{ margin: 0, fontSize: 12.5, color: "var(--wise-muted)" }}>
                       {tr("No milestones yet.", "Этапов пока нет.")}
                     </p>
                   ) : (
@@ -825,7 +826,7 @@ export default function StudentGoalsPanel({
           onClose={() => setGoalModal(null)}
         >
           <form className={styles.formStack} onSubmit={saveGoal}>
-            {modalError && <div style={{ color: "#b91c1c", fontSize: 13 }}>{modalError}</div>}
+            {modalError && <div style={{ color: "var(--wise-danger-text)", fontSize: 13 }}>{modalError}</div>}
             <div className={styles.formField}>
               <label>{tr("Title *", "Название *")}</label>
               <input
@@ -1022,8 +1023,8 @@ export default function StudentGoalsPanel({
           onClose={() => setReviewModal(null)}
         >
           <form className={styles.formStack} onSubmit={submitReviewDecision}>
-            {modalError && <div style={{ color: "#b91c1c", fontSize: 13 }}>{modalError}</div>}
-            <p style={{ margin: 0, fontSize: 13.5, color: "#475569" }}>
+            {modalError && <div style={{ color: "var(--wise-danger-text)", fontSize: 13 }}>{modalError}</div>}
+            <p style={{ margin: 0, fontSize: 13.5, color: "var(--wise-text-secondary)" }}>
               <strong>{reviewModal.goal.title}</strong>
             </p>
             <div className={styles.formField}>
@@ -1058,7 +1059,7 @@ export default function StudentGoalsPanel({
           onClose={() => setMilestoneModal(null)}
         >
           <form className={styles.formStack} onSubmit={handleAddMilestone}>
-            {modalError && <div style={{ color: "#b91c1c", fontSize: 13 }}>{modalError}</div>}
+            {modalError && <div style={{ color: "var(--wise-danger-text)", fontSize: 13 }}>{modalError}</div>}
             <div className={styles.formField}>
               <label>{tr("Milestone Title *", "Название этапа *")}</label>
               <input
@@ -1105,7 +1106,7 @@ export default function StudentGoalsPanel({
           onClose={() => setAttachTaskModal(null)}
         >
           <form className={styles.formStack} onSubmit={handleAttachTask}>
-            {modalError && <div style={{ color: "#b91c1c", fontSize: 13 }}>{modalError}</div>}
+            {modalError && <div style={{ color: "var(--wise-danger-text)", fontSize: 13 }}>{modalError}</div>}
             <div className={styles.formField}>
               <label>{tr("Assignment Title *", "Название задания *")}</label>
               <input
@@ -1160,7 +1161,7 @@ export default function StudentGoalsPanel({
           onClose={() => setStudentProgressModal(null)}
         >
           <form className={styles.formStack} onSubmit={saveStudentProgress}>
-            {modalError && <div style={{ color: "#b91c1c", fontSize: 13 }}>{modalError}</div>}
+            {modalError && <div style={{ color: "var(--wise-danger-text)", fontSize: 13 }}>{modalError}</div>}
             <div className={styles.formField}>
               <label>{tr("Draft Progress (%)", "Черновой прогресс (%)")}: {draftPercent}%</label>
               <input
@@ -1201,7 +1202,7 @@ export default function StudentGoalsPanel({
           {historyModal.loading ? (
             <p>{tr("Loading history...", "Загрузка истории...")}</p>
           ) : historyModal.items.length === 0 ? (
-            <p style={{ color: "#64748b", fontSize: 13.5 }}>
+            <p style={{ color: "var(--wise-muted)", fontSize: 13.5 }}>
               {tr("No history entries yet.", "Записей истории пока нет.")}
             </p>
           ) : (
@@ -1227,11 +1228,11 @@ export default function StudentGoalsPanel({
                         )}
                     </div>
                     {h.feedback && (
-                      <p style={{ margin: "4px 0 0", fontSize: 13, color: "#475569" }}>
+                      <p style={{ margin: "4px 0 0", fontSize: 13, color: "var(--wise-text-secondary)" }}>
                         {h.feedback}
                       </p>
                     )}
-                    <span style={{ fontSize: 11.5, color: "#94a3b8" }}>
+                    <span style={{ fontSize: 11.5, color: "var(--wise-muted)" }}>
                       {[
                         h.changedByName || "",
                         h.createdAt ? new Date(h.createdAt).toLocaleString() : "",

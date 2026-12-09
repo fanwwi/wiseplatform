@@ -4,7 +4,6 @@ import { useEffect, useMemo, useState } from "react";
 import {
   AlertTriangle,
   Layers,
-  Plus,
   Search,
   Send,
   UserCheck,
@@ -14,16 +13,12 @@ import {
 import styles from "../../app/admin/Admin.module.css";
 import { Modal } from "../../app/admin/components/AdminUI";
 import WiseSelect from "../common/WiseSelect";
+import CategoryQuickCreateRow from "../assignments/CategoryQuickCreateRow";
 import { useLanguage } from "../../i18n/LanguageContext";
 import { PRIORITY_OPTIONS } from "../../lib/apiMappers";
+import { defaultDatePlusDays } from "../../lib/payloadUtils";
 import { assignmentsApi } from "../../lib/services/assignmentsApi";
 import { studentsApi } from "../../lib/services/studentsApi";
-
-function defaultDatePlusDays(days = 7) {
-  const d = new Date();
-  d.setDate(d.getDate() + days);
-  return d.toISOString().slice(0, 10);
-}
 
 /**
  * Clean direct Assignment Creator & Distributor for Admin & Curator.
@@ -202,9 +197,9 @@ function DirectAssignModalInner({
             style={{
               padding: "10px 14px",
               borderRadius: 10,
-              background: "#fef2f2",
-              border: "1px solid #fecaca",
-              color: "#b91c1c",
+              background: "var(--wise-danger-bg)",
+              border: "1px solid var(--wise-danger-border)",
+              color: "var(--wise-danger-text)",
               fontSize: 13,
               display: "flex",
               gap: 8,
@@ -223,7 +218,7 @@ function DirectAssignModalInner({
               display: "block",
               fontSize: 12.5,
               fontWeight: 700,
-              color: "#334155",
+              color: "var(--wise-text-secondary)",
               marginBottom: 8,
             }}
           >
@@ -267,8 +262,8 @@ function DirectAssignModalInner({
                     textAlign: "left",
                     padding: "11px 12px",
                     borderRadius: 12,
-                    border: active ? "2px solid #1769ea" : "1px solid #dbe4f0",
-                    background: active ? "#eff6ff" : "#ffffff",
+                    border: active ? "2px solid var(--wise-accent)" : "1px solid var(--wise-border)",
+                    background: active ? "var(--wise-info-bg)" : "var(--wise-surface)",
                     cursor: "pointer",
                   }}
                 >
@@ -279,13 +274,13 @@ function DirectAssignModalInner({
                       gap: 7,
                       fontWeight: 700,
                       fontSize: 13,
-                      color: active ? "#1d4ed8" : "#172b4d",
+                      color: active ? "var(--wise-info-text)" : "var(--wise-navy)",
                     }}
                   >
                     <Icon size={15} />
                     {opt.label}
                   </div>
-                  <div style={{ fontSize: 11.5, color: "#64748b", marginTop: 3 }}>
+                  <div style={{ fontSize: 11.5, color: "var(--wise-muted)", marginTop: 3 }}>
                     {opt.sub}
                   </div>
                 </button>
@@ -298,10 +293,10 @@ function DirectAssignModalInner({
         {mode === "INDIVIDUAL" && (
           <div
             style={{
-              border: "1px solid #e2eaf5",
+              border: "1px solid var(--wise-border)",
               borderRadius: 12,
               padding: 12,
-              background: "#f8fbff",
+              background: "var(--wise-surface-alt)",
             }}
           >
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, marginBottom: 8, flexWrap: "wrap" }}>
@@ -333,7 +328,7 @@ function DirectAssignModalInner({
             </div>
             <div style={{ maxHeight: 160, overflowY: "auto", display: "flex", flexDirection: "column", gap: 6 }}>
               {filteredStudents.length === 0 ? (
-                <p style={{ margin: 4, fontSize: 12.5, color: "#64748b" }}>
+                <p style={{ margin: 4, fontSize: 12.5, color: "var(--wise-muted)" }}>
                   {tr("No students found.", "Студенты не найдены.")}
                 </p>
               ) : (
@@ -348,8 +343,8 @@ function DirectAssignModalInner({
                         gap: 8,
                         padding: "6px 10px",
                         borderRadius: 8,
-                        background: checked ? "#dbeafe" : "#fff",
-                        border: `1px solid ${checked ? "#93c5fd" : "#e6edf7"}`,
+                        background: checked ? "var(--wise-info-bg)" : "var(--wise-surface)",
+                        border: `1px solid ${checked ? "var(--wise-info-border)" : "var(--wise-border)"}`,
                         cursor: "pointer",
                         fontSize: 13,
                       }}
@@ -360,7 +355,7 @@ function DirectAssignModalInner({
                         onChange={() => toggleStudent(stu.id)}
                       />
                       <strong>{stu.name}</strong>
-                      <span style={{ color: "#64748b", fontSize: 11.5 }}>{stu.email}</span>
+                      <span style={{ color: "var(--wise-muted)", fontSize: 11.5 }}>{stu.email}</span>
                     </label>
                   );
                 })
@@ -373,10 +368,10 @@ function DirectAssignModalInner({
         {mode === "GROUPS" && (
           <div
             style={{
-              border: "1px solid #e2eaf5",
+              border: "1px solid var(--wise-border)",
               borderRadius: 12,
               padding: 12,
-              background: "#f8fbff",
+              background: "var(--wise-surface-alt)",
               display: "flex",
               flexDirection: "column",
               gap: 6,
@@ -385,7 +380,7 @@ function DirectAssignModalInner({
             }}
           >
             {groups.length === 0 ? (
-              <p style={{ margin: 4, fontSize: 12.5, color: "#64748b" }}>
+              <p style={{ margin: 4, fontSize: 12.5, color: "var(--wise-muted)" }}>
                 {tr("No student groups yet.", "Групп пока нет.")}
               </p>
             ) : (
@@ -401,8 +396,8 @@ function DirectAssignModalInner({
                       gap: 8,
                       padding: "7px 10px",
                       borderRadius: 8,
-                      background: checked ? "#dbeafe" : "#fff",
-                      border: `1px solid ${checked ? "#93c5fd" : "#e6edf7"}`,
+                      background: checked ? "var(--wise-info-bg)" : "var(--wise-surface)",
+                      border: `1px solid ${checked ? "var(--wise-info-border)" : "var(--wise-border)"}`,
                       cursor: "pointer",
                       fontSize: 13,
                     }}
@@ -418,7 +413,7 @@ function DirectAssignModalInner({
                         {g.category || "General"}
                       </span>
                     </span>
-                    <span style={{ fontSize: 11.5, color: "#64748b" }}>
+                    <span style={{ fontSize: 11.5, color: "var(--wise-muted)" }}>
                       {g.memberCount ?? g.membersCount ?? (g.members || []).length} {tr("students", "студ.")}
                     </span>
                   </label>
@@ -452,37 +447,32 @@ function DirectAssignModalInner({
                 ...localCategories.map((c) => ({ value: c.id, label: c.name })),
               ]}
             />
-            <div style={{ display: "flex", gap: 6, marginTop: 6 }}>
-              <input
-                type="text"
-                value={newCatName}
-                onChange={(e) => setNewCatName(e.target.value)}
-                placeholder={tr("Or create new category...", "Или новая категория...")}
-                style={{ flex: 1, fontSize: 12.5, padding: "6px 10px" }}
-              />
-              <button
-                type="button"
-                className={styles.smallButton}
-                disabled={busy || !newCatName.trim()}
-                onClick={async () => {
-                  if (!newCatName.trim()) return;
-                  setBusy(true);
-                  setError("");
-                  try {
-                    const created = await assignmentsApi.createCategory({ name: newCatName });
-                    setLocalCategories((prev) => [...prev, created]);
-                    setCategoryId(created.id);
-                    setNewCatName("");
-                  } catch (err) {
-                    setError(err instanceof Error ? err.message : tr("Failed to create category.", "Ошибка создания категории."));
-                  } finally {
-                    setBusy(false);
-                  }
-                }}
-              >
-                <Plus size={12} /> {tr("Add", "Добавить")}
-              </button>
-            </div>
+            <CategoryQuickCreateRow
+              value={newCatName}
+              onChange={setNewCatName}
+              placeholder={tr("Or create new category...", "Или новая категория...")}
+              addLabel={tr("Add", "Добавить")}
+              disabled={busy}
+              onAdd={async () => {
+                if (!newCatName.trim()) return;
+                setBusy(true);
+                setError("");
+                try {
+                  const created = await assignmentsApi.createCategory({ name: newCatName });
+                  setLocalCategories((prev) => [...prev, created]);
+                  setCategoryId(created.id);
+                  setNewCatName("");
+                } catch (err) {
+                  setError(
+                    err instanceof Error
+                      ? err.message
+                      : tr("Failed to create category.", "Ошибка создания категории."),
+                  );
+                } finally {
+                  setBusy(false);
+                }
+              }}
+            />
           </div>
         </div>
 

@@ -30,15 +30,15 @@ import { studentsApi } from "../../lib/services/studentsApi";
 import { curatorsApi } from "../../lib/services/curatorsApi";
 
 const EVENT_STYLES = {
-  NEW_ASSIGNMENT: { icon: ClipboardList, bg: "#eaf2ff", color: "#1769ea", labelEn: "Assignment", labelRu: "Задание" },
-  NEW_GOAL: { icon: CheckCircle2, bg: "#f3e8ff", color: "#7e22ce", labelEn: "Goal", labelRu: "Цель" },
-  DEADLINE_CHANGED: { icon: CalendarClock, bg: "#fef3c7", color: "#b45309", labelEn: "Deadline", labelRu: "Перенос срока" },
-  DEADLINE_REMINDER: { icon: Clock3, bg: "#fef3c7", color: "#b45309", labelEn: "Reminder", labelRu: "Напоминание" },
-  OVERDUE: { icon: AlertTriangle, bg: "#fee2e2", color: "#dc2626", labelEn: "Overdue", labelRu: "Просрочка" },
-  NEW_FEEDBACK: { icon: MessageSquareText, bg: "#e0f2fe", color: "#0369a1", labelEn: "Feedback", labelRu: "Обратная связь" },
-  SUBMISSION_APPROVED: { icon: CheckCircle2, bg: "#dcfce7", color: "#15803d", labelEn: "Approved", labelRu: "Одобрено" },
-  REVISION_REQUIRED: { icon: AlertTriangle, bg: "#ffedd5", color: "#c2410c", labelEn: "Revision", labelRu: "Доработка" },
-  NEW_PLAN_VERSION: { icon: Megaphone, bg: "#eaf2ff", color: "#1769ea", labelEn: "Update", labelRu: "Обновление" },
+  NEW_ASSIGNMENT: { icon: ClipboardList, bg: "var(--wise-info-bg)", color: "var(--wise-info-text)", labelEn: "Assignment", labelRu: "Задание" },
+  NEW_GOAL: { icon: CheckCircle2, bg: "var(--wise-purple-bg)", color: "var(--wise-purple-text)", labelEn: "Goal", labelRu: "Цель" },
+  DEADLINE_CHANGED: { icon: CalendarClock, bg: "var(--wise-warning-bg)", color: "var(--wise-warning-text)", labelEn: "Deadline", labelRu: "Перенос срока" },
+  DEADLINE_REMINDER: { icon: Clock3, bg: "var(--wise-warning-bg)", color: "var(--wise-warning-text)", labelEn: "Reminder", labelRu: "Напоминание" },
+  OVERDUE: { icon: AlertTriangle, bg: "var(--wise-danger-bg)", color: "var(--wise-danger-text)", labelEn: "Overdue", labelRu: "Просрочка" },
+  NEW_FEEDBACK: { icon: MessageSquareText, bg: "var(--wise-info-bg)", color: "var(--wise-info-text)", labelEn: "Feedback", labelRu: "Обратная связь" },
+  SUBMISSION_APPROVED: { icon: CheckCircle2, bg: "var(--wise-success-bg)", color: "var(--wise-success-text)", labelEn: "Approved", labelRu: "Одобрено" },
+  REVISION_REQUIRED: { icon: AlertTriangle, bg: "var(--wise-warning-bg)", color: "var(--wise-warning-text)", labelEn: "Revision", labelRu: "Доработка" },
+  NEW_PLAN_VERSION: { icon: Megaphone, bg: "var(--wise-info-bg)", color: "var(--wise-info-text)", labelEn: "Update", labelRu: "Обновление" },
 };
 
 /**
@@ -187,8 +187,12 @@ export default function NotificationCenterWorkspace({ role = "ADMIN" }) {
       setUnreadCount(next);
       emitUnreadCount(next);
       loadInbox();
-    } catch {
-      // ignore
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : tr("Failed to update notification.", "Не удалось обновить уведомление."),
+      );
     }
   };
 
@@ -199,6 +203,12 @@ export default function NotificationCenterWorkspace({ role = "ADMIN" }) {
       setUnreadCount(0);
       emitUnreadCount(0);
       loadInbox();
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : tr("Failed to mark all as read.", "Не удалось отметить уведомления прочитанными."),
+      );
     } finally {
       setBusy(false);
     }
@@ -214,8 +224,12 @@ export default function NotificationCenterWorkspace({ role = "ADMIN" }) {
         emitUnreadCount(next);
       }
       loadInbox();
-    } catch {
-      // ignore
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : tr("Failed to archive notification.", "Не удалось архивировать уведомление."),
+      );
     }
   };
 
@@ -338,12 +352,12 @@ export default function NotificationCenterWorkspace({ role = "ADMIN" }) {
       </section>
 
       {notice && (
-        <div style={{ marginBottom: 14, padding: "12px 16px", borderRadius: 12, background: "#f0fdf4", border: "1px solid #bbf7d0", color: "#15803d", fontSize: 13.5, fontWeight: 600 }}>
+        <div style={{ marginBottom: 14, padding: "12px 16px", borderRadius: 12, background: "var(--wise-success-bg)", border: "1px solid var(--wise-success-border)", color: "var(--wise-success-text)", fontSize: 13.5, fontWeight: 600 }}>
           {notice}
         </div>
       )}
       {error && (
-        <div style={{ marginBottom: 14, padding: "12px 16px", borderRadius: 12, background: "#fef2f2", border: "1px solid #fecaca", color: "#b91c1c", fontSize: 13.5 }}>
+        <div style={{ marginBottom: 14, padding: "12px 16px", borderRadius: 12, background: "var(--wise-danger-bg)", border: "1px solid var(--wise-danger-border)", color: "var(--wise-danger-text)", fontSize: 13.5 }}>
           {error}
         </div>
       )}
@@ -396,7 +410,7 @@ export default function NotificationCenterWorkspace({ role = "ADMIN" }) {
               </button>
             </div>
             <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
-              <span style={{ fontSize: 12, color: "#64748b", display: "inline-flex", alignItems: "center", gap: 5 }}>
+              <span style={{ fontSize: 12, color: "var(--wise-muted)", display: "inline-flex", alignItems: "center", gap: 5 }}>
                 <Mail size={13} /> {tr("Email", "Почта")}: {mailProvider.toUpperCase()}
               </span>
               {unreadCount > 0 && (
@@ -435,8 +449,8 @@ export default function NotificationCenterWorkspace({ role = "ADMIN" }) {
                     style={{
                       padding: "14px 16px",
                       borderRadius: 14,
-                      border: n.isRead ? "1px solid #e8edf5" : "1.5px solid #bfd7ff",
-                      background: n.isRead ? "#ffffff" : "#f5f9ff",
+                      border: n.isRead ? "1px solid var(--wise-border)" : "1.5px solid var(--wise-accent-border)",
+                      background: n.isRead ? "var(--wise-surface)" : "var(--wise-info-bg)",
                       display: "flex",
                       justifyContent: "space-between",
                       alignItems: "flex-start",
@@ -469,12 +483,12 @@ export default function NotificationCenterWorkspace({ role = "ADMIN" }) {
                                 width: 8,
                                 height: 8,
                                 borderRadius: "50%",
-                                background: "#1769ea",
+                                background: "var(--wise-accent)",
                                 display: "inline-block",
                               }}
                             />
                           )}
-                          <strong style={{ fontSize: 14.5, color: "#172b4d" }}>{n.title}</strong>
+                          <strong style={{ fontSize: 14.5, color: "var(--wise-navy)" }}>{n.title}</strong>
                           <span
                             style={{
                               fontSize: 11,
@@ -489,11 +503,11 @@ export default function NotificationCenterWorkspace({ role = "ADMIN" }) {
                           </span>
                         </div>
 
-                        <p style={{ margin: "6px 0 0", fontSize: 13.5, color: "#334155", lineHeight: 1.55 }}>
+                        <p style={{ margin: "6px 0 0", fontSize: 13.5, color: "var(--wise-text-secondary)", lineHeight: 1.55 }}>
                           {n.message}
                         </p>
 
-                        <div style={{ marginTop: 7, fontSize: 11.5, color: "#64748b", display: "flex", gap: 10, flexWrap: "wrap" }}>
+                        <div style={{ marginTop: 7, fontSize: 11.5, color: "var(--wise-muted)", display: "flex", gap: 10, flexWrap: "wrap" }}>
                           <span>{n.senderName}</span>
                           <span>·</span>
                           <span>{n.sentAt ? new Date(n.sentAt).toLocaleString() : n.sentDate}</span>
@@ -553,11 +567,11 @@ export default function NotificationCenterWorkspace({ role = "ADMIN" }) {
           ) : (
             <div className={styles.listStack}>
               {broadcasts.map((b) => (
-                <div key={b.id} className={styles.listRow} style={{ padding: 14, borderRadius: 12, border: "1px solid #e8edf5" }}>
+                <div key={b.id} className={styles.listRow} style={{ padding: 14, borderRadius: 12, border: "1px solid var(--wise-border)", background: "var(--wise-surface-alt)" }}>
                   <div>
-                    <strong style={{ color: "#172b4d", fontSize: 14.5 }}>{b.title}</strong>
-                    <p style={{ margin: "4px 0 0", fontSize: 13, color: "#475569" }}>{b.message}</p>
-                    <div style={{ fontSize: 11.5, color: "#64748b", marginTop: 6 }}>
+                    <strong style={{ color: "var(--wise-navy)", fontSize: 14.5 }}>{b.title}</strong>
+                    <p style={{ margin: "4px 0 0", fontSize: 13, color: "var(--wise-text-secondary)" }}>{b.message}</p>
+                    <div style={{ fontSize: 11.5, color: "var(--wise-muted)", marginTop: 6 }}>
                       {b.senderName} · {b.recipientScope} · {b.totalRecipients}{" "}
                       {tr("recipients", "получ.")} · {b.sentDate}
                     </div>
@@ -599,11 +613,11 @@ export default function NotificationCenterWorkspace({ role = "ADMIN" }) {
                     alignItems: "center",
                     padding: "11px 14px",
                     borderRadius: 12,
-                    border: "1px solid #e2eaf5",
-                    background: "#ffffff",
+                    border: "1px solid var(--wise-border)",
+                    background: "var(--wise-surface)",
                     fontSize: 13.5,
                     fontWeight: 500,
-                    color: "#172b4d",
+                    color: "var(--wise-navy)",
                   }}
                 >
                   <span>{row.label}</span>

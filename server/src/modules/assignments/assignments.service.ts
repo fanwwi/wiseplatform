@@ -4,6 +4,7 @@ import {
   ForbiddenException,
   Injectable,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
 import {
   AssignmentStatus,
@@ -16,32 +17,22 @@ import {
   StudentStatus,
   UserRole,
 } from '@prisma/client';
+import { SAFE_USER_SELECT } from '../../common/constants/prisma-selects';
 import { AuthenticatedUser } from '../../common/interfaces/authenticated-user.interface';
 import { OwnershipService } from '../../common/services/ownership.service';
 import { buildPaginatedResponse } from '../../common/utils/pagination.util';
 import { PrismaService } from '../../prisma/prisma.service';
 import { NotificationsService } from '../notifications/notifications.service';
+import { AssignmentTemplatesService } from './assignment-templates.service';
 import {
-  CreateAssignmentCategoryDto,
   CreateAssignmentReviewDto,
-  CreateAssignmentTemplateDto,
   CreateReviewCommentDto,
   CreateStudentAssignmentDto,
   DistributeAssignmentDto,
   ListAssignmentsQueryDto,
   ListAssignmentTemplatesQueryDto,
-  UpdateAssignmentCategoryDto,
-  UpdateAssignmentTemplateDto,
 } from './dto/assignments.dto';
 import { UpdateStudentAssignmentDto } from './dto/update-student-assignment.dto';
-
-const SAFE_USER_SELECT = {
-  id: true,
-  fullName: true,
-  initials: true,
-  email: true,
-  role: true,
-} as const;
 
 const ASSIGNMENT_LIST_INCLUDE = {
   category: true,
@@ -128,529 +119,17 @@ export class AssignmentsService {
     private readonly prisma: PrismaService,
     private readonly ownershipService: OwnershipService,
     private readonly notificationsService: NotificationsService,
+    @Optional()
+    private readonly templatesService?: AssignmentTemplatesService,
   ) {}
 
-  // ===========================================================================
-  // CATEGORIES
-  // ===========================================================================
-
-  findCategories(includeArchived = false) {
-    return this.prisma.assignmentCategory.findMany({
-      where: includeArchived ? undefined : { archivedAt: null },
-      include: {
-        _count: {
-          select: {
-            templates: { where: { archivedAt: null } },
-            assignments: { where: { archivedAt: null } },
-          },
-        },
-      },
-      orderBy: { name: 'asc' },
-    });
-  }
-
-  async createCategory(
-    actor: AuthenticatedUser,
-    dto: CreateAssignmentCategoryDto,
-  ) {
-    const trimmed = dto.name.trim();
-    const existing = await this.prisma.assignmentCategory.findFirst({
-      where: { name: { equals: trimmed, mode: 'insensitive' } },
-    });
-    if (existing) {
-      throw new ConflictException(
-        `Assignment category "${trimmed}" already exists.`,
-      );
-    }
-
-    return this.prisma.$transaction(async (tx) => {
-      const created = await tx.assignmentCategory.create({
-        data: { name: trimmed },
-      });
-      await tx.activityLog.create({
-        data: {
-          actorUserId: actor.id,
-          category: 'assignment',
-          actionType: 'ASSIGNMENT_CATEGORY_CREATED',
-          actionDescription: `${actor.fullName} created assignment category "${created.name}"`,
-          entityType: 'assignment_category',
-          entityId: created.id,
-        },
-      });
-      return created;
-    });
-  }
-
-  async updateCategory(
-    actor: AuthenticatedUser,
-    categoryId: string,
-    dto: UpdateAssignmentCategoryDto,
-  ) {
-    const existing = await this.prisma.assignmentCategory.findUnique({
-      where: { id: categoryId },
-    });
-    if (!existing) {
-      throw new NotFoundException(`Assignment category "${categoryId}" not found.`);
-    }
-    const trimmed = dto.name.trim();
-    const duplicate = await this.prisma.assignmentCategory.findFirst({
-      where: {
-        id: { not: categoryId },
-        name: { equals: trimmed, mode: 'insensitive' },
-      },
-    });
-    if (duplicate) {
-      throw new ConflictException(
-        `Assignment category "${trimmed}" already exists.`,
-      );
-    }
-
-    return this.prisma.assignmentCategory.update({
-      where: { id: categoryId },
-      data: { name: trimmed },
-    });
-  }
-
-  async archiveCategory(actor: AuthenticatedUser, categoryId: string) {
-    const existing = await this.prisma.assignmentCategory.findUnique({
-      where: { id: categoryId },
-    });
-    if (!existing) {
-      throw new NotFoundException(`Assignment category "${categoryId}" not found.`);
-    }
-    if (existing.archivedAt) {
-      throw new ConflictException('Assignment category is already archived.');
-    }
-
-    return this.prisma.$transaction(async (tx) => {
-      const archived = await tx.assignmentCategory.update({
-        where: { id: categoryId },
-        data: { archivedAt: new Date() },
-      });
-      await tx.activityLog.create({
-        data: {
-          actorUserId: actor.id,
-          category: 'assignment',
-          actionType: 'ASSIGNMENT_CATEGORY_ARCHIVED',
-          actionDescription: `${actor.fullName} archived assignment category "${archived.name}"`,
-          entityType: 'assignment_category',
-          entityId: archived.id,
-        },
-      });
-      return archived;
-    });
-  }
-
-  // ===========================================================================
-  // TEMPLATES & IMMUTABLE VERSIONING
-  // ===========================================================================
-
-  async findTemplates(
+  findTemplates(
     actor: AuthenticatedUser,
     query: ListAssignmentTemplatesQueryDto,
   ) {
-    const includeArchived =
-      actor.role === UserRole.ADMIN ? Boolean(query.includeArchived) : false;
-
-    const where: Prisma.AssignmentTemplateWhereInput = {
-      ...(includeArchived ? {} : { archivedAt: null }),
-      ...(query.categoryId ? { categoryId: query.categoryId } : {}),
-      ...(query.priority ? { priority: query.priority } : {}),
-      ...(query.programStage ? { programStage: query.programStage } : {}),
-      ...(query.assignmentType ? { assignmentType: query.assignmentType } : {}),
-      ...(query.visibility ? { visibility: query.visibility } : {}),
-      ...(actor.role === UserRole.CURATOR
-        ? {
-            OR: [
-              { visibility: ResourceVisibility.PUBLISHED },
-              { createdById: actor.id },
-            ],
-          }
-        : {}),
-      ...(query.country?.trim()
-        ? { targetCountries: { has: query.country.trim() } }
-        : {}),
-      ...(query.educationLevel?.trim()
-        ? { educationLevels: { has: query.educationLevel.trim() } }
-        : {}),
-      ...(query.search?.trim()
-        ? {
-            OR: [
-              { title: { contains: query.search.trim(), mode: 'insensitive' } },
-              { titleRu: { contains: query.search.trim(), mode: 'insensitive' } },
-              {
-                description: {
-                  contains: query.search.trim(),
-                  mode: 'insensitive',
-                },
-              },
-              {
-                descriptionRu: {
-                  contains: query.search.trim(),
-                  mode: 'insensitive',
-                },
-              },
-              {
-                category: {
-                  name: { contains: query.search.trim(), mode: 'insensitive' },
-                },
-              },
-            ],
-          }
-        : {}),
-    };
-
-    const page = query.page ?? 1;
-    const limit = query.limit ?? 20;
-    const sortBy = query.sortBy ?? 'updatedAt';
-    const sortOrder = query.sortOrder ?? 'desc';
-
-    const [rows, total] = await Promise.all([
-      this.prisma.assignmentTemplate.findMany({
-        where,
-        include: {
-          category: true,
-          createdBy: { select: SAFE_USER_SELECT },
-          _count: {
-            select: {
-              studentAssignments: { where: { archivedAt: null } },
-              versions: true,
-            },
-          },
-        },
-        orderBy: [{ [sortBy]: sortOrder }, { id: 'asc' }],
-        skip: (page - 1) * limit,
-        take: limit,
-      }),
-      this.prisma.assignmentTemplate.count({ where }),
-    ]);
-
-    return buildPaginatedResponse(rows, total, page, limit);
-  }
-
-  async findTemplateById(actor: AuthenticatedUser, templateId: string) {
-    const template = await this.prisma.assignmentTemplate.findUnique({
-      where: { id: templateId },
-      include: {
-        category: true,
-        createdBy: { select: SAFE_USER_SELECT },
-        versions: {
-          include: {
-            category: true,
-            createdBy: { select: SAFE_USER_SELECT },
-          },
-          orderBy: { versionNumber: 'desc' },
-        },
-        _count: {
-          select: {
-            studentAssignments: { where: { archivedAt: null } },
-            distributionBatches: true,
-          },
-        },
-      },
-    });
-    if (
-      !template ||
-      (template.archivedAt && actor.role !== UserRole.ADMIN) ||
-      (actor.role !== UserRole.ADMIN &&
-        template.visibility === ResourceVisibility.DRAFT &&
-        template.createdById !== actor.id)
-    ) {
-      throw new NotFoundException(`Assignment template "${templateId}" not found.`);
-    }
-    return template;
-  }
-
-  async createTemplate(
-    actor: AuthenticatedUser,
-    dto: CreateAssignmentTemplateDto,
-  ) {
-    let resolvedCategoryId = dto.categoryId;
-    if (resolvedCategoryId) {
-      await this.ensureCategoryExists(resolvedCategoryId);
-    } else {
-      const firstCategory = await this.prisma.assignmentCategory.findFirst({
-        where: { archivedAt: null },
-        orderBy: { name: 'asc' },
-        select: { id: true },
-      });
-      if (!firstCategory) {
-        throw new BadRequestException(
-          'At least one active assignment category is required to create a template.',
-        );
-      }
-      resolvedCategoryId = firstCategory.id;
-    }
-
-    return this.prisma.$transaction(async (tx) => {
-      const template = await tx.assignmentTemplate.create({
-        data: {
-          title: dto.title.trim(),
-          titleRu: dto.titleRu?.trim() || null,
-          description: dto.description?.trim() || null,
-          descriptionRu: dto.descriptionRu?.trim() || null,
-          instructions: dto.instructions?.trim() || null,
-          categoryId: resolvedCategoryId,
-          createdById: actor.id,
-          targetCountries: dto.targetCountries ?? [],
-          educationLevels: dto.educationLevels ?? [],
-          programStage: dto.programStage ?? null,
-          assignmentType: dto.assignmentType ?? 'CORE',
-          estimatedMinutes: dto.estimatedMinutes ?? null,
-          submissionFormat: dto.submissionFormat?.trim() || null,
-          visibility: dto.visibility ?? ResourceVisibility.PUBLISHED,
-          checklist: dto.checklist
-            ? (dto.checklist as Prisma.InputJsonValue)
-            : undefined,
-          priority: dto.priority ?? PriorityLevel.MEDIUM,
-          defaultDays: dto.defaultDays ?? 7,
-          currentVersion: 1,
-        },
-      });
-
-      await tx.assignmentTemplateVersion.create({
-        data: {
-          templateId: template.id,
-          versionNumber: 1,
-          categoryId: template.categoryId,
-          createdById: actor.id,
-          title: template.title,
-          description: template.description,
-          priority: template.priority,
-          defaultDays: template.defaultDays,
-        },
-      });
-
-      await tx.activityLog.create({
-        data: {
-          actorUserId: actor.id,
-          category: 'assignment',
-          actionType: 'ASSIGNMENT_TEMPLATE_CREATED',
-          actionDescription: `${actor.fullName} created assignment template "${template.title}"`,
-          entityType: 'assignment_template',
-          entityId: template.id,
-        },
-      });
-
-      return tx.assignmentTemplate.findUniqueOrThrow({
-        where: { id: template.id },
-        include: {
-          category: true,
-          createdBy: { select: SAFE_USER_SELECT },
-          _count: { select: { studentAssignments: true, versions: true } },
-        },
-      });
-    });
-  }
-
-  async updateTemplate(
-    actor: AuthenticatedUser,
-    templateId: string,
-    dto: UpdateAssignmentTemplateDto,
-  ) {
-    const existing = await this.prisma.assignmentTemplate.findUnique({
-      where: { id: templateId },
-    });
-    if (!existing) {
-      throw new NotFoundException(`Assignment template "${templateId}" not found.`);
-    }
-    if (actor.role !== UserRole.ADMIN && existing.createdById !== actor.id) {
-      throw new ForbiddenException(
-        'You can only edit assignment templates that you created.',
-      );
-    }
-    if (dto.categoryId) {
-      await this.ensureCategoryExists(dto.categoryId);
-    }
-
-    return this.prisma.$transaction(async (tx) => {
-      const nextVersion = existing.currentVersion + 1;
-      const updated = await tx.assignmentTemplate.update({
-        where: { id: templateId },
-        data: {
-          ...(dto.title !== undefined ? { title: dto.title.trim() } : {}),
-          ...(dto.titleRu !== undefined
-            ? { titleRu: dto.titleRu.trim() || null }
-            : {}),
-          ...(dto.description !== undefined
-            ? { description: dto.description.trim() || null }
-            : {}),
-          ...(dto.descriptionRu !== undefined
-            ? { descriptionRu: dto.descriptionRu.trim() || null }
-            : {}),
-          ...(dto.instructions !== undefined
-            ? { instructions: dto.instructions.trim() || null }
-            : {}),
-          ...(dto.categoryId !== undefined ? { categoryId: dto.categoryId } : {}),
-          ...(dto.targetCountries !== undefined
-            ? { targetCountries: dto.targetCountries }
-            : {}),
-          ...(dto.educationLevels !== undefined
-            ? { educationLevels: dto.educationLevels }
-            : {}),
-          ...(dto.programStage !== undefined
-            ? { programStage: dto.programStage }
-            : {}),
-          ...(dto.assignmentType !== undefined
-            ? { assignmentType: dto.assignmentType }
-            : {}),
-          ...(dto.estimatedMinutes !== undefined
-            ? { estimatedMinutes: dto.estimatedMinutes }
-            : {}),
-          ...(dto.submissionFormat !== undefined
-            ? { submissionFormat: dto.submissionFormat.trim() || null }
-            : {}),
-          ...(dto.visibility !== undefined
-            ? { visibility: dto.visibility }
-            : {}),
-          ...(dto.checklist !== undefined
-            ? { checklist: dto.checklist as Prisma.InputJsonValue }
-            : {}),
-          ...(dto.priority !== undefined ? { priority: dto.priority } : {}),
-          ...(dto.defaultDays !== undefined
-            ? { defaultDays: dto.defaultDays }
-            : {}),
-          currentVersion: nextVersion,
-        },
-      });
-
-      await tx.assignmentTemplateVersion.create({
-        data: {
-          templateId: updated.id,
-          versionNumber: nextVersion,
-          categoryId: updated.categoryId,
-          createdById: actor.id,
-          title: updated.title,
-          description: updated.description,
-          priority: updated.priority,
-          defaultDays: updated.defaultDays,
-        },
-      });
-
-      await tx.activityLog.create({
-        data: {
-          actorUserId: actor.id,
-          category: 'assignment',
-          actionType: 'ASSIGNMENT_TEMPLATE_UPDATED',
-          actionDescription: `${actor.fullName} updated assignment template "${updated.title}" (v${nextVersion})`,
-          entityType: 'assignment_template',
-          entityId: updated.id,
-        },
-      });
-
-      return tx.assignmentTemplate.findUniqueOrThrow({
-        where: { id: updated.id },
-        include: {
-          category: true,
-          createdBy: { select: SAFE_USER_SELECT },
-          _count: { select: { studentAssignments: true, versions: true } },
-        },
-      });
-    });
-  }
-
-  async duplicateTemplate(actor: AuthenticatedUser, templateId: string) {
-    const existing = await this.prisma.assignmentTemplate.findUnique({
-      where: { id: templateId },
-    });
-    if (!existing || (existing.archivedAt && actor.role !== UserRole.ADMIN)) {
-      throw new NotFoundException(`Assignment template "${templateId}" not found.`);
-    }
-    if (
-      actor.role !== UserRole.ADMIN &&
-      existing.visibility === ResourceVisibility.DRAFT &&
-      existing.createdById !== actor.id
-    ) {
-      throw new ForbiddenException('Cannot duplicate another user\'s draft template.');
-    }
-
-    return this.createTemplate(actor, {
-      title: `${existing.title} (Copy)`.slice(0, 200),
-      titleRu: existing.titleRu ? `${existing.titleRu} (Копия)`.slice(0, 200) : undefined,
-      description: existing.description ?? undefined,
-      descriptionRu: existing.descriptionRu ?? undefined,
-      instructions: existing.instructions ?? undefined,
-      categoryId: existing.categoryId ?? undefined,
-      targetCountries: existing.targetCountries ?? [],
-      educationLevels: existing.educationLevels ?? [],
-      programStage: existing.programStage ?? undefined,
-      assignmentType: existing.assignmentType as
-        | 'CORE'
-        | 'RECOMMENDED'
-        | 'CONDITIONAL',
-      estimatedMinutes: existing.estimatedMinutes ?? undefined,
-      submissionFormat: existing.submissionFormat ?? undefined,
-      visibility: existing.visibility,
-      checklist: Array.isArray(existing.checklist)
-        ? (existing.checklist as string[])
-        : undefined,
-      priority: existing.priority,
-      defaultDays: existing.defaultDays,
-    });
-  }
-
-  async archiveTemplate(actor: AuthenticatedUser, templateId: string) {
-    const existing = await this.prisma.assignmentTemplate.findUnique({
-      where: { id: templateId },
-    });
-    if (!existing) {
-      throw new NotFoundException(`Assignment template "${templateId}" not found.`);
-    }
-    if (actor.role !== UserRole.ADMIN && existing.createdById !== actor.id) {
-      throw new ForbiddenException(
-        'You can only delete assignment templates that you created.',
-      );
-    }
-    if (existing.archivedAt) {
-      throw new ConflictException('Assignment template is already archived.');
-    }
-
-    return this.prisma.$transaction(async (tx) => {
-      const archived = await tx.assignmentTemplate.update({
-        where: { id: templateId },
-        data: { archivedAt: new Date() },
-        include: { category: true, createdBy: { select: SAFE_USER_SELECT } },
-      });
-      await tx.activityLog.create({
-        data: {
-          actorUserId: actor.id,
-          category: 'assignment',
-          actionType: 'ASSIGNMENT_TEMPLATE_ARCHIVED',
-          actionDescription: `${actor.fullName} archived template "${archived.title}"`,
-          entityType: 'assignment_template',
-          entityId: archived.id,
-        },
-      });
-      return archived;
-    });
-  }
-
-  async restoreTemplate(actor: AuthenticatedUser, templateId: string) {
-    const existing = await this.prisma.assignmentTemplate.findUnique({
-      where: { id: templateId },
-    });
-    if (!existing) {
-      throw new NotFoundException(`Assignment template "${templateId}" not found.`);
-    }
-
-    return this.prisma.$transaction(async (tx) => {
-      const restored = await tx.assignmentTemplate.update({
-        where: { id: templateId },
-        data: { archivedAt: null },
-        include: { category: true, createdBy: { select: SAFE_USER_SELECT } },
-      });
-      await tx.activityLog.create({
-        data: {
-          actorUserId: actor.id,
-          category: 'assignment',
-          actionType: 'ASSIGNMENT_TEMPLATE_RESTORED',
-          actionDescription: `${actor.fullName} restored template "${restored.title}"`,
-          entityType: 'assignment_template',
-          entityId: restored.id,
-        },
-      });
-      return restored;
-    });
+    const svc =
+      this.templatesService ?? new AssignmentTemplatesService(this.prisma);
+    return svc.findTemplates(actor, query);
   }
 
   // ===========================================================================
@@ -854,8 +333,7 @@ export class AssignmentsService {
           statusCountMap.get(AssignmentStatus.REVISION_REQUIRED) ?? 0,
         pendingReview:
           (statusCountMap.get(AssignmentStatus.SUBMITTED) ?? 0) +
-          (statusCountMap.get(AssignmentStatus.UNDER_REVIEW) ?? 0) +
-          (statusCountMap.get(AssignmentStatus.REVISION_REQUIRED) ?? 0),
+          (statusCountMap.get(AssignmentStatus.UNDER_REVIEW) ?? 0),
         approved: statusCountMap.get(AssignmentStatus.APPROVED) ?? 0,
         overdue: overdueActiveCount,
       },
@@ -961,6 +439,14 @@ export class AssignmentsService {
       if (!tpl || tpl.archivedAt) {
         throw new NotFoundException(`Assignment template "${dto.templateId}" not found.`);
       }
+      if (
+        tpl.visibility === ResourceVisibility.DRAFT &&
+        tpl.createdById !== actor.id
+      ) {
+        throw new ForbiddenException(
+          'Draft assignment templates are private to their author.',
+        );
+      }
       templateVersionId = tpl.versions[0]?.id ?? null;
     }
 
@@ -1059,6 +545,14 @@ export class AssignmentsService {
       if (!template || template.archivedAt) {
         throw new NotFoundException(
           `Assignment template "${dto.templateId}" not found.`,
+        );
+      }
+      if (
+        template.visibility === ResourceVisibility.DRAFT &&
+        template.createdById !== actor.id
+      ) {
+        throw new ForbiddenException(
+          'Draft assignment templates are private to their author.',
         );
       }
     }
@@ -1181,9 +675,25 @@ export class AssignmentsService {
       );
     }
 
-    // Enforce RBAC for EVERY target student
-    for (const studentId of candidateIds) {
-      await this.ownershipService.assertCanWriteStudent(actor, studentId, false);
+    // Enforce RBAC for EVERY target student (single role-map query for Curators)
+    if (actor.role === UserRole.CURATOR) {
+      if (!actor.curatorProfileId) {
+        throw new ForbiddenException('Curator profile is not linked.');
+      }
+      const roleMap = await this.ownershipService.getAssignedStudentRoleMap(
+        actor.curatorProfileId,
+      );
+      for (const studentId of candidateIds) {
+        if (roleMap.get(studentId) !== CuratorAssignmentRole.PRIMARY) {
+          throw new ForbiddenException(
+            'Curators can only distribute assignments to actively assigned PRIMARY students.',
+          );
+        }
+      }
+    } else if (actor.role !== UserRole.ADMIN) {
+      throw new ForbiddenException(
+        'Only Admin and active Primary Curators can distribute assignments.',
+      );
     }
 
     const students = await this.prisma.studentProfile.findMany({
@@ -1364,14 +874,37 @@ export class AssignmentsService {
       );
     }
 
-    // Validate any specified goals belong to the respective student
+    // Validate any specified milestones & goals belong to the respective student
+    let singleTargetMilestoneGoalId: string | null = null;
+    if (dto.milestoneId && finalTargetIds.length === 1) {
+      singleTargetMilestoneGoalId = await this.ensureMilestoneBelongsToStudent(
+        dto.milestoneId,
+        finalTargetIds[0],
+        dto.goalId,
+      );
+    }
+    const goalsToVerify = new Set<string>();
+    const goalStudentCheck = new Map<string, string>();
     for (const studentId of finalTargetIds) {
       const perTarget = targetMap.get(studentId);
-      const goalId = perTarget?.goalId ?? dto.goalId;
-      if (goalId && finalTargetIds.length === 1) {
-        await this.ensureGoalBelongsToStudent(goalId, studentId);
-      } else if (perTarget?.goalId) {
-        await this.ensureGoalBelongsToStudent(perTarget.goalId, studentId);
+      const goalId = perTarget?.goalId ?? (finalTargetIds.length === 1 ? dto.goalId : undefined);
+      if (goalId) {
+        goalsToVerify.add(goalId);
+        goalStudentCheck.set(goalId, studentId);
+      }
+    }
+    if (goalsToVerify.size > 0) {
+      const foundGoals = await this.prisma.goal.findMany({
+        where: { id: { in: Array.from(goalsToVerify) }, archivedAt: null },
+        select: { id: true, studentId: true },
+      });
+      const goalOwnerMap = new Map(foundGoals.map((g) => [g.id, g.studentId]));
+      for (const [goalId, expectedStudentId] of goalStudentCheck.entries()) {
+        if (goalOwnerMap.get(goalId) !== expectedStudentId) {
+          throw new BadRequestException(
+            `Goal "${goalId}" does not belong to target student or is archived.`,
+          );
+        }
       }
     }
 
@@ -1383,13 +916,18 @@ export class AssignmentsService {
           templateId: template?.id ?? null,
           templateVersionId,
           assignedById: actor.id,
-          goalId: finalTargetIds.length === 1 ? (dto.goalId ?? null) : null,
+          goalId:
+            finalTargetIds.length === 1
+              ? (dto.goalId ?? singleTargetMilestoneGoalId ?? null)
+              : null,
           targetLabel,
           deadlineSummary,
         },
       });
 
       const createdIds: string[] = [];
+      const notificationsToCreate: Prisma.NotificationCreateManyInput[] = [];
+      const activityLogsToCreate: Prisma.ActivityLogCreateManyInput[] = [];
 
       for (const studentId of finalTargetIds) {
         const student = studentById.get(studentId)!;
@@ -1406,7 +944,9 @@ export class AssignmentsService {
           finalTargetIds.length === 1 ? (dto.milestoneId ?? null) : null;
         const linkedGoalId =
           override.goalId ??
-          (finalTargetIds.length === 1 ? (dto.goalId ?? null) : null);
+          (finalTargetIds.length === 1
+            ? (dto.goalId ?? singleTargetMilestoneGoalId ?? null)
+            : null);
         const curatorId =
           student.curatorAssignments[0]?.curatorId ??
           actor.curatorProfileId ??
@@ -1449,33 +989,36 @@ export class AssignmentsService {
           },
         });
 
-        await tx.notification.create({
-          data: {
-            recipientUserId: student.userId,
-            senderUserId: actor.id,
-            eventType: NotificationEventType.NEW_ASSIGNMENT,
-            title: `New Assignment: ${created.title}`,
-            message: `You have been assigned "${created.title}". Due ${dueAt.toISOString().slice(0, 10)}.`,
-            relatedEntityType: 'student_assignment',
-            relatedEntityId: created.id,
-            targetHref: '/student/assignments',
-            adminHref: '/admin/assignments',
-          },
+        notificationsToCreate.push({
+          recipientUserId: student.userId,
+          senderUserId: actor.id,
+          eventType: NotificationEventType.NEW_ASSIGNMENT,
+          title: `New Assignment: ${created.title}`,
+          message: `You have been assigned "${created.title}". Due ${dueAt.toISOString().slice(0, 10)}.`,
+          relatedEntityType: 'student_assignment',
+          relatedEntityId: created.id,
+          targetHref: '/student/assignments',
+          adminHref: '/admin/assignments',
         });
 
-        await tx.activityLog.create({
-          data: {
-            actorUserId: actor.id,
-            studentId,
-            curatorId,
-            category: 'assignment',
-            actionType: 'ASSIGNMENT_DISTRIBUTED',
-            actionDescription: `${actor.fullName} distributed "${created.title}" to ${student.user.fullName}`,
-            entityType: 'student_assignment',
-            entityId: created.id,
-            metadata: { batchId: batch.id },
-          },
+        activityLogsToCreate.push({
+          actorUserId: actor.id,
+          studentId,
+          curatorId,
+          category: 'assignment',
+          actionType: 'ASSIGNMENT_DISTRIBUTED',
+          actionDescription: `${actor.fullName} distributed "${created.title}" to ${student.user.fullName}`,
+          entityType: 'student_assignment',
+          entityId: created.id,
+          metadata: { batchId: batch.id },
         });
+      }
+
+      if (notificationsToCreate.length > 0) {
+        await tx.notification.createMany({ data: notificationsToCreate });
+      }
+      if (activityLogsToCreate.length > 0) {
+        await tx.activityLog.createMany({ data: activityLogsToCreate });
       }
 
       const assignments = await tx.studentAssignment.findMany({
@@ -1603,6 +1146,13 @@ export class AssignmentsService {
     const deadlineChanged =
       nextDeadline !== null &&
       nextDeadline.getTime() !== current.currentDeadlineAt.getTime();
+
+    if (
+      dto.status === AssignmentStatus.APPROVED &&
+      current.status === AssignmentStatus.APPROVED
+    ) {
+      throw new ConflictException('Assignment is already approved.');
+    }
 
     return this.prisma.$transaction(async (tx) => {
       const updated = await tx.studentAssignment.update({
@@ -1923,6 +1473,12 @@ export class AssignmentsService {
       },
     });
 
+    if (assignment.status === AssignmentStatus.APPROVED) {
+      throw new ConflictException(
+        'This assignment has already been approved and cannot be reviewed again.',
+      );
+    }
+
     let submissionId = dto.submissionId ?? null;
     if (submissionId) {
       const sub = await this.prisma.assignmentSubmission.findFirst({
@@ -1955,6 +1511,26 @@ export class AssignmentsService {
     const trimmedFeedback = dto.feedback?.trim() || null;
 
     const result = await this.prisma.$transaction(async (tx) => {
+      // Atomic conditional claim prevents concurrent duplicate approvals/reviews
+      const claimed = await tx.studentAssignment.updateMany({
+        where: {
+          id: assignment.id,
+          archivedAt: null,
+          status: { not: AssignmentStatus.APPROVED },
+        },
+        data: {
+          status: nextStatus,
+          ...(dto.decision === ReviewDecision.REVISION_REQUIRED
+            ? { revisionCount: { increment: 1 } }
+            : {}),
+        },
+      });
+      if (claimed.count !== 1) {
+        throw new ConflictException(
+          'This assignment has already been approved or is no longer active.',
+        );
+      }
+
       const review = await tx.assignmentReview.create({
         data: {
           assignmentId: assignment.id,
@@ -1967,16 +1543,6 @@ export class AssignmentsService {
         include: {
           reviewer: { select: SAFE_USER_SELECT },
           submission: { select: { id: true, attemptNumber: true, submittedAt: true } },
-        },
-      });
-
-      await tx.studentAssignment.update({
-        where: { id: assignment.id },
-        data: {
-          status: nextStatus,
-          ...(dto.decision === ReviewDecision.REVISION_REQUIRED
-            ? { revisionCount: { increment: 1 } }
-            : {}),
         },
       });
 

@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   ForbiddenException,
   Injectable,
   NotFoundException,
@@ -194,6 +195,30 @@ export class IssuesService {
     const severity = dto.severity ?? IssueSeverity.MEDIUM;
 
     const issue = await this.prisma.$transaction(async (tx) => {
+      if (dto.relatedAssignmentId) {
+        const assignment = await tx.studentAssignment.findFirst({
+          where: { id: dto.relatedAssignmentId, studentId: dto.studentId },
+          select: { id: true },
+        });
+        if (!assignment) {
+          throw new BadRequestException(
+            'Related assignment does not exist or does not belong to the target student.',
+          );
+        }
+      }
+
+      if (dto.relatedDeadlineId) {
+        const deadline = await tx.deadline.findFirst({
+          where: { id: dto.relatedDeadlineId, studentId: dto.studentId },
+          select: { id: true },
+        });
+        if (!deadline) {
+          throw new BadRequestException(
+            'Related deadline does not exist or does not belong to the target student.',
+          );
+        }
+      }
+
       const created = await tx.studentIssue.create({
         data: {
           studentId: dto.studentId,

@@ -424,12 +424,12 @@ export default function StudentAssignmentsPage() {
                 display: "flex",
                 alignItems: "center",
                 justifyContent: "space-between",
-                background: notice.type === "error" ? "#fef2f2" : "#ecfdf5",
-                color: notice.type === "error" ? "#991b1b" : "#065f46",
+                background: notice.type === "error" ? "var(--wise-danger-bg)" : "var(--wise-success-bg)",
+                color: notice.type === "error" ? "var(--wise-danger-text)" : "var(--wise-success-text)",
                 border:
                   notice.type === "error"
-                    ? "1px solid #fecaca"
-                    : "1px solid #a7f3d0",
+                    ? "1px solid var(--wise-danger-border)"
+                    : "1px solid var(--wise-success-border)",
               }}
             >
               <span>{notice.text}</span>
@@ -606,7 +606,7 @@ export default function StudentAssignmentsPage() {
                         className={styles.assignmentCard}
                         style={
                           isAlert
-                            ? { borderColor: "#f7b5b5", background: "#fffafa" }
+                            ? { borderColor: "var(--wise-danger-border)", background: "var(--wise-danger-bg)" }
                             : undefined
                         }
                       >
@@ -614,7 +614,7 @@ export default function StudentAssignmentsPage() {
                           className={styles.assignmentIcon}
                           style={
                             isAlert
-                              ? { background: "#fee2e2", color: "#dc2626" }
+                              ? { background: "var(--wise-danger-bg)", color: "var(--wise-danger-text)" }
                               : undefined
                           }
                         >
@@ -650,9 +650,9 @@ export default function StudentAssignmentsPage() {
                                 margin: "8px 0",
                                 padding: "9px 12px",
                                 borderRadius: 8,
-                                background: "#fef2f2",
-                                border: "1px solid #fecaca",
-                                color: "#991b1b",
+                                background: "var(--wise-danger-bg)",
+                                border: "1px solid var(--wise-danger-border)",
+                                color: "var(--wise-danger-text)",
                                 fontSize: 13,
                               }}
                             >
@@ -667,9 +667,9 @@ export default function StudentAssignmentsPage() {
                                 margin: "8px 0",
                                 padding: "9px 12px",
                                 borderRadius: 8,
-                                background: "#ecfdf5",
-                                border: "1px solid #a7f3d0",
-                                color: "#065f46",
+                                background: "var(--wise-success-bg)",
+                                border: "1px solid var(--wise-success-border)",
+                                color: "var(--wise-success-text)",
                                 fontSize: 13,
                               }}
                             >
@@ -689,7 +689,7 @@ export default function StudentAssignmentsPage() {
                             {task.goalTitle && (
                               <span>
                                 •{" "}
-                                <Link href="/student/profile?tab=goals" style={{ color: "#1769ea" }}>
+                                <Link href="/student/profile?tab=goals" style={{ color: "var(--wise-accent-text)" }}>
                                   {task.goalTitle}
                                 </Link>
                               </span>
@@ -716,7 +716,7 @@ export default function StudentAssignmentsPage() {
                             <button
                               type="button"
                               className={adminStyles.primaryButton}
-                              style={needsRevision ? { background: "#dc5252" } : undefined}
+                              style={needsRevision ? { background: "#dc2626" } : undefined}
                               onClick={() => openTaskModal(task)}
                             >
                               {needsRevision ? (
@@ -791,15 +791,15 @@ export default function StudentAssignmentsPage() {
           maxWidth={680}
         >
           <div className={adminStyles.formStack}>
-            {modalError && <div style={{ color: "#b91c1c", fontSize: 13 }}>{modalError}</div>}
+            {modalError && <div style={{ color: "var(--wise-danger-text)", fontSize: 13 }}>{modalError}</div>}
 
             {(activeTask.description || activeTask.personalInstruction) && (
-              <div style={{ padding: "10px 12px", borderRadius: 10, background: "#f8fafc", border: "1px solid #e2e8f0", fontSize: 13 }}>
+              <div style={{ padding: "10px 12px", borderRadius: 10, background: "var(--wise-surface-alt)", border: "1px solid var(--wise-border)", fontSize: 13 }}>
                 {activeTask.description && (
-                  <p style={{ margin: 0, color: "#334155" }}>{activeTask.description}</p>
+                  <p style={{ margin: 0, color: "var(--wise-text)" }}>{activeTask.description}</p>
                 )}
                 {activeTask.personalInstruction && (
-                  <p style={{ margin: activeTask.description ? "6px 0 0" : 0, color: "#1e40af" }}>
+                  <p style={{ margin: activeTask.description ? "6px 0 0" : 0, color: "var(--wise-accent-text)" }}>
                     <strong>{tr("Personal Instruction:", "Персональная инструкция:")}</strong>{" "}
                     {activeTask.personalInstruction}
                   </p>
@@ -808,7 +808,7 @@ export default function StudentAssignmentsPage() {
             )}
 
             {activeTask.rawStatus === "REVISION_REQUIRED" && activeTask.feedback && (
-              <div style={{ padding: "10px 12px", borderRadius: 10, background: "#fef2f2", border: "1px solid #fecaca", color: "#991b1b", fontSize: 13 }}>
+              <div style={{ padding: "10px 12px", borderRadius: 10, background: "var(--wise-danger-bg)", border: "1px solid var(--wise-danger-border)", color: "var(--wise-danger-text)", fontSize: 13 }}>
                 <strong>{tr("Revision Feedback:", "Комментарий на доработку:")}</strong>{" "}
                 {activeTask.feedback}
               </div>
@@ -890,11 +890,12 @@ export default function StudentAssignmentsPage() {
                       alignItems: "center",
                       gap: 8,
                       padding: "10px 14px",
-                      border: "1px dashed #94a3b8",
+                      border: "1px dashed var(--wise-border-strong)",
                       borderRadius: 10,
                       cursor: "pointer",
                       fontSize: 13,
-                      color: "#334155",
+                      color: "var(--wise-text)",
+                      background: "var(--wise-surface-alt)",
                     }}
                   >
                     <Upload size={15} />
@@ -941,7 +942,7 @@ export default function StudentAssignmentsPage() {
                 </div>
               </form>
             ) : (
-              <div style={{ padding: "10px 12px", borderRadius: 10, background: "#f1f5f9", fontSize: 13, color: "#475569" }}>
+              <div style={{ padding: "10px 12px", borderRadius: 10, background: "var(--wise-surface-alt)", border: "1px solid var(--wise-border)", fontSize: 13, color: "var(--wise-muted)" }}>
                 {activeTask.rawStatus === "APPROVED"
                   ? tr("This assignment is approved and locked.", "Это задание одобрено и закрыто.")
                   : tr("Resubmissions are disabled for this assignment.", "Пересдача для этого задания отключена.")}
@@ -949,12 +950,12 @@ export default function StudentAssignmentsPage() {
             )}
 
             {/* Preserved Submission History */}
-            <div style={{ borderTop: "1px solid #e7edf6", paddingTop: 12 }}>
+            <div style={{ borderTop: "1px solid var(--wise-border)", paddingTop: 12 }}>
               <strong style={{ fontSize: 13 }}>
                 {tr("Submission History", "История попыток")} ({activeTask.submissions.length})
               </strong>
               {activeTask.submissions.length === 0 ? (
-                <p style={{ margin: "6px 0 0", fontSize: 13, color: "#64748b" }}>
+                <p style={{ margin: "6px 0 0", fontSize: 13, color: "var(--wise-muted)" }}>
                   {tr("No attempts submitted yet.", "Попыток сдачи пока нет.")}
                 </p>
               ) : (
@@ -964,18 +965,18 @@ export default function StudentAssignmentsPage() {
                       <div style={{ width: "100%" }}>
                         <div style={{ display: "flex", justifyContent: "space-between", gap: 8 }}>
                           <strong>{tr("Attempt", "Попытка")} #{sub.attemptNumber}</strong>
-                          <span style={{ fontSize: 12, color: sub.isLate ? "#dc2626" : "#64748b" }}>
+                          <span style={{ fontSize: 12, color: sub.isLate ? "var(--wise-danger-text)" : "var(--wise-muted)" }}>
                             {sub.submittedAt ? new Date(sub.submittedAt).toLocaleString() : ""}
                             {sub.isLate ? ` · ${sub.daysLate}d late` : ""}
                           </span>
                         </div>
                         {sub.textContent && (
-                          <p style={{ margin: "6px 0 0", fontSize: 13, color: "#334155", whiteSpace: "pre-wrap" }}>
+                          <p style={{ margin: "6px 0 0", fontSize: 13, color: "var(--wise-text)", whiteSpace: "pre-wrap" }}>
                             {sub.textContent}
                           </p>
                         )}
                         {sub.structuredResponse && (
-                          <div style={{ marginTop: 6, padding: "8px 10px", borderRadius: 8, background: "#f1f5f9", fontSize: 12 }}>
+                          <div style={{ marginTop: 6, padding: "8px 10px", borderRadius: 8, background: "var(--wise-surface)", border: "1px solid var(--wise-border)", fontSize: 12 }}>
                             {Object.entries(sub.structuredResponse).map(([k, v]) => (
                               <div key={k}>
                                 <strong>{k}:</strong> {typeof v === "object" ? JSON.stringify(v) : String(v)}
@@ -988,7 +989,7 @@ export default function StudentAssignmentsPage() {
                             href={toSafeExternalUrl(sub.externalLink)}
                             target="_blank"
                             rel="noopener noreferrer"
-                            style={{ display: "inline-flex", alignItems: "center", gap: 4, fontSize: 12.5, color: "#1769ea", marginTop: 6 }}
+                            style={{ display: "inline-flex", alignItems: "center", gap: 4, fontSize: 12.5, color: "var(--wise-accent-text)", marginTop: 6 }}
                           >
                             <ExternalLink size={12} /> {sub.externalLink}
                           </a>
@@ -1022,7 +1023,7 @@ export default function StudentAssignmentsPage() {
 
             {/* Review History */}
             {activeTask.reviews.length > 0 && (
-              <div style={{ borderTop: "1px solid #e7edf6", paddingTop: 12 }}>
+              <div style={{ borderTop: "1px solid var(--wise-border)", paddingTop: 12 }}>
                 <strong style={{ fontSize: 13 }}>
                   {tr("Review Feedback History", "История проверок")} ({activeTask.reviews.length})
                 </strong>
@@ -1033,12 +1034,12 @@ export default function StudentAssignmentsPage() {
                         <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
                           <strong>{rev.reviewerName}</strong>
                           <StatusBadge value={rev.decision} />
-                          <span style={{ fontSize: 11.5, color: "#94a3b8" }}>
+                          <span style={{ fontSize: 11.5, color: "var(--wise-muted)" }}>
                             {rev.reviewedAt ? new Date(rev.reviewedAt).toLocaleString() : ""}
                           </span>
                         </div>
                         {rev.feedback && (
-                          <p style={{ margin: "4px 0 0", fontSize: 13, color: "#475569" }}>{rev.feedback}</p>
+                          <p style={{ margin: "4px 0 0", fontSize: 13, color: "var(--wise-text-secondary)" }}>{rev.feedback}</p>
                         )}
                       </div>
                     </div>
@@ -1048,7 +1049,7 @@ export default function StudentAssignmentsPage() {
             )}
 
             {/* Comments */}
-            <div style={{ borderTop: "1px solid #e7edf6", paddingTop: 12 }}>
+            <div style={{ borderTop: "1px solid var(--wise-border)", paddingTop: 12 }}>
               <strong style={{ fontSize: 13 }}>
                 {tr("Comments", "Комментарии")} ({activeTask.comments.length})
               </strong>
@@ -1058,7 +1059,7 @@ export default function StudentAssignmentsPage() {
                     <div key={c.id} className={adminStyles.listItem}>
                       <div>
                         <strong style={{ fontSize: 12.5 }}>{c.authorName}</strong>{" "}
-                        <span style={{ fontSize: 11.5, color: "#94a3b8" }}>
+                        <span style={{ fontSize: 11.5, color: "var(--wise-muted)" }}>
                           {c.createdAt ? new Date(c.createdAt).toLocaleString() : ""}
                         </span>
                         <p style={{ margin: "3px 0 0", fontSize: 13 }}>{c.body}</p>
@@ -1072,7 +1073,7 @@ export default function StudentAssignmentsPage() {
                   value={commentBody}
                   onChange={(e) => setCommentBody(e.target.value)}
                   placeholder={tr("Ask a question or add a note...", "Задать вопрос или добавить комментарий...")}
-                  style={{ flex: 1, padding: "8px 10px", borderRadius: 8, border: "1px solid #dbe3ef" }}
+                  style={{ flex: 1, padding: "8px 10px", borderRadius: 8, border: "1px solid var(--wise-border)", background: "var(--wise-input-bg)", color: "var(--wise-text)" }}
                 />
                 <button type="submit" className={adminStyles.secondaryButton} disabled={busy || !commentBody.trim()}>
                   <Send size={13} /> {tr("Post", "Отправить")}
