@@ -8,10 +8,21 @@ import {
   useMemo,
   useSyncExternalStore,
 } from "react";
+import { usePathname } from "next/navigation";
 
 const THEME_STORAGE_KEY = "wise_theme";
 const THEME_CHANGE_EVENT = "wise:theme-changed";
+const PUBLIC_LIGHT_ONLY_ROUTES = new Set(["/", "/login"]);
 const ThemeContext = createContext(null);
+
+function isPublicLightRoute(pathname) {
+  if (!pathname) return false;
+  const normalized =
+    pathname !== "/" && pathname.endsWith("/")
+      ? pathname.slice(0, -1)
+      : pathname;
+  return PUBLIC_LIGHT_ONLY_ROUTES.has(normalized);
+}
 
 function subscribeTheme(callback) {
   if (typeof window === "undefined") return () => {};
@@ -55,15 +66,18 @@ function persistTheme(next) {
 }
 
 export function ThemeProvider({ children }) {
-  const theme = useSyncExternalStore(
+  const pathname = usePathname() || "/";
+  const publicLightOnly = isPublicLightRoute(pathname);
+  const storedTheme = useSyncExternalStore(
     subscribeTheme,
     getThemeSnapshot,
     getServerThemeSnapshot,
   );
+  const appliedTheme = publicLightOnly ? "light" : storedTheme;
 
   useEffect(() => {
-    document.documentElement.setAttribute("data-theme", theme);
-  }, [theme]);
+    document.documentElement.setAttribute("data-theme", appliedTheme);
+  }, [appliedTheme]);
 
   const setTheme = useCallback((next) => {
     persistTheme(next);
@@ -74,8 +88,13 @@ export function ThemeProvider({ children }) {
   }, []);
 
   const value = useMemo(
-    () => ({ theme, isDark: theme === "dark", setTheme, toggleTheme }),
-    [theme, setTheme, toggleTheme],
+    () => ({
+      theme: appliedTheme,
+      isDark: appliedTheme === "dark",
+      setTheme,
+      toggleTheme,
+    }),
+    [appliedTheme, setTheme, toggleTheme],
   );
 
   return (

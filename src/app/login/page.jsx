@@ -7,7 +7,6 @@ import styles from "./Login.module.css";
 import { useAuth } from "../providers/AuthProvider";
 import { getHomeDashboardForRole } from "../admin/context/permissions";
 import LanguageSwitcher from "../../components/common/LanguageSwitcher";
-import ThemeToggle from "../../components/common/ThemeToggle";
 import { useLanguage } from "../../i18n/LanguageContext";
 
 function ArrowIcon() {
@@ -190,7 +189,6 @@ export default function LoginPage() {
             <img src="/assets/logo2.png" alt="WISE" />
           </Link>
           <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-            <ThemeToggle compact />
             <LanguageSwitcher />
           </div>
         </div>

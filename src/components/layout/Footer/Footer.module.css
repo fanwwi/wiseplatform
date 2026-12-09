@@ -1,8 +1,14 @@
 .footer {
+  --wise-surface-alt: #f4f8ff;
+  --wise-border: #dce6f5;
+  --wise-muted: #52627a;
+  --wise-navy: #0a1933;
+  --wise-accent-text: #1d4ed8;
+
   position: relative;
   overflow: hidden;
-  background: var(--wise-surface-alt, #f7f9fc);
-  border-top: 1px solid var(--wise-border, #e9eef5);
+  background: #f4f8ff;
+  border-top: 1px solid #dce6f5;
 }
 
 .container {

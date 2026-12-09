@@ -1,9 +1,32 @@
 .page {
+  --wise-bg: #ffffff;
+  --wise-surface: #ffffff;
+  --wise-surface-alt: #f2f7ff;
+  --wise-input-bg: #ffffff;
+  --wise-navy: #0a1933;
+  --wise-text: #1e293b;
+  --wise-text-secondary: #1e3557;
+  --wise-muted: #64748b;
+  --wise-muted-2: #94a3b8;
+  --wise-border: #dbe7f8;
+  --wise-accent: #1d4ed8;
+  --wise-accent-hover: #102a5c;
+  --wise-accent-text: #1d4ed8;
+  --wise-accent-light: rgba(37, 99, 235, 0.12);
+  --wise-info-bg: #e8f1ff;
+  --wise-info-text: #1d4ed8;
+  --wise-success-bg: #eaf8f0;
+  --wise-success-text: #15803d;
+  --wise-neutral-bg: #e7eef9;
+  --wise-danger-text: #dc2626;
+  --wise-focus-ring: rgba(37, 99, 235, 0.15);
+  --wise-shadow-md: 0 22px 55px rgba(29, 78, 216, 0.12);
+
   min-height: 100vh;
   display: grid;
   grid-template-columns: 1fr 1fr;
-  background: var(--wise-bg, #ffffff);
-  color: var(--wise-navy, #0e1c36);
+  background: #ffffff;
+  color: #0a1933;
 }
 
 .left {
@@ -168,13 +191,13 @@
   margin-top: 5px;
   border: none;
   border-radius: 11px;
-  background: var(--wise-accent, #1769ea);
+  background: linear-gradient(135deg, #2563eb 0%, #102a5c 100%);
   color: #ffffff;
   font-family: inherit;
   font-size: 15px;
   font-weight: 600;
   cursor: pointer;
-  box-shadow: 0 7px 18px rgba(23, 105, 234, 0.17);
+  box-shadow: 0 9px 22px rgba(29, 78, 216, 0.24);
   transition:
     background 0.2s ease,
     transform 0.2s ease,
@@ -182,9 +205,9 @@
 }
 
 .submit:hover {
-  background: var(--wise-accent-hover, #1056cf);
+  background: linear-gradient(135deg, #1d4ed8 0%, #0b1f47 100%);
   transform: translateY(-2px);
-  box-shadow: 0 10px 24px rgba(23, 105, 234, 0.23);
+  box-shadow: 0 12px 28px rgba(29, 78, 216, 0.32);
 }
 
 .submit svg {
@@ -246,7 +269,9 @@
   flex-direction: column;
   justify-content: center;
   padding: 80px 9%;
-  background: var(--wise-surface-alt, #f2f7ff);
+  background:
+    radial-gradient(circle at 82% 16%, rgba(37, 99, 235, 0.14), transparent 48%),
+    linear-gradient(155deg, #f3f7ff 0%, #e4efff 100%);
 }
 
 .backgroundShape {

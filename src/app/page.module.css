@@ -1,13 +1,36 @@
 .page {
-  --blue: var(--wise-accent, #183666);
-  --blue-dark: var(--wise-accent-hover, #0f254a);
-  --navy: var(--wise-navy, #0e1c36);
-  --text: var(--wise-text, #1e293b);
-  --muted: var(--wise-muted, #64748b);
-  --light-blue: var(--wise-accent-soft, #f5f7fb);
-  --border: var(--wise-border, #e2e8f0);
+  --blue: #1d4ed8;
+  --blue-bright: #2563eb;
+  --blue-dark: #102a5c;
+  --navy: #0a1933;
+  --text: #1e293b;
+  --muted: #52627a;
+  --light-blue: #eff6ff;
+  --border: #dce6f5;
 
-  background: var(--wise-surface, #fff);
+  --wise-bg: #ffffff;
+  --wise-surface: #ffffff;
+  --wise-surface-alt: #f4f8ff;
+  --wise-navy: #0a1933;
+  --wise-text: #1e293b;
+  --wise-muted: #52627a;
+  --wise-accent: #1d4ed8;
+  --wise-accent-hover: #102a5c;
+  --wise-accent-light: #e0edff;
+  --wise-accent-soft: #eff6ff;
+  --wise-accent-border: #93c5fd;
+  --wise-accent-text: #1d4ed8;
+  --wise-info-bg: #e8f1ff;
+  --wise-info-text: #1d4ed8;
+  --wise-success-bg: #eaf8f2;
+  --wise-success-text: #15803d;
+  --wise-warning-bg: #fff7ed;
+  --wise-warning-text: #c2410c;
+  --wise-neutral-bg: #e8eef8;
+  --wise-neutral-text: #475569;
+  --wise-border: #dce6f5;
+
+  background: #ffffff;
   color: var(--navy);
   overflow: hidden;
 }
@@ -27,11 +50,16 @@
   padding-top: 80px;
   background:
     radial-gradient(
-      ellipse at 78% 43%,
-      rgba(24, 54, 102, 0.08),
-      transparent 45%
+      ellipse at 78% 40%,
+      rgba(37, 99, 235, 0.14),
+      transparent 52%
     ),
-    var(--wise-surface, #fff);
+    radial-gradient(
+      circle at 12% 18%,
+      rgba(29, 78, 216, 0.06),
+      transparent 40%
+    ),
+    #ffffff;
 }
 
 .heroContainer {
@@ -109,11 +137,12 @@
   justify-content: center;
   align-items: center;
   gap: 12px;
-  background: var(--blue);
+  background: linear-gradient(135deg, #2563eb 0%, #102a5c 100%);
   color: white;
   border-radius: 9px;
   font-size: 16px;
   font-weight: 600;
+  box-shadow: 0 8px 20px rgba(29, 78, 216, 0.22);
   transition:
     background 0.25s ease,
     transform 0.25s ease,
@@ -121,9 +150,9 @@
 }
 
 .primaryButton:hover {
-  background: var(--blue-dark);
+  background: linear-gradient(135deg, #1d4ed8 0%, #0b1f47 100%);
   transform: translateY(-3px);
-  box-shadow: 0 10px 25px rgba(23, 105, 234, 0.2);
+  box-shadow: 0 12px 28px rgba(29, 78, 216, 0.3);
 }
 
 .secondaryButton {
@@ -804,7 +833,8 @@
   padding: 85px 25px;
   text-align: center;
   border-radius: 19px;
-  background: linear-gradient(115deg, #1769ea, #1255c9);
+  background: linear-gradient(125deg, #2563eb 0%, #153e90 55%, #0e2454 100%);
+  box-shadow: 0 24px 55px rgba(21, 62, 144, 0.24);
   color: white;
 }
 
