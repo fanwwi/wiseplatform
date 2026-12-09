@@ -236,7 +236,6 @@ export default function CuratorStudentsPage() {
         groupId: form.groupId || undefined,
         initialNote: form.initialNote,
         autoGeneratePassword: true,
-        sendInvitation: false,
       });
       setShowAddModal(false);
       if (res.generatedCredentials) {

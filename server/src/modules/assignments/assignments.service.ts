@@ -46,6 +46,7 @@ const SAFE_USER_SELECT = {
 const ASSIGNMENT_LIST_INCLUDE = {
   category: true,
   goal: { select: { id: true, title: true, stage: true, status: true } },
+  milestone: { select: { id: true, title: true, goalId: true } },
   template: { select: { id: true, title: true, currentVersion: true } },
   student: {
     select: {
@@ -453,6 +454,11 @@ export class AssignmentsService {
     if (!existing) {
       throw new NotFoundException(`Assignment template "${templateId}" not found.`);
     }
+    if (actor.role !== UserRole.ADMIN && existing.createdById !== actor.id) {
+      throw new ForbiddenException(
+        'You can only edit assignment templates that you created.',
+      );
+    }
     if (dto.categoryId) {
       await this.ensureCategoryExists(dto.categoryId);
     }
@@ -547,8 +553,15 @@ export class AssignmentsService {
     const existing = await this.prisma.assignmentTemplate.findUnique({
       where: { id: templateId },
     });
-    if (!existing) {
+    if (!existing || (existing.archivedAt && actor.role !== UserRole.ADMIN)) {
       throw new NotFoundException(`Assignment template "${templateId}" not found.`);
+    }
+    if (
+      actor.role !== UserRole.ADMIN &&
+      existing.visibility === ResourceVisibility.DRAFT &&
+      existing.createdById !== actor.id
+    ) {
+      throw new ForbiddenException('Cannot duplicate another user\'s draft template.');
     }
 
     return this.createTemplate(actor, {
@@ -582,6 +595,11 @@ export class AssignmentsService {
     });
     if (!existing) {
       throw new NotFoundException(`Assignment template "${templateId}" not found.`);
+    }
+    if (actor.role !== UserRole.ADMIN && existing.createdById !== actor.id) {
+      throw new ForbiddenException(
+        'You can only delete assignment templates that you created.',
+      );
     }
     if (existing.archivedAt) {
       throw new ConflictException('Assignment template is already archived.');
@@ -921,8 +939,15 @@ export class AssignmentsService {
     if (dto.categoryId) {
       await this.ensureCategoryExists(dto.categoryId);
     }
-    if (dto.goalId) {
-      await this.ensureGoalBelongsToStudent(dto.goalId, studentId);
+    let resolvedGoalId = dto.goalId ?? null;
+    if (dto.milestoneId) {
+      resolvedGoalId = await this.ensureMilestoneBelongsToStudent(
+        dto.milestoneId,
+        studentId,
+        dto.goalId,
+      );
+    } else if (resolvedGoalId) {
+      await this.ensureGoalBelongsToStudent(resolvedGoalId, studentId);
     }
 
     let templateVersionId: string | null = null;
@@ -951,7 +976,8 @@ export class AssignmentsService {
           studentId,
           curatorId,
           assignedById: actor.id,
-          goalId: dto.goalId ?? null,
+          goalId: resolvedGoalId,
+          milestoneId: dto.milestoneId ?? null,
           categoryId: dto.categoryId ?? null,
           title: dto.title.trim(),
           description: dto.description?.trim() || null,
@@ -1376,6 +1402,8 @@ export class AssignmentsService {
           dto.personalInstruction?.trim() ||
           null;
         const itemPriority = override.priority ?? resolvedPriority;
+        const linkedMilestoneId =
+          finalTargetIds.length === 1 ? (dto.milestoneId ?? null) : null;
         const linkedGoalId =
           override.goalId ??
           (finalTargetIds.length === 1 ? (dto.goalId ?? null) : null);
@@ -1393,6 +1421,7 @@ export class AssignmentsService {
             curatorId,
             assignedById: actor.id,
             goalId: linkedGoalId,
+            milestoneId: linkedMilestoneId,
             categoryId: resolvedCategoryId,
             title: resolvedTitle,
             description: resolvedDescription,
@@ -1556,7 +1585,14 @@ export class AssignmentsService {
     if (dto.categoryId) {
       await this.ensureCategoryExists(dto.categoryId);
     }
-    if (dto.goalId) {
+    let resolvedGoalId = dto.goalId;
+    if (dto.milestoneId) {
+      resolvedGoalId = await this.ensureMilestoneBelongsToStudent(
+        dto.milestoneId,
+        current.studentId,
+        dto.goalId ?? current.goalId ?? undefined,
+      );
+    } else if (dto.goalId) {
       await this.ensureGoalBelongsToStudent(dto.goalId, current.studentId);
     }
 
@@ -1580,7 +1616,8 @@ export class AssignmentsService {
             ? { personalInstruction: dto.personalInstruction.trim() || null }
             : {}),
           ...(dto.categoryId !== undefined ? { categoryId: dto.categoryId } : {}),
-          ...(dto.goalId !== undefined ? { goalId: dto.goalId } : {}),
+          ...(resolvedGoalId !== undefined ? { goalId: resolvedGoalId } : {}),
+          ...(dto.milestoneId !== undefined ? { milestoneId: dto.milestoneId } : {}),
           ...(dto.priority !== undefined ? { priority: dto.priority } : {}),
           ...(dto.status !== undefined ? { status: dto.status } : {}),
           ...(dto.allowResubmission !== undefined
@@ -2196,5 +2233,31 @@ export class AssignmentsService {
         `Goal "${goalId}" does not belong to student "${studentId}" or is archived.`,
       );
     }
+  }
+
+  private async ensureMilestoneBelongsToStudent(
+    milestoneId: string,
+    studentId: string,
+    expectedGoalId?: string,
+  ): Promise<string> {
+    const milestone = await this.prisma.goalMilestone.findFirst({
+      where: {
+        id: milestoneId,
+        archivedAt: null,
+        goal: { studentId, archivedAt: null },
+      },
+      select: { id: true, goalId: true },
+    });
+    if (!milestone) {
+      throw new BadRequestException(
+        `Milestone "${milestoneId}" does not belong to student "${studentId}" or is archived.`,
+      );
+    }
+    if (expectedGoalId && milestone.goalId !== expectedGoalId) {
+      throw new BadRequestException(
+        `Milestone "${milestoneId}" does not belong to goal "${expectedGoalId}".`,
+      );
+    }
+    return milestone.goalId;
   }
 }

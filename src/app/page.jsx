@@ -397,8 +397,8 @@ const PUBLIC_FAQS = [
   {
     qEn: "How do students get access to their account?",
     qRu: "Как студенты получают доступ к личному кабинету?",
-    aEn: "Student accounts are onboarded by an administrator or Primary Curator and activated via a secure single-use invitation link.",
-    aRu: "Аккаунты студентов создаются администратором или основным куратором и активируются по защищённой одноразовой ссылке-приглашению.",
+    aEn: "Student accounts are onboarded by an administrator or Primary Curator with generated login credentials provided directly to the student.",
+    aRu: "Аккаунты студентов создаются администратором или основным куратором с выдачей готовых данных для входа напрямую студенту.",
   },
   {
     qEn: "What can curators manage inside WISE?",

@@ -3,16 +3,17 @@
 ========================================= */
 
 .dashboardLayout {
-  --blue: #1769ea;
-  --blue-dark: #0d4fb8;
-  --blue-light: #eaf2ff;
-  --blue-soft: #f4f8ff;
-  --navy: #172b4d;
-  --text: #27364b;
-  --muted: #7d8ba0;
-  --border: #e8edf5;
-  --surface: #ffffff;
-  --background: #f5f8fd;
+  --blue: var(--wise-accent, #183666);
+  --blue-dark: var(--wise-accent-hover, #0f254a);
+  --blue-light: var(--wise-accent-light, #edf1f8);
+  --blue-soft: var(--wise-accent-soft, #f5f7fb);
+  --navy: var(--wise-navy, #0e1c36);
+  --text: var(--wise-text, #1e293b);
+  --muted: var(--wise-muted, #64748b);
+  --border: var(--wise-border, #e2e8f0);
+  --surface: var(--wise-surface, #ffffff);
+  --surface-alt: var(--wise-surface-alt, #f8fafc);
+  --background: var(--wise-bg, #f4f6fa);
 
   min-height: 100vh;
   background: var(--background);
@@ -32,7 +33,7 @@
   height: 100dvh;
   display: flex;
   flex-direction: column;
-  background: #ffffff;
+  background: var(--surface);
   border-right: 1px solid var(--border);
   transition: transform 0.3s ease;
 }
@@ -124,7 +125,7 @@
 }
 
 .navItem:hover {
-  background: #f1f6ff;
+  background: var(--blue-soft);
   color: var(--blue);
 }
 
@@ -249,8 +250,8 @@
 }
 
 .logoutButton:hover {
-  background: #fff1f1;
-  color: #dc5252;
+  background: rgba(220, 82, 82, 0.12);
+  color: #f87171;
 }
 
 .sidebarOverlay {
@@ -275,7 +276,7 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  background: rgba(255, 255, 255, 0.96);
+  background: var(--wise-header-bg, rgba(255, 255, 255, 0.94));
   border-bottom: 1px solid var(--border);
   backdrop-filter: blur(12px);
 }
@@ -312,7 +313,7 @@
   justify-content: center;
   border: 1px solid var(--border);
   border-radius: 9px;
-  background: #ffffff;
+  background: var(--surface);
   color: var(--navy);
   cursor: pointer;
 }
@@ -324,17 +325,17 @@
   display: flex;
   align-items: center;
   gap: 9px;
-  border: 1px solid #e7edf5;
+  border: 1px solid var(--border);
   border-radius: 9px;
-  background: #f8faff;
-  color: #94a3b8;
+  background: var(--surface-alt);
+  color: var(--muted);
   transition: 0.2s ease;
 }
 
 .searchBox:focus-within {
-  border-color: #9abfff;
-  background: #ffffff;
-  box-shadow: 0 0 0 3px rgba(23, 105, 234, 0.08);
+  border-color: var(--blue);
+  background: var(--surface);
+  box-shadow: 0 0 0 3px var(--blue-light);
 }
 
 .searchBox input {
@@ -520,8 +521,8 @@
   margin-bottom: 20px;
   padding: 25px 28px;
   border-radius: 15px;
-  background: linear-gradient(110deg, #1769ea 0%, #1459cc 65%, #1048a7 100%);
-  box-shadow: 0 9px 24px rgba(23, 105, 234, 0.13);
+  background: linear-gradient(125deg, #16305c 0%, #1d4486 58%, #2a63bd 100%);
+  box-shadow: 0 10px 28px rgba(14, 28, 54, 0.22);
   color: #ffffff;
 }
 
@@ -639,7 +640,7 @@
   gap: 13px;
   border: 1px solid var(--border);
   border-radius: 12px;
-  background: #ffffff;
+  background: var(--surface);
   transition:
     transform 0.2s ease,
     box-shadow 0.2s ease;
@@ -647,7 +648,7 @@
 
 .statCard:hover {
   transform: translateY(-2px);
-  box-shadow: 0 7px 18px rgba(31, 67, 112, 0.06);
+  box-shadow: var(--wise-shadow-md, 0 7px 18px rgba(31, 67, 112, 0.06));
 }
 
 .statIcon {
@@ -661,23 +662,23 @@
 }
 
 .primary {
-  background: #eaf2ff;
-  color: #1769ea;
+  background: var(--blue-light);
+  color: var(--blue);
 }
 
 .success {
-  background: #eaf8f1;
-  color: #199565;
+  background: rgba(22, 163, 74, 0.14);
+  color: #22c55e;
 }
 
 .warning {
-  background: #fff5e6;
-  color: #dc9227;
+  background: rgba(217, 119, 6, 0.15);
+  color: #f59e0b;
 }
 
 .danger {
-  background: #fff0f0;
-  color: #df5555;
+  background: rgba(220, 38, 38, 0.14);
+  color: #f87171;
 }
 
 .statInfo {
@@ -732,7 +733,7 @@
   padding: 22px;
   border: 1px solid var(--border);
   border-radius: 13px;
-  background: #ffffff;
+  background: var(--surface);
 }
 
 .panelHeader {
@@ -785,7 +786,7 @@
   align-items: flex-start;
   gap: 12px;
   padding: 13px 0;
-  border-bottom: 1px solid #f0f3f8;
+  border-bottom: 1px solid var(--border);
 }
 
 .goalItem:first-child {
@@ -805,7 +806,7 @@
   align-items: center;
   justify-content: center;
   border-radius: 9px;
-  background: #f0f5ff;
+  background: var(--blue-light);
   color: var(--blue);
   font-size: 11px;
   font-weight: 700;
@@ -825,7 +826,7 @@
 }
 
 .goalTop strong {
-  color: #34445b;
+  color: var(--navy);
   font-size: 12px;
   font-weight: 600;
 }
@@ -852,7 +853,7 @@
   overflow: hidden;
   height: 5px;
   border-radius: 10px;
-  background: #edf1f7;
+  background: var(--border);
 }
 
 .goalFill {
@@ -875,7 +876,7 @@
   align-items: center;
   gap: 13px;
   padding: 13px 0;
-  border-bottom: 1px solid #f0f3f8;
+  border-bottom: 1px solid var(--border);
 }
 
 .deadlineItem:first-child {
@@ -896,9 +897,9 @@
   align-items: center;
   justify-content: center;
   gap: 2px;
-  border: 1px solid #dce9ff;
+  border: 1px solid var(--border);
   border-radius: 9px;
-  background: #f2f7ff;
+  background: var(--blue-light);
 }
 
 .deadlineDate strong {
@@ -908,7 +909,7 @@
 }
 
 .deadlineDate span {
-  color: #7b94b9;
+  color: var(--muted);
   font-size: 9px;
   font-weight: 750;
 }
@@ -922,7 +923,7 @@
 
 .deadlineInfo strong {
   overflow: hidden;
-  color: #34445b;
+  color: var(--navy);
   font-size: 12px;
   font-weight: 650;
   text-overflow: ellipsis;
@@ -1006,16 +1007,16 @@
   display: flex;
   align-items: center;
   gap: 10px;
-  border: 1px solid #e9eff8;
+  border: 1px solid var(--border);
   border-radius: 10px;
-  background: #ffffff;
+  background: var(--surface-alt);
   text-decoration: none;
   transition: 0.2s ease;
 }
 
 .quickAction:hover {
-  border-color: #bfd5ff;
-  background: #f6f9ff;
+  border-color: var(--blue);
+  background: var(--blue-light);
   transform: translateY(-2px);
 }
 

@@ -110,10 +110,10 @@ export class UniversitiesController {
   }
 
   @Post('custom')
-  @Roles(UserRole.ADMIN)
+  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.STUDENT)
   @ApiOperation({
     summary:
-      'Add or reuse a custom university entry in the shared catalog (Admin only)',
+      'Add or reuse a custom university entry in the shared catalog (Admin, Curator, Student)',
   })
   @ApiResponse({ status: 201, description: 'University created or existing entry returned' })
   createCustom(

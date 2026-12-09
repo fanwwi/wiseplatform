@@ -5,6 +5,7 @@ import Link from "next/link";
 import {
   AlertCircle,
   ArrowUpRight,
+  BookOpen,
   Briefcase,
   Clock3,
   History,
@@ -26,6 +27,7 @@ import styles from "./CuratorProfile.module.css";
 import adminStyles from "../../admin/Admin.module.css";
 import { Modal, StatusBadge } from "../../admin/components/AdminUI";
 import WiseSelect from "../../../components/common/WiseSelect";
+import ResourcesWorkspace from "../../../components/phase5/ResourcesWorkspace";
 import { useAuth } from "../../providers/AuthProvider";
 import { useLanguage } from "../../../i18n/LanguageContext";
 import { curatorsApi } from "../../../lib/services/curatorsApi";
@@ -34,6 +36,7 @@ import { reportsApi } from "../../../lib/services/reportsApi";
 const curatorTabs = [
   { id: "overview", en: "Profile & Workload", ru: "Профиль и нагрузка", icon: UserRound },
   { id: "students", en: "My Students", ru: "Мои студенты", icon: Users },
+  { id: "resources", en: "Resources", ru: "Ресурсы", icon: BookOpen },
   { id: "activity", en: "My Activity", ru: "Моя активность", icon: History },
   { id: "settings", en: "Settings", ru: "Настройки", icon: Settings },
 ];
@@ -571,6 +574,9 @@ export default function CuratorProfilePage() {
           )}
         </section>
       )}
+
+      {/* TAB: RESOURCES */}
+      {activeTab === "resources" && <ResourcesWorkspace role="CURATOR" />}
 
       {/* TAB: SETTINGS */}
       {activeTab === "settings" && (

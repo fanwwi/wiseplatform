@@ -1,8 +1,8 @@
 .footer {
   position: relative;
   overflow: hidden;
-  background: #f7f9fc;
-  border-top: 1px solid #e9eef5;
+  background: var(--wise-surface-alt, #f7f9fc);
+  border-top: 1px solid var(--wise-border, #e9eef5);
 }
 
 .container {
@@ -51,7 +51,7 @@
 
 .column h3 {
   margin: 0 0 5px;
-  color: #142c4c;
+  color: var(--wise-navy, #142c4c);
   font-size: 15px;
   font-weight: 700;
   letter-spacing: -0.2px;

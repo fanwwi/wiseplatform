@@ -126,9 +126,9 @@ export class CreateStudentDto {
   primaryCuratorId?: string;
 
   @ApiPropertyOptional({
-    default: false,
+    default: true,
     description:
-      'Generate a strong random password immediately and activate the student account without invitation email',
+      'Generate a strong random password immediately and activate the student account',
   })
   @IsOptional()
   @IsBoolean()
@@ -137,21 +137,13 @@ export class CreateStudentDto {
   @ApiPropertyOptional({
     minLength: 8,
     description:
-      'Optional explicit password for immediate activation (strong random password generated if autoGeneratePassword=true)',
+      'Optional explicit password for immediate activation (strong random password generated if omitted)',
   })
   @IsOptional()
   @IsString()
   @MinLength(8)
   @MaxLength(128)
   password?: string;
-
-  @ApiPropertyOptional({
-    default: false,
-    description: 'Automatically send invitation email upon creation (requires primaryCuratorId)',
-  })
-  @IsOptional()
-  @IsBoolean()
-  sendInvitation?: boolean;
 
   @ApiPropertyOptional({ example: '3.92 / 4.0' })
   @IsOptional()

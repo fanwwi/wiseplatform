@@ -90,8 +90,8 @@ export class AssignmentsController {
   }
 
   @Post('categories')
-  @Roles(UserRole.ADMIN)
-  @ApiOperation({ summary: 'Create an assignment category (Admin only)' })
+  @Roles(UserRole.ADMIN, UserRole.CURATOR)
+  @ApiOperation({ summary: 'Create an assignment category (Admin & Curator)' })
   createCategory(
     @CurrentUser() user: AuthenticatedUser,
     @Body() dto: CreateAssignmentCategoryDto,
@@ -160,10 +160,10 @@ export class AssignmentsController {
   }
 
   @Patch('templates/:templateId')
-  @Roles(UserRole.ADMIN)
+  @Roles(UserRole.ADMIN, UserRole.CURATOR)
   @ApiOperation({
     summary:
-      'Update assignment template and append new immutable version snapshot (Admin only)',
+      'Update assignment template and append new immutable version snapshot (Admin or template creator Curator)',
   })
   updateTemplate(
     @CurrentUser() user: AuthenticatedUser,
@@ -174,8 +174,8 @@ export class AssignmentsController {
   }
 
   @Post('templates/:templateId/duplicate')
-  @Roles(UserRole.ADMIN)
-  @ApiOperation({ summary: 'Duplicate an assignment template (Admin only)' })
+  @Roles(UserRole.ADMIN, UserRole.CURATOR)
+  @ApiOperation({ summary: 'Duplicate an assignment template from the shared bank (Admin & Curator)' })
   duplicateTemplate(
     @CurrentUser() user: AuthenticatedUser,
     @Param('templateId', ParseUUIDPipe) templateId: string,
@@ -185,9 +185,19 @@ export class AssignmentsController {
 
   @Post('templates/:templateId/archive')
   @HttpCode(HttpStatus.OK)
-  @Roles(UserRole.ADMIN)
-  @ApiOperation({ summary: 'Soft-archive an assignment template (Admin only)' })
+  @Roles(UserRole.ADMIN, UserRole.CURATOR)
+  @ApiOperation({ summary: 'Soft-archive an assignment template (Admin or template creator Curator)' })
   archiveTemplate(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('templateId', ParseUUIDPipe) templateId: string,
+  ) {
+    return this.assignmentsService.archiveTemplate(user, templateId);
+  }
+
+  @Delete('templates/:templateId')
+  @Roles(UserRole.ADMIN, UserRole.CURATOR)
+  @ApiOperation({ summary: 'Delete/soft-archive an assignment template (Admin or template creator Curator)' })
+  deleteTemplate(
     @CurrentUser() user: AuthenticatedUser,
     @Param('templateId', ParseUUIDPipe) templateId: string,
   ) {

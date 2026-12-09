@@ -16,7 +16,6 @@ import {
   VerificationStatus,
 } from '@prisma/client';
 import request from 'supertest';
-import { InMemoryMailProvider } from '../src/mail/memory-mail.provider';
 import { AUTH_COOKIE_NAMES } from '../src/modules/auth/auth.constants';
 import { PrismaService } from '../src/prisma/prisma.service';
 import {
@@ -25,17 +24,10 @@ import {
   loginAndGetCookies,
 } from './test-app.helper';
 
-function extractToken(text: string): string {
-  const m = text.match(/[?&]token=([A-Za-z0-9_-]+)/);
-  if (!m) throw new Error('Invitation token not found in email');
-  return decodeURIComponent(m[1]);
-}
-
 describe('WISE Phase 3 — Academic Profiles, Goals, Universities, Applications & OpenAPI (E2E)', () => {
   let app: INestApplication;
   let moduleRef: TestingModule;
   let prisma: PrismaService;
-  let mailProvider: InMemoryMailProvider;
 
   let adminCookies: string[];
   let primaryCuratorCookies: string[];
@@ -59,7 +51,6 @@ describe('WISE Phase 3 — Academic Profiles, Goals, Universities, Applications 
     app = setup.app;
     moduleRef = setup.moduleRef;
     prisma = moduleRef.get(PrismaService);
-    mailProvider = moduleRef.get(InMemoryMailProvider);
 
     const adminEmail = (process.env.INITIAL_ADMIN_EMAIL || 'admin@wise.edu').toLowerCase();
     const adminPassword = process.env.INITIAL_ADMIN_PASSWORD || '';
@@ -88,7 +79,6 @@ describe('WISE Phase 3 — Academic Profiles, Goals, Universities, Applications 
     unassignedCuratorCookies = uCur.cookies;
 
     const createAndActivateStudent = async (name: string, curatorId: string) => {
-      mailProvider.clear();
       const email = `p3-${name}-${tag}@student.wise.edu`;
       const password = 'StudentPass123!';
       const res = await request(app.getHttpServer())
@@ -98,14 +88,9 @@ describe('WISE Phase 3 — Academic Profiles, Goals, Universities, Applications 
           email,
           fullName: `P3 ${name}`,
           primaryCuratorId: curatorId,
-          sendInvitation: true,
+          password,
         })
         .expect(201);
-      const token = extractToken(mailProvider.getLastEmailTo(email)!.text);
-      await request(app.getHttpServer())
-        .post('/api/v1/invitations/activate')
-        .send({ token, password })
-        .expect(200);
       const cookies = await loginAndGetCookies(app, email, password);
       return {
         id: res.body.student.id as string,

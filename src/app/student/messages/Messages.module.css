@@ -1,11 +1,11 @@
 .dashboardLayout {
-  --blue: #1769ea;
-  --blue-dark: #0d4fb8;
-  --navy: #172b4d;
-  --text: #27364b;
-  --muted: #7d8ba0;
-  --border: #e8edf5;
-  --background: #f5f8fd;
+  --blue: var(--wise-accent, #183666);
+  --blue-dark: var(--wise-accent-hover, #0f254a);
+  --navy: var(--wise-navy, #0e1c36);
+  --text: var(--wise-text, #1e293b);
+  --muted: var(--wise-muted, #64748b);
+  --border: var(--wise-border, #e2e8f0);
+  --background: var(--wise-bg, #f4f6fa);
 
   display: flex;
   min-height: 100vh;
@@ -101,8 +101,8 @@
   padding: 10px 14px;
   border: 1px solid var(--border);
   border-radius: 9px;
-  background: #fff;
-  color: #64758e;
+  background: var(--wise-surface, #ffffff);
+  color: var(--text);
   font-family: inherit;
   font-size: 13px;
   font-weight: 650;
@@ -112,8 +112,8 @@
 }
 
 .markAllButton:hover {
-  border-color: #cbdcff;
-  background: #f3f7ff;
+  border-color: var(--blue);
+  background: var(--wise-accent-light, #f3f7ff);
   color: var(--blue);
 }
 
@@ -189,7 +189,7 @@
   overflow: hidden;
   border: 1px solid var(--border);
   border-radius: 15px;
-  background: #fff;
+  background: var(--wise-surface, #ffffff);
 }
 
 .sectionHeader {
@@ -218,8 +218,8 @@
   padding: 7px 11px;
   border: 1px solid var(--border);
   border-radius: 8px;
-  background: #f7f9fc;
-  color: #718097;
+  background: var(--wise-surface-alt, #f7f9fc);
+  color: var(--muted);
   font-size: 12px;
   font-weight: 650;
   white-space: nowrap;
@@ -243,7 +243,7 @@
   border: 1px solid var(--border);
   border-radius: 9px;
   outline: none;
-  background: #fff;
+  background: var(--wise-input-bg, #ffffff);
   color: var(--text);
   font-family: inherit;
   font-size: 13.5px;
@@ -266,8 +266,8 @@
   padding: 0 13px;
   border: 1px solid var(--border);
   border-radius: 9px;
-  background: #fff;
-  color: #9aa6b7;
+  background: var(--wise-input-bg, #ffffff);
+  color: var(--muted);
   transition: all 0.2s ease;
 }
 
@@ -313,8 +313,8 @@
   padding: 8px 13px;
   border: 1px solid var(--border);
   border-radius: 8px;
-  background: #fff;
-  color: #78869a;
+  background: var(--wise-surface, #ffffff);
+  color: var(--muted);
   font-family: inherit;
   font-size: 12px;
   font-weight: 650;
@@ -371,8 +371,8 @@
   justify-content: space-between;
   gap: 22px;
   padding: 23px 25px;
-  border-bottom: 1px solid #eef1f6;
-  background: #fff;
+  border-bottom: 1px solid var(--border);
+  background: var(--wise-surface, #ffffff);
   transition: background 0.2s ease;
 }
 
@@ -381,11 +381,11 @@
 }
 
 .messageCard:hover {
-  background: #fbfcff;
+  background: var(--wise-surface-alt, #fbfcff);
 }
 
 .unreadCard {
-  background: #f9fbff;
+  background: var(--wise-surface-alt, #f9fbff);
 }
 
 .unreadCard:hover {

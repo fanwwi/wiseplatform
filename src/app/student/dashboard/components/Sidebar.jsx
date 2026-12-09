@@ -12,6 +12,7 @@ import {
   BookOpen,
   MessageCircle,
   HelpCircle,
+  Send,
   LogOut,
   X,
   ChevronRight,
@@ -25,7 +26,7 @@ import { getInitials } from "../../../../lib/formatters";
 export default function Sidebar({ isOpen, onClose }) {
   const pathname = usePathname();
   const router = useRouter();
-  const { t } = useLanguage();
+  const { t, tr } = useLanguage();
   const { user, logout } = useAuth();
   const [currentTab, setCurrentTab] = useState("");
   const displayName = user?.fullName || user?.email || t("common.student");
@@ -65,6 +66,11 @@ export default function Sidebar({ isOpen, onClose }) {
           label: t("nav.notifications"),
           href: "/student/notifications",
           icon: MessageCircle,
+        },
+        {
+          label: tr("Requests to Curator", "Запросы куратору"),
+          href: "/student/requests",
+          icon: Send,
         },
         {
           label: t("nav.helpSupport", "Help & Curator"),

@@ -219,9 +219,9 @@ test("goalsApi, universitiesApi, applicationsApi, and reportsApi call exact back
       assert.ok(calls[2].url.includes("/universities?"));
       assert.ok(calls[2].url.includes("financialAidAvailable=true"));
 
-      // PATCH /applications/:id for Student strips staff-only fields
+      // PATCH /applications/:id for Student strips internalNotes while allowing self-service fields
       assert.equal(calls[3].method, "PATCH");
-      assert.equal(calls[3].body.deadlineAt, undefined);
+      assert.equal(calls[3].body.deadlineAt, "2027-01-01T23:59:59.000Z");
       assert.equal(calls[3].body.internalNotes, undefined);
       assert.equal(calls[3].body.notes, "Student note");
 

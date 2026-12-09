@@ -223,7 +223,7 @@ export class StudentsController {
   @HttpCode(HttpStatus.OK)
   @Roles(UserRole.ADMIN, UserRole.CURATOR)
   @ApiOperation({
-    summary: 'Archive a student account and revoke active tokens/invitations (Admin or assigned Curator)',
+    summary: 'Archive a student account and revoke active tokens (Admin or assigned Curator)',
   })
   archive(
     @CurrentUser() user: AuthenticatedUser,

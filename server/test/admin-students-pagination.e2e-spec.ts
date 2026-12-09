@@ -77,7 +77,6 @@ describe('Admin Students Server-Side Pagination, Filters, Sorting & Mutations (E
           country: 'Kyrgyzstan',
           targetCountry: 'United States',
           ...(s.curatorId ? { primaryCuratorId: s.curatorId } : {}),
-          sendInvitation: false,
         })
         .expect(201);
       createdStudentIds.push(res.body.student.id as string);
@@ -332,7 +331,6 @@ describe('Admin Students Server-Side Pagination, Filters, Sorting & Mutations (E
         email: `stu-12.${tag}@student.wise.edu`,
         fullName: `Liam Mu ${tag}`,
         primaryCuratorId: curatorBId,
-        sendInvitation: false,
       })
       .expect(201);
     const extraId = createRes.body.student.id as string;

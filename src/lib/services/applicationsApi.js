@@ -65,6 +65,8 @@ export const applicationsApi = {
   async update(applicationId, payload, { isStudent = false } = {}) {
     const body = cleanPayload({
       programId: payload.programId || undefined,
+      admissionCycleId: payload.admissionCycleId || undefined,
+      deadlineAt: toIsoDate(payload.deadlineAt || payload.deadline),
       intendedProgramName: payload.intendedProgramName?.trim(),
       major: payload.major?.trim(),
       applicationType: payload.applicationType || undefined,
@@ -73,8 +75,6 @@ export const applicationsApi = {
       submittedAt: toIsoDate(payload.submittedAt),
       ...(!isStudent
         ? {
-            admissionCycleId: payload.admissionCycleId || undefined,
-            deadlineAt: toIsoDate(payload.deadlineAt || payload.deadline),
             internalNotes: payload.internalNotes?.trim(),
           }
         : {}),
@@ -97,6 +97,34 @@ export const applicationsApi = {
 
   async archive(applicationId) {
     return apiClient.post(`/applications/${applicationId}/archive`);
+  },
+
+  async getCollegeListStatus(studentId, options = {}) {
+    return apiClient.get(
+      `/applications/students/${studentId}/college-list-status`,
+      options,
+    );
+  },
+
+  async submitCollegeList(studentId, { note } = {}) {
+    const body = cleanPayload({
+      note: note?.trim(),
+    });
+    return apiClient.post(
+      `/applications/students/${studentId}/college-list/submit`,
+      body,
+    );
+  },
+
+  async reviewCollegeList(studentId, { decision, feedback }) {
+    const body = cleanPayload({
+      decision,
+      feedback: feedback?.trim(),
+    });
+    return apiClient.post(
+      `/applications/students/${studentId}/college-list/review`,
+      body,
+    );
   },
 
   // --- Application Checklist Requirements ---

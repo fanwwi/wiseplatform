@@ -3,9 +3,9 @@
   align-items: center;
   gap: 2px;
   padding: 3px;
-  border: 1px solid #e2e8f2;
+  border: 1px solid var(--wise-border, #e2e8f2);
   border-radius: 10px;
-  background: #f5f8fd;
+  background: var(--wise-surface-alt, #f5f8fd);
   flex-shrink: 0;
 }
 
@@ -36,13 +36,13 @@
 }
 
 .langBtn:hover {
-  color: #1769ea;
+  color: var(--wise-accent, #183666);
 }
 
 .langBtnActive {
-  background: #ffffff;
-  color: #1769ea;
-  box-shadow: 0 1px 4px rgba(23, 43, 77, 0.08);
+  background: var(--wise-surface, #ffffff);
+  color: var(--wise-accent, #183666);
+  box-shadow: var(--wise-shadow-sm, 0 1px 4px rgba(23, 43, 77, 0.08));
 }
 
 @media (max-width: 480px) {

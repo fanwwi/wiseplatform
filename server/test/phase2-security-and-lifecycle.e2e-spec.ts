@@ -5,13 +5,11 @@ import {
   CuratorAssignmentRole,
   DocumentType,
   GoalStatus,
-  InvitationStatus,
   IssueCategory,
   IssueSeverity,
   UserRole,
 } from '@prisma/client';
 import request from 'supertest';
-import { InMemoryMailProvider } from '../src/mail/memory-mail.provider';
 import { AssignmentsService } from '../src/modules/assignments/assignments.service';
 import { NotesService } from '../src/modules/notes/notes.service';
 import { StudentsService } from '../src/modules/students/students.service';
@@ -22,19 +20,10 @@ import {
   loginAndGetCookies,
 } from './test-app.helper';
 
-function extractTokenFromEmailText(text: string): string {
-  const match = text.match(/[?&]token=([A-Za-z0-9_-]+)/);
-  if (!match) {
-    throw new Error(`Could not extract invitation token from email text:\n${text}`);
-  }
-  return decodeURIComponent(match[1]);
-}
-
-describe('WISE Phase 2 — Security Audit, Students, Curators & Invitations (E2E)', () => {
+describe('WISE Phase 2 — Security Audit, Students & Curators (E2E)', () => {
   let app: INestApplication;
   let moduleRef: TestingModule;
   let prisma: PrismaService;
-  let mailProvider: InMemoryMailProvider;
 
   let adminEmail: string;
   let adminPassword: string;
@@ -65,7 +54,6 @@ describe('WISE Phase 2 — Security Audit, Students, Curators & Invitations (E2E
     app = setup.app;
     moduleRef = setup.moduleRef;
     prisma = moduleRef.get(PrismaService);
-    mailProvider = moduleRef.get(InMemoryMailProvider);
 
     adminEmail = (process.env.INITIAL_ADMIN_EMAIL || 'admin@wise.edu').toLowerCase();
     adminPassword = process.env.INITIAL_ADMIN_PASSWORD || '';
@@ -86,7 +74,7 @@ describe('WISE Phase 2 — Security Audit, Students, Curators & Invitations (E2E
     }
   });
 
-  describe('1. Curators & Students Setup + Complete 7-Step Invitation Lifecycle', () => {
+  describe('1. Curators & Students Setup + Immediate Credential Onboarding', () => {
     it('Admin creates Curator A, Curator B, and Secondary Curator (without exposing passwordHash)', async () => {
       const createCurator = async (prefix: string, region: string) => {
         const email = `${prefix}.${uniqueSuffix}@wise.edu`.toLowerCase();
@@ -124,17 +112,17 @@ describe('WISE Phase 2 — Security Audit, Students, Curators & Invitations (E2E
       );
     });
 
-    it('Enforces full 7-step invitation workflow: create -> require Primary Curator -> invite -> verify -> activate -> single-use & expiry', async () => {
-      mailProvider.clear();
-
-      // Step 1: Admin creates Student A without Primary Curator
+    it('Onboards Student A and Student B with immediate activation and Primary Curator assignment', async () => {
+      // Step 1: Admin creates Student A without Primary Curator (auto-generated password)
       const emailA = `student-a.${uniqueSuffix}@student.wise.edu`;
+      const passwordA = 'StudentASecure123!';
       const createResA = await request(app.getHttpServer())
         .post('/api/v1/students')
         .set('Cookie', adminCookies)
         .send({
           email: emailA,
           fullName: 'Alice Student',
+          password: passwordA,
           country: 'Kyrgyzstan',
           city: 'Bishkek',
           targetCountry: 'United States',
@@ -149,90 +137,25 @@ describe('WISE Phase 2 — Security Audit, Students, Curators & Invitations (E2E
 
       const studentAId = createResA.body.student.id as string;
       const studentAUserId = createResA.body.student.user.id as string;
-      expect(createResA.body.student.user.isActive).toBe(false);
+      expect(createResA.body.student.user.isActive).toBe(true);
       expect(createResA.body.student.user.passwordHash).toBeUndefined();
 
-      // Unactivated student cannot login
-      await request(app.getHttpServer())
-        .post('/api/v1/auth/login')
-        .send({ email: emailA, password: 'AnyPassword123!' })
-        .expect(401);
-
-      // Cannot issue invitation before Primary Curator is assigned
-      await request(app.getHttpServer())
-        .post(`/api/v1/students/${studentAId}/invitations`)
-        .set('Cookie', adminCookies)
-        .send({})
-        .expect(400);
-
-      // Step 2 & 3: Admin assigns Primary Curator A and auto-triggers invitation
+      // Step 2: Admin assigns Primary Curator A
       const assignRes = await request(app.getHttpServer())
         .put(`/api/v1/students/${studentAId}/primary-curator`)
         .set('Cookie', adminCookies)
         .send({
           curatorId: curatorA.id,
           reason: 'Initial STEM placement',
-          sendInvitationIfPending: true,
         })
         .expect(200);
 
       expect(assignRes.body.assignment.assignmentRole).toBe(CuratorAssignmentRole.PRIMARY);
-      expect(assignRes.body.invitation.status).toBe(InvitationStatus.PENDING);
-      expect(assignRes.body.invitation.tokenHash).toBeUndefined();
-      expect(assignRes.body.invitation.token).toBeUndefined();
-
-      // Step 4: Verify email was sent via provider abstraction
-      const emailSent = mailProvider.getLastEmailTo(emailA);
-      expect(emailSent).toBeDefined();
-      const rawTokenA = extractTokenFromEmailText(emailSent!.text);
-
-      // Verify raw token is NOT stored in DB (only SHA-256 hash)
-      const dbInvitation = await prisma.studentInvitation.findFirstOrThrow({
-        where: { studentId: studentAId },
-      });
-      expect(dbInvitation.tokenHash).not.toBe(rawTokenA);
-      expect(dbInvitation.tokenHash).toHaveLength(64);
-
-      // Step 5a: Public verify endpoint validates token
-      const verifyRes = await request(app.getHttpServer())
-        .get('/api/v1/invitations/verify')
-        .query({ token: rawTokenA })
-        .expect(200);
-      expect(verifyRes.body.valid).toBe(true);
-      expect(verifyRes.body.email).toBe(emailA);
-
-      // Step 5b: Weak password rejected by DTO validation
-      await request(app.getHttpServer())
-        .post('/api/v1/invitations/activate')
-        .send({ token: rawTokenA, password: 'weak' })
-        .expect(400);
-
-      // Step 6: Student sets password and activates account
-      const passwordA = 'StudentASecure123!';
-      const activateRes = await request(app.getHttpServer())
-        .post('/api/v1/invitations/activate')
-        .send({ token: rawTokenA, password: passwordA })
-        .expect(200);
-
-      expect(activateRes.body.activated).toBe(true);
-      expect(activateRes.body.user.isActive).toBe(true);
-      expect(activateRes.body.user.passwordHash).toBeUndefined();
-
-      // Step 7: Single-use token is now invalid on reuse
-      await request(app.getHttpServer())
-        .post('/api/v1/invitations/activate')
-        .send({ token: rawTokenA, password: 'AnotherPassword123!' })
-        .expect(400);
-
-      await request(app.getHttpServer())
-        .get('/api/v1/invitations/verify')
-        .query({ token: rawTokenA })
-        .expect(400);
 
       studentA = { id: studentAId, userId: studentAUserId, email: emailA, password: passwordA };
       studentACookies = await loginAndGetCookies(app, studentA.email, studentA.password);
 
-      // Create & activate Student B assigned to Primary Curator B
+      // Create Student B assigned to Primary Curator B with auto-generated password
       const emailB = `student-b.${uniqueSuffix}@student.wise.edu`;
       const createResB = await request(app.getHttpServer())
         .post('/api/v1/students')
@@ -245,18 +168,11 @@ describe('WISE Phase 2 — Security Audit, Students, Curators & Invitations (E2E
           targetCountry: 'United Kingdom',
           major: 'Economics',
           primaryCuratorId: curatorB.id,
-          sendInvitation: true,
         })
         .expect(201);
 
-      const emailBSent = mailProvider.getLastEmailTo(emailB);
-      const rawTokenB = extractTokenFromEmailText(emailBSent!.text);
-      const passwordB = 'StudentBSecure123!';
-
-      await request(app.getHttpServer())
-        .post('/api/v1/invitations/activate')
-        .send({ token: rawTokenB, password: passwordB })
-        .expect(200);
+      const passwordB = createResB.body.generatedCredentials.password as string;
+      expect(passwordB).toBeTruthy();
 
       studentB = {
         id: createResB.body.student.id as string,
@@ -265,36 +181,6 @@ describe('WISE Phase 2 — Security Audit, Students, Curators & Invitations (E2E
         password: passwordB,
       };
       studentBCookies = await loginAndGetCookies(app, studentB.email, studentB.password);
-
-      // Verify expired invitation behavior (410 Gone)
-      const emailExp = `expired.${uniqueSuffix}@student.wise.edu`;
-      const expRes = await request(app.getHttpServer())
-        .post('/api/v1/students')
-        .set('Cookie', adminCookies)
-        .send({
-          email: emailExp,
-          fullName: 'Expired Invite Student',
-          primaryCuratorId: curatorB.id,
-          sendInvitation: true,
-        })
-        .expect(201);
-      const expMail = mailProvider.getLastEmailTo(emailExp);
-      const rawExpToken = extractTokenFromEmailText(expMail!.text);
-
-      await prisma.studentInvitation.update({
-        where: { id: expRes.body.invitation.id },
-        data: { expiresAt: new Date(Date.now() - 60_000) },
-      });
-
-      await request(app.getHttpServer())
-        .get('/api/v1/invitations/verify')
-        .query({ token: rawExpToken })
-        .expect(410);
-
-      await request(app.getHttpServer())
-        .post('/api/v1/invitations/activate')
-        .send({ token: rawExpToken, password: 'ValidPassword123!' })
-        .expect(410);
     });
 
     it('Assigns Secondary Curator to Student A and seeds assignments, documents, submissions, goals, issues, and notes', async () => {

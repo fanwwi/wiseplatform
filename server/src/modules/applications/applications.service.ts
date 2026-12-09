@@ -4,10 +4,14 @@ import {
   ForbiddenException,
   Injectable,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
 import {
   ApplicationStatus,
   ApplicationType,
+  CollegeListStatus,
+  CuratorAssignmentRole,
+  NotificationEventType,
   RequirementReviewStatus,
   RequirementStatus,
   UserRole,
@@ -15,12 +19,15 @@ import {
 import { AuthenticatedUser } from '../../common/interfaces/authenticated-user.interface';
 import { OwnershipService } from '../../common/services/ownership.service';
 import { PrismaService } from '../../prisma/prisma.service';
+import { NotificationsService } from '../notifications/notifications.service';
 import {
   CreateApplicationRequirementDto,
   CreateUniversityApplicationDto,
   RequirementReviewDecision,
   ReviewApplicationReadinessDto,
+  ReviewCollegeListDto,
   ReviewRequirementDto,
+  SubmitCollegeListDto,
   SubmitRequirementDto,
   UpdateApplicationRequirementDto,
   UpdateUniversityApplicationDto,
@@ -38,6 +45,7 @@ export class ApplicationsService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly ownershipService: OwnershipService,
+    @Optional() private readonly notificationsService?: NotificationsService,
   ) {}
 
   private computeRequirementProgress(
@@ -148,7 +156,10 @@ export class ApplicationsService {
     studentId: string,
     dto: CreateUniversityApplicationDto,
   ) {
-    await this.ownershipService.assertCanWriteStudent(actor, studentId, false);
+    await this.ownershipService.assertCanWriteStudent(actor, studentId, true);
+
+    const isStudent = actor.role === UserRole.STUDENT;
+    const requestedStatus = dto.status ?? ApplicationStatus.RESEARCHING;
 
     return this.prisma.$transaction(async (tx) => {
       const student = await tx.studentProfile.findFirst({
@@ -207,9 +218,9 @@ export class ApplicationsService {
           applicationType:
             dto.applicationType ?? ApplicationType.REGULAR_DECISION,
           deadlineAt: dto.deadlineAt ? new Date(dto.deadlineAt) : null,
-          status: dto.status ?? ApplicationStatus.RESEARCHING,
+          status: requestedStatus,
           notes: dto.notes ?? null,
-          internalNotes: dto.internalNotes ?? null,
+          internalNotes: isStudent ? null : dto.internalNotes ?? null,
         },
         include: {
           university: true,
@@ -253,30 +264,9 @@ export class ApplicationsService {
     }
 
     if (actor.role === UserRole.STUDENT) {
-      if (
-        dto.internalNotes !== undefined ||
-        dto.admissionCycleId !== undefined ||
-        dto.deadlineAt !== undefined ||
-        dto.submittedAt !== undefined
-      ) {
+      if (dto.internalNotes !== undefined) {
         throw new ForbiddenException(
-          'Students cannot modify internal notes, admission cycle, official application deadlines, or submission timestamps.',
-        );
-      }
-      if (
-        dto.status !== undefined &&
-        !STUDENT_EDITABLE_STATUSES.includes(dto.status)
-      ) {
-        throw new ForbiddenException(
-          `Students cannot set application status to "${dto.status}".`,
-        );
-      }
-      if (
-        dto.status === ApplicationStatus.SUBMITTED &&
-        existing.readinessStatus !== 'READY_TO_SUBMIT'
-      ) {
-        throw new ForbiddenException(
-          'Your application must be approved as READY_TO_SUBMIT by your curator before marking it Submitted.',
+          'Students cannot modify internal staff notes.',
         );
       }
     }
@@ -408,7 +398,7 @@ export class ApplicationsService {
     await this.ownershipService.assertCanWriteStudent(
       actor,
       existing.studentId,
-      false,
+      true,
     );
 
     if (existing.archivedAt) {
@@ -419,6 +409,195 @@ export class ApplicationsService {
       where: { id: applicationId },
       data: { archivedAt: new Date() },
     });
+  }
+
+  // --- College List Approval Workflow ---
+
+  async getCollegeListStatus(actor: AuthenticatedUser, studentId: string) {
+    await this.ownershipService.assertCanReadStudent(actor, studentId);
+    const student = await this.prisma.studentProfile.findUnique({
+      where: { id: studentId },
+      select: {
+        id: true,
+        collegeListStatus: true,
+        collegeListSubmittedAt: true,
+        collegeListReviewedAt: true,
+        collegeListFeedback: true,
+        collegeListStudentNote: true,
+        collegeListReviewedBy: {
+          select: { id: true, fullName: true, role: true },
+        },
+      },
+    });
+    if (!student) {
+      throw new NotFoundException(`Student "${studentId}" not found.`);
+    }
+    return student;
+  }
+
+  async submitCollegeList(
+    actor: AuthenticatedUser,
+    studentId: string,
+    dto: SubmitCollegeListDto,
+  ) {
+    await this.ownershipService.assertCanWriteStudent(actor, studentId, true);
+
+    const activeCount = await this.prisma.universityApplication.count({
+      where: { studentId, archivedAt: null },
+    });
+    if (activeCount === 0) {
+      throw new BadRequestException(
+        'Add at least one university to your College List before submitting for review.',
+      );
+    }
+
+    const now = new Date();
+    const updated = await this.prisma.$transaction(async (tx) => {
+      const profile = await tx.studentProfile.update({
+        where: { id: studentId },
+        data: {
+          collegeListStatus: CollegeListStatus.PENDING_REVIEW,
+          collegeListSubmittedAt: now,
+          collegeListStudentNote: dto.note?.trim() || null,
+        },
+        select: {
+          id: true,
+          userId: true,
+          collegeListStatus: true,
+          collegeListSubmittedAt: true,
+          collegeListReviewedAt: true,
+          collegeListFeedback: true,
+          collegeListStudentNote: true,
+          collegeListReviewedBy: {
+            select: { id: true, fullName: true, role: true },
+          },
+          user: { select: { fullName: true } },
+          curatorAssignments: {
+            where: { isActive: true, assignmentRole: CuratorAssignmentRole.PRIMARY },
+            select: { curator: { select: { userId: true } } },
+          },
+        },
+      });
+
+      await tx.activityLog.create({
+        data: {
+          actorUserId: actor.id,
+          studentId,
+          curatorId: actor.curatorProfileId,
+          category: 'application',
+          actionType: 'COLLEGE_LIST_SUBMITTED',
+          actionDescription: `${profile.user.fullName} submitted their College List (${activeCount} universities) for review`,
+          entityType: 'student_profile',
+          entityId: studentId,
+        },
+      });
+
+      return profile;
+    });
+
+    if (this.notificationsService) {
+      const recipients = updated.curatorAssignments
+        .map((ca) => ca.curator.userId)
+        .filter((uid) => uid !== actor.id);
+      await Promise.all(
+        recipients.map((recipientUserId) =>
+          this.notificationsService!.dispatch({
+            recipientUserId,
+            senderUserId: actor.id,
+            eventType: NotificationEventType.NEW_FEEDBACK,
+            title: `College List Submitted: ${updated.user.fullName}`,
+            message: `${updated.user.fullName} submitted ${activeCount} universities for your approval.${dto.note?.trim() ? ` Note: "${dto.note.trim()}"` : ''}`,
+            relatedEntityType: 'StudentProfile',
+            relatedEntityId: studentId,
+            targetHref: `/curator/students/${studentId}`,
+            adminHref: `/admin/students/${studentId}`,
+          }),
+        ),
+      );
+    }
+
+    const { user: _u, curatorAssignments: _ca, ...result } = updated;
+    return result;
+  }
+
+  async reviewCollegeList(
+    actor: AuthenticatedUser,
+    studentId: string,
+    dto: ReviewCollegeListDto,
+  ) {
+    await this.ownershipService.assertCanWriteStudent(actor, studentId, false);
+    const isApproved = dto.decision === RequirementReviewDecision.APPROVED;
+    const now = new Date();
+    const trimmedFeedback = dto.feedback?.trim() || null;
+
+    const updated = await this.prisma.$transaction(async (tx) => {
+      const profile = await tx.studentProfile.update({
+        where: { id: studentId },
+        data: {
+          collegeListStatus: isApproved
+            ? CollegeListStatus.APPROVED
+            : CollegeListStatus.REVISION_REQUIRED,
+          collegeListReviewedAt: now,
+          collegeListReviewedById: actor.id,
+          collegeListFeedback: trimmedFeedback,
+        },
+        select: {
+          id: true,
+          userId: true,
+          collegeListStatus: true,
+          collegeListSubmittedAt: true,
+          collegeListReviewedAt: true,
+          collegeListFeedback: true,
+          collegeListStudentNote: true,
+          collegeListReviewedBy: {
+            select: { id: true, fullName: true, role: true },
+          },
+        },
+      });
+
+      await tx.activityLog.create({
+        data: {
+          actorUserId: actor.id,
+          studentId,
+          curatorId: actor.curatorProfileId,
+          category: 'application',
+          actionType: isApproved
+            ? 'COLLEGE_LIST_APPROVED'
+            : 'COLLEGE_LIST_REVISION_REQUESTED',
+          actionDescription: `${actor.fullName} ${isApproved ? 'approved' : 'requested revision on'} student College List`,
+          entityType: 'student_profile',
+          entityId: studentId,
+        },
+      });
+
+      return profile;
+    });
+
+    if (this.notificationsService && updated.userId !== actor.id) {
+      await this.notificationsService.dispatch({
+        recipientUserId: updated.userId,
+        senderUserId: actor.id,
+        eventType: isApproved
+          ? NotificationEventType.SUBMISSION_APPROVED
+          : NotificationEventType.REVISION_REQUIRED,
+        title: isApproved
+          ? 'College List Approved'
+          : 'College List Needs Revision',
+        message:
+          trimmedFeedback ||
+          (isApproved
+            ? `${actor.fullName} approved your College List.`
+            : `${actor.fullName} requested revisions to your College List.`),
+        relatedEntityType: 'StudentProfile',
+        relatedEntityId: studentId,
+        targetHref: '/student/universities',
+        adminHref: `/admin/students/${studentId}`,
+        sendEmail: true,
+      });
+    }
+
+    const { userId: _uid, ...result } = updated;
+    return result;
   }
 
   // --- Per-Application Requirements & Checklist ---
@@ -481,7 +660,7 @@ export class ApplicationsService {
     await this.ownershipService.assertCanWriteStudent(
       actor,
       app.studentId,
-      false,
+      true,
     );
 
     if (app.archivedAt) {
@@ -548,20 +727,10 @@ export class ApplicationsService {
       );
     }
 
-    if (actor.role === UserRole.STUDENT) {
-      if (
-        dto.title !== undefined ||
-        dto.description !== undefined ||
-        dto.requirementType !== undefined ||
-        dto.dueAt !== undefined ||
-        dto.responsibleUserId !== undefined ||
-        dto.responsibleName !== undefined ||
-        dto.status === RequirementStatus.WAIVED
-      ) {
-        throw new ForbiddenException(
-          'Students can only attach documents, update notes, or mark progress on requirements.',
-        );
-      }
+    if (actor.role === UserRole.STUDENT && dto.status === RequirementStatus.WAIVED) {
+      throw new ForbiddenException(
+        'Students cannot mark requirements as waived.',
+      );
     }
 
     if (dto.documentId) {
@@ -731,7 +900,7 @@ export class ApplicationsService {
     await this.ownershipService.assertCanWriteStudent(
       actor,
       app.studentId,
-      false,
+      true,
     );
 
     const existing = await this.prisma.applicationRequirement.findFirst({

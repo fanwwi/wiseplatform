@@ -81,7 +81,6 @@ const emptyStudentForm = {
   admissionCycleId: "",
   groupId: "",
   primaryCuratorId: "",
-  sendInvitation: false,
 };
 
 export default function AdminStudentsPage() {
@@ -319,7 +318,6 @@ function AdminStudentsContent() {
         ...form,
         fullName,
         autoGeneratePassword: true,
-        sendInvitation: false,
       });
       setShowAddModal(false);
       setForm(emptyStudentForm);
@@ -370,7 +368,6 @@ function AdminStudentsContent() {
       await studentsApi.assignPrimaryCurator(assignModalStudent.id, {
         curatorId: selectedPrimaryId,
         reason: assignReason,
-        sendInvitationIfPending: false,
       });
       setFeedback({
         type: "success",
@@ -843,14 +840,7 @@ function AdminStudentsContent() {
                           </div>
                           <div className={styles.personMeta}>
                             <strong>{student.name}</strong>
-                            <span>
-                              {student.email}
-                              {!student.accountActivated && !student.isArchived && (
-                                <em style={{ marginLeft: 6, color: "#b45309", fontStyle: "normal", fontWeight: 600 }}>
-                                  · {tr("Pending activation", "Ожидает активации")}
-                                </em>
-                              )}
-                            </span>
+                            <span>{student.email}</span>
                           </div>
                         </Link>
                       </td>
@@ -1229,7 +1219,6 @@ function AdminStudentsContent() {
                   setForm((prev) => ({
                     ...prev,
                     primaryCuratorId: val,
-                    sendInvitation: val ? prev.sendInvitation : false,
                   }))
                 }
                 options={[
@@ -1260,8 +1249,8 @@ function AdminStudentsContent() {
               <KeyRound size={15} style={{ flexShrink: 0 }} />
               <span>
                 {tr(
-                  "No invitation email needed — login email & an 8-char password will appear right after creation so you can copy or screenshot them.",
-                  "Приглашение по почте не требуется — логин и 8-символьный пароль появятся сразу после создания, чтобы вы могли скопировать их или сделать скриншот.",
+                  "Login email & an 8-char password will appear right after creation so you can copy or screenshot them.",
+                  "Логин и 8-символьный пароль появятся сразу после создания, чтобы вы могли скопировать их или сделать скриншот.",
                 )}
               </span>
             </div>
@@ -1364,8 +1353,8 @@ function AdminStudentsContent() {
         <ConfirmDialog
           title={tr("Archive Student?", "Архивировать студента?")}
           message={tr(
-            `Archiving ${archiveConfirm.name} will revoke active sessions and pending invitations while preserving all historical records.`,
-            `Архивация ${archiveConfirm.name} отзовёт активные сессии и приглашения, сохранив все исторические данные.`,
+            `Archiving ${archiveConfirm.name} will revoke active sessions while preserving all historical records.`,
+            `Архивация ${archiveConfirm.name} отзовёт активные сессии, сохранив все исторические данные.`,
           )}
           confirmLabel={tr("Archive", "Архивировать")}
           danger

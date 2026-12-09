@@ -170,7 +170,7 @@ describe('Phase 5 — Final Platform Completion (E2E)', () => {
     }
   });
 
-  it('Workflow A: Curator onboards student (auto-PRIMARY + initialNote + invite), manages groups, and Admin restores archived student', async () => {
+  it('Workflow A: Curator onboards student (auto-PRIMARY + initialNote), manages groups, and Admin restores archived student', async () => {
     const stuEmail = `student1.${runTag}@wise.test`;
     const stu2Email = `student2.${runTag}@wise.test`;
 
@@ -185,12 +185,11 @@ describe('Phase 5 — Final Platform Completion (E2E)', () => {
         targetCountry: 'USA',
         major: 'Computer Science',
         initialNote: `Initial onboarding note ${runTag}`,
-        sendInvitation: true,
       })
       .expect(201);
 
     studentId = createRes.body.student.id;
-    expect(createRes.body.invitation).toBeTruthy();
+    expect(createRes.body.generatedCredentials).toBeTruthy();
 
     // Activate student 1 password so we can log in as student
     const hash = await argon2.hash(testPassword);
@@ -675,7 +674,6 @@ describe('Phase 5 — Final Platform Completion (E2E)', () => {
         lastName: 'Тест',
         email: autoStuEmail,
         autoGeneratePassword: true,
-        sendInvitation: false,
       })
       .expect(201);
     expect(createdAutoStu.body.generatedCredentials).toBeDefined();

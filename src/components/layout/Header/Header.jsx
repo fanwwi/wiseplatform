@@ -3,6 +3,7 @@
 import Link from "next/link";
 import styles from "./Header.module.css";
 import LanguageSwitcher from "../../common/LanguageSwitcher";
+import ThemeToggle from "../../common/ThemeToggle";
 import { useLanguage } from "../../../i18n/LanguageContext";
 
 const phone = "13154030957";
@@ -51,6 +52,7 @@ export default function Header() {
         </nav>
 
         <div className={styles.actions}>
+          <ThemeToggle compact />
           <LanguageSwitcher />
           <Link href="/login" className={styles.register}>
             {t("nav.getStarted")}

@@ -18,11 +18,11 @@ import { CuratorsModule } from './modules/curators/curators.module';
 import { DeadlinesModule } from './modules/deadlines/deadlines.module';
 import { DocumentsModule } from './modules/documents/documents.module';
 import { GoalsModule } from './modules/goals/goals.module';
-import { InvitationsModule } from './modules/invitations/invitations.module';
 import { IssuesModule } from './modules/issues/issues.module';
 import { NotesModule } from './modules/notes/notes.module';
 import { NotificationsModule } from './modules/notifications/notifications.module';
 import { ReportsModule } from './modules/reports/reports.module';
+import { RequestsModule } from './modules/requests/requests.module';
 import { ResourcesModule } from './modules/resources/resources.module';
 import { SettingsModule } from './modules/settings/settings.module';
 import { StudentsModule } from './modules/students/students.module';
@@ -51,7 +51,6 @@ import { StorageModule } from './storage/storage.module';
     UsersModule,
     StudentsModule,
     CuratorsModule,
-    InvitationsModule,
     AssignmentsModule,
     SubmissionsModule,
     GoalsModule,
@@ -64,6 +63,7 @@ import { StorageModule } from './storage/storage.module';
     IssuesModule,
     NotesModule,
     ReportsModule,
+    RequestsModule,
     ActivityLogsModule,
     SettingsModule,
     ArchiveModule,

@@ -8,6 +8,7 @@ import {
   ExternalLink,
   GraduationCap,
   Lock,
+  MessageSquare,
   Pencil,
   Plus,
   RefreshCw,
@@ -56,12 +57,19 @@ export default function StudentApplicationsPanel({
   const isStudent = !isReadOnly && mode === "student";
 
   const [applications, setApplications] = useState([]);
+  const [collegeListInfo, setCollegeListInfo] = useState(null);
   const [catalog, setCatalog] = useState([]);
   const [cycles, setCycles] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [feedback, setFeedback] = useState(null);
   const [reloadTick, setReloadTick] = useState(0);
+
+  // College list submit / review modals
+  const [submitListModal, setSubmitListModal] = useState(false);
+  const [submitListNote, setSubmitListNote] = useState("");
+  const [reviewListModal, setReviewListModal] = useState(null); // { decision: "APPROVED" | "REVISION_REQUIRED" }
+  const [reviewListFeedback, setReviewListFeedback] = useState("");
 
   // Add application modal (Admin & Primary Curator)
   const [showAddAppModal, setShowAddAppModal] = useState(false);
@@ -156,11 +164,17 @@ export default function StudentApplicationsPanel({
 
     async function load() {
       try {
-        const apps = await applicationsApi.listByStudent(studentId, {
-          signal: controller.signal,
-        });
+        const [apps, listStatus] = await Promise.all([
+          applicationsApi.listByStudent(studentId, {
+            signal: controller.signal,
+          }),
+          applicationsApi
+            .getCollegeListStatus(studentId, { signal: controller.signal })
+            .catch(() => null),
+        ]);
         if (!active || controller.signal.aborted) return;
         setApplications(apps);
+        setCollegeListInfo(listStatus);
         setError("");
       } catch (err) {
         if (!active || controller.signal.aborted) return;
@@ -240,14 +254,71 @@ export default function StudentApplicationsPanel({
         country: appForm.customCountry.trim(),
         city: appForm.customCity?.trim() || undefined,
       });
-      await applicationsApi.create(studentId, {
-        ...appForm,
-        universityId: createdUni.id,
-      });
+      const payload = isStudent
+        ? {
+            universityId: createdUni.id,
+            admissionCycleId: appForm.admissionCycleId || undefined,
+            intendedProgramName: appForm.intendedProgramName,
+            major: appForm.major,
+            applicationType: appForm.applicationType,
+            deadlineAt: appForm.deadlineAt || undefined,
+            status: appForm.status,
+            notes: appForm.notes,
+          }
+        : {
+            ...appForm,
+            universityId: createdUni.id,
+          };
+      await applicationsApi.create(studentId, payload);
       setShowAddAppModal(false);
-      notify(tr("University application added.", "Заявка в университет добавлена."));
+      notify(tr("University added to list.", "Университет добавлен в список."));
     } catch (err) {
       setModalError(err instanceof Error ? err.message : tr("Could not create application.", "Ошибка создания заявки."));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleSubmitCollegeList(e) {
+    e.preventDefault();
+    setBusy(true);
+    setModalError("");
+    try {
+      await applicationsApi.submitCollegeList(studentId, { note: submitListNote });
+      setSubmitListModal(false);
+      setSubmitListNote("");
+      notify(
+        tr(
+          "College list submitted to your curator for approval.",
+          "Список университетов отправлен куратору на согласование.",
+        ),
+      );
+    } catch (err) {
+      setModalError(err instanceof Error ? err.message : tr("Failed to submit college list.", "Не удалось отправить список."));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleReviewCollegeList(e) {
+    e.preventDefault();
+    if (!reviewListModal) return;
+    setBusy(true);
+    setModalError("");
+    try {
+      await applicationsApi.reviewCollegeList(studentId, {
+        decision: reviewListModal.decision,
+        feedback: reviewListFeedback,
+      });
+      setReviewListModal(null);
+      setReviewListFeedback("");
+      notify(
+        reviewListModal.decision === "APPROVED"
+          ? tr("College list approved.", "Список университетов утверждён.")
+          : tr("Requested revision with feedback.", "Список отправлен на доработку с комментарием."),
+      );
+    } catch (err) {
+      setModalError(err instanceof Error ? err.message : tr("Review failed.", "Ошибка проверки."));
     } finally {
       setBusy(false);
     }
@@ -411,33 +482,25 @@ export default function StudentApplicationsPanel({
     setBusy(true);
     setModalError("");
     try {
-      const payload = isStudent
-        ? {
-            description: editReqForm.description,
-            notes: editReqForm.notes,
-            status:
-              editReqForm.status === "PENDING" ||
-              editReqForm.status === "IN_PROGRESS"
-                ? editReqForm.status
-                : undefined,
-          }
-        : {
-            title: editReqForm.title,
-            requirementType: editReqForm.requirementType,
-            dueAt: editReqForm.dueAt,
-            responsibleName: editReqForm.responsibleName,
-            description: editReqForm.description,
-            notes: editReqForm.notes,
-            status:
-              editReqForm.status && editReqForm.status !== "COMPLETED"
-                ? editReqForm.status
-                : undefined,
-          };
+      const payload = {
+        title: editReqForm.title,
+        requirementType: editReqForm.requirementType,
+        dueAt: editReqForm.dueAt,
+        responsibleName: editReqForm.responsibleName,
+        description: editReqForm.description,
+        notes: editReqForm.notes,
+        status:
+          editReqForm.status &&
+          editReqForm.status !== "COMPLETED" &&
+          (!isStudent || editReqForm.status !== "WAIVED")
+            ? editReqForm.status
+            : undefined,
+      };
       await applicationsApi.updateRequirement(
         editReqModal.appId,
         editReqModal.req.id,
         payload,
-        { isStudent },
+        { isStudent: false },
       );
       setEditReqModal(null);
       notify(tr("Requirement updated.", "Требование обновлено."));
@@ -577,25 +640,137 @@ export default function StudentApplicationsPanel({
               )}
             </p>
           </div>
-          {canManage && (
-            <button
-              type="button"
-              className={styles.primaryButton}
-              onClick={openAddAppModal}
-            >
-              <Plus size={14} />
-              {tr("Add application", "Добавить заявку")}
-            </button>
-          )}
+          <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+            {(canManage || isStudent) && (
+              <button
+                type="button"
+                className={styles.primaryButton}
+                onClick={openAddAppModal}
+              >
+                <Plus size={14} />
+                {tr("Add University", "Добавить университет")}
+              </button>
+            )}
+            {isStudent && applications.length > 0 && (
+              <button
+                type="button"
+                className={styles.secondaryButton}
+                onClick={() => {
+                  setModalError("");
+                  setSubmitListNote(collegeListInfo?.collegeListStudentNote || "");
+                  setSubmitListModal(true);
+                }}
+              >
+                <Send size={14} />
+                {collegeListInfo?.collegeListStatus === "PENDING_REVIEW"
+                  ? tr("Update Submitted List", "Обновить отправленный список")
+                  : tr("Submit List for Approval", "Отправить на проверку куратору")}
+              </button>
+            )}
+            {canManage && applications.length > 0 && (
+              <>
+                <button
+                  type="button"
+                  className={styles.primaryButton}
+                  style={{ background: "#15803d" }}
+                  onClick={() => {
+                    setModalError("");
+                    setReviewListFeedback("");
+                    setReviewListModal({ decision: "APPROVED" });
+                  }}
+                >
+                  <CheckCircle2 size={14} /> {tr("Approve List", "Утвердить список")}
+                </button>
+                <button
+                  type="button"
+                  className={styles.secondaryButton}
+                  onClick={() => {
+                    setModalError("");
+                    setReviewListFeedback(collegeListInfo?.collegeListFeedback || "");
+                    setReviewListModal({ decision: "REVISION_REQUIRED" });
+                  }}
+                >
+                  <RotateCcw size={14} /> {tr("Request Revision", "На доработку")}
+                </button>
+              </>
+            )}
+          </div>
         </div>
+
+        {/* College List Approval Status Banner */}
+        {collegeListInfo && (
+          <div
+            style={{
+              marginBottom: 14,
+              padding: "12px 14px",
+              borderRadius: 12,
+              border: "1px solid var(--wise-border, #dce5f2)",
+              background:
+                collegeListInfo.collegeListStatus === "APPROVED"
+                  ? "rgba(22, 163, 74, 0.08)"
+                  : collegeListInfo.collegeListStatus === "REVISION_REQUIRED"
+                    ? "rgba(217, 119, 6, 0.09)"
+                    : collegeListInfo.collegeListStatus === "PENDING_REVIEW"
+                      ? "rgba(24, 54, 102, 0.07)"
+                      : "var(--wise-surface-alt, #f8fafc)",
+              display: "flex",
+              flexDirection: "column",
+              gap: 6,
+            }}
+          >
+            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, flexWrap: "wrap" }}>
+              <div style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 13.5, fontWeight: 700 }}>
+                <MessageSquare size={15} />
+                <span>{tr("College List Review Status:", "Статус проверки списка вузов:")}</span>
+                <span className={`${styles.badge} ${
+                  collegeListInfo.collegeListStatus === "APPROVED"
+                    ? styles.badgeGreen
+                    : collegeListInfo.collegeListStatus === "REVISION_REQUIRED"
+                      ? styles.badgeAmber
+                      : collegeListInfo.collegeListStatus === "PENDING_REVIEW"
+                        ? styles.badgeBlue
+                        : styles.badgeGray
+                }`}>
+                  {collegeListInfo.collegeListStatus === "APPROVED"
+                    ? tr("Approved", "Утверждён")
+                    : collegeListInfo.collegeListStatus === "REVISION_REQUIRED"
+                      ? tr("Revision Required", "Нужна доработка")
+                      : collegeListInfo.collegeListStatus === "PENDING_REVIEW"
+                        ? tr("Pending Curator Review", "На проверке у куратора")
+                        : tr("Draft", "Черновик")}
+                </span>
+              </div>
+              {collegeListInfo.collegeListReviewedBy?.fullName && (
+                <span style={{ fontSize: 12, color: "var(--wise-muted, #64748b)" }}>
+                  {tr("Reviewed by", "Проверил")}: {collegeListInfo.collegeListReviewedBy.fullName}
+                </span>
+              )}
+            </div>
+            {collegeListInfo.collegeListStudentNote && (
+              <div style={{ fontSize: 13, color: "var(--wise-text, #1e293b)" }}>
+                <strong>{tr("Student comment:", "Комментарий студента:")}</strong>{" "}
+                {collegeListInfo.collegeListStudentNote}
+              </div>
+            )}
+            {collegeListInfo.collegeListFeedback && (
+              <div style={{ fontSize: 13, color: "var(--wise-text, #1e293b)" }}>
+                <strong>{tr("Curator feedback:", "Комментарий куратора:")}</strong>{" "}
+                {collegeListInfo.collegeListFeedback}
+              </div>
+            )}
+          </div>
+        )}
 
         {applications.length === 0 ? (
           <div className={styles.emptyState}>
             <GraduationCap size={26} />
             <h3>{tr("No university applications yet", "Заявок в университеты пока нет")}</h3>
             <p>
-              {canManage
-                ? tr("Add a university from the shared catalog to start tracking requirements.", "Добавьте университет из общего каталога, чтобы начать отслеживать требования.")
+              {canManage || isStudent
+                ? tr(
+                    "Add universities to build the college list, then submit it for curator review.",
+                    "Добавьте университеты в список, а затем отправьте его на согласование куратору.",
+                  )
                 : tr("Your Primary Curator or Admin will add universities to your application list.", "Ваш основной куратор или администратор добавит вузы в список заявок.")}
             </p>
           </div>
@@ -675,29 +850,29 @@ export default function StudentApplicationsPanel({
                       </button>
                     )}
                     {canManage && (
-                      <>
-                        <button
-                          type="button"
-                          className={styles.smallButton}
-                          onClick={() => {
-                            setModalError("");
-                            setReadinessStatus(app.rawReadinessStatus || "READY_TO_SUBMIT");
-                            setReadinessNotes(app.internalNotes || "");
-                            setReadinessTarget(app);
-                          }}
-                        >
-                          <ShieldCheck size={13} />
-                          {tr("Readiness", "Готовность")}
-                        </button>
-                        <button
-                          type="button"
-                          className={`${styles.iconActionBtn} ${styles.iconActionDanger}`}
-                          onClick={() => handleArchiveApplication(app)}
-                          title={tr("Archive application", "Архивировать")}
-                        >
-                          <Archive size={14} />
-                        </button>
-                      </>
+                      <button
+                        type="button"
+                        className={styles.smallButton}
+                        onClick={() => {
+                          setModalError("");
+                          setReadinessStatus(app.rawReadinessStatus || "READY_TO_SUBMIT");
+                          setReadinessNotes(app.internalNotes || "");
+                          setReadinessTarget(app);
+                        }}
+                      >
+                        <ShieldCheck size={13} />
+                        {tr("Readiness", "Готовность")}
+                      </button>
+                    )}
+                    {(canManage || isStudent) && (
+                      <button
+                        type="button"
+                        className={`${styles.iconActionBtn} ${styles.iconActionDanger}`}
+                        onClick={() => handleArchiveApplication(app)}
+                        title={tr("Remove / Archive", "Удалить / Архив")}
+                      >
+                        <Archive size={14} />
+                      </button>
                     )}
                   </div>
                 </div>
@@ -733,7 +908,7 @@ export default function StudentApplicationsPanel({
                         {app.requirementProgress.completionPercent}%)
                       </span>
                     </div>
-                    {canManage && (
+                    {(canManage || isStudent) && (
                       <button
                         type="button"
                         className={styles.smallButton}
@@ -852,7 +1027,7 @@ export default function StudentApplicationsPanel({
                               </>
                             )}
 
-                            {canManage && (
+                            {(canManage || isStudent) && (
                               <button
                                 type="button"
                                 className={styles.iconActionBtn}
@@ -983,14 +1158,16 @@ export default function StudentApplicationsPanel({
               />
             </div>
 
-            <div className={styles.formField}>
-              <label>{tr("Internal Staff Notes (hidden from student)", "Внутренние заметки (скрыты от студента)")}</label>
-              <textarea
-                rows={2}
-                value={appForm.internalNotes}
-                onChange={(e) => setAppForm((p) => ({ ...p, internalNotes: e.target.value }))}
-              />
-            </div>
+            {!isStudent && (
+              <div className={styles.formField}>
+                <label>{tr("Internal Staff Notes (hidden from student)", "Внутренние заметки (скрыты от студента)")}</label>
+                <textarea
+                  rows={2}
+                  value={appForm.internalNotes}
+                  onChange={(e) => setAppForm((p) => ({ ...p, internalNotes: e.target.value }))}
+                />
+              </div>
+            )}
 
             <div className={styles.modalActions}>
               <button type="button" className={styles.secondaryButton} onClick={() => setShowAddAppModal(false)}>
@@ -999,9 +1176,9 @@ export default function StudentApplicationsPanel({
               <button
                 type="submit"
                 className={styles.primaryButton}
-                disabled={busy || !appForm.universityId}
+                disabled={busy || !appForm.customName?.trim() || !appForm.customCountry?.trim()}
               >
-                {busy ? tr("Creating...", "Создание...") : tr("Create Application", "Добавить заявку")}
+                {busy ? tr("Adding...", "Добавление...") : tr("Add University", "Добавить университет")}
               </button>
             </div>
           </form>
@@ -1113,26 +1290,19 @@ export default function StudentApplicationsPanel({
                 <WiseSelect
                   value={editAppForm.status}
                   onChange={(val) => setEditAppForm((p) => ({ ...p, status: val }))}
-                  options={(isStudent
-                    ? APPLICATION_STATUS_OPTIONS.filter((o) =>
-                        STUDENT_EDITABLE_APPLICATION_STATUSES.includes(o.value),
-                      )
-                    : APPLICATION_STATUS_OPTIONS
-                  ).map((o) => ({ value: o.value, label: o.label }))}
+                  options={APPLICATION_STATUS_OPTIONS.map((o) => ({ value: o.value, label: o.label }))}
                 />
               </div>
-              {!isStudent && (
-                <div className={styles.formField}>
-                  <label>{tr("Deadline", "Дедлайн")}</label>
-                  <input
-                    type="date"
-                    value={editAppForm.deadlineAt}
-                    onChange={(e) =>
-                      setEditAppForm((p) => ({ ...p, deadlineAt: e.target.value }))
-                    }
-                  />
-                </div>
-              )}
+              <div className={styles.formField}>
+                <label>{tr("Deadline", "Дедлайн")}</label>
+                <input
+                  type="date"
+                  value={editAppForm.deadlineAt}
+                  onChange={(e) =>
+                    setEditAppForm((p) => ({ ...p, deadlineAt: e.target.value }))
+                  }
+                />
+              </div>
             </div>
             <div className={styles.formField}>
               <label>{tr("Notes", "Заметки")}</label>
@@ -1337,7 +1507,7 @@ export default function StudentApplicationsPanel({
         >
           <form className={styles.formStack} onSubmit={handleUpdateRequirement}>
             {modalError && <div style={{ color: "#b91c1c", fontSize: 13 }}>{modalError}</div>}
-            {canManage && (
+            {(canManage || isStudent) && (
               <>
                 <div className={styles.formField}>
                   <label>{tr("Title *", "Название *")}</label>
@@ -1386,27 +1556,14 @@ export default function StudentApplicationsPanel({
                         { value: "PENDING", label: tr("Pending", "Ожидает") },
                         { value: "IN_PROGRESS", label: tr("In Progress", "В процессе") },
                         { value: "SUBMITTED", label: tr("Submitted", "Отправлено") },
-                        { value: "WAIVED", label: tr("Waived", "Освобождено") },
+                        ...(!isStudent
+                          ? [{ value: "WAIVED", label: tr("Waived", "Освобождено") }]
+                          : []),
                       ]}
                     />
                   </div>
                 </div>
               </>
-            )}
-            {isStudent && (
-              <div className={styles.formField}>
-                <label>{tr("Progress Status", "Статус работы")}</label>
-                <WiseSelect
-                  value={
-                    editReqForm.status === "IN_PROGRESS" ? "IN_PROGRESS" : "PENDING"
-                  }
-                  onChange={(val) => setEditReqForm((p) => ({ ...p, status: val }))}
-                  options={[
-                    { value: "PENDING", label: tr("Pending", "Ожидает") },
-                    { value: "IN_PROGRESS", label: tr("In Progress", "В процессе") },
-                  ]}
-                />
-              </div>
             )}
             <div className={styles.formField}>
               <label>{tr("Notes", "Заметки")}</label>
@@ -1422,6 +1579,79 @@ export default function StudentApplicationsPanel({
               </button>
               <button type="submit" className={styles.primaryButton} disabled={busy}>
                 {busy ? tr("Saving...", "Сохранение...") : tr("Save", "Сохранить")}
+              </button>
+            </div>
+          </form>
+        </Modal>
+      )}
+
+      {/* Submit College List for Curator Approval Modal */}
+      {submitListModal && (
+        <Modal
+          title={tr("Submit College List for Curator Approval", "Отправить список вузов на проверку")}
+          onClose={() => setSubmitListModal(false)}
+        >
+          <form className={styles.formStack} onSubmit={handleSubmitCollegeList}>
+            {modalError && <div style={{ color: "#b91c1c", fontSize: 13 }}>{modalError}</div>}
+            <p style={{ margin: 0, fontSize: 13.5, color: "var(--wise-muted, #475569)" }}>
+              {tr(
+                `You are submitting ${applications.length} university choice(s) to your curator for review.`,
+                `Вы отправляете ${applications.length} выбранных университет(ов) куратору на согласование.`,
+              )}
+            </p>
+            <div className={styles.formField}>
+              <label>{tr("Note for Curator (optional)", "Комментарий для куратора (опционально)")}</label>
+              <textarea
+                rows={3}
+                value={submitListNote}
+                onChange={(e) => setSubmitListNote(e.target.value)}
+                placeholder={tr("Explain your reach/target/safety balance or questions...", "Поясните выбор вузов или задайте вопросы...")}
+              />
+            </div>
+            <div className={styles.modalActions}>
+              <button type="button" className={styles.secondaryButton} onClick={() => setSubmitListModal(false)}>
+                {tr("Cancel", "Отмена")}
+              </button>
+              <button type="submit" className={styles.primaryButton} disabled={busy}>
+                <Send size={14} /> {busy ? tr("Submitting...", "Отправка...") : tr("Submit College List", "Отправить список")}
+              </button>
+            </div>
+          </form>
+        </Modal>
+      )}
+
+      {/* Curator / Admin Review College List Modal */}
+      {reviewListModal && (
+        <Modal
+          title={
+            reviewListModal.decision === "APPROVED"
+              ? tr("Approve Student's College List", "Утвердить список университетов")
+              : tr("Request Revision for College List", "Отправить список на доработку")
+          }
+          onClose={() => setReviewListModal(null)}
+        >
+          <form className={styles.formStack} onSubmit={handleReviewCollegeList}>
+            {modalError && <div style={{ color: "#b91c1c", fontSize: 13 }}>{modalError}</div>}
+            <div className={styles.formField}>
+              <label>{tr("Curator Feedback / Comments", "Комментарий / Фидбек")}</label>
+              <textarea
+                rows={4}
+                required={reviewListModal.decision === "REVISION_REQUIRED"}
+                value={reviewListFeedback}
+                onChange={(e) => setReviewListFeedback(e.target.value)}
+                placeholder={tr("Leave feedback about university choices, reach/safety balance, or required changes...", "Напишите рекомендации по списку вузов или какие изменения нужны...")}
+              />
+            </div>
+            <div className={styles.modalActions}>
+              <button type="button" className={styles.secondaryButton} onClick={() => setReviewListModal(null)}>
+                {tr("Cancel", "Отмена")}
+              </button>
+              <button type="submit" className={styles.primaryButton} disabled={busy}>
+                {busy
+                  ? tr("Saving...", "Сохранение...")
+                  : reviewListModal.decision === "APPROVED"
+                    ? tr("Confirm Approval", "Утвердить")
+                    : tr("Send for Revision", "На доработку")}
               </button>
             </div>
           </form>

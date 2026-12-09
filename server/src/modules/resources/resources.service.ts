@@ -434,6 +434,7 @@ export class ResourcesService {
     audienceType: AudienceType,
     targetGroupId?: string | null,
     targetStudentId?: string | null,
+    visibility: ResourceVisibility = ResourceVisibility.PUBLISHED,
   ) {
     if (audienceType === AudienceType.ALL_STUDENTS && actor.role !== UserRole.ADMIN) {
       throw new ForbiddenException(
@@ -443,6 +444,7 @@ export class ResourcesService {
 
     if (audienceType === AudienceType.GROUP) {
       if (!targetGroupId) {
+        if (visibility === ResourceVisibility.DRAFT) return;
         throw new BadRequestException(
           'targetGroupId is required when audienceType is GROUP.',
         );
@@ -490,6 +492,7 @@ export class ResourcesService {
 
     if (audienceType === AudienceType.INDIVIDUAL_STUDENT) {
       if (!targetStudentId) {
+        if (visibility === ResourceVisibility.DRAFT) return;
         throw new BadRequestException(
           'targetStudentId is required when audienceType is INDIVIDUAL_STUDENT.',
         );
@@ -628,6 +631,7 @@ export class ResourcesService {
       audienceType,
       dto.targetGroupId,
       dto.targetStudentId,
+      visibility,
     );
     await this.validateAttachedDocument(
       actor,
@@ -708,10 +712,11 @@ export class ResourcesService {
         ? dto.targetStudentId
         : existing.targetStudentId;
 
+    const nextVisibility = dto.visibility ?? existing.visibility;
     if (nextAudience !== AudienceType.INDIVIDUAL_STUDENT) {
       await this.assertCuratorCanPublishShared(actor);
     }
-    await this.validateAudience(actor, nextAudience, nextGroupId, nextStudentId);
+    await this.validateAudience(actor, nextAudience, nextGroupId, nextStudentId, nextVisibility);
     const nextDocId =
       dto.documentId !== undefined ? dto.documentId : existing.documentId;
     await this.validateAttachedDocument(actor, nextDocId, nextAudience, nextStudentId);

@@ -9,7 +9,6 @@ import {
 export interface StoredEmail extends SendMailOptions {
   messageId: string;
   sentAt: Date;
-  activationUrl?: string;
 }
 
 export interface StoredEmailFilter {
@@ -20,21 +19,10 @@ export interface StoredEmailFilter {
 
 const MAX_STORED_EMAILS = 200;
 
-function extractActivationUrlFromContent(text?: string, html?: string): string | undefined {
-  const sources = [text, html].filter((v): v is string => typeof v === 'string' && v.length > 0);
-  for (const source of sources) {
-    const match = source.match(/https?:\/\/[^\s"'<>]+\/activate\?[^\s"'<>]*token=[A-Za-z0-9_%-]+/i);
-    if (match) {
-      return match[0].replace(/&amp;/g, '&');
-    }
-  }
-  return undefined;
-}
-
 /**
  * In-memory mail provider for local development and automated tests.
- * Captures dispatched emails (including activation URLs) in memory for inspection
- * via development-only tooling. NEVER logs raw tokens, activation URLs, token hashes,
+ * Captures dispatched emails in memory for inspection
+ * via development-only tooling. NEVER logs raw tokens, token hashes,
  * or email bodies.
  */
 @Injectable()
@@ -45,9 +33,6 @@ export class InMemoryMailProvider implements MailProvider {
 
   async sendMail(options: SendMailOptions): Promise<SendMailResult> {
     const messageId = `memory-${randomUUID()}`;
-    const activationUrl =
-      options.activationUrl ??
-      extractActivationUrlFromContent(options.text, options.html);
 
     const record: StoredEmail = {
       to: options.to,
@@ -55,7 +40,6 @@ export class InMemoryMailProvider implements MailProvider {
       text: options.text,
       html: options.html,
       templateName: options.templateName,
-      ...(activationUrl ? { activationUrl } : {}),
       messageId,
       sentAt: new Date(),
     };
@@ -65,7 +49,7 @@ export class InMemoryMailProvider implements MailProvider {
       this.outbox.splice(0, this.outbox.length - MAX_STORED_EMAILS);
     }
 
-    // Log delivery metadata only — NEVER log raw tokens, token hashes, activation URLs, or bodies.
+    // Log delivery metadata only — NEVER log raw tokens, token hashes, or bodies.
     this.logger.log(
       `[Mail:memory] Captured email id=${messageId} to="${options.to}" template="${options.templateName ?? 'generic'}" subject="${options.subject}"`,
     );

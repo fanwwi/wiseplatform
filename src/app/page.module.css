@@ -1,13 +1,13 @@
 .page {
-  --blue: #1769ea;
-  --blue-dark: #1056cf;
-  --navy: #142c4c;
-  --text: #263b56;
-  --muted: #8291a5;
-  --light-blue: #f2f7ff;
-  --border: #e9eef5;
+  --blue: var(--wise-accent, #183666);
+  --blue-dark: var(--wise-accent-hover, #0f254a);
+  --navy: var(--wise-navy, #0e1c36);
+  --text: var(--wise-text, #1e293b);
+  --muted: var(--wise-muted, #64748b);
+  --light-blue: var(--wise-accent-soft, #f5f7fb);
+  --border: var(--wise-border, #e2e8f0);
 
-  background: #fff;
+  background: var(--wise-surface, #fff);
   color: var(--navy);
   overflow: hidden;
 }
@@ -28,10 +28,10 @@
   background:
     radial-gradient(
       ellipse at 78% 43%,
-      rgba(218, 233, 255, 0.65),
-      transparent 42%
+      rgba(24, 54, 102, 0.08),
+      transparent 45%
     ),
-    #fff;
+    var(--wise-surface, #fff);
 }
 
 .heroContainer {

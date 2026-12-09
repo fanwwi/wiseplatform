@@ -4,27 +4,32 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import {
   AlertTriangle,
+  BookOpen,
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
   ClipboardList,
   Clock,
+  Copy,
   ExternalLink,
   History,
   Lock,
   MessageSquare,
   Paperclip,
+  Pencil,
   Plus,
   RefreshCw,
   RotateCcw,
   Search,
   Send,
+  Trash2,
   X,
 } from "lucide-react";
 
 import styles from "../../admin/Admin.module.css";
 import { Modal, StatusBadge } from "../../admin/components/AdminUI";
 import WiseSelect from "../../../components/common/WiseSelect";
+import { useAuth } from "../../providers/AuthProvider";
 import { useLanguage } from "../../../i18n/LanguageContext";
 import { toSafeExternalUrl } from "../../../lib/urlSafety";
 import {
@@ -50,6 +55,7 @@ function defaultDatePlusDays(days = 7) {
  * Enforces strict PRIMARY (read/write/assign/review) vs SECONDARY (strictly read-only) permissions.
  */
 export default function CuratorAssignmentsPage() {
+  const { user } = useAuth();
   const { tr, translateStatus } = useLanguage();
 
   const [activeTab, setActiveTab] = useState("tasks"); // "tasks" | "templates"
@@ -96,6 +102,8 @@ export default function CuratorAssignmentsPage() {
   const [showWizard, setShowWizard] = useState(false);
   const [wizardTemplate, setWizardTemplate] = useState(null);
   const [showTemplateModal, setShowTemplateModal] = useState(false);
+  const [editingTemplate, setEditingTemplate] = useState(null);
+  const [inlineCategoryName, setInlineCategoryName] = useState("");
   const [newTpl, setNewTpl] = useState({
     title: "",
     titleRu: "",
@@ -410,6 +418,67 @@ export default function CuratorAssignmentsPage() {
     }
   }
 
+  function openTemplateEditor(tpl = null) {
+    setModalError("");
+    setEditingTemplate(tpl);
+    setNewTpl({
+      title: tpl?.title || "",
+      titleRu: tpl?.titleRu || "",
+      description: tpl?.description || "",
+      instructions: tpl?.instructions || "",
+      categoryId: tpl?.categoryId || categories[0]?.id || "",
+      priority: tpl?.rawPriority || "MEDIUM",
+      defaultDays: tpl?.defaultDays ?? 7,
+    });
+    setShowTemplateModal(true);
+  }
+
+  async function handleDuplicateTemplate(tpl) {
+    try {
+      await assignmentsApi.duplicateTemplate(tpl.id);
+      setFeedback({
+        type: "success",
+        text: tr(
+          `Duplicated "${tpl.title}" so you can customize it.`,
+          `Шаблон «${tpl.title}» скопирован — вы можете его изменить.`,
+        ),
+      });
+      reload();
+    } catch (err) {
+      setFeedback({
+        type: "error",
+        text: err instanceof Error ? err.message : tr("Failed to duplicate.", "Ошибка копирования."),
+      });
+    }
+  }
+
+  async function handleDeleteTemplate(tpl) {
+    if (
+      typeof window !== "undefined" &&
+      !window.confirm(
+        tr(
+          `Delete your template "${tpl.title}"?`,
+          `Удалить ваш шаблон «${tpl.title}»?`,
+        ),
+      )
+    ) {
+      return;
+    }
+    try {
+      await assignmentsApi.deleteTemplate(tpl.id);
+      setFeedback({
+        type: "success",
+        text: tr("Template deleted.", "Шаблон удалён."),
+      });
+      reload();
+    } catch (err) {
+      setFeedback({
+        type: "error",
+        text: err instanceof Error ? err.message : tr("Failed to delete template.", "Не удалось удалить шаблон."),
+      });
+    }
+  }
+
   const canMutateTarget = reviewTarget?.assignmentRole === "PRIMARY";
 
   return (
@@ -516,6 +585,30 @@ export default function CuratorAssignmentsPage() {
           </div>
         </div>
       </section>
+
+      {/* Main Tabs */}
+      <div className={styles.tabsBar} role="tablist" style={{ marginBottom: 16 }}>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === "tasks"}
+          className={`${styles.tabButton} ${activeTab === "tasks" ? styles.tabButtonActive : ""}`}
+          onClick={() => setActiveTab("tasks")}
+        >
+          <ClipboardList size={14} style={{ marginRight: 6, verticalAlign: "text-bottom" }} />
+          {tr("Student Tasks", "Задания студентов")} ({summary.total})
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === "templates"}
+          className={`${styles.tabButton} ${activeTab === "templates" ? styles.tabButtonActive : ""}`}
+          onClick={() => setActiveTab("templates")}
+        >
+          <BookOpen size={14} style={{ marginRight: 6, verticalAlign: "text-bottom" }} />
+          {tr("Shared Assignment Bank", "Общий банк заданий")} ({templates.length})
+        </button>
+      </div>
 
       {/* STUDENT ASSIGNMENTS */}
       {activeTab === "tasks" && (
@@ -706,17 +799,24 @@ export default function CuratorAssignmentsPage() {
         </section>
       )}
 
-      {/* TAB 2: READ-ONLY LIBRARY TEMPLATES */}
+      {/* TAB 2: SHARED ASSIGNMENT BANK */}
       {activeTab === "templates" && (
         <section className={styles.panelFlush}>
-          <div className={styles.toolbar}>
-            <span style={{ fontSize: 12.5, color: "#475569" }}>
+          <div className={styles.toolbar} style={{ flexWrap: "wrap", gap: 10 }}>
+            <span style={{ fontSize: 13, color: "var(--wise-muted, #475569)" }}>
               {tr(
-                "Templates are managed by Admin. You can distribute them to your Primary students.",
-                "Шаблонами управляет Администратор. Вы можете назначать их своим основным студентам.",
+                "Shared template bank: create reusable templates, edit or delete your own, and customize any template when assigning to students.",
+                "Общий банк заданий: добавляйте свои шаблоны, редактируйте или удаляйте их, а также используйте любой шаблон с настройкой под студентов.",
               )}
             </span>
             <div className={styles.controlsRight}>
+              <button
+                type="button"
+                className={styles.primaryButton}
+                onClick={() => openTemplateEditor(null)}
+              >
+                <Plus size={14} /> {tr("Add Template to Bank", "Добавить в банк")}
+              </button>
               <div className={styles.searchInputWrap}>
                 <Search size={15} />
                 <input
@@ -731,42 +831,96 @@ export default function CuratorAssignmentsPage() {
 
           {filteredTemplates.length === 0 ? (
             <div className={styles.emptyState}>
-              <h3>{tr("No templates available", "Шаблонов нет")}</h3>
+              <BookOpen size={28} />
+              <h3>{tr("No templates in the bank yet", "В банке пока нет шаблонов")}</h3>
+              <button
+                type="button"
+                className={styles.primaryButton}
+                onClick={() => openTemplateEditor(null)}
+              >
+                <Plus size={14} /> {tr("Create First Template", "Создать шаблон")}
+              </button>
             </div>
           ) : (
-            <div className={styles.tableWrap}>
-              <table className={styles.table}>
-                <thead>
-                  <tr>
-                    <th>{tr("Template", "Шаблон")}</th>
-                    <th>{tr("Category", "Категория")}</th>
-                    <th>{tr("Priority", "Приоритет")}</th>
-                    <th>{tr("Default Days", "Срок")}</th>
-                    <th style={{ textAlign: "right" }}>{tr("Assign", "Назначить")}</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {filteredTemplates.map((tpl) => (
-                    <tr key={tpl.id}>
-                      <td>
-                        <strong>{tpl.title}</strong>
-                        {tpl.description && (
-                          <div style={{ fontSize: 12, color: "#64748b" }}>{tpl.description}</div>
-                        )}
-                      </td>
-                      <td>{tpl.category}</td>
-                      <td>
-                        <StatusBadge value={tpl.priority} />
-                      </td>
-                      <td>{tpl.defaultDays} {tr("days", "дн.")}</td>
-                      <td style={{ textAlign: "right" }}>
+            <div
+              style={{
+                display: "grid",
+                gridTemplateColumns: "repeat(auto-fill, minmax(310px, 1fr))",
+                gap: 14,
+                padding: 18,
+              }}
+            >
+              {filteredTemplates.map((tpl) => {
+                const isOwner = Boolean(
+                  user?.id && (tpl.createdById === user.id || user.role === "ADMIN"),
+                );
+                return (
+                  <article
+                    key={tpl.id}
+                    style={{
+                      border: "1px solid var(--wise-border, #e2e8f0)",
+                      borderRadius: 16,
+                      padding: 16,
+                      background: "var(--wise-surface, #ffffff)",
+                      display: "flex",
+                      flexDirection: "column",
+                      justifyContent: "space-between",
+                      gap: 12,
+                      boxShadow: "0 4px 14px rgba(15, 23, 42, 0.04)",
+                    }}
+                  >
+                    <div>
+                      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, marginBottom: 8 }}>
+                        <span className={`${styles.badge} ${styles.badgeBlue}`}>
+                          {tpl.category || tr("General", "Общая")}
+                        </span>
+                        <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
+                          <StatusBadge value={tpl.priority} />
+                          {isOwner && (
+                            <span className={`${styles.badge} ${styles.badgeMuted}`}>
+                              {tr("Mine", "Мой")}
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                      <h3 style={{ margin: "0 0 6px", fontSize: 15.5, fontWeight: 700, color: "var(--wise-text, #111c33)" }}>
+                        {tpl.title}
+                      </h3>
+                      <p style={{ margin: 0, fontSize: 13, color: "var(--wise-muted, #64748b)", lineHeight: 1.45 }}>
+                        {tpl.description || tr("Reusable admissions task template.", "Готовый шаблон задания для студентов.")}
+                      </p>
+                      {tpl.createdByName && (
+                        <div style={{ marginTop: 8, fontSize: 11.5, color: "var(--wise-muted-2, #64748b)" }}>
+                          {tr("Author:", "Автор:")} {tpl.createdByName}
+                        </div>
+                      )}
+                    </div>
+
+                    <div
+                      style={{
+                        display: "flex",
+                        justifyContent: "space-between",
+                        alignItems: "center",
+                        paddingTop: 10,
+                        borderTop: "1px solid var(--wise-border, #eef2f7)",
+                        gap: 8,
+                        flexWrap: "wrap",
+                      }}
+                    >
+                      <span style={{ fontSize: 12, color: "var(--wise-muted, #64748b)", display: "inline-flex", alignItems: "center", gap: 4 }}>
+                        <Clock size={12} /> {tpl.defaultDays} {tr("days", "дн.")}
+                      </span>
+                      <div className={styles.rowActions}>
                         {primaryStudents.length > 0 ? (
                           <button
                             type="button"
                             className={styles.smallButton}
-                            onClick={() => openAssignModal(tpl)}
+                            onClick={() => {
+                              setWizardTemplate(tpl);
+                              setShowWizard(true);
+                            }}
                           >
-                            <Send size={12} /> {tr("Assign to My Students", "Назначить студентам")}
+                            <Send size={12} /> {tr("Use & Assign", "Использовать")}
                           </button>
                         ) : (
                           <span style={{ fontSize: 12, color: "#64748b" }}>
@@ -774,11 +928,39 @@ export default function CuratorAssignmentsPage() {
                             {tr("Primary students required", "Нужны основные студенты")}
                           </span>
                         )}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+                        <button
+                          type="button"
+                          className={styles.iconActionBtn}
+                          onClick={() => handleDuplicateTemplate(tpl)}
+                          title={tr("Duplicate to customize", "Копировать под себя")}
+                        >
+                          <Copy size={13} />
+                        </button>
+                        {isOwner && (
+                          <>
+                            <button
+                              type="button"
+                              className={styles.iconActionBtn}
+                              onClick={() => openTemplateEditor(tpl)}
+                              title={tr("Edit my template", "Редактировать")}
+                            >
+                              <Pencil size={13} />
+                            </button>
+                            <button
+                              type="button"
+                              className={`${styles.iconActionBtn} ${styles.iconActionDanger}`}
+                              onClick={() => handleDeleteTemplate(tpl)}
+                              title={tr("Delete my template", "Удалить")}
+                            >
+                              <Trash2 size={13} />
+                            </button>
+                          </>
+                        )}
+                      </div>
+                    </div>
+                  </article>
+                );
+              })}
             </div>
           )}
         </section>
@@ -1236,8 +1418,15 @@ export default function CuratorAssignmentsPage() {
 
       {showTemplateModal && (
         <Modal
-          title={tr("Create Reusable Assignment Template", "Создать шаблон задания")}
-          onClose={() => setShowTemplateModal(false)}
+          title={
+            editingTemplate
+              ? tr("Edit Assignment Template", "Редактировать шаблон")
+              : tr("Create Reusable Assignment Template", "Создать шаблон задания")
+          }
+          onClose={() => {
+            setShowTemplateModal(false);
+            setEditingTemplate(null);
+          }}
           maxWidth={600}
         >
           <form
@@ -1250,12 +1439,21 @@ export default function CuratorAssignmentsPage() {
               setBusy(true);
               setModalError("");
               try {
-                await assignmentsApi.createTemplate(newTpl);
+                if (editingTemplate) {
+                  await assignmentsApi.updateTemplate(editingTemplate.id, newTpl);
+                  setFeedback({
+                    type: "success",
+                    text: tr("Template updated in bank.", "Шаблон обновлён в банке."),
+                  });
+                } else {
+                  await assignmentsApi.createTemplate(newTpl);
+                  setFeedback({
+                    type: "success",
+                    text: tr("Reusable assignment template saved.", "Шаблон задания сохранён в банк."),
+                  });
+                }
                 setShowTemplateModal(false);
-                setFeedback({
-                  type: "success",
-                  text: tr("Reusable assignment template saved.", "Шаблон задания сохранён в библиотеку."),
-                });
+                setEditingTemplate(null);
                 reload();
               } catch (err) {
                 setModalError(err instanceof Error ? err.message : "Failed.");
@@ -1298,6 +1496,37 @@ export default function CuratorAssignmentsPage() {
                     </option>
                   ))}
                 </select>
+                <div style={{ display: "flex", gap: 6, marginTop: 6 }}>
+                  <input
+                    type="text"
+                    value={inlineCategoryName}
+                    onChange={(e) => setInlineCategoryName(e.target.value)}
+                    placeholder={tr("Or add new category...", "Или новая категория...")}
+                    style={{ flex: 1, fontSize: 12.5, padding: "6px 10px" }}
+                  />
+                  <button
+                    type="button"
+                    className={styles.smallButton}
+                    disabled={busy || !inlineCategoryName.trim()}
+                    onClick={async () => {
+                      if (!inlineCategoryName.trim()) return;
+                      setBusy(true);
+                      setModalError("");
+                      try {
+                        const created = await assignmentsApi.createCategory({ name: inlineCategoryName });
+                        setCategories((prev) => [...prev, created]);
+                        setNewTpl((f) => ({ ...f, categoryId: created.id }));
+                        setInlineCategoryName("");
+                      } catch (err) {
+                        setModalError(err instanceof Error ? err.message : "Failed.");
+                      } finally {
+                        setBusy(false);
+                      }
+                    }}
+                  >
+                    <Plus size={12} /> {tr("Add", "Добавить")}
+                  </button>
+                </div>
               </div>
               <div className={styles.formGroup}>
                 <label>{tr("Default Days", "Срок по умолчанию (дн.)")}</label>
@@ -1327,7 +1556,14 @@ export default function CuratorAssignmentsPage() {
               />
             </div>
             <div style={{ display: "flex", justifyContent: "flex-end", gap: 8 }}>
-              <button type="button" className={styles.secondaryButton} onClick={() => setShowTemplateModal(false)}>
+              <button
+                type="button"
+                className={styles.secondaryButton}
+                onClick={() => {
+                  setShowTemplateModal(false);
+                  setEditingTemplate(null);
+                }}
+              >
                 {tr("Cancel", "Отмена")}
               </button>
               <button type="submit" className={styles.primaryButton} disabled={busy}>

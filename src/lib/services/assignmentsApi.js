@@ -90,6 +90,7 @@ export const assignmentsApi = {
       categoryId: payload.categoryId || undefined,
       templateId: payload.templateId || undefined,
       goalId: payload.goalId || undefined,
+      milestoneId: payload.milestoneId || undefined,
       priority: payload.priority || undefined,
       deadlineAt: toIsoDate(payload.deadlineAt || payload.deadline),
       allowResubmission:
@@ -151,6 +152,7 @@ export const assignmentsApi = {
               personalInstruction: t.personalInstruction?.trim(),
               priority: t.priority || undefined,
               goalId: t.goalId || undefined,
+              milestoneId: t.milestoneId || undefined,
             }),
           )
       : undefined;
@@ -163,6 +165,7 @@ export const assignmentsApi = {
       personalInstruction: payload.personalInstruction?.trim(),
       categoryId: payload.categoryId || undefined,
       goalId: payload.goalId || undefined,
+      milestoneId: payload.milestoneId || undefined,
       priority: payload.priority || undefined,
       defaultDeadlineAt: toIsoDate(
         payload.defaultDeadlineAt || payload.defaultDeadline,
@@ -219,6 +222,7 @@ export const assignmentsApi = {
       personalInstruction: payload.personalInstruction?.trim(),
       categoryId: payload.categoryId || undefined,
       goalId: payload.goalId || undefined,
+      milestoneId: payload.milestoneId !== undefined ? payload.milestoneId : undefined,
       priority: payload.priority || undefined,
       status: payload.status || undefined,
       currentDeadlineAt: toIsoDate(
@@ -408,6 +412,10 @@ export const assignmentsApi = {
       `/assignments/templates/${templateId}/restore`,
     );
     return mapAssignmentTemplate(raw);
+  },
+
+  async deleteTemplate(templateId) {
+    return apiClient.delete(`/assignments/templates/${templateId}`);
   },
 
   // --- Submissions ---

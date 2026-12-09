@@ -60,8 +60,8 @@ export class ResourcesController {
   }
 
   @Post('categories')
-  @Roles(UserRole.ADMIN)
-  @ApiOperation({ summary: 'Create a resource category (Admin only)' })
+  @Roles(UserRole.ADMIN, UserRole.CURATOR)
+  @ApiOperation({ summary: 'Create a resource category (Admin & Curator)' })
   createCategory(@Body() dto: CreateResourceCategoryDto) {
     return this.resourcesService.createCategory(dto);
   }

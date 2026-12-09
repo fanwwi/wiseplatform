@@ -1,11 +1,11 @@
 .dashboardLayout {
-  --blue: #1769ea;
-  --blue-dark: #0d4fb8;
-  --navy: #172b4d;
-  --text: #27364b;
-  --muted: #7d8ba0;
-  --border: #e8edf5;
-  --background: #f5f8fd;
+  --blue: var(--wise-accent, #183666);
+  --blue-dark: var(--wise-accent-hover, #0f254a);
+  --navy: var(--wise-navy, #0e1c36);
+  --text: var(--wise-text, #1e293b);
+  --muted: var(--wise-muted, #64748b);
+  --border: var(--wise-border, #e2e8f0);
+  --background: var(--wise-bg, #f4f6fa);
 
   display: flex;
   min-height: 100vh;
@@ -207,11 +207,11 @@
   justify-content: center;
   width: 45px;
   height: 45px;
-  border: 1px solid #e1eaff;
+  border: 1px solid var(--border);
   border-radius: 13px;
-  background: #fff;
+  background: var(--wise-surface, #ffffff);
   color: var(--blue);
-  box-shadow: 0 8px 20px #315b9518;
+  box-shadow: var(--wise-shadow-sm, 0 8px 20px #315b9518);
 }
 
 .floatingIconOne {
@@ -267,8 +267,8 @@
   padding: 7px 11px;
   border: 1px solid var(--border);
   border-radius: 8px;
-  background: #fff;
-  color: #718097;
+  background: var(--wise-surface-alt, #ffffff);
+  color: var(--muted);
   font-size: 12px;
   font-weight: 650;
   white-space: nowrap;
@@ -292,7 +292,7 @@
   border: 1px solid var(--border);
   border-radius: 10px;
   outline: none;
-  background: #fff;
+  background: var(--wise-input-bg, #ffffff);
   color: var(--text);
   font-family: inherit;
   font-size: 13.5px;
@@ -315,8 +315,8 @@
   padding: 0 14px;
   border: 1px solid var(--border);
   border-radius: 10px;
-  background: #fff;
-  color: #9aa6b7;
+  background: var(--wise-input-bg, #ffffff);
+  color: var(--muted);
   transition: all 0.2s ease;
 }
 
@@ -362,8 +362,8 @@
   padding: 8px 14px;
   border: 1px solid var(--border);
   border-radius: 8px;
-  background: #fff;
-  color: #758398;
+  background: var(--wise-surface, #ffffff);
+  color: var(--muted);
   font-family: inherit;
   font-size: 13px;
   font-weight: 600;
@@ -372,8 +372,8 @@
 }
 
 .categoryButton:hover {
-  border-color: #cbdcff;
-  background: #f7faff;
+  border-color: var(--blue);
+  background: var(--blue-light);
   color: var(--blue);
 }
 
@@ -406,7 +406,7 @@
   padding: 19px;
   border: 1px solid var(--border);
   border-radius: 14px;
-  background: #fff;
+  background: var(--wise-surface, #ffffff);
   transition:
     transform 0.22s ease,
     border-color 0.22s ease,

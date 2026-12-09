@@ -1,12 +1,12 @@
 .dashboardLayout {
-  --blue: #1769ea;
-  --blue-dark: #0d4fb8;
-  --blue-light: #eaf2ff;
-  --navy: #172b4d;
-  --text: #27364b;
-  --muted: #7d8ba0;
-  --border: #e8edf5;
-  --background: #f5f8fd;
+  --blue: var(--wise-accent, #183666);
+  --blue-dark: var(--wise-accent-hover, #0f254a);
+  --blue-light: var(--wise-accent-light, #edf1f8);
+  --navy: var(--wise-navy, #0e1c36);
+  --text: var(--wise-text, #1e293b);
+  --muted: var(--wise-muted, #64748b);
+  --border: var(--wise-border, #e2e8f0);
+  --background: var(--wise-bg, #f4f6fa);
 
   display: flex;
   min-height: 100vh;
@@ -133,7 +133,7 @@
   padding: 20px;
   border: 1px solid var(--border);
   border-radius: 14px;
-  background: #fff;
+  background: var(--wise-surface, #ffffff);
   transition:
     transform 0.2s ease,
     box-shadow 0.2s ease,
@@ -157,8 +157,8 @@
 }
 
 .blue {
-  background: #eaf2ff;
-  color: #1769ea;
+  background: var(--blue-light);
+  color: var(--blue);
 }
 
 .statCard span {
@@ -183,8 +183,8 @@
   overflow: hidden;
   border: 1px solid var(--border);
   border-radius: 16px;
-  background: #fff;
-  box-shadow: 0 2px 8px #243b5305;
+  background: var(--wise-surface, #ffffff);
+  box-shadow: var(--wise-shadow-sm, 0 2px 8px #243b5305);
 }
 
 .sectionHeader {
@@ -212,10 +212,10 @@
 
 .resultCount {
   padding: 7px 12px;
-  border: 1px solid #e8edf5;
+  border: 1px solid var(--border);
   border-radius: 8px;
-  background: #f7f9fc;
-  color: #66758b;
+  background: var(--wise-surface-alt, #f7f9fc);
+  color: var(--muted);
   font-size: 13px;
   font-weight: 600;
   white-space: nowrap;
@@ -247,8 +247,8 @@
   padding: 0 13px;
   border: 1px solid var(--border);
   border-radius: 10px;
-  background: #fff;
-  color: #9aa6b7;
+  background: var(--wise-input-bg, #ffffff);
+  color: var(--muted);
   transition:
     border-color 0.2s ease,
     box-shadow 0.2s ease;
@@ -289,8 +289,8 @@
   border: 1px solid var(--border);
   border-radius: 10px;
   outline: none;
-  background: #fff;
-  color: #65748a;
+  background: var(--wise-input-bg, #ffffff);
+  color: var(--text);
   font-family: inherit;
   font-size: 13px;
   cursor: pointer;
@@ -322,7 +322,7 @@
   padding: 20px;
   border: 1px solid var(--border);
   border-radius: 14px;
-  background: #fff;
+  background: var(--wise-surface, #ffffff);
   transition:
     border-color 0.22s ease,
     box-shadow 0.22s ease,

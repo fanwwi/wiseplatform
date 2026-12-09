@@ -23,6 +23,7 @@ import {
   Lock,
   BookOpen,
   RefreshCw,
+  Send,
   X,
 } from "lucide-react";
 
@@ -42,6 +43,7 @@ import StudentAssignmentsPanel from "../../../../components/phase4/StudentAssign
 import StudentDeadlinesPanel from "../../../../components/phase5/StudentDeadlinesPanel";
 import StudentDocumentsPanel from "../../../../components/phase5/StudentDocumentsPanel";
 import StudentNotesIssuesPanel from "../../../../components/phase5/StudentNotesIssuesPanel";
+import StudentRequestsPanel from "../../../../components/phase5/StudentRequestsPanel";
 import StudentDisciplineBar from "../../../../components/phase5/StudentDisciplineBar";
 
 const profileTabs = [
@@ -52,6 +54,7 @@ const profileTabs = [
   { id: "deadlines", en: "Deadlines", ru: "Дедлайны", icon: CalendarClock },
   { id: "documents", en: "Documents", ru: "Документы", icon: FileText },
   { id: "universities", en: "Universities", ru: "Университеты", icon: GraduationCap },
+  { id: "requests", en: "Requests", ru: "Запросы", icon: Send },
   { id: "issues", en: "Notes", ru: "Заметки", icon: StickyNote },
   { id: "history", en: "Curator History", ru: "История кураторов", icon: History },
 ];
@@ -324,14 +327,14 @@ export default function CuratorStudentProfilePage() {
 
       {/* Header Card */}
       <section className={styles.panel} style={{ marginBottom: 18 }}>
-        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 18, flexWrap: "wrap" }}>
-          <div style={{ display: "flex", alignItems: "center", gap: 16 }}>
-            <div className={styles.avatarSm} style={{ width: 54, height: 54, fontSize: 18, borderRadius: 14 }}>
+        <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: 18, flexWrap: "wrap" }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 16, minWidth: 240, flex: "1 1 300px" }}>
+            <div className={styles.avatarSm} style={{ width: 54, height: 54, fontSize: 18, borderRadius: 14, flexShrink: 0 }}>
               {student.initials}
             </div>
             <div>
               <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
-                <h1 style={{ margin: 0, fontSize: 22, color: "#172b4d", fontWeight: 750 }}>
+                <h1 style={{ margin: 0, fontSize: 22, color: "var(--navy)", fontWeight: 750 }}>
                   {student.name}
                 </h1>
                 <StatusBadge value={student.status} />
@@ -341,23 +344,14 @@ export default function CuratorStudentProfilePage() {
                   </span>
                 )}
               </div>
-              <p style={{ margin: "5px 0 0", color: "#64748b", fontSize: 13 }}>
+              <p style={{ margin: "5px 0 0", color: "var(--muted)", fontSize: 13 }}>
                 {student.major || tr("Undecided major", "Специальность не указана")} ·{" "}
                 {tr("Target", "Цель")}: {student.targetCountry || "—"}
               </p>
             </div>
           </div>
 
-          <div style={{ display: "flex", alignItems: "center", gap: 14 }}>
-            <div style={{ textAlign: "right" }}>
-              <span style={{ fontSize: 11, color: "#7d8ba0" }}>
-                {tr("Weighted Goals Progress", "Взвешенный прогресс целей")}
-              </span>
-              <div style={{ fontSize: 22, fontWeight: 750, color: "#1769ea" }}>
-                {student.progress}%
-              </div>
-            </div>
-
+          <div style={{ display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
             {isPrimaryCurator && !student.isArchived && (
               <button
                 type="button"
@@ -368,6 +362,21 @@ export default function CuratorStudentProfilePage() {
                 {tr("Edit student details", "Редактировать данные")}
               </button>
             )}
+          </div>
+        </div>
+
+        <div className="wiseProgressSlider" style={{ marginTop: 16 }}>
+          <div className="wiseProgressSliderHeader">
+            <span>{tr("Weighted Goals Progress", "Взвешенный прогресс целей")}</span>
+            <span className="wiseProgressSliderValue">{student.progress}%</span>
+          </div>
+          <div className="wiseProgressTrack">
+            <div
+              className="wiseProgressFill"
+              style={{ width: `${Math.max(0, Math.min(100, Number(student.progress || 0)))}%` }}
+            >
+              <span className="wiseProgressThumb" />
+            </div>
           </div>
         </div>
       </section>
@@ -549,6 +558,16 @@ export default function CuratorStudentProfilePage() {
       {/* UNIVERSITIES & APPLICATIONS (LIVE PHASE 3) */}
       {activeTab === "universities" && (
         <StudentApplicationsPanel
+          studentId={student.id}
+          mode={isPrimaryCurator ? "primary-curator" : "secondary-curator"}
+          readOnly={student.isArchived}
+          onUpdated={loadProfile}
+        />
+      )}
+
+      {/* STUDENT REQUESTS */}
+      {activeTab === "requests" && (
+        <StudentRequestsPanel
           studentId={student.id}
           mode={isPrimaryCurator ? "primary-curator" : "secondary-curator"}
           readOnly={student.isArchived}

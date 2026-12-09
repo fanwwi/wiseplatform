@@ -220,18 +220,18 @@ describe('Service-Layer Security Regression Suite (Mocked DB / No PostgreSQL Mut
   });
 
   describe('RBAC, Catalog Isolation, Groups, Hard-Delete Locks & Template Visibility', () => {
-    it('blocks Students and Curators from creating entries in shared global University catalog', async () => {
+    it('blocks Students and Curators from creating entries directly in admin University catalog', async () => {
       const uniService = new UniversitiesService({} as any);
       await expect(
-        uniService.findOrCreateCustomUniversity(studentActor, { name: 'Fake Univ', country: 'US' }),
+        uniService.createUniversity(studentActor, { name: 'Fake Univ', country: 'US' }),
       ).rejects.toThrow(ForbiddenException);
       await expect(
-        uniService.findOrCreateCustomUniversity(curatorActor, { name: 'Fake Univ', country: 'US' }),
+        uniService.createUniversity(curatorActor, { name: 'Fake Univ', country: 'US' }),
       ).rejects.toThrow(ForbiddenException);
     });
 
     it('blocks Curators from permanently deleting students, deadlines, or archived items', async () => {
-      const studentsService = new StudentsService({} as any, {} as any, {} as any, {} as any);
+      const studentsService = new StudentsService({} as any, {} as any, {} as any);
       const deadlinesService = new DeadlinesService({} as any, {} as any, {} as any);
       const archiveService = new ArchiveService({} as any, studentsService, {} as any);
 
@@ -256,7 +256,7 @@ describe('Service-Layer Security Regression Suite (Mocked DB / No PostgreSQL Mut
         studentGroup: { findFirst: jest.fn().mockResolvedValue({ id: 'grp-admin', name: 'Cohort' }) },
         activityLog: { findFirst: jest.fn().mockResolvedValue({ actorUserId: 'admin-user-1' }) },
       };
-      const studentsService = new StudentsService(prismaMock as any, {} as any, {} as any, {} as any);
+      const studentsService = new StudentsService(prismaMock as any, {} as any, {} as any);
 
       await expect(studentsService.createGroup(curatorActor, { name: 'ZeroPrimaryGroup' })).rejects.toThrow(
         ForbiddenException,
@@ -340,7 +340,7 @@ describe('Service-Layer Security Regression Suite (Mocked DB / No PostgreSQL Mut
       await expect(resourcesService.findOne(curatorActor, 'res-1')).rejects.toThrow(ForbiddenException);
     });
 
-    it('SEC-10: blocks Students from editing requirement description or marking SUBMITTED before READY_TO_SUBMIT', async () => {
+    it('SEC-10: blocks Students from modifying staff internalNotes or setting WAIVED status while allowing self-service university management', async () => {
       const prismaMock = {
         universityApplication: {
           findUnique: jest.fn().mockResolvedValue({
@@ -362,15 +362,11 @@ describe('Service-Layer Security Regression Suite (Mocked DB / No PostgreSQL Mut
       const appsService = new ApplicationsService(prismaMock as any, ownershipMock as any);
 
       await expect(
-        appsService.updateApplication(studentActor, 'app-1', { status: ApplicationStatus.SUBMITTED }),
+        appsService.updateApplication(studentActor, 'app-1', { internalNotes: 'Hidden staff note' }),
       ).rejects.toThrow(ForbiddenException);
 
       await expect(
-        appsService.updateApplication(studentActor, 'app-1', { submittedAt: new Date().toISOString() }),
-      ).rejects.toThrow(ForbiddenException);
-
-      await expect(
-        appsService.updateRequirement(studentActor, 'app-1', 'req-1', { description: 'Hacked prompt' }),
+        appsService.updateRequirement(studentActor, 'app-1', 'req-1', { status: RequirementStatus.WAIVED }),
       ).rejects.toThrow(ForbiddenException);
     });
   });
@@ -419,7 +415,7 @@ describe('Service-Layer Security Regression Suite (Mocked DB / No PostgreSQL Mut
       expect(findManyGroups.mock.calls[0][0].where).toEqual({ id: { in: [] } });
 
       // Student profile verified GPA protection
-      const studentsService = new StudentsService({} as any, { assertCanWriteStudent: jest.fn() } as any, {} as any, {} as any);
+      const studentsService = new StudentsService({} as any, { assertCanWriteStudent: jest.fn() } as any, {} as any);
       await expect(
         studentsService.updateStudent(studentActor, studentActor.studentProfileId!, { gpa: '4.0' }),
       ).rejects.toThrow(ForbiddenException);

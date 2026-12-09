@@ -232,14 +232,8 @@ export async function cleanupTestUsersByTag(
     await tx.studentGroupMembership.deleteMany({
       where: { studentId: { in: studentIds } },
     });
-    await tx.studentInvitation.deleteMany({
-      where: {
-        OR: [
-          { studentId: { in: studentIds } },
-          { userId: { in: userIds } },
-          { invitedById: { in: userIds } },
-        ],
-      },
+    await tx.studentRequest.deleteMany({
+      where: { studentId: { in: studentIds } },
     });
     await tx.curatorStudentAssignment.deleteMany({
       where: {

@@ -28,7 +28,6 @@ export interface DevMailboxEmailResponse {
   to: string;
   subject: string;
   templateName: string | null;
-  activationUrl: string | null;
   text: string;
   html: string;
   sentAt: string;
@@ -40,7 +39,6 @@ function serializeStoredEmail(email: StoredEmail): DevMailboxEmailResponse {
     to: email.to,
     subject: email.subject,
     templateName: email.templateName ?? null,
-    activationUrl: email.activationUrl ?? null,
     text: email.text,
     html: email.html,
     sentAt: email.sentAt.toISOString(),

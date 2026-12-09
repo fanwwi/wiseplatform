@@ -98,8 +98,6 @@ async function bootstrap(): Promise<void> {
       [`/${apiPrefix}/auth/login`, 30],
       [`/${apiPrefix}/auth/refresh`, 40],
       [`/${apiPrefix}/auth/change-password`, 15],
-      [`/${apiPrefix}/invitations/verify`, 30],
-      [`/${apiPrefix}/invitations/activate`, 20],
       [`/${apiPrefix}/documents/upload`, 60],
       [`/${apiPrefix}/documents/presign-upload`, 60],
       [`/${apiPrefix}/reports/export`, 30],
@@ -189,7 +187,6 @@ async function bootstrap(): Promise<void> {
       .setVersion('1.3.0')
       .addTag('Health', 'Service, PostgreSQL, and Redis readiness diagnostics')
       .addTag('Auth', 'Login, HttpOnly cookie sessions, refresh token rotation, and logout')
-      .addTag('Invitations', '7-step student account invitation, verification, and activation lifecycle')
       .addTag('Users', 'Platform user accounts (Admin only)')
       .addTag('Students', 'Student roster, 360° profiles, archiving, and curator assignments')
       .addTag('Academic Profiles', 'GPA, school history, versioned academic records, test scores, activities & honors')
@@ -206,6 +203,7 @@ async function bootstrap(): Promise<void> {
       .addTag('Issues', 'Staff-only student issues and audit history')
       .addTag('Notes', 'Staff-only internal notes (with admin-only confidentiality)')
       .addTag('Reports', 'Admin analytics and cohort overview metrics')
+      .addTag('Student Requests', 'Student requests to Primary Curator with file attachments and approval review')
       .addTag('Activity Logs', 'Role-scoped platform audit log')
       .addTag('Settings', 'Singleton platform configuration (Admin only)')
       .addCookieAuth(AUTH_COOKIE_NAMES.ACCESS_TOKEN, {

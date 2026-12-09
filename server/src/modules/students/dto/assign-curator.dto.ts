@@ -1,5 +1,5 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { IsBoolean, IsOptional, IsString, IsUUID, MaxLength } from 'class-validator';
+import { IsOptional, IsString, IsUUID, MaxLength } from 'class-validator';
 
 export class AssignPrimaryCuratorDto {
   @ApiProperty({ description: 'CuratorProfile UUID to assign as Primary Curator' })
@@ -11,15 +11,6 @@ export class AssignPrimaryCuratorDto {
   @IsString()
   @MaxLength(300)
   reason?: string;
-
-  @ApiPropertyOptional({
-    default: false,
-    description:
-      'If true and the student account is pending activation, automatically create and email an invitation',
-  })
-  @IsOptional()
-  @IsBoolean()
-  sendInvitationIfPending?: boolean;
 }
 
 export class AssignSecondaryCuratorDto {

@@ -31,6 +31,7 @@ import { notificationsApi } from "../../../lib/services/notificationsApi";
 import { getHomeDashboardForRole, ROLES } from "../context/permissions";
 import { useAuth } from "../../providers/AuthProvider";
 import LanguageSwitcher from "../../../components/common/LanguageSwitcher";
+import ThemeToggle from "../../../components/common/ThemeToggle";
 import { useLanguage } from "../../../i18n/LanguageContext";
 
 const routeTitleKeys = {
@@ -324,6 +325,7 @@ function AdminShellContent({ children }) {
           </div>
 
           <div className={styles.headerRight}>
+            <ThemeToggle compact />
             <LanguageSwitcher compact />
 
             <Link

@@ -109,13 +109,6 @@ const DOCUMENT_STATUS_TO_UI = {
   REJECTED: "Rejected",
 };
 
-const INVITATION_STATUS_TO_UI = {
-  PENDING: "Pending",
-  ACCEPTED: "Accepted",
-  REVOKED: "Revoked",
-  EXPIRED: "Expired",
-};
-
 const VERIFICATION_STATUS_TO_UI = {
   PENDING: "Pending",
   UNDER_REVIEW: "Under Review",
@@ -265,38 +258,6 @@ export function mapUiStatusToCuratorEnum(status) {
   return undefined;
 }
 
-export function mapInvitationStatusToUi(status) {
-  return INVITATION_STATUS_TO_UI[status] || status || "Pending";
-}
-
-export function mapInvitation(raw) {
-  if (!raw) return null;
-  const provider = raw.mailDelivery?.provider || null;
-  const isSmtpDelivered = provider === "smtp" && Boolean(raw.mailDelivery?.accepted);
-  return {
-    id: raw.id,
-    studentId: raw.studentId,
-    email: raw.email,
-    rawStatus: raw.status,
-    status: mapInvitationStatusToUi(raw.status),
-    expiresAt: raw.expiresAt || null,
-    sentAt: raw.sentAt || null,
-    acceptedAt: raw.acceptedAt || null,
-    revokedAt: raw.revokedAt || null,
-    revokedReason: raw.revokedReason || null,
-    createdAt: raw.createdAt || null,
-    invitedBy: raw.invitedBy || null,
-    mailDelivery: raw.mailDelivery
-      ? {
-          provider,
-          messageId: raw.mailDelivery.messageId || null,
-          accepted: Boolean(raw.mailDelivery.accepted),
-          isRealEmailDelivered: isSmtpDelivered,
-        }
-      : null,
-  };
-}
-
 export function mapCuratorAssignment(raw) {
   if (!raw) return null;
   const curatorUser = raw.curator?.user || {};
@@ -365,6 +326,12 @@ export function mapStudentListItem(raw) {
     archivedAt: raw.archivedAt || null,
     country: raw.country || "",
     city: raw.city || "",
+    collegeListStatus: raw.collegeListStatus || "DRAFT",
+    collegeListSubmittedAt: raw.collegeListSubmittedAt || null,
+    collegeListReviewedAt: raw.collegeListReviewedAt || null,
+    collegeListFeedback: raw.collegeListFeedback || "",
+    collegeListStudentNote: raw.collegeListStudentNote || "",
+    collegeListReviewedBy: raw.collegeListReviewedBy || null,
     targetCountry:
       raw.targetCountry ||
       (Array.isArray(raw.targetCountries) && raw.targetCountries[0]) ||
@@ -551,12 +518,25 @@ export function mapGoalMilestone(raw) {
     id: raw.id,
     goalId: raw.goalId,
     title: raw.title || "",
+    description: raw.description || "",
     completed: Boolean(raw.isCompleted),
     isCompleted: Boolean(raw.isCompleted),
     completedAt: raw.completedAt || null,
     dueDate: formatIsoDate(raw.dueAt || raw.dueDate),
     dueAt: raw.dueAt || null,
     sortOrder: raw.sortOrder ?? 0,
+    assignments: Array.isArray(raw.assignments)
+      ? raw.assignments.map((a) => ({
+          id: a.id,
+          title: a.title || "",
+          rawStatus: a.status || "ASSIGNED",
+          status: ASSIGNMENT_STATUS_TO_UI[a.status] || a.status || "Assigned",
+          deadlineAt: a.currentDeadlineAt || null,
+          deadline: formatIsoDate(a.currentDeadlineAt),
+          rawPriority: a.priority || "MEDIUM",
+          priority: PRIORITY_TO_UI[a.priority] || a.priority || "Medium",
+        }))
+      : [],
   };
 }
 
@@ -691,6 +671,12 @@ export function mapCatalogUniversity(raw) {
     name: raw.name || "",
     country: raw.country || "",
     city: raw.city || "",
+    collegeListStatus: raw.collegeListStatus || "DRAFT",
+    collegeListSubmittedAt: raw.collegeListSubmittedAt || null,
+    collegeListReviewedAt: raw.collegeListReviewedAt || null,
+    collegeListFeedback: raw.collegeListFeedback || "",
+    collegeListStudentNote: raw.collegeListStudentNote || "",
+    collegeListReviewedBy: raw.collegeListReviewedBy || null,
     location: [raw.city, raw.country].filter(Boolean).join(", "),
     website: raw.website || "",
     description: raw.description || "",
@@ -1017,6 +1003,8 @@ export function mapAssignment(raw) {
     assignedByName: raw.assignedBy?.fullName || "",
     goalId: raw.goalId || raw.goal?.id || null,
     goalTitle: raw.goal?.title || "",
+    milestoneId: raw.milestoneId || raw.milestone?.id || null,
+    milestoneTitle: raw.milestone?.title || "",
     categoryId: raw.categoryId || raw.category?.id || null,
     category: raw.category?.name || "General",
     title: raw.title || "",
@@ -1076,6 +1064,8 @@ export function mapAssignmentDistributionBatch(raw) {
     assignedByName: raw.assignedBy?.fullName || "",
     goalId: raw.goalId || raw.goal?.id || null,
     goalTitle: raw.goal?.title || "",
+    milestoneId: raw.milestoneId || raw.milestone?.id || null,
+    milestoneTitle: raw.milestone?.title || "",
     targetLabel: raw.targetLabel || `${assignments.length} student(s)`,
     deadlineSummary: raw.deadlineSummary || "—",
     assignedAt: raw.assignedAt || null,
@@ -1536,6 +1526,85 @@ export function mapNotificationBroadcast(raw) {
     totalRecipients: Number(raw.totalRecipients ?? 0),
     sentAt: raw.sentAt || raw.createdAt || null,
     sentDate: formatIsoDate(raw.sentAt || raw.createdAt),
+  };
+}
+
+export const STUDENT_REQUEST_TYPE_TO_UI = {
+  ESSAY_REVIEW: "Essay Review",
+  DOCUMENT_CHECK: "Document Check",
+  COLLEGE_LIST_REVIEW: "College List Review",
+  DEADLINE_EXTENSION: "Deadline Extension",
+  GENERAL: "General Request",
+};
+
+export const STUDENT_REQUEST_STATUS_TO_UI = {
+  PENDING_REVIEW: "Pending Review",
+  PENDING: "Pending Review",
+  RESUBMITTED: "Resubmitted",
+  REVISION_REQUIRED: "Revision Required",
+  APPROVED: "Approved",
+  ARCHIVED: "Archived",
+};
+
+export function mapStudentRequest(raw) {
+  if (!raw) return null;
+  const attachments = Array.isArray(raw.attachments)
+    ? raw.attachments
+        .map((att) => ({
+          id: att.id,
+          documentId: att.documentId || att.document?.id || null,
+          title:
+            att.document?.title ||
+            att.document?.originalFilename ||
+            "Attachment",
+          originalFilename: att.document?.originalFilename || "",
+          mimeType: att.document?.mimeType || "",
+          fileSize: att.document?.fileSize ?? null,
+          downloadUrl:
+            att.documentId || att.document?.id
+              ? `/documents/${att.documentId || att.document?.id}/download`
+              : null,
+        }))
+        .filter((a) => a.documentId)
+    : [];
+
+  return {
+    id: raw.id,
+    studentId: raw.studentId,
+    studentName: raw.student?.user?.fullName || "",
+    studentEmail: raw.student?.user?.email || "",
+    curatorId: raw.curatorId || raw.curator?.id || null,
+    curatorName: raw.curator?.user?.fullName || "",
+    title: raw.title || "",
+    description: raw.description || "",
+    rawRequestType: raw.requestType || "GENERAL",
+    requestType:
+      STUDENT_REQUEST_TYPE_TO_UI[raw.requestType] ||
+      raw.requestType ||
+      "General Request",
+    rawStatus: raw.status || "PENDING",
+    status: STUDENT_REQUEST_STATUS_TO_UI[raw.status] || raw.status || "Pending Review",
+    deadlineAt: raw.deadlineAt || null,
+    deadline: formatIsoDate(raw.deadlineAt),
+    curatorFeedback: raw.feedback ?? raw.curatorFeedback ?? "",
+    links: Array.isArray(raw.links)
+      ? raw.links
+          .map((l) => ({
+            title: l?.title || l?.url || "Link",
+            url: l?.url || "",
+          }))
+          .filter((l) => l.url)
+      : [],
+    reviewedById: raw.reviewedById || null,
+    reviewedByName: raw.reviewedBy?.fullName || null,
+    reviewedAt: raw.reviewedAt || null,
+    submittedAt: raw.submittedAt || raw.createdAt || null,
+    submittedDate: formatIsoDate(raw.submittedAt || raw.createdAt),
+    resubmittedAt: raw.resubmittedAt || null,
+    revisionCount: Number(raw.revisionCount ?? 0),
+    attachments,
+    createdAt: raw.createdAt || null,
+    updatedAt: raw.updatedAt || null,
   };
 }
 

@@ -45,16 +45,10 @@ export default function StudentUniversitiesPage() {
               </h1>
               <p>
                 {tr(
-                  "Track your university applications, deadlines, and required admission documents.",
-                  "Отслеживайте ваши заявки в университеты, дедлайны и статусы подачи документов.",
+                  "Add universities to your college list, submit the list for curator approval, and track deadlines.",
+                  "Добавляйте университеты в свой список, отправляйте его куратору на согласование и отслеживайте дедлайны.",
                 )}
               </p>
-            </div>
-
-            <div className={adminStyles.headerActions}>
-              <Link href="/student/help" className={adminStyles.secondaryButton}>
-                {tr("Request University via Curator", "Запросить вуз через куратора")}
-              </Link>
             </div>
           </section>
 

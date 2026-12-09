@@ -39,6 +39,11 @@ export class UpdateStudentAssignmentDto {
   @IsUUID('4')
   goalId?: string;
 
+  @ApiPropertyOptional({ format: 'uuid' })
+  @IsOptional()
+  @IsUUID('4')
+  milestoneId?: string;
+
   @ApiPropertyOptional({ enum: PriorityLevel })
   @IsOptional()
   @IsEnum(PriorityLevel)

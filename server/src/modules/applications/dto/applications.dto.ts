@@ -275,6 +275,26 @@ export enum RequirementReviewDecision {
   REVISION_REQUIRED = 'REVISION_REQUIRED',
 }
 
+export class SubmitCollegeListDto {
+  @ApiPropertyOptional({ example: 'Ready for review — 8 target & reach schools.' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(2000)
+  note?: string;
+}
+
+export class ReviewCollegeListDto {
+  @ApiProperty({ enum: RequirementReviewDecision })
+  @IsEnum(RequirementReviewDecision)
+  decision!: RequirementReviewDecision;
+
+  @ApiPropertyOptional({ example: 'Great balance of reach/match/safety schools!' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(2000)
+  feedback?: string;
+}
+
 export class ReviewRequirementDto {
   @ApiProperty({ enum: RequirementReviewDecision })
   @IsEnum(RequirementReviewDecision)

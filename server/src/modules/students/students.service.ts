@@ -9,7 +9,6 @@ import {
   CuratorAssignmentRole,
   CuratorStatus,
   DigestFrequency,
-  InvitationStatus,
   NotificationEventType,
   Prisma,
   StudentStatus,
@@ -31,7 +30,6 @@ import {
 } from '../../common/utils/password-generator.util';
 import { hashPasswordArgon2id } from '../../common/utils/password-hash.util';
 import { PrismaService } from '../../prisma/prisma.service';
-import { InvitationsService } from '../invitations/invitations.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import {
   AssignPrimaryCuratorDto,
@@ -65,7 +63,6 @@ export class StudentsService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly ownershipService: OwnershipService,
-    private readonly invitationsService: InvitationsService,
     private readonly notificationsService: NotificationsService,
   ) {}
 
@@ -97,12 +94,6 @@ export class StudentsService {
       throw new BadRequestException(`Invalid IANA timezone "${timezone}".`);
     }
 
-    if (dto.sendInvitation && !resolvedPrimaryCuratorId) {
-      throw new BadRequestException(
-        'primaryCuratorId is required when sendInvitation is true.',
-      );
-    }
-
     const normalizedTargets =
       dto.targetCountries && dto.targetCountries.length > 0
         ? dto.targetCountries
@@ -121,18 +112,12 @@ export class StudentsService {
     }
 
     const hasCustomPassword = Boolean(dto.password && dto.password.trim().length > 0);
-    const shouldDirectActivate =
-      Boolean(dto.autoGeneratePassword) || hasCustomPassword;
-    const plainPassword = shouldDirectActivate
-      ? dto.password?.trim() || generateReadablePassword(dto.firstName || resolvedFullName)
+    const plainPassword =
+      dto.password?.trim() || generateReadablePassword(dto.firstName || resolvedFullName);
+    const hashedPassword = await hashPasswordArgon2id(plainPassword);
+    const encryptedGeneratedPassword = !hasCustomPassword
+      ? encryptGeneratedPassword(plainPassword)
       : null;
-    const hashedPassword = plainPassword
-      ? await hashPasswordArgon2id(plainPassword)
-      : null;
-    const encryptedGeneratedPassword =
-      plainPassword && !hasCustomPassword
-        ? encryptGeneratedPassword(plainPassword)
-        : null;
 
     const student = await this.prisma.$transaction(async (tx) => {
       const existingEmail = await tx.user.findUnique({
@@ -182,7 +167,7 @@ export class StudentsService {
           phone: dto.phone,
           locale: dto.locale ?? SupportedLocale.EN,
           timezone,
-          isActive: shouldDirectActivate,
+          isActive: true,
           notificationPreference: {
             create: {
               newSubmissions: false,
@@ -298,28 +283,15 @@ export class StudentsService {
       return createdStudent;
     });
 
-    if (plainPassword) {
-      return {
-        student,
-        invitation: null,
-        generatedCredentials: {
-          email: student.user.email,
-          password: plainPassword,
-          fullName: student.user.fullName,
-          role: UserRole.STUDENT,
-        },
-      };
-    }
-
-    if (dto.sendInvitation && resolvedPrimaryCuratorId) {
-      const invitation = await this.invitationsService.createAndSendInvitation(
-        actor,
-        student.id,
-      );
-      return { student, invitation, generatedCredentials: null };
-    }
-
-    return { student, invitation: null, generatedCredentials: null };
+    return {
+      student,
+      generatedCredentials: {
+        email: student.user.email,
+        password: plainPassword,
+        fullName: student.user.fullName,
+        role: UserRole.STUDENT,
+      },
+    };
   }
 
   async findVisibleStudents(
@@ -502,6 +474,9 @@ export class StudentsService {
       include: {
         user: { select: SAFE_USER_SELECT },
         admissionCycle: true,
+        collegeListReviewedBy: {
+          select: { id: true, fullName: true, role: true },
+        },
         academicProfile: true,
         schools: { where: { archivedAt: null }, orderBy: { createdAt: 'desc' } },
         academicRecords: {
@@ -1039,15 +1014,6 @@ export class StudentsService {
         },
       });
 
-      await tx.studentInvitation.updateMany({
-        where: { studentId, status: InvitationStatus.PENDING },
-        data: {
-          status: InvitationStatus.REVOKED,
-          revokedAt: now,
-          revokedReason: 'STUDENT_ARCHIVED',
-        },
-      });
-
       const archived = await tx.studentProfile.update({
         where: { id: studentId },
         data: {
@@ -1085,7 +1051,7 @@ export class StudentsService {
     }
 
     const now = new Date();
-    const { assignment, curatorUserId, studentName, shouldInvite } =
+    const { assignment, curatorUserId, studentName } =
       await this.prisma.$transaction(
       async (tx) => {
         const student = await tx.studentProfile.findUnique({
@@ -1095,8 +1061,6 @@ export class StudentsService {
               select: {
                 id: true,
                 fullName: true,
-                isActive: true,
-                passwordHash: true,
               },
             },
           },
@@ -1196,16 +1160,10 @@ export class StudentsService {
           },
         });
 
-        const isPendingActivation =
-          !student.user.isActive && !student.user.passwordHash;
-
         return {
           assignment: created,
           curatorUserId: curator.userId,
           studentName: student.user.fullName,
-          shouldInvite: Boolean(
-            dto.sendInvitationIfPending && isPendingActivation,
-          ),
         };
       },
     );
@@ -1222,15 +1180,7 @@ export class StudentsService {
       adminHref: `/admin/students/${studentId}`,
     });
 
-    if (shouldInvite) {
-      const invitation = await this.invitationsService.createAndSendInvitation(
-        actor,
-        studentId,
-      );
-      return { assignment, invitation };
-    }
-
-    return { assignment, invitation: null };
+    return { assignment };
   }
 
   async assignSecondaryCurator(
@@ -1719,9 +1669,7 @@ export class StudentsService {
         where: { OR: [{ studentId }, { uploadedById: uid }] },
       });
       await tx.studentGroupMembership.deleteMany({ where: { studentId } });
-      await tx.studentInvitation.deleteMany({
-        where: { OR: [{ studentId }, { userId: uid }] },
-      });
+      await tx.studentRequest.deleteMany({ where: { studentId } });
       await tx.curatorStudentAssignment.deleteMany({ where: { studentId } });
       await tx.notification.deleteMany({
         where: { OR: [{ recipientUserId: uid }, { senderUserId: uid }] },

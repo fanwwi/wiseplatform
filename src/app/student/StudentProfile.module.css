@@ -1,13 +1,13 @@
 .dashboardLayout {
-  --blue: #1769ea;
-  --blue-dark: #0d4fb8;
-  --blue-light: #eaf2ff;
-  --navy: #172b4d;
-  --text: #27364b;
-  --muted: #7d8ba0;
-  --border: #e8edf5;
-  --surface: #ffffff;
-  --background: #f5f8fd;
+  --blue: var(--wise-accent, #183666);
+  --blue-dark: var(--wise-accent-hover, #0f254a);
+  --blue-light: var(--wise-accent-light, #edf1f8);
+  --navy: var(--wise-navy, #0e1c36);
+  --text: var(--wise-text, #1e293b);
+  --muted: var(--wise-muted, #64748b);
+  --border: var(--wise-border, #e2e8f0);
+  --surface: var(--wise-surface, #ffffff);
+  --background: var(--wise-bg, #f4f6fa);
 
   display: flex;
   min-height: 100vh;
@@ -78,8 +78,8 @@
   padding: 0 12px;
   border: 1px solid var(--border);
   border-radius: 9px;
-  background: #ffffff;
-  color: #334155;
+  background: var(--surface);
+  color: var(--text);
   font-size: 12.5px;
   font-weight: 600;
   text-decoration: none;
@@ -87,8 +87,8 @@
 }
 
 .quickLink:hover {
-  border-color: #b7d0fb;
-  background: #f5f9ff;
+  border-color: var(--blue);
+  background: var(--blue-light);
   color: var(--blue);
 }
 
@@ -252,8 +252,8 @@
 .infoField {
   padding: 11px 13px;
   border-radius: 10px;
-  border: 1px solid #edf2f8;
-  background: #fafcff;
+  border: 1px solid var(--border);
+  background: var(--wise-surface-alt, #fafcff);
 }
 
 .infoField span {
@@ -296,8 +296,8 @@
 .scoreCard {
   padding: 12px 14px;
   border-radius: 11px;
-  border: 1px solid #e7eef9;
-  background: #f8fbff;
+  border: 1px solid var(--border);
+  background: var(--wise-surface-alt, #f8fbff);
 }
 
 .scoreCard span {
@@ -349,8 +349,8 @@
   gap: 12px;
   padding: 12px 14px;
   border-radius: 11px;
-  border: 1px solid #edf2f8;
-  background: #fafcff;
+  border: 1px solid var(--border);
+  background: var(--wise-surface-alt, #fafcff);
 }
 
 .itemBody strong {
@@ -362,7 +362,7 @@
 
 .itemBody p {
   margin: 4px 0 0;
-  color: #475569;
+  color: var(--muted);
   font-size: 12.5px;
   line-height: 1.45;
 }
@@ -389,8 +389,8 @@
 .uniCard {
   padding: 16px;
   border-radius: 12px;
-  border: 1px solid #e7edf6;
-  background: #fbfdff;
+  border: 1px solid var(--border);
+  background: var(--wise-surface-alt, #fbfdff);
   display: flex;
   flex-direction: column;
   gap: 8px;

@@ -7,6 +7,7 @@ import styles from "./Login.module.css";
 import { useAuth } from "../providers/AuthProvider";
 import { getHomeDashboardForRole } from "../admin/context/permissions";
 import LanguageSwitcher from "../../components/common/LanguageSwitcher";
+import ThemeToggle from "../../components/common/ThemeToggle";
 import { useLanguage } from "../../i18n/LanguageContext";
 
 function ArrowIcon() {
@@ -135,7 +136,10 @@ export default function LoginPage() {
 
   useEffect(() => {
     if (!isLoading && isAuthenticated && user?.role) {
-      router.replace(getHomeDashboardForRole(user.role));
+      const target = getHomeDashboardForRole(user.role);
+      if (target && target !== "/login") {
+        router.replace(target);
+      }
     }
   }, [isLoading, isAuthenticated, user, router]);
 
@@ -161,7 +165,10 @@ export default function LoginPage() {
         return;
       }
 
-      router.replace(getHomeDashboardForRole(result.user.role));
+      const target = getHomeDashboardForRole(result.user.role);
+      if (target && target !== "/login") {
+        router.replace(target);
+      }
     } finally {
       setIsSubmitting(false);
     }
@@ -182,7 +189,10 @@ export default function LoginPage() {
           <Link href="/" className={styles.logo}>
             <img src="/assets/logo2.png" alt="WISE" />
           </Link>
-          <LanguageSwitcher />
+          <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+            <ThemeToggle compact />
+            <LanguageSwitcher />
+          </div>
         </div>
 
         <div className={styles.formWrapper}>

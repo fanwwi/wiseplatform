@@ -1,13 +1,13 @@
 .curatorLayout {
-  --blue: #1769ea;
-  --blue-dark: #0d4fb8;
-  --blue-light: #eaf2ff;
-  --navy: #172b4d;
-  --text: #27364b;
-  --muted: #7d8ba0;
-  --border: #e8edf5;
-  --surface: #ffffff;
-  --background: #f5f8fd;
+  --blue: var(--wise-accent, #183666);
+  --blue-dark: var(--wise-accent-hover, #0f254a);
+  --blue-light: var(--wise-accent-light, #edf1f8);
+  --navy: var(--wise-navy, #0e1c36);
+  --text: var(--wise-text, #1e293b);
+  --muted: var(--wise-muted, #64748b);
+  --border: var(--wise-border, #e2e8f0);
+  --surface: var(--wise-surface, #ffffff);
+  --background: var(--wise-bg, #f4f6fa);
 
   min-height: 100vh;
   background: var(--background);
@@ -24,7 +24,7 @@
   align-items: center;
   justify-content: space-between;
   gap: 16px;
-  background: rgba(255, 255, 255, 0.96);
+  background: var(--wise-header-bg, rgba(255, 255, 255, 0.96));
   border-bottom: 1px solid var(--border);
   backdrop-filter: blur(12px);
 }
@@ -83,7 +83,7 @@
   padding: 0 12px;
   border: 1px solid var(--border);
   border-radius: 9px;
-  background: #ffffff;
+  background: var(--wise-input-bg, #ffffff);
   color: var(--navy);
   font-size: 12.5px;
   font-weight: 600;
@@ -98,8 +98,8 @@
   padding: 0 12px;
   border: 1px solid var(--border);
   border-radius: 9px;
-  background: #ffffff;
-  color: #41536b;
+  background: var(--surface);
+  color: var(--text);
   font-size: 12.5px;
   font-weight: 600;
   text-decoration: none;
@@ -107,8 +107,8 @@
 }
 
 .navLinkBtn:hover {
-  border-color: #b7d0fb;
-  background: #f5f9ff;
+  border-color: var(--blue);
+  background: var(--blue-light);
   color: var(--blue);
 }
 
@@ -280,7 +280,7 @@
   margin-bottom: 18px;
   border-radius: 13px;
   border: 1px solid var(--border);
-  background: #ffffff;
+  background: var(--surface);
   overflow-x: auto;
 }
 
@@ -293,7 +293,7 @@
   border: 0;
   border-radius: 9px;
   background: transparent;
-  color: #64748b;
+  color: var(--muted);
   font-size: 13px;
   font-weight: 600;
   cursor: pointer;
@@ -302,7 +302,7 @@
 }
 
 .tabBtn:hover {
-  background: #f4f7fc;
+  background: var(--wise-surface-alt, #f4f7fc);
   color: var(--blue);
 }
 
@@ -315,14 +315,14 @@
 .tabCount {
   padding: 2px 6px;
   border-radius: 6px;
-  background: #edf1f7;
-  color: #475569;
+  background: var(--wise-surface-alt, #edf1f7);
+  color: var(--text);
   font-size: 11px;
   font-weight: 700;
 }
 
 .tabBtnActive .tabCount {
-  background: #d5e5ff;
+  background: var(--blue-light);
   color: var(--blue);
 }
 
@@ -336,13 +336,13 @@
   padding: 22px;
   border-radius: 15px;
   border: 1px solid var(--border);
-  background: #ffffff;
+  background: var(--surface);
 }
 
 .cardFlush {
   border-radius: 15px;
   border: 1px solid var(--border);
-  background: #ffffff;
+  background: var(--surface);
   overflow: hidden;
 }
 
@@ -376,8 +376,8 @@
 .infoBox {
   padding: 12px 14px;
   border-radius: 10px;
-  border: 1px solid #eef2f8;
-  background: #f9fbff;
+  border: 1px solid var(--border);
+  background: var(--wise-surface-alt, #f9fbff);
 }
 
 .infoBox span {
@@ -398,10 +398,10 @@
   margin-top: 14px;
   padding: 14px;
   border-radius: 10px;
-  border: 1px solid #eef2f8;
-  background: #f9fbff;
+  border: 1px solid var(--border);
+  background: var(--wise-surface-alt, #f9fbff);
   font-size: 13px;
-  color: #334155;
+  color: var(--text);
   line-height: 1.55;
 }
 

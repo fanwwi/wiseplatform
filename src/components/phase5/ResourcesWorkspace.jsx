@@ -46,6 +46,7 @@ export default function ResourcesWorkspace({ role = "ADMIN" }) {
 
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [modalError, setModalError] = useState("");
   const [busy, setBusy] = useState(false);
 
   const [readerTarget, setReaderTarget] = useState(null);
@@ -134,6 +135,7 @@ export default function ResourcesWorkspace({ role = "ADMIN" }) {
   }, [canManage, role]);
 
   const openEditor = (item = null) => {
+    setModalError("");
     setEditingItem(item);
     if (item) {
       setForm({
@@ -157,8 +159,8 @@ export default function ResourcesWorkspace({ role = "ADMIN" }) {
         language: "en",
         visibility: "PUBLISHED",
         audienceType: role === "ADMIN" ? "ALL_STUDENTS" : "INDIVIDUAL_STUDENT",
-        targetGroupId: "",
-        targetStudentId: "",
+        targetGroupId: groups[0]?.id || "",
+        targetStudentId: students[0]?.id || "",
         description: "",
         content: "",
         externalUrl: "",
@@ -169,19 +171,66 @@ export default function ResourcesWorkspace({ role = "ADMIN" }) {
 
   const handleSave = async (e) => {
     e.preventDefault();
-    if (!form.title.trim() || !form.categoryId) return;
+    setModalError("");
+    if (!form.title.trim()) {
+      setModalError(tr("Resource title is required.", "Укажите название материала."));
+      return;
+    }
+    const resolvedCategoryId = form.categoryId || categories[0]?.id || "";
+    if (!resolvedCategoryId) {
+      setModalError(
+        tr(
+          "Create or select a resource category first.",
+          "Сначала создайте или выберите категорию материала.",
+        ),
+      );
+      return;
+    }
+    if (form.visibility === "PUBLISHED") {
+      if (form.audienceType === "GROUP" && !form.targetGroupId) {
+        setModalError(
+          tr("Select a target group.", "Выберите целевую группу."),
+        );
+        return;
+      }
+      if (form.audienceType === "INDIVIDUAL_STUDENT" && !form.targetStudentId) {
+        setModalError(
+          tr(
+            "Select a target student (or save as Draft if no student is assigned yet).",
+            "Выберите студента (или сохраните как Черновик).",
+          ),
+        );
+        return;
+      }
+    }
+
+    let normalizedUrl = form.externalUrl?.trim() || "";
+    if (normalizedUrl && !/^https?:\/\//i.test(normalizedUrl)) {
+      normalizedUrl = `https://${normalizedUrl}`;
+    }
+
+    const payload = {
+      ...form,
+      categoryId: resolvedCategoryId,
+      externalUrl: normalizedUrl,
+    };
+
     setBusy(true);
     setError("");
     try {
       if (editingItem) {
-        await resourcesApi.update(editingItem.id, form);
+        await resourcesApi.update(editingItem.id, payload);
       } else {
-        await resourcesApi.create(form);
+        await resourcesApi.create(payload);
       }
       setEditorOpen(false);
       await load();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed.");
+      setModalError(
+        err instanceof Error
+          ? err.message
+          : tr("Could not save resource.", "Не удалось сохранить материал."),
+      );
     } finally {
       setBusy(false);
     }
@@ -256,11 +305,14 @@ export default function ResourcesWorkspace({ role = "ADMIN" }) {
           <button type="button" className={styles.secondaryButton} onClick={load} disabled={loading}>
             <RefreshCw size={14} /> {tr("Refresh", "Обновить")}
           </button>
-          {role === "ADMIN" && (
+          {canManage && (
             <button
               type="button"
               className={styles.secondaryButton}
-              onClick={() => setShowCatModal(true)}
+              onClick={() => {
+                setModalError("");
+                setShowCatModal(true);
+              }}
             >
               <Tag size={14} /> {tr("Categories", "Категории")}
             </button>
@@ -559,6 +611,20 @@ export default function ResourcesWorkspace({ role = "ADMIN" }) {
           maxWidth={640}
         >
           <form onSubmit={handleSave} style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+            {modalError && (
+              <div
+                style={{
+                  padding: "10px 12px",
+                  borderRadius: 10,
+                  background: "#fef2f2",
+                  border: "1px solid #fecaca",
+                  color: "#991b1b",
+                  fontSize: 13,
+                }}
+              >
+                {modalError}
+              </div>
+            )}
             <div className={styles.formGroup}>
               <label>{tr("Title *", "Название *")}</label>
               <input
@@ -580,6 +646,16 @@ export default function ResourcesWorkspace({ role = "ADMIN" }) {
                     ...categories.map((c) => ({ value: c.id, label: c.name })),
                   ]}
                 />
+                {categories.length === 0 && (
+                  <button
+                    type="button"
+                    className={styles.smallButton}
+                    style={{ marginTop: 6, alignSelf: "flex-start" }}
+                    onClick={() => setShowCatModal(true)}
+                  >
+                    <Plus size={12} /> {tr("Create category first", "Создать категорию")}
+                  </button>
+                )}
               </div>
               <div className={styles.formGroup}>
                 <label>{tr("Type", "Тип")}</label>
@@ -680,7 +756,7 @@ export default function ResourcesWorkspace({ role = "ADMIN" }) {
             <div className={styles.formGroup}>
               <label>{tr("External URL (optional)", "Внешняя ссылка (опционально)")}</label>
               <input
-                type="url"
+                type="text"
                 value={form.externalUrl}
                 onChange={(e) => setForm((f) => ({ ...f, externalUrl: e.target.value }))}
                 placeholder="https://..."
@@ -717,11 +793,18 @@ export default function ResourcesWorkspace({ role = "ADMIN" }) {
                 setBusy(true);
                 setError("");
                 try {
-                  await resourcesApi.createCategory(newCategoryName.trim());
+                  const createdCat = await resourcesApi.createCategory(newCategoryName.trim());
                   setNewCategoryName("");
+                  if (createdCat?.id) {
+                    setCategories((prev) => [...prev, createdCat]);
+                    setForm((prev) => ({
+                      ...prev,
+                      categoryId: prev.categoryId || createdCat.id,
+                    }));
+                  }
                   load();
                 } catch (err) {
-                  setError(err instanceof Error ? err.message : "Failed.");
+                  setModalError(err instanceof Error ? err.message : "Failed.");
                 } finally {
                   setBusy(false);
                 }

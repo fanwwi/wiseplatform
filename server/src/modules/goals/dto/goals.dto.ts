@@ -24,6 +24,12 @@ export class CreateMilestoneDto {
   @MaxLength(200)
   title!: string;
 
+  @ApiPropertyOptional({ example: 'Outline 3 key themes and verify word count.' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(2000)
+  description?: string;
+
   @ApiPropertyOptional({ example: '2026-12-15T23:59:59.000Z' })
   @IsOptional()
   @IsDateString()
@@ -43,6 +49,12 @@ export class UpdateMilestoneDto {
   @IsString()
   @MaxLength(200)
   title?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  @MaxLength(2000)
+  description?: string;
 
   @ApiPropertyOptional()
   @IsOptional()

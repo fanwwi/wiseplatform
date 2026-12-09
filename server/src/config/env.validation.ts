@@ -148,17 +148,6 @@ export class EnvironmentVariables {
   @IsString()
   REDIS_URL?: string;
 
-  // Student Invitation Lifecycle
-  @Transform(toOptionalNumber(72))
-  @IsInt()
-  @Min(1)
-  @Max(720)
-  INVITATION_EXPIRES_IN_HOURS = 72;
-
-  @IsString()
-  @IsNotEmpty()
-  INVITATION_ACTIVATION_URL_BASE = 'http://localhost:3000/activate';
-
   // Private S3-Compatible Storage (MinIO / Cloudflare R2 / AWS S3)
   @IsOptional()
   @IsEnum(StorageProviderType)

@@ -1,7 +1,6 @@
 import { apiClient } from "../apiClient.js";
 import {
   mapCuratorAssignment,
-  mapInvitation,
   mapStudentDetail,
   mapStudentGroup,
   mapStudentListItem,
@@ -87,7 +86,6 @@ export const studentsApi = {
           ? Boolean(payload.autoGeneratePassword)
           : undefined,
       password: payload.password || undefined,
-      sendInvitation: Boolean(payload.sendInvitation),
       gpa: payload.gpa?.trim(),
       gradingScale: payload.gradingScale?.trim(),
       satScore: payload.satScore?.trim(),
@@ -100,9 +98,6 @@ export const studentsApi = {
     const response = await apiClient.post("/students", body);
     return {
       student: mapStudentListItem(response?.student),
-      invitation: response?.invitation
-        ? mapInvitation(response.invitation)
-        : null,
       generatedCredentials: response?.generatedCredentials || null,
     };
   },
@@ -220,7 +215,6 @@ export const studentsApi = {
     const body = cleanPayload({
       curatorId: payload.curatorId,
       reason: payload.reason?.trim(),
-      sendInvitationIfPending: Boolean(payload.sendInvitationIfPending),
     });
     const response = await apiClient.put(
       `/students/${studentId}/primary-curator`,
@@ -228,9 +222,6 @@ export const studentsApi = {
     );
     return {
       assignment: mapCuratorAssignment(response?.assignment),
-      invitation: response?.invitation
-        ? mapInvitation(response.invitation)
-        : null,
     };
   },
 

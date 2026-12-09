@@ -24,7 +24,7 @@ export class DevMailboxQueryDto {
 
   @ApiPropertyOptional({
     description: 'Filter captured emails by template name',
-    example: 'student-invitation',
+    example: 'notification-deadline_reminder',
   })
   @IsOptional()
   @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
@@ -62,7 +62,7 @@ export class DevMailboxLatestQueryDto {
 
   @ApiPropertyOptional({
     description: 'Filter captured emails by template name',
-    example: 'student-invitation',
+    example: 'notification-deadline_reminder',
   })
   @IsOptional()
   @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))

@@ -30,7 +30,9 @@ import {
   CreateApplicationRequirementDto,
   CreateUniversityApplicationDto,
   ReviewApplicationReadinessDto,
+  ReviewCollegeListDto,
   ReviewRequirementDto,
+  SubmitCollegeListDto,
   SubmitRequirementDto,
   UpdateApplicationRequirementDto,
   UpdateUniversityApplicationDto,
@@ -60,12 +62,12 @@ export class ApplicationsController {
   }
 
   @Post('students/:studentId')
-  @Roles(UserRole.ADMIN, UserRole.CURATOR)
-  @StudentScopeParam('studentId', 'write')
+  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.STUDENT)
+  @StudentScopeParam('studentId', 'write-or-self')
   @UseGuards(StudentOwnershipGuard)
   @ApiParam({ name: 'studentId', description: 'StudentProfile UUID' })
   @ApiOperation({
-    summary: 'Add a catalog university to a student application list as an independent application record (Admin & Primary Curator only)',
+    summary: 'Add a catalog university to a student application list (Admin, Primary Curator, or Student self)',
   })
   @ApiResponse({ status: 201, description: 'University application created' })
   @ApiResponse({ status: 403, description: 'Forbidden — Secondary Curators are read-only' })
@@ -75,6 +77,49 @@ export class ApplicationsController {
     @Body() dto: CreateUniversityApplicationDto,
   ) {
     return this.applicationsService.createApplication(user, studentId, dto);
+  }
+
+  @Get('students/:studentId/college-list-status')
+  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.STUDENT)
+  @StudentScopeParam('studentId', 'read')
+  @UseGuards(StudentOwnershipGuard)
+  @ApiParam({ name: 'studentId', description: 'StudentProfile UUID' })
+  @ApiOperation({ summary: 'Get college list approval status and curator feedback for a student' })
+  getCollegeListStatus(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('studentId', ParseUUIDPipe) studentId: string,
+  ) {
+    return this.applicationsService.getCollegeListStatus(user, studentId);
+  }
+
+  @Post('students/:studentId/college-list/submit')
+  @HttpCode(HttpStatus.OK)
+  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.STUDENT)
+  @StudentScopeParam('studentId', 'write-or-self')
+  @UseGuards(StudentOwnershipGuard)
+  @ApiParam({ name: 'studentId', description: 'StudentProfile UUID' })
+  @ApiOperation({ summary: 'Submit student college list for Primary Curator approval' })
+  submitCollegeList(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('studentId', ParseUUIDPipe) studentId: string,
+    @Body() dto: SubmitCollegeListDto,
+  ) {
+    return this.applicationsService.submitCollegeList(user, studentId, dto);
+  }
+
+  @Post('students/:studentId/college-list/review')
+  @HttpCode(HttpStatus.OK)
+  @Roles(UserRole.ADMIN, UserRole.CURATOR)
+  @StudentScopeParam('studentId', 'write')
+  @UseGuards(StudentOwnershipGuard)
+  @ApiParam({ name: 'studentId', description: 'StudentProfile UUID' })
+  @ApiOperation({ summary: 'Approve or request revision on student college list (Admin & Primary Curator)' })
+  reviewCollegeList(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('studentId', ParseUUIDPipe) studentId: string,
+    @Body() dto: ReviewCollegeListDto,
+  ) {
+    return this.applicationsService.reviewCollegeList(user, studentId, dto);
   }
 
   @Get(':applicationId')
@@ -126,9 +171,9 @@ export class ApplicationsController {
 
   @Post(':applicationId/archive')
   @HttpCode(HttpStatus.OK)
-  @Roles(UserRole.ADMIN, UserRole.CURATOR)
+  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.STUDENT)
   @ApiParam({ name: 'applicationId', description: 'UniversityApplication UUID' })
-  @ApiOperation({ summary: 'Soft-archive a student university application (Admin & Primary Curator only)' })
+  @ApiOperation({ summary: 'Soft-archive a student university application (Admin, Primary Curator, or Student for unsubmitted entries)' })
   @ApiResponse({ status: 200, description: 'Application archived' })
   archive(
     @CurrentUser() user: AuthenticatedUser,
@@ -152,10 +197,10 @@ export class ApplicationsController {
   }
 
   @Post(':applicationId/requirements')
-  @Roles(UserRole.ADMIN, UserRole.CURATOR)
+  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.STUDENT)
   @ApiParam({ name: 'applicationId', description: 'UniversityApplication UUID' })
   @ApiOperation({
-    summary: 'Add a requirement to an application checklist (Admin & Primary Curator only; attaching a document never auto-completes)',
+    summary: 'Add a requirement to an application checklist (Admin, Primary Curator, or Student self)',
   })
   @ApiResponse({ status: 201, description: 'Requirement created' })
   addRequirement(
@@ -238,10 +283,10 @@ export class ApplicationsController {
   }
 
   @Delete(':applicationId/requirements/:requirementId')
-  @Roles(UserRole.ADMIN, UserRole.CURATOR)
+  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.STUDENT)
   @ApiParam({ name: 'applicationId', description: 'UniversityApplication UUID' })
   @ApiParam({ name: 'requirementId', description: 'ApplicationRequirement UUID' })
-  @ApiOperation({ summary: 'Soft-archive an application requirement (Admin & Primary Curator only)' })
+  @ApiOperation({ summary: 'Soft-archive an application requirement (Admin, Primary Curator, or Student self)' })
   @ApiResponse({ status: 200, description: 'Requirement archived' })
   archiveRequirement(
     @CurrentUser() user: AuthenticatedUser,

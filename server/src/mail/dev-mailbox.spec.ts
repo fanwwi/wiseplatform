@@ -1,6 +1,5 @@
 import { Logger, NotFoundException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { createHash } from 'crypto';
 import {
   MailProviderType,
   NodeEnvironment,
@@ -23,7 +22,7 @@ describe('Local Development Mailbox & Security Guardrails', () => {
   });
 
   describe('MemoryMailProvider & MailService', () => {
-    it('captures student invitation email including activationUrl without logging tokens or hashes', async () => {
+    it('captures notification emails without logging email bodies', async () => {
       const logSpy = jest.spyOn(Logger.prototype, 'log').mockImplementation(() => undefined);
       const warnSpy = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
       const errorSpy = jest.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
@@ -32,17 +31,14 @@ describe('Local Development Mailbox & Security Guardrails', () => {
       const memoryProvider = new MemoryMailProvider();
       const mailService = new MailService(memoryProvider);
 
-      const rawToken = 'SecretRawInvitationToken_1234567890ABCDEF';
-      const tokenHash = createHash('sha256').update(rawToken).digest('hex');
-      const activationUrl = `http://localhost:3000/activate?token=${rawToken}`;
-      const expiresAt = new Date(Date.now() + 72 * 3600 * 1000);
+      const secretBodyMarker = 'SensitiveDeadlineReminderBody_1234567890';
 
-      const receipt = await mailService.sendStudentInvitationEmail({
+      const receipt = await mailService.sendNotificationEmail({
         to: 'new.student@wise.edu',
-        studentName: 'New Student',
-        curatorName: 'Primary Curator',
-        activationUrl,
-        expiresAt,
+        recipientName: 'New Student',
+        title: 'Upcoming Deadline',
+        message: secretBodyMarker,
+        eventType: 'DEADLINE_REMINDER',
       });
 
       expect(receipt.provider).toBe('memory');
@@ -51,14 +47,13 @@ describe('Local Development Mailbox & Security Guardrails', () => {
 
       const latest = memoryProvider.getLatestEmail({
         to: 'NEW.STUDENT@WISE.EDU',
-        templateName: 'student-invitation',
+        templateName: 'notification-deadline_reminder',
       });
       expect(latest).toBeDefined();
-      expect(latest!.activationUrl).toBe(activationUrl);
       expect(latest!.to).toBe('new.student@wise.edu');
-      expect(latest!.templateName).toBe('student-invitation');
-      expect(latest!.text).toContain(activationUrl);
-      expect(latest!.html).toContain(activationUrl);
+      expect(latest!.templateName).toBe('notification-deadline_reminder');
+      expect(latest!.text).toContain(secretBodyMarker);
+      expect(latest!.html).toContain(secretBodyMarker);
 
       const allLogged = [
         ...logSpy.mock.calls,
@@ -70,41 +65,34 @@ describe('Local Development Mailbox & Security Guardrails', () => {
         .map(String)
         .join('\n');
 
-      expect(allLogged).not.toContain(rawToken);
-      expect(allLogged).not.toContain(tokenHash);
-      expect(allLogged).not.toContain(activationUrl);
-      expect(allLogged).not.toContain('/activate?token=');
+      expect(allLogged).not.toContain(secretBodyMarker);
     });
 
-    it('extracts activationUrl from email text if not passed explicitly and supports filtering/clearing', async () => {
+    it('supports filtering and clearing stored emails', async () => {
       jest.spyOn(Logger.prototype, 'log').mockImplementation(() => undefined);
 
       const provider = new MemoryMailProvider();
-      const url1 = 'http://localhost:3000/activate?token=FirstTokenValue_1234567890';
-      const url2 = 'http://localhost:3000/activate?token=SecondTokenValue_1234567890';
 
       await provider.sendMail({
         to: 'one@wise.edu',
-        subject: 'Invite 1',
-        text: `Activate here: ${url1}`,
-        html: `<a href="${url1}">Activate</a>`,
-        templateName: 'student-invitation',
+        subject: 'Notice 1',
+        text: 'Hello one',
+        html: '<p>Hello one</p>',
+        templateName: 'notification-generic',
       });
       await provider.sendMail({
         to: 'two@wise.edu',
-        subject: 'Invite 2',
-        text: `Activate here: ${url2}`,
-        html: `<a href="${url2}">Activate</a>`,
-        templateName: 'student-invitation',
+        subject: 'Notice 2',
+        text: 'Hello two',
+        html: '<p>Hello two</p>',
+        templateName: 'notification-generic',
       });
 
       const list = provider.listEmails();
       expect(list).toHaveLength(2);
       // Newest first
       expect(list[0].to).toBe('two@wise.edu');
-      expect(list[0].activationUrl).toBe(url2);
       expect(list[1].to).toBe('one@wise.edu');
-      expect(list[1].activationUrl).toBe(url1);
 
       expect(provider.listEmails({ to: 'one@wise.edu' })).toHaveLength(1);
       expect(provider.listEmails({ limit: 1 })).toHaveLength(1);
@@ -113,28 +101,24 @@ describe('Local Development Mailbox & Security Guardrails', () => {
       expect(provider.getSentEmails()).toHaveLength(0);
     });
 
-    it('ConsoleMailProvider never logs raw tokens, token hashes, or activation URLs', async () => {
+    it('ConsoleMailProvider never logs email bodies', async () => {
       const logSpy = jest.spyOn(Logger.prototype, 'log').mockImplementation(() => undefined);
 
       const consoleProvider = new ConsoleMailProvider();
       const mailService = new MailService(consoleProvider);
 
-      const rawToken = 'ConsoleSecretToken_0987654321XYZ';
-      const tokenHash = createHash('sha256').update(rawToken).digest('hex');
-      const activationUrl = `http://localhost:3000/activate?token=${rawToken}`;
+      const secretBody = 'ConsoleSecretBody_0987654321XYZ';
 
-      await mailService.sendStudentInvitationEmail({
+      await mailService.sendNotificationEmail({
         to: 'console.student@wise.edu',
-        studentName: 'Console Student',
-        curatorName: 'Curator',
-        activationUrl,
-        expiresAt: new Date(Date.now() + 3600 * 1000),
+        recipientName: 'Console Student',
+        title: 'Feedback Posted',
+        message: secretBody,
+        eventType: 'FEEDBACK_POSTED',
       });
 
       const allLogged = logSpy.mock.calls.flat().map(String).join('\n');
-      expect(allLogged).not.toContain(rawToken);
-      expect(allLogged).not.toContain(tokenHash);
-      expect(allLogged).not.toContain(activationUrl);
+      expect(allLogged).not.toContain(secretBody);
     });
   });
 

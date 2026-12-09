@@ -45,6 +45,7 @@ export const goalsApi = {
           .map((m, idx) =>
             cleanPayload({
               title: String(m.title).trim(),
+              description: m.description ? String(m.description).trim() : undefined,
               dueAt: toIsoDate(m.dueAt || m.dueDate),
               sortOrder: m.sortOrder ?? idx,
             }),
@@ -155,6 +156,7 @@ export const goalsApi = {
   async addMilestone(goalId, payload) {
     const body = cleanPayload({
       title: payload.title?.trim(),
+      description: payload.description?.trim(),
       dueAt: toIsoDate(payload.dueAt || payload.dueDate),
       sortOrder:
         payload.sortOrder !== undefined ? Number(payload.sortOrder) : undefined,
@@ -166,6 +168,7 @@ export const goalsApi = {
   async updateMilestone(goalId, milestoneId, payload) {
     const body = cleanPayload({
       title: payload.title?.trim(),
+      description: payload.description?.trim(),
       isCompleted:
         payload.isCompleted !== undefined
           ? Boolean(payload.isCompleted)

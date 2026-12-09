@@ -401,6 +401,11 @@ export class CreateStudentAssignmentDto {
   @IsUUID('4')
   goalId?: string;
 
+  @ApiPropertyOptional({ format: 'uuid' })
+  @IsOptional()
+  @IsUUID('4')
+  milestoneId?: string;
+
   @ApiPropertyOptional({ enum: PriorityLevel, default: PriorityLevel.MEDIUM })
   @IsOptional()
   @IsEnum(PriorityLevel)
@@ -441,6 +446,11 @@ export class DistributeAssignmentTargetDto {
   @IsOptional()
   @IsUUID('4')
   goalId?: string;
+
+  @ApiPropertyOptional({ format: 'uuid' })
+  @IsOptional()
+  @IsUUID('4')
+  milestoneId?: string;
 }
 
 export class DistributeAssignmentDto {
@@ -481,6 +491,11 @@ export class DistributeAssignmentDto {
   @IsOptional()
   @IsUUID('4')
   goalId?: string;
+
+  @ApiPropertyOptional({ format: 'uuid' })
+  @IsOptional()
+  @IsUUID('4')
+  milestoneId?: string;
 
   @ApiPropertyOptional({ enum: PriorityLevel })
   @IsOptional()

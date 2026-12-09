@@ -2,8 +2,8 @@
   min-height: 100vh;
   display: grid;
   grid-template-columns: 1fr 1fr;
-  background: #ffffff;
-  color: #142c4c;
+  background: var(--wise-surface, #ffffff);
+  color: var(--wise-navy, #0e1c36);
 }
 
 .left {
@@ -39,7 +39,7 @@
 .eyebrow {
   display: inline-block;
   margin-bottom: 20px;
-  color: #1769ea;
+  color: var(--wise-accent, #183666);
   font-size: 12px;
   font-weight: 700;
   letter-spacing: 1.8px;
@@ -47,7 +47,7 @@
 
 .heading h1 {
   margin: 0;
-  color: #142c4c;
+  color: var(--wise-navy, #0e1c36);
   font-size: clamp(42px, 4vw, 58px);
   font-weight: 750;
   line-height: 1.08;
@@ -55,7 +55,7 @@
 }
 
 .heading h1 span {
-  color: #1769ea;
+  color: var(--wise-accent, #183666);
 }
 
 .heading p {

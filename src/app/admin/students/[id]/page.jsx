@@ -23,11 +23,11 @@ import {
   ShieldAlert,
   Lock,
   Archive,
-  Send,
   BookOpen,
   X,
   RefreshCw,
   KeyRound,
+  Send,
 } from "lucide-react";
 
 import styles from "../../Admin.module.css";
@@ -36,7 +36,6 @@ import WiseSelect from "../../../../components/common/WiseSelect";
 import { useLanguage } from "../../../../i18n/LanguageContext";
 import { studentsApi } from "../../../../lib/services/studentsApi";
 import { curatorsApi } from "../../../../lib/services/curatorsApi";
-import { invitationsApi } from "../../../../lib/services/invitationsApi";
 import CredentialsRevealModal from "../../../../components/common/CredentialsRevealModal";
 import AcademicProfilePanel from "../../../../components/phase3/AcademicProfilePanel";
 import StudentGoalsPanel from "../../../../components/phase3/StudentGoalsPanel";
@@ -45,18 +44,19 @@ import StudentAssignmentsPanel from "../../../../components/phase4/StudentAssign
 import StudentDeadlinesPanel from "../../../../components/phase5/StudentDeadlinesPanel";
 import StudentDocumentsPanel from "../../../../components/phase5/StudentDocumentsPanel";
 import StudentNotesIssuesPanel from "../../../../components/phase5/StudentNotesIssuesPanel";
+import StudentRequestsPanel from "../../../../components/phase5/StudentRequestsPanel";
 import StudentDisciplineBar from "../../../../components/phase5/StudentDisciplineBar";
 
 const profileTabs = [
   { id: "overview", en: "Overview", ru: "Обзор", icon: UserRound },
   { id: "academic", en: "Academic Profile", ru: "Академический профиль", icon: BookOpen },
   { id: "curators", en: "Curators & History", ru: "Кураторы и история", icon: UserCheck },
-  { id: "invitations", en: "Invitations", ru: "Приглашения", icon: Send },
   { id: "goals", en: "Goals & Plan", ru: "Цели и план", icon: Target },
   { id: "assignments", en: "Assignments", ru: "Задания", icon: ClipboardList },
   { id: "deadlines", en: "Deadlines", ru: "Дедлайны", icon: CalendarClock },
   { id: "documents", en: "Documents", ru: "Документы", icon: FileText },
   { id: "universities", en: "Universities", ru: "Университеты", icon: GraduationCap },
+  { id: "requests", en: "Requests", ru: "Запросы", icon: Send },
   { id: "issues", en: "Notes", ru: "Заметки", icon: StickyNote },
 ];
 
@@ -70,7 +70,6 @@ export default function AdminStudentProfilePage() {
   const [cycles, setCycles] = useState([]);
   const [groups, setGroups] = useState([]);
   const [curatorHistory, setCuratorHistory] = useState([]);
-  const [invitations, setInvitations] = useState([]);
 
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -107,10 +106,6 @@ export default function AdminStudentProfilePage() {
   const [curatorBusy, setCuratorBusy] = useState(false);
   const [revealedCredentials, setRevealedCredentials] = useState(null);
 
-  // Invitation state
-  const [inviteBusy, setInviteBusy] = useState(false);
-  const [inviteHours, setInviteHours] = useState("72");
-
   // Notes state
   const [noteInput, setNoteInput] = useState("");
   const [noteAdminOnly, setNoteAdminOnly] = useState(false);
@@ -135,13 +130,12 @@ export default function AdminStudentProfilePage() {
     let active = true;
     async function fetchAll() {
       try {
-        const [detail, curatorsRes, settingsRes, historyRes, invitationsRes] =
+        const [detail, curatorsRes, settingsRes, historyRes] =
           await Promise.all([
             studentsApi.getById(studentId),
             curatorsApi.list({ limit: 100, includeArchived: false }),
             studentsApi.getSettingsReference(),
             studentsApi.getCuratorHistory(studentId),
-            invitationsApi.listForStudent(studentId),
           ]);
         if (!active) return;
         setStudent(detail);
@@ -150,7 +144,6 @@ export default function AdminStudentProfilePage() {
         setCycles(settingsRes?.cycles || []);
         setGroups(settingsRes?.groups || []);
         setCuratorHistory(historyRes || []);
-        setInvitations(invitationsRes || []);
         setError("");
       } catch (err) {
         if (!active) return;
@@ -244,48 +237,6 @@ export default function AdminStudentProfilePage() {
       });
     } finally {
       setCuratorBusy(false);
-    }
-  }
-
-  async function handleSendInvitation() {
-    if (!student) return;
-    setInviteBusy(true);
-    try {
-      const hoursNum = Number(inviteHours);
-      const created = await invitationsApi.createForStudent(student.id, {
-        expiresInHours:
-          Number.isFinite(hoursNum) && hoursNum >= 1 && hoursNum <= 720
-            ? hoursNum
-            : 72,
-      });
-      if (created.mailDelivery?.isRealEmailDelivered) {
-        setFeedback({
-          type: "success",
-          text: tr(
-            `Activation invitation created and emailed to ${student.email}.`,
-            `Приглашение создано и отправлено на ${student.email}.`,
-          ),
-        });
-      } else {
-        setFeedback({
-          type: "warning",
-          text: tr(
-            `Activation invitation created for ${student.email}, but external SMTP email delivery is not configured (provider: ${created.mailDelivery?.provider || "console"}).`,
-            `Приглашение для ${student.email} создано в системе, но внешняя SMTP-доставка email не настроена (провайдер: ${created.mailDelivery?.provider || "console"}).`,
-          ),
-        });
-      }
-      await loadAll();
-    } catch (err) {
-      setFeedback({
-        type: "error",
-        text:
-          err instanceof Error
-            ? err.message
-            : tr("Could not create invitation.", "Не удалось создать приглашение."),
-      });
-    } finally {
-      setInviteBusy(false);
     }
   }
 
@@ -447,22 +398,22 @@ export default function AdminStudentProfilePage() {
         <div
           style={{
             display: "flex",
-            alignItems: "center",
+            alignItems: "flex-start",
             justifyContent: "space-between",
             gap: 18,
             flexWrap: "wrap",
           }}
         >
-          <div style={{ display: "flex", alignItems: "center", gap: 16 }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 16, minWidth: 260, flex: "1 1 320px" }}>
             <div
               className={styles.avatarSm}
-              style={{ width: 56, height: 56, fontSize: 18, borderRadius: 14 }}
+              style={{ width: 56, height: 56, fontSize: 18, borderRadius: 14, flexShrink: 0 }}
             >
               {student.initials}
             </div>
-            <div>
-              <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
-                <h1 style={{ margin: 0, fontSize: 22, color: "#172b4d", fontWeight: 750 }}>
+            <div style={{ minWidth: 0 }}>
+              <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                <h1 style={{ margin: 0, fontSize: 22, color: "var(--navy)", fontWeight: 750 }}>
                   {student.name}
                 </h1>
                 <StatusBadge value={student.status} />
@@ -471,13 +422,8 @@ export default function AdminStudentProfilePage() {
                     {student.cycle}
                   </span>
                 )}
-                {!student.accountActivated && !student.isArchived && (
-                  <span className={`${styles.badge} ${styles.badgeWarning}`}>
-                    {tr("Pending Activation", "Ожидает активации")}
-                  </span>
-                )}
               </div>
-              <p style={{ margin: "5px 0 0", color: "#64748b", fontSize: 13 }}>
+              <p style={{ margin: "6px 0 0", color: "var(--muted)", fontSize: 13 }}>
                 {student.major || tr("Undecided major", "Специальность не указана")} ·{" "}
                 {tr("Target", "Цель")}: {student.targetCountry || "—"} ·{" "}
                 {tr("Group", "Группа")}: {student.group || tr("None", "Без группы")}
@@ -485,19 +431,19 @@ export default function AdminStudentProfilePage() {
             </div>
           </div>
 
-          <div style={{ display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
-            <div style={{ textAlign: "right" }}>
-              <span style={{ fontSize: 11, color: "#7d8ba0" }}>
-                {tr("Weighted Progress", "Взвешенный прогресс")} ({confirmedGoalWeight}/{totalGoalWeight || 100}%)
-              </span>
-              <div style={{ fontSize: 22, fontWeight: 750, color: "#1769ea" }}>
-                {student.progress}%
-              </div>
-            </div>
-
-            {!student.isArchived && (
-              <>
+          {!student.isArchived && (
+            <div
+              style={{
+                display: "flex",
+                alignItems: "center",
+                gap: 10,
+                flexWrap: "wrap",
+                justifyContent: "flex-end",
+              }}
+            >
+              <div style={{ width: 215 }}>
                 <WiseSelect
+                  compact
                   ariaLabel={tr("Quick assign curator", "Быстрое назначение куратора")}
                   disabled={curatorBusy}
                   value={student.curatorId || ""}
@@ -511,60 +457,76 @@ export default function AdminStudentProfilePage() {
                       label: `${tr("Curator:", "Куратор:")} ${c.name}`,
                     })),
                   ]}
-                  style={{ minWidth: 195 }}
                 />
+              </div>
 
-                <button
-                  type="button"
-                  className={styles.secondaryButton}
-                  onClick={async () => {
-                    try {
-                      const creds = await studentsApi.getCredentials(student.id);
-                      if (!creds?.password) {
-                        setFeedback({
-                          type: "error",
-                          text: tr("No stored auto-generated password for this student.", "Для этого студента нет сохранённого автопароля."),
-                        });
-                        return;
-                      }
-                      setRevealedCredentials({
-                        email: creds.email,
-                        password: creds.password,
-                        fullName: creds.fullName,
-                        role: "STUDENT",
-                      });
-                    } catch (err) {
+              <button
+                type="button"
+                className={styles.secondaryButton}
+                onClick={async () => {
+                  try {
+                    const creds = await studentsApi.getCredentials(student.id);
+                    if (!creds?.password) {
                       setFeedback({
                         type: "error",
-                        text: err instanceof Error ? err.message : tr("Failed to load password.", "Не удалось загрузить пароль."),
+                        text: tr("No stored auto-generated password for this student.", "Для этого студента нет сохранённого автопароля."),
                       });
+                      return;
                     }
-                  }}
-                >
-                  <KeyRound size={15} />
-                  {tr("Password", "Пароль")}
-                </button>
+                    setRevealedCredentials({
+                      email: creds.email,
+                      password: creds.password,
+                      fullName: creds.fullName,
+                      role: "STUDENT",
+                    });
+                  } catch (err) {
+                    setFeedback({
+                      type: "error",
+                      text: err instanceof Error ? err.message : tr("Failed to load password.", "Не удалось загрузить пароль."),
+                    });
+                  }
+                }}
+              >
+                <KeyRound size={15} />
+                {tr("Password", "Пароль")}
+              </button>
 
-                <button
-                  type="button"
-                  className={styles.primaryButton}
-                  onClick={openEditModal}
-                >
-                  <Pencil size={15} />
-                  {tr("Edit profile", "Редактировать профиль")}
-                </button>
+              <button
+                type="button"
+                className={styles.primaryButton}
+                onClick={openEditModal}
+              >
+                <Pencil size={15} />
+                {tr("Edit profile", "Редактировать профиль")}
+              </button>
 
-                <button
-                  type="button"
-                  className={styles.secondaryButton}
-                  onClick={() => setShowArchiveConfirm(true)}
-                  style={{ color: "#b91c1c" }}
-                >
-                  <Archive size={15} />
-                  {tr("Archive", "Архив")}
-                </button>
-              </>
-            )}
+              <button
+                type="button"
+                className={styles.secondaryButton}
+                onClick={() => setShowArchiveConfirm(true)}
+                style={{ color: "#b91c1c" }}
+              >
+                <Archive size={15} />
+                {tr("Archive", "Архив")}
+              </button>
+            </div>
+          )}
+        </div>
+
+        <div className="wiseProgressSlider" style={{ marginTop: 16 }}>
+          <div className="wiseProgressSliderHeader">
+            <span>
+              {tr("Weighted Progress", "Взвешенный прогресс")} ({confirmedGoalWeight}/{totalGoalWeight || 100}%)
+            </span>
+            <span className="wiseProgressSliderValue">{student.progress}%</span>
+          </div>
+          <div className="wiseProgressTrack">
+            <div
+              className="wiseProgressFill"
+              style={{ width: `${Math.max(0, Math.min(100, Number(student.progress || 0)))}%` }}
+            >
+              <span className="wiseProgressThumb" />
+            </div>
           </div>
         </div>
       </section>
@@ -652,9 +614,9 @@ export default function AdminStudentProfilePage() {
               <div className={styles.listRow}>
                 <span style={{ color: "#7d8ba0", fontSize: 13 }}>{tr("Account Status", "Статус аккаунта")}</span>
                 <strong style={{ fontSize: 13 }}>
-                  {student.accountActivated
-                    ? tr("Activated", "Активирован")
-                    : tr("Pending Invitation Activation", "Ожидает активации по приглашению")}
+                  {student.isArchived
+                    ? tr("Archived", "В архиве")
+                    : tr("Active", "Активен")}
                 </strong>
               </div>
             </div>
@@ -803,108 +765,6 @@ export default function AdminStudentProfilePage() {
         </div>
       )}
 
-      {/* TAB: INVITATIONS */}
-      {activeTab === "invitations" && (
-        <section className={styles.panel}>
-          <div className={styles.panelHeader}>
-            <div>
-              <h2>{tr("Student Account Invitations", "Приглашения для активации аккаунта")}</h2>
-              <p>
-                {tr(
-                  "Issue secure single-use activation invitations (requires an active Primary Curator). Raw tokens are never exposed in UI or logs.",
-                  "Выпуск одноразовых приглашений для активации аккаунта (требуется активный основной куратор). Токены никогда не отображаются в интерфейсе.",
-                )}
-              </p>
-            </div>
-            {!student.isArchived && !student.accountActivated && (
-              <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                <WiseSelect
-                  ariaLabel={tr("Expiration window", "Срок действия")}
-                  value={inviteHours}
-                  onChange={setInviteHours}
-                  options={[
-                    { value: "24", label: tr("24 hours", "24 часа") },
-                    { value: "72", label: tr("72 hours", "72 часа") },
-                    { value: "168", label: tr("7 days", "7 дней") },
-                  ]}
-                  style={{ minWidth: 120 }}
-                />
-                <button
-                  type="button"
-                  className={styles.primaryButton}
-                  disabled={inviteBusy || !student.primaryCurator}
-                  onClick={handleSendInvitation}
-                >
-                  <Send size={14} />
-                  {inviteBusy
-                    ? tr("Creating...", "Создание...")
-                    : tr("Create Invitation", "Создать приглашение")}
-                </button>
-              </div>
-            )}
-          </div>
-
-          {!student.primaryCurator && !student.accountActivated && !student.isArchived && (
-            <div
-              style={{
-                marginBottom: 14,
-                padding: "10px 14px",
-                borderRadius: 10,
-                background: "#fffbeb",
-                border: "1px solid #fde68a",
-                color: "#92400e",
-                fontSize: 13,
-              }}
-            >
-              {tr(
-                "Assign a Primary Curator before creating a student activation invitation.",
-                "Назначьте основного куратора перед созданием приглашения для студента.",
-              )}
-            </div>
-          )}
-
-          {invitations.length === 0 ? (
-            <div className={styles.emptyState}>
-              <Send size={28} />
-              <h3>{tr("No invitations issued yet", "Приглашения ещё не создавались")}</h3>
-            </div>
-          ) : (
-            <div className={styles.tableWrap}>
-              <table className={styles.table}>
-                <thead>
-                  <tr>
-                    <th>{tr("Recipient", "Получатель")}</th>
-                    <th>{tr("Status", "Статус")}</th>
-                    <th>{tr("Sent At", "Создано")}</th>
-                    <th>{tr("Expires At", "Истекает")}</th>
-                    <th>{tr("Invited By", "Выдал")}</th>
-                    <th>{tr("Notes", "Примечание")}</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {invitations.map((inv) => (
-                    <tr key={inv.id}>
-                      <td>{inv.email}</td>
-                      <td>
-                        <StatusBadge value={inv.status} />
-                      </td>
-                      <td>{inv.sentAt ? String(inv.sentAt).slice(0, 16).replace("T", " ") : "—"}</td>
-                      <td>{inv.expiresAt ? String(inv.expiresAt).slice(0, 16).replace("T", " ") : "—"}</td>
-                      <td>{inv.invitedBy?.fullName || "Admin"}</td>
-                      <td style={{ fontSize: 12, color: "#64748b" }}>
-                        {inv.acceptedAt
-                          ? tr(`Activated ${String(inv.acceptedAt).slice(0, 10)}`, `Активирован ${String(inv.acceptedAt).slice(0, 10)}`)
-                          : inv.revokedReason || "—"}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
-        </section>
-      )}
-
       {/* TAB: ACADEMIC PROFILE (LIVE PHASE 3) */}
       {activeTab === "academic" && (
         <AcademicProfilePanel
@@ -961,6 +821,16 @@ export default function AdminStudentProfilePage() {
       {/* TAB: UNIVERSITIES & APPLICATIONS (LIVE PHASE 3) */}
       {activeTab === "universities" && (
         <StudentApplicationsPanel
+          studentId={student.id}
+          mode="admin"
+          readOnly={student.isArchived}
+          onUpdated={loadAll}
+        />
+      )}
+
+      {/* TAB: STUDENT REQUESTS */}
+      {activeTab === "requests" && (
+        <StudentRequestsPanel
           studentId={student.id}
           mode="admin"
           readOnly={student.isArchived}
@@ -1228,8 +1098,8 @@ export default function AdminStudentProfilePage() {
         <ConfirmDialog
           title={tr("Archive Student?", "Архивировать студента?")}
           message={tr(
-            `Archiving ${student.name} revokes active tokens and pending invitations while preserving all historical data.`,
-            `Архивация ${student.name} отзовёт активные сессии и приглашения, сохранив всю историю.`,
+            `Archiving ${student.name} revokes active sessions while preserving all historical data.`,
+            `Архивация ${student.name} отзовёт активные сессии, сохранив всю историю.`,
           )}
           confirmLabel={tr("Archive", "Архивировать")}
           danger

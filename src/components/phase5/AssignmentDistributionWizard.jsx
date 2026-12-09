@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import {
   AlertTriangle,
   Layers,
+  Plus,
   Search,
   Send,
   UserCheck,
@@ -42,6 +43,7 @@ function DirectAssignModalInner({
   role = "ADMIN",
   categories = [],
   students = [],
+  initialTemplate = null,
 }) {
   const { tr } = useLanguage();
 
@@ -56,11 +58,21 @@ function DirectAssignModalInner({
   const [studentSearch, setStudentSearch] = useState("");
 
   // Task fields
-  const [title, setTitle] = useState("");
-  const [categoryId, setCategoryId] = useState(categories[0]?.id || "");
-  const [priority, setPriority] = useState("MEDIUM");
-  const [defaultDeadlineAt, setDefaultDeadlineAt] = useState(defaultDatePlusDays(7));
-  const [description, setDescription] = useState("");
+  const [title, setTitle] = useState(initialTemplate?.title || "");
+  const [categoryId, setCategoryId] = useState(
+    initialTemplate?.categoryId || categories[0]?.id || "",
+  );
+  const [localCategories, setLocalCategories] = useState(categories || []);
+  const [newCatName, setNewCatName] = useState("");
+  const [priority, setPriority] = useState(
+    initialTemplate?.rawPriority || "MEDIUM",
+  );
+  const [defaultDeadlineAt, setDefaultDeadlineAt] = useState(
+    defaultDatePlusDays(initialTemplate?.defaultDays ?? 7),
+  );
+  const [description, setDescription] = useState(
+    initialTemplate?.instructions || initialTemplate?.description || "",
+  );
   const [personalInstruction, setPersonalInstruction] = useState("");
   const [allowResubmission, setAllowResubmission] = useState(true);
 
@@ -124,6 +136,7 @@ function DirectAssignModalInner({
     try {
       const result = await assignmentsApi.distribute({
         mode,
+        templateId: initialTemplate?.id || undefined,
         title: title.trim(),
         description: description.trim() || undefined,
         personalInstruction: personalInstruction.trim() || undefined,
@@ -166,6 +179,24 @@ function DirectAssignModalInner({
       maxWidth={680}
     >
       <form onSubmit={handleSubmit} style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+        {initialTemplate && (
+          <div
+            style={{
+              padding: "9px 12px",
+              borderRadius: 10,
+              background: "var(--wise-accent-soft, #eaf0fa)",
+              border: "1px solid var(--wise-border, #dce5f2)",
+              color: "var(--wise-accent, #183666)",
+              fontSize: 12.5,
+              fontWeight: 600,
+            }}
+          >
+            {tr(
+              `Using template "${initialTemplate.title}" — customize any field below before assigning.`,
+              `Шаблон «${initialTemplate.title}» — вы можете изменить любые поля перед назначением.`,
+            )}
+          </div>
+        )}
         {error && (
           <div
             style={{
@@ -418,9 +449,40 @@ function DirectAssignModalInner({
               placeholder={tr("Select category", "Выберите категорию")}
               options={[
                 { value: "", label: tr("General", "Общая") },
-                ...categories.map((c) => ({ value: c.id, label: c.name })),
+                ...localCategories.map((c) => ({ value: c.id, label: c.name })),
               ]}
             />
+            <div style={{ display: "flex", gap: 6, marginTop: 6 }}>
+              <input
+                type="text"
+                value={newCatName}
+                onChange={(e) => setNewCatName(e.target.value)}
+                placeholder={tr("Or create new category...", "Или новая категория...")}
+                style={{ flex: 1, fontSize: 12.5, padding: "6px 10px" }}
+              />
+              <button
+                type="button"
+                className={styles.smallButton}
+                disabled={busy || !newCatName.trim()}
+                onClick={async () => {
+                  if (!newCatName.trim()) return;
+                  setBusy(true);
+                  setError("");
+                  try {
+                    const created = await assignmentsApi.createCategory({ name: newCatName });
+                    setLocalCategories((prev) => [...prev, created]);
+                    setCategoryId(created.id);
+                    setNewCatName("");
+                  } catch (err) {
+                    setError(err instanceof Error ? err.message : tr("Failed to create category.", "Ошибка создания категории."));
+                  } finally {
+                    setBusy(false);
+                  }
+                }}
+              >
+                <Plus size={12} /> {tr("Add", "Добавить")}
+              </button>
+            </div>
           </div>
         </div>
 

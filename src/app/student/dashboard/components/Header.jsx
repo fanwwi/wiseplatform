@@ -7,6 +7,7 @@ import { Menu, Bell } from "lucide-react";
 
 import styles from "../Dashboard.module.css";
 import LanguageSwitcher from "../../../../components/common/LanguageSwitcher";
+import ThemeToggle from "../../../../components/common/ThemeToggle";
 import { useLanguage } from "../../../../i18n/LanguageContext";
 import { useAuth } from "../../../providers/AuthProvider";
 import { getInitials } from "../../../../lib/formatters";
@@ -22,6 +23,7 @@ const pathTitleKeys = {
   "/student/resources": "nav.resources",
   "/student/messages": "nav.notifications",
   "/student/notifications": "nav.notifications",
+  "/student/requests": "nav.requests",
   "/student/help": "nav.helpSupport",
 };
 
@@ -61,7 +63,9 @@ export default function Header({ onMenuClick }) {
   const currentTitle =
     titleKey === "nav.helpSupport"
       ? tr("Help & Support", "Помощь и поддержка")
-      : t(titleKey);
+      : titleKey === "nav.requests"
+        ? tr("Requests to Curator", "Запросы куратору")
+        : t(titleKey);
   const displayName = user?.fullName || user?.email || t("common.student");
   const displayInitials = user?.initials || getInitials(displayName) || "ST";
 
@@ -85,6 +89,7 @@ export default function Header({ onMenuClick }) {
       </div>
 
       <div className={styles.headerRight}>
+        <ThemeToggle compact />
         <LanguageSwitcher compact />
 
         <Link

@@ -24,6 +24,7 @@ import {
   Search,
   Send,
   Tag,
+  Trash2,
   X,
 } from "lucide-react";
 
@@ -146,7 +147,8 @@ function AdminAssignmentsContent() {
   const [showCategoryModal, setShowCategoryModal] = useState(false);
   const [newCategoryName, setNewCategoryName] = useState("");
 
-  // Template modal
+  // Quick inline category creation inside Template Modal
+  const [inlineCategoryName, setInlineCategoryName] = useState("");
   const [templateModal, setTemplateModal] = useState(null); // { editing: null | tpl }
   const [templateForm, setTemplateForm] = useState({
     title: "",
@@ -684,6 +686,9 @@ function AdminAssignmentsContent() {
           await assignmentsApi.archive(confirmAction.item.id);
           setFeedback({ type: "success", text: tr("Assignment archived.", "Задание архивировано.") });
         }
+      } else if (confirmAction.kind === "template-delete") {
+        await assignmentsApi.deleteTemplate(confirmAction.item.id);
+        setFeedback({ type: "success", text: tr("Template permanently deleted.", "Шаблон удалён.") });
       } else {
         if (confirmAction.restore) {
           await assignmentsApi.restoreTemplate(confirmAction.item.id);
@@ -824,6 +829,15 @@ function AdminAssignmentsContent() {
           onClick={() => setActiveTab("tasks")}
         >
           {tr("Assigned Tasks", "Назначенные задания")} ({tasksMeta.total})
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === "templates"}
+          className={`${styles.tabButton} ${activeTab === "templates" ? styles.tabButtonActive : ""}`}
+          onClick={() => setActiveTab("templates")}
+        >
+          {tr("Shared Assignment Bank", "Общий банк заданий")} ({templatesMeta.total ?? templates.length})
         </button>
         <button
           type="button"
@@ -1165,12 +1179,17 @@ function AdminAssignmentsContent() {
                           </span>
                         </div>
                       </div>
-                      <h3 style={{ margin: "0 0 6px", fontSize: 15.5, fontWeight: 700, color: "#172b4d" }}>
+                      <h3 style={{ margin: "0 0 6px", fontSize: 15.5, fontWeight: 700, color: "var(--wise-text, #111c33)" }}>
                         {tpl.title}
                       </h3>
-                      <p style={{ margin: 0, fontSize: 13, color: "#64748b", lineHeight: 1.45 }}>
+                      <p style={{ margin: 0, fontSize: 13, color: "var(--wise-muted, #5c6b82)", lineHeight: 1.45 }}>
                         {tpl.description || tr("Reusable admissions task template.", "Готовый шаблон задания для студентов.")}
                       </p>
+                      {tpl.createdByName && (
+                        <div style={{ marginTop: 8, fontSize: 11.5, color: "var(--wise-muted-2, #64748b)" }}>
+                          {tr("Author:", "Автор:")} {tpl.createdByName}
+                        </div>
+                      )}
                     </div>
 
                     <div
@@ -1179,12 +1198,12 @@ function AdminAssignmentsContent() {
                         justifyContent: "space-between",
                         alignItems: "center",
                         paddingTop: 10,
-                        borderTop: "1px solid #eef2f7",
+                        borderTop: "1px solid var(--wise-border, #e2e8f0)",
                         gap: 8,
                         flexWrap: "wrap",
                       }}
                     >
-                      <span style={{ fontSize: 12, color: "#64748b", display: "inline-flex", alignItems: "center", gap: 4 }}>
+                      <span style={{ fontSize: 12, color: "var(--wise-muted, #64748b)", display: "inline-flex", alignItems: "center", gap: 4 }}>
                         <Clock size={12} /> {tpl.defaultDays} {tr("days window", "дн. на выполнение")}
                       </span>
                       <div className={styles.rowActions}>
@@ -1192,9 +1211,12 @@ function AdminAssignmentsContent() {
                           <button
                             type="button"
                             className={styles.smallButton}
-                            onClick={() => openDistributeWizard(tpl)}
+                            onClick={() => {
+                              setWizardTemplate(tpl);
+                              setShowWizard(true);
+                            }}
                           >
-                            <Send size={12} /> {tr("Assign", "Выдать")}
+                            <Send size={12} /> {tr("Use & Assign", "Использовать")}
                           </button>
                         )}
                         <button
@@ -1232,6 +1254,20 @@ function AdminAssignmentsContent() {
                           }
                         >
                           {tpl.isArchived ? <RotateCcw size={13} /> : <Archive size={13} />}
+                        </button>
+                        <button
+                          type="button"
+                          className={`${styles.iconActionBtn} ${styles.iconActionDanger}`}
+                          onClick={() =>
+                            setConfirmAction({
+                              kind: "template-delete",
+                              item: tpl,
+                              restore: false,
+                            })
+                          }
+                          title={tr("Delete permanently", "Удалить")}
+                        >
+                          <Trash2 size={13} />
                         </button>
                       </div>
                     </div>
@@ -1378,16 +1414,50 @@ function AdminAssignmentsContent() {
             <div className={styles.formGrid}>
               <div className={styles.formField}>
                 <label>{tr("Category", "Категория")}</label>
-                <select
-                  value={templateForm.categoryId}
-                  onChange={(e) => setTemplateForm((p) => ({ ...p, categoryId: e.target.value }))}
-                >
-                  {categories.map((c) => (
-                    <option key={c.id} value={c.id}>
-                      {c.name}
-                    </option>
-                  ))}
-                </select>
+                <div style={{ display: "flex", gap: 6 }}>
+                  <select
+                    style={{ flex: 1 }}
+                    value={templateForm.categoryId}
+                    onChange={(e) => setTemplateForm((p) => ({ ...p, categoryId: e.target.value }))}
+                  >
+                    <option value="">{tr("General", "Общая")}</option>
+                    {categories.map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div style={{ display: "flex", gap: 6, marginTop: 6 }}>
+                  <input
+                    value={inlineCategoryName}
+                    onChange={(e) => setInlineCategoryName(e.target.value)}
+                    placeholder={tr("Or type new category...", "Или новая категория...")}
+                    style={{ flex: 1, fontSize: 12.5, padding: "6px 10px" }}
+                  />
+                  <button
+                    type="button"
+                    className={styles.smallButton}
+                    disabled={busy || !inlineCategoryName.trim()}
+                    onClick={async () => {
+                      if (!inlineCategoryName.trim()) return;
+                      setBusy(true);
+                      setModalError("");
+                      try {
+                        const created = await assignmentsApi.createCategory({ name: inlineCategoryName });
+                        setInlineCategoryName("");
+                        setTemplateForm((p) => ({ ...p, categoryId: created.id }));
+                        reloadAll();
+                      } catch (err) {
+                        setModalError(err instanceof Error ? err.message : "Failed.");
+                      } finally {
+                        setBusy(false);
+                      }
+                    }}
+                  >
+                    <Plus size={12} /> {tr("Add", "Добавить")}
+                  </button>
+                </div>
               </div>
               <div className={styles.formField}>
                 <label>{tr("Priority", "Приоритет")}</label>
@@ -1974,19 +2044,25 @@ function AdminAssignmentsContent() {
       {confirmAction && (
         <ConfirmDialog
           title={
-            confirmAction.restore
-              ? tr("Restore Item", "Восстановить")
-              : tr("Archive Item", "Архивировать")
+            confirmAction.kind === "template-delete"
+              ? tr("Delete Template", "Удалить шаблон")
+              : confirmAction.restore
+                ? tr("Restore Item", "Восстановить")
+                : tr("Archive Item", "Архивировать")
           }
           message={
-            confirmAction.restore
-              ? tr(`Restore "${confirmAction.item.title}"?`, `Восстановить «${confirmAction.item.title}»?`)
-              : tr(`Archive "${confirmAction.item.title}"?`, `Архивировать «${confirmAction.item.title}»?`)
+            confirmAction.kind === "template-delete"
+              ? tr(`Permanently delete template "${confirmAction.item.title}"?`, `Удалить шаблон «${confirmAction.item.title}» без возможности восстановления?`)
+              : confirmAction.restore
+                ? tr(`Restore "${confirmAction.item.title}"?`, `Восстановить «${confirmAction.item.title}»?`)
+                : tr(`Archive "${confirmAction.item.title}"?`, `Архивировать «${confirmAction.item.title}»?`)
           }
           confirmLabel={
-            confirmAction.restore
-              ? tr("Restore", "Восстановить")
-              : tr("Archive", "Архивировать")
+            confirmAction.kind === "template-delete"
+              ? tr("Delete", "Удалить")
+              : confirmAction.restore
+                ? tr("Restore", "Восстановить")
+                : tr("Archive", "Архивировать")
           }
           danger={!confirmAction.restore}
           onCancel={() => setConfirmAction(null)}

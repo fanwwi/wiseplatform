@@ -255,11 +255,26 @@ enum BackgroundEventStatus {
   FAILED
 }
 
-enum InvitationStatus {
-  PENDING
-  ACCEPTED
-  EXPIRED
-  REVOKED
+enum CollegeListStatus {
+  DRAFT
+  PENDING_REVIEW
+  APPROVED
+  REVISION_REQUIRED
+}
+
+enum StudentRequestType {
+  ESSAY_REVIEW
+  DOCUMENT_CHECK
+  COLLEGE_LIST
+  DEADLINE_EXTENSION
+  GENERAL
+}
+
+enum StudentRequestStatus {
+  PENDING_REVIEW
+  APPROVED
+  REVISION_REQUIRED
+  RESUBMITTED
 }
 
 // =============================================================================
@@ -289,10 +304,8 @@ model User {
   studentProfile         StudentProfile?
   notificationPreference NotificationPreference?
 
-  // Auth sessions & invitations
-  refreshTokens     RefreshToken[]
-  invitations       StudentInvitation[] @relation("StudentInvitationUser")
-  sentInvitations     StudentInvitation[]  @relation("StudentInvitationInvitedBy")
+  // Auth sessions
+  refreshTokens       RefreshToken[]
   passwordResetTokens PasswordResetToken[]
 
   // Authored / acted relations
@@ -324,6 +337,8 @@ model User {
   verifiedTestScores          TestScore[]                   @relation("TestScoreVerifiedBy")
   goalHistoryEntries          GoalHistory[]                 @relation("GoalHistoryChangedBy")
   reviewedApplications        UniversityApplication[]       @relation("ApplicationReadinessReviewedBy")
+  reviewedCollegeLists        StudentProfile[]              @relation("StudentCollegeListReviewedBy")
+  reviewedStudentRequests     StudentRequest[]              @relation("StudentRequestReviewedBy")
   responsibleRequirements     ApplicationRequirement[]      @relation("RequirementResponsibleUser")
   reviewedRequirements        ApplicationRequirement[]      @relation("RequirementReviewedBy")
 
@@ -426,6 +441,7 @@ model CuratorProfile {
   studentAssignments CuratorStudentAssignment[]
   goals              Goal[]
   assignments        StudentAssignment[]
+  studentRequests    StudentRequest[]
   activityLogs       ActivityLog[]
 
   @@index([status, archivedAt])
@@ -447,13 +463,20 @@ model StudentProfile {
   joinedAt              DateTime      @default(now()) @map("joined_at") @db.Timestamptz(3)
   status                StudentStatus @default(ACTIVE)
   attentionReason       String?       @map("attention_reason")
-  cachedProgressPercent Int           @default(0) @map("cached_progress_percent")
-  archivedAt            DateTime?     @map("archived_at") @db.Timestamptz(3)
-  createdAt             DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt             DateTime      @updatedAt @map("updated_at") @db.Timestamptz(3)
+  cachedProgressPercent Int               @default(0) @map("cached_progress_percent")
+  collegeListStatus     CollegeListStatus @default(DRAFT) @map("college_list_status")
+  collegeListSubmittedAt DateTime?        @map("college_list_submitted_at") @db.Timestamptz(3)
+  collegeListReviewedAt  DateTime?        @map("college_list_reviewed_at") @db.Timestamptz(3)
+  collegeListReviewedById String?         @map("college_list_reviewed_by_id") @db.Uuid
+  collegeListFeedback    String?          @map("college_list_feedback")
+  collegeListStudentNote String?          @map("college_list_student_note")
+  archivedAt            DateTime?         @map("archived_at") @db.Timestamptz(3)
+  createdAt             DateTime          @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt             DateTime          @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   user                   User                       @relation(fields: [userId], references: [id], onDelete: Restrict)
   admissionCycle         AdmissionCycle?            @relation(fields: [admissionCycleId], references: [id], onDelete: SetNull)
+  collegeListReviewedBy  User?                      @relation("StudentCollegeListReviewedBy", fields: [collegeListReviewedById], references: [id], onDelete: SetNull)
   curatorAssignments     CuratorStudentAssignment[]
   groupMemberships       StudentGroupMembership[]
   academicProfile        AcademicProfile?
@@ -473,8 +496,8 @@ model StudentProfile {
   notificationBroadcasts NotificationBroadcast[]
   issues                 StudentIssue[]
   curatorNotes           CuratorNote[]
+  requests               StudentRequest[]
   activityLogs           ActivityLog[]
-  invitations            StudentInvitation[]
 
   @@index([status, archivedAt])
   @@index([admissionCycleId])
@@ -851,6 +874,7 @@ model GoalMilestone {
   id          String    @id @default(uuid()) @db.Uuid
   goalId      String    @map("goal_id") @db.Uuid
   title       String
+  description String?
   isCompleted Boolean   @default(false) @map("is_completed")
   completedAt DateTime? @map("completed_at") @db.Timestamptz(3)
   dueAt       DateTime? @map("due_at") @db.Timestamptz(3)
@@ -859,7 +883,8 @@ model GoalMilestone {
   createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt   DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  goal Goal @relation(fields: [goalId], references: [id], onDelete: Cascade)
+  goal        Goal                @relation(fields: [goalId], references: [id], onDelete: Cascade)
+  assignments StudentAssignment[]
 
   @@index([goalId, sortOrder])
   @@map("goal_milestones")
@@ -971,6 +996,7 @@ model StudentAssignment {
   curatorId           String?          @map("curator_id") @db.Uuid
   assignedById        String           @map("assigned_by_id") @db.Uuid
   goalId              String?          @map("goal_id") @db.Uuid
+  milestoneId         String?          @map("milestone_id") @db.Uuid
   categoryId          String?          @map("category_id") @db.Uuid
   title               String
   description         String?
@@ -994,6 +1020,7 @@ model StudentAssignment {
   curator           CuratorProfile?              @relation(fields: [curatorId], references: [id], onDelete: SetNull)
   assignedBy        User                         @relation("StudentAssignmentAssignedBy", fields: [assignedById], references: [id], onDelete: Restrict)
   goal              Goal?                        @relation(fields: [goalId], references: [id], onDelete: SetNull)
+  milestone         GoalMilestone?               @relation(fields: [milestoneId], references: [id], onDelete: SetNull)
   category          AssignmentCategory?          @relation(fields: [categoryId], references: [id], onDelete: SetNull)
   submissions       AssignmentSubmission[]
   reviews           AssignmentReview[]
@@ -1005,6 +1032,7 @@ model StudentAssignment {
   @@index([curatorId, status, archivedAt])
   @@index([currentDeadlineAt, status])
   @@index([goalId])
+  @@index([milestoneId])
   @@map("student_assignments")
 }
 
@@ -1173,6 +1201,7 @@ model Document {
   verifiedBy              User?                    @relation("DocumentVerifiedBy", fields: [verifiedById], references: [id], onDelete: SetNull)
   applicationRequirements ApplicationRequirement[]
   submissionAttachments   SubmissionAttachment[]
+  requestAttachments      StudentRequestAttachment[]
   resources               Resource[]
 
   @@index([studentId, documentType, archivedAt])
@@ -1471,28 +1500,50 @@ model ProcessedBackgroundEvent {
   @@map("processed_background_events")
 }
 
-model StudentInvitation {
-  id            String           @id @default(uuid()) @db.Uuid
-  studentId     String           @map("student_id") @db.Uuid
-  userId        String           @map("user_id") @db.Uuid
-  invitedById   String           @map("invited_by_id") @db.Uuid
-  email         String
-  tokenHash     String           @unique @map("token_hash")
-  status        InvitationStatus @default(PENDING)
-  expiresAt     DateTime         @map("expires_at") @db.Timestamptz(3)
-  acceptedAt    DateTime?        @map("accepted_at") @db.Timestamptz(3)
-  revokedAt     DateTime?        @map("revoked_at") @db.Timestamptz(3)
-  revokedReason String?          @map("revoked_reason")
-  sentAt        DateTime?        @map("sent_at") @db.Timestamptz(3)
-  createdAt     DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt     DateTime         @updatedAt @map("updated_at") @db.Timestamptz(3)
+// =============================================================================
+// 11. STUDENT REQUESTS TO CURATOR (Essay / Document / Approval Requests)
+// =============================================================================
 
-  student   StudentProfile @relation(fields: [studentId], references: [id], onDelete: Restrict)
-  user      User           @relation("StudentInvitationUser", fields: [userId], references: [id], onDelete: Restrict)
-  invitedBy User           @relation("StudentInvitationInvitedBy", fields: [invitedById], references: [id], onDelete: Restrict)
+model StudentRequest {
+  id            String               @id @default(uuid()) @db.Uuid
+  studentId     String               @map("student_id") @db.Uuid
+  curatorId     String?              @map("curator_id") @db.Uuid
+  title         String
+  requestType   StudentRequestType   @default(ESSAY_REVIEW) @map("request_type")
+  description   String?
+  links         Json                 @default("[]")
+  deadlineAt    DateTime?            @map("deadline_at") @db.Timestamptz(3)
+  status        StudentRequestStatus @default(PENDING_REVIEW)
+  feedback      String?
+  reviewedById  String?              @map("reviewed_by_id") @db.Uuid
+  reviewedAt    DateTime?            @map("reviewed_at") @db.Timestamptz(3)
+  resubmittedAt DateTime?            @map("resubmitted_at") @db.Timestamptz(3)
+  revisionCount Int                  @default(0) @map("revision_count")
+  archivedAt    DateTime?            @map("archived_at") @db.Timestamptz(3)
+  createdAt     DateTime             @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt     DateTime             @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  @@index([studentId, status])
-  @@index([email, status])
-  @@index([expiresAt])
-  @@map("student_invitations")
+  student     StudentProfile             @relation(fields: [studentId], references: [id], onDelete: Restrict)
+  curator     CuratorProfile?            @relation(fields: [curatorId], references: [id], onDelete: SetNull)
+  reviewedBy  User?                      @relation("StudentRequestReviewedBy", fields: [reviewedById], references: [id], onDelete: SetNull)
+  attachments StudentRequestAttachment[]
+
+  @@index([studentId, status, archivedAt])
+  @@index([curatorId, status, archivedAt])
+  @@index([deadlineAt])
+  @@map("student_requests")
+}
+
+model StudentRequestAttachment {
+  id         String   @id @default(uuid()) @db.Uuid
+  requestId  String   @map("request_id") @db.Uuid
+  documentId String   @map("document_id") @db.Uuid
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  request  StudentRequest @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  document Document       @relation(fields: [documentId], references: [id], onDelete: Cascade)
+
+  @@unique([requestId, documentId])
+  @@index([requestId])
+  @@map("student_request_attachments")
 }

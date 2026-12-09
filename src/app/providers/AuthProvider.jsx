@@ -6,6 +6,7 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
 } from "react";
 import { useRouter } from "next/navigation";
@@ -18,7 +19,7 @@ import { setLocaleSyncAuthenticated } from "../../i18n/LanguageContext";
 
 const AuthContext = createContext(null);
 
-const PUBLIC_PATHS = new Set(["/", "/login", "/activate"]);
+const PUBLIC_PATHS = new Set(["/", "/login"]);
 
 function isPublicPath(pathname) {
   if (!pathname) return true;
@@ -30,12 +31,14 @@ export function AuthProvider({ children }) {
 
   const [user, setUser] = useState(null);
   const [isLoading, setIsLoading] = useState(true);
+  const expiryHandledRef = useRef(false);
 
   const handleSessionExpired = useCallback(() => {
     setUser(null);
     const currentPath =
       typeof window !== "undefined" ? window.location.pathname : "";
-    if (!isPublicPath(currentPath)) {
+    if (!isPublicPath(currentPath) && !expiryHandledRef.current) {
+      expiryHandledRef.current = true;
       router.replace("/login");
     }
   }, [router]);
@@ -51,6 +54,7 @@ export function AuthProvider({ children }) {
 
   const getCurrentUser = useCallback(async (options = {}) => {
     const profile = await authApi.getCurrentUser(options);
+    expiryHandledRef.current = false;
     setUser(profile);
     return profile;
   }, []);
@@ -64,10 +68,12 @@ export function AuthProvider({ children }) {
 
     try {
       const profile = await authApi.getCurrentUser({ skipAuthRefresh: true });
+      expiryHandledRef.current = false;
       setUser(profile);
       return profile;
     } catch {
       if (refreshed.user) {
+        expiryHandledRef.current = false;
         setUser(refreshed.user);
         return refreshed.user;
       }
@@ -96,6 +102,7 @@ export function AuthProvider({ children }) {
       try {
         const profile = await authApi.getCurrentUser({ skipAuthRefresh: true });
         if (active) {
+          expiryHandledRef.current = false;
           setUser(profile);
         }
       } catch (err) {
@@ -107,10 +114,12 @@ export function AuthProvider({ children }) {
                 skipAuthRefresh: true,
               });
               if (active) {
+                expiryHandledRef.current = false;
                 setUser(profile);
               }
             } catch {
               if (active) {
+                if (refreshed.user) expiryHandledRef.current = false;
                 setUser(refreshed.user || null);
               }
             }
@@ -139,12 +148,15 @@ export function AuthProvider({ children }) {
       const loginResponse = await authApi.login(email, password);
       const immediateUser = loginResponse?.user || null;
       if (immediateUser) {
+        expiryHandledRef.current = false;
         setUser(immediateUser);
         // Hydrate extended profile fields asynchronously without blocking navigation
         authApi
           .getCurrentUser({ skipAuthRefresh: true })
           .then((fullProfile) => {
-            if (fullProfile) setUser(fullProfile);
+            if (fullProfile) {
+              setUser((prev) => (prev ? fullProfile : prev));
+            }
           })
           .catch(() => {});
         return { ok: true, user: immediateUser };
@@ -152,6 +164,7 @@ export function AuthProvider({ children }) {
       const fullProfile = await authApi.getCurrentUser({
         skipAuthRefresh: true,
       });
+      expiryHandledRef.current = false;
       setUser(fullProfile);
       return { ok: true, user: fullProfile };
     } catch (err) {

@@ -1005,7 +1005,6 @@ export class CuratorsService {
         where: { uploadedById: uid },
         data: { uploadedById: actor.id },
       });
-      await tx.studentInvitation.deleteMany({ where: { invitedById: uid } });
       await tx.notificationBroadcast.deleteMany({ where: { senderUserId: uid } });
       await tx.notification.deleteMany({
         where: { OR: [{ recipientUserId: uid }, { senderUserId: uid }] },

@@ -61,6 +61,20 @@ export class GoalsService {
       include: {
         milestones: {
           where: { archivedAt: null },
+          include: {
+            assignments: {
+              where: { archivedAt: null },
+              select: {
+                id: true,
+                title: true,
+                description: true,
+                priority: true,
+                status: true,
+                currentDeadlineAt: true,
+              },
+              orderBy: { currentDeadlineAt: 'asc' },
+            },
+          },
           orderBy: { sortOrder: 'asc' },
         },
         confirmedBy: {
@@ -89,6 +103,20 @@ export class GoalsService {
       include: {
         milestones: {
           where: { archivedAt: null },
+          include: {
+            assignments: {
+              where: { archivedAt: null },
+              select: {
+                id: true,
+                title: true,
+                description: true,
+                priority: true,
+                status: true,
+                currentDeadlineAt: true,
+              },
+              orderBy: { currentDeadlineAt: 'asc' },
+            },
+          },
           orderBy: { sortOrder: 'asc' },
         },
         confirmedBy: {
@@ -146,6 +174,7 @@ export class GoalsService {
                 milestones: {
                   create: dto.milestones.map((m, idx) => ({
                     title: m.title.trim(),
+                    description: m.description?.trim() || null,
                     dueAt: m.dueAt ? new Date(m.dueAt) : null,
                     sortOrder: m.sortOrder ?? idx,
                   })),
@@ -733,8 +762,23 @@ export class GoalsService {
       data: {
         goalId,
         title: dto.title.trim(),
+        description: dto.description?.trim() || null,
         dueAt: dto.dueAt ? new Date(dto.dueAt) : null,
         sortOrder: dto.sortOrder ?? existing.milestones.length,
+      },
+      include: {
+        assignments: {
+          where: { archivedAt: null },
+          select: {
+            id: true,
+            title: true,
+            description: true,
+            priority: true,
+            status: true,
+            currentDeadlineAt: true,
+          },
+          orderBy: { currentDeadlineAt: 'asc' },
+        },
       },
     });
   }
@@ -764,6 +808,9 @@ export class GoalsService {
         where: { id: milestoneId },
         data: {
           ...(dto.title !== undefined ? { title: dto.title.trim() } : {}),
+          ...(dto.description !== undefined
+            ? { description: dto.description.trim() || null }
+            : {}),
           ...(dto.dueAt !== undefined ? { dueAt: new Date(dto.dueAt) } : {}),
           ...(dto.sortOrder !== undefined ? { sortOrder: dto.sortOrder } : {}),
           ...(dto.isCompleted !== undefined

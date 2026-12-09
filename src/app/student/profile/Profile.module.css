@@ -1,12 +1,12 @@
 .dashboardLayout {
-  --blue: #1769ea;
-  --blue-dark: #0d4fb8;
-  --blue-light: #eaf2ff;
-  --text: #27364b;
-  --muted: #7d8ba0;
-  --border: #e8edf5;
-  --surface: #ffffff;
-  --background: #f5f8fd;
+  --blue: var(--wise-accent, #183666);
+  --blue-dark: var(--wise-accent-hover, #0f254a);
+  --blue-light: var(--wise-accent-light, #edf1f8);
+  --text: var(--wise-text, #1e293b);
+  --muted: var(--wise-muted, #64748b);
+  --border: var(--wise-border, #e2e8f0);
+  --surface: var(--wise-surface, #ffffff);
+  --background: var(--wise-bg, #f4f6fa);
 
   display: flex;
   min-height: 100vh;
@@ -46,7 +46,7 @@
 
 .pageHeading h1 {
   margin: 0;
-  color: #172b4d;
+  color: var(--wise-navy, #0e1c36);
   font-size: 29px;
   font-weight: 750;
   letter-spacing: -0.8px;
@@ -109,7 +109,7 @@
 
 .nameLine h1 {
   margin: 0;
-  color: #172b4d;
+  color: var(--wise-navy, #0e1c36);
   font-size: 23px;
   font-weight: 750;
   letter-spacing: -0.5px;
@@ -197,10 +197,10 @@
   gap: 8px;
   min-height: 38px;
   padding: 0 13px;
-  border: 1px solid #dce5f1;
+  border: 1px solid var(--border);
   border-radius: 8px;
-  background: white;
-  color: #41536b;
+  background: var(--surface);
+  color: var(--text);
   font-size: 12px;
   font-weight: 650;
   cursor: pointer;
@@ -208,8 +208,8 @@
 }
 
 .editButton:hover {
-  border-color: #a9c8fa;
-  background: #f6f9ff;
+  border-color: var(--blue);
+  background: var(--blue-light);
   color: var(--blue);
 }
 
@@ -243,7 +243,7 @@
   overflow-x: auto;
   border: 1px solid var(--border);
   border-radius: 12px;
-  background: white;
+  background: var(--surface);
   scrollbar-width: none;
 }
 
@@ -274,8 +274,8 @@
 }
 
 .tabButton:hover {
-  background: #f4f7fc;
-  color: #31577f;
+  background: var(--wise-surface-alt, #f4f7fc);
+  color: var(--blue);
 }
 
 .tabButtonActive {
@@ -290,8 +290,8 @@
   padding: 25px;
   border: 1px solid var(--border);
   border-radius: 13px;
-  background: white;
-  box-shadow: 0 3px 12px rgba(26, 54, 93, 0.02);
+  background: var(--surface);
+  box-shadow: var(--wise-shadow-sm, 0 3px 12px rgba(26, 54, 93, 0.02));
 }
 
 .tabContent {
@@ -791,7 +791,7 @@
   padding: 19px;
   border: 1px solid var(--border);
   border-radius: 12px;
-  background: white;
+  background: var(--surface);
 }
 
 .curatorHeading {
@@ -803,7 +803,7 @@
 
 .curatorHeading h3 {
   margin: 0;
-  color: #263a56;
+  color: var(--wise-navy, #263a56);
   font-size: 14px;
   font-weight: 750;
 }

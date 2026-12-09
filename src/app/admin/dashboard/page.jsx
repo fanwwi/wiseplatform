@@ -216,7 +216,7 @@ export default function AdminDashboardPage() {
     (c) => c.rawStatus === "ACTIVE" && !c.isArchived,
   );
   const attentionStudents = activeStudents.filter(
-    (s) => !s.curatorId || !s.accountActivated || Boolean(s.attentionReason),
+    (s) => !s.curatorId || Boolean(s.attentionReason),
   );
 
   const statCards = [
@@ -424,13 +424,13 @@ export default function AdminDashboardPage() {
           <div className={styles.panelHeader}>
             <div>
               <h2>{tr("Students Requiring Attention", "Студенты, требующие внимания")}</h2>
-              <p>{tr("Unassigned, pending activation, or flagged students.", "Без куратора, неактивированные или с пометкой.")}</p>
+              <p>{tr("Unassigned or flagged students.", "Без куратора или с пометкой.")}</p>
             </div>
           </div>
 
           {attentionStudents.length === 0 ? (
             <p style={{ color: "#64748b", fontSize: 13.5 }}>
-              {tr("All active students are assigned and activated.", "Все активные студенты назначены и активированы.")}
+              {tr("All active students are assigned and up to date.", "У всех активных студентов назначен куратор.")}
             </p>
           ) : (
             <div className={styles.listStack}>
@@ -446,7 +446,6 @@ export default function AdminDashboardPage() {
                     <div style={{ fontSize: 12, color: "#64748b" }}>
                       {[
                         !s.curatorId ? tr("No Primary Curator", "Нет основного куратора") : "",
-                        !s.accountActivated ? tr("Pending activation", "Ожидает активации") : "",
                         s.attentionReason || "",
                       ]
                         .filter(Boolean)

@@ -12,6 +12,7 @@ import {
   BookOpen,
   CalendarClock,
   Bell,
+  Send,
   Archive,
   UserRound,
   LogOut,
@@ -29,6 +30,7 @@ import { notificationsApi } from "../../../lib/services/notificationsApi";
 import { getHomeDashboardForRole, ROLES } from "../../admin/context/permissions";
 import { useAuth } from "../../providers/AuthProvider";
 import LanguageSwitcher from "../../../components/common/LanguageSwitcher";
+import ThemeToggle from "../../../components/common/ThemeToggle";
 import { useLanguage } from "../../../i18n/LanguageContext";
 
 const routeTitleKeys = {
@@ -38,6 +40,7 @@ const routeTitleKeys = {
   "/curator/goals": "nav.goalsPlans",
   "/curator/resources": "nav.resources",
   "/curator/deadlines": "nav.deadlines",
+  "/curator/requests": "nav.studentRequests",
   "/curator/notifications": "nav.notifications",
   "/curator/archive": "nav.archive",
   "/profile/curator": "nav.myProfileSettings",
@@ -56,7 +59,7 @@ function CuratorShellContent({ children }) {
   const router = useRouter();
   const { toast, showToast } = useToast();
   const { user, isAuthenticated, isLoading, logout } = useAuth();
-  const { t } = useLanguage();
+  const { t, tr } = useLanguage();
 
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [showLogoutModal, setShowLogoutModal] = useState(false);
@@ -142,6 +145,11 @@ function CuratorShellContent({ children }) {
           href: "/curator/deadlines",
           icon: CalendarClock,
         },
+        {
+          label: tr("Student Requests", "Запросы студентов"),
+          href: "/curator/requests",
+          icon: Send,
+        },
       ],
     },
     {
@@ -166,11 +174,14 @@ function CuratorShellContent({ children }) {
     },
   ];
 
-  const currentTitle = routeTitleKeys[pathname]
-    ? t(routeTitleKeys[pathname])
-    : pathname.startsWith("/curator/students/")
-      ? t("nav.assignedStudentProfile")
-      : t("nav.dashboard");
+  const currentTitle =
+    routeTitleKeys[pathname] === "nav.studentRequests"
+      ? tr("Student Requests", "Запросы студентов")
+      : routeTitleKeys[pathname]
+        ? t(routeTitleKeys[pathname])
+        : pathname.startsWith("/curator/students/")
+          ? t("nav.assignedStudentProfile")
+          : t("nav.dashboard");
 
   const curatorName = user.fullName || user.email || t("common.curator");
   const curatorSub = user.email || t("common.curator");
@@ -312,6 +323,7 @@ function CuratorShellContent({ children }) {
           </div>
 
           <div className={styles.headerRight}>
+            <ThemeToggle compact />
             <LanguageSwitcher compact />
 
             <Link
