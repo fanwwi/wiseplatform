@@ -35,6 +35,7 @@ import {
 import { CreateStudentDto } from './dto/create-student.dto';
 import {
   CreateStudentGroupDto,
+  ListStudentGroupsQueryDto,
   ManageGroupMembersDto,
   UpdateStudentGroupDto,
 } from './dto/groups.dto';
@@ -91,8 +92,11 @@ export class StudentsController {
     summary:
       'List active student groups with role-scoped active members (Admin: all; Curator: own assigned students)',
   })
-  listGroups(@CurrentUser() user: AuthenticatedUser) {
-    return this.groupsService.listGroups(user);
+  listGroups(
+    @CurrentUser() user: AuthenticatedUser,
+    @Query() query: ListStudentGroupsQueryDto,
+  ) {
+    return this.groupsService.listGroups(user, query);
   }
 
   @Post('groups')

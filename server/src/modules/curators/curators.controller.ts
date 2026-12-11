@@ -20,6 +20,7 @@ import {
   ApiTags,
 } from '@nestjs/swagger';
 import { UserRole } from '@prisma/client';
+import { AllowPendingCurator } from '../../common/decorators/allow-pending-curator.decorator';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { Roles } from '../../common/decorators/roles.decorator';
 import { AuthenticatedUser } from '../../common/interfaces/authenticated-user.interface';
@@ -63,6 +64,19 @@ export class CuratorsController {
     @Query() query: ListCuratorsQueryDto,
   ) {
     return this.curatorsService.findAll(user, query);
+  }
+
+  @Post('me/activate')
+  @HttpCode(HttpStatus.OK)
+  @Roles(UserRole.CURATOR)
+  @AllowPendingCurator()
+  @ApiOperation({
+    summary: 'Confirm and activate own PENDING curator profile (transition PENDING -> ACTIVE)',
+  })
+  @ApiResponse({ status: 200, description: 'Curator profile activated' })
+  @ApiResponse({ status: 409, description: 'Curator profile is already active or unavailable' })
+  activateMe(@CurrentUser() user: AuthenticatedUser) {
+    return this.curatorsService.activateSelf(user);
   }
 
   @Get('me/students')

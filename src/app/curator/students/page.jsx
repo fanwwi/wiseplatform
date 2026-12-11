@@ -29,7 +29,10 @@ import { studentsApi } from "../../../lib/services/studentsApi";
 import { settingsApi } from "../../../lib/services/settingsApi";
 import StudentGroupsManager from "../../../components/phase5/StudentGroupsManager";
 import CredentialsRevealModal from "../../../components/common/CredentialsRevealModal";
+import GroupColorBadge from "../../../components/common/GroupColorBadge";
+import PresenceBadge from "../../../components/common/PresenceBadge";
 import WiseSelect from "../../../components/common/WiseSelect";
+import { GROUP_COLOR_OPTIONS } from "../../../lib/groupColors";
 
 const PAGE_LIMIT = 20;
 
@@ -38,11 +41,15 @@ const EMPTY_ONBOARD_FORM = {
   lastName: "",
   email: "",
   phone: "",
+  parentPhone: "",
   country: "",
+  citizenshipInput: "",
   targetCountry: "",
   major: "",
   grade: "",
   graduationYear: String(new Date().getFullYear() + 1),
+  programStartDate: "",
+  programEndDate: "",
   admissionCycleId: "",
   groupId: "",
   initialNote: "",
@@ -50,7 +57,8 @@ const EMPTY_ONBOARD_FORM = {
 
 export default function CuratorStudentsPage() {
   const { user } = useAuth();
-  const { tr } = useLanguage();
+  const { tr, locale } = useLanguage();
+  const isRu = locale === "ru";
 
   const [rows, setRows] = useState([]);
   const [meta, setMeta] = useState({ page: 1, limit: PAGE_LIMIT, total: 0, totalPages: 1 });
@@ -59,6 +67,8 @@ export default function CuratorStudentsPage() {
 
   const [cycleFilter, setCycleFilter] = useState("All");
   const [groupCategoryFilter, setGroupCategoryFilter] = useState("ALL");
+  const [subgroupFilter, setSubgroupFilter] = useState("ALL");
+  const [subgroupColorFilter, setSubgroupColorFilter] = useState("ALL");
   const [search, setSearch] = useState("");
   const [archiveConfirm, setArchiveConfirm] = useState(null);
   const [deleteConfirm, setDeleteConfirm] = useState(null);
@@ -168,6 +178,11 @@ export default function CuratorStudentsPage() {
     [groups],
   );
 
+  const subgroups = useMemo(
+    () => groups.filter((g) => Boolean(g.parentGroupId)),
+    [groups],
+  );
+
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
     return rows.filter((row) => {
@@ -182,15 +197,38 @@ export default function CuratorStudentsPage() {
         "";
       const matchesGroupCat =
         groupCategoryFilter === "ALL" || studentGroupCat === groupCategoryFilter;
+      const matchesSubgroup =
+        subgroupFilter === "ALL" ||
+        (s.subgroups || []).some((sg) => sg.id === subgroupFilter);
+      const matchesColor =
+        subgroupColorFilter === "ALL" ||
+        (s.subgroups || []).some(
+          (sg) => String(sg.color || "BLUE").toUpperCase() === subgroupColorFilter,
+        );
       const matchesSearch =
         !q ||
         s.name.toLowerCase().includes(q) ||
         s.email.toLowerCase().includes(q) ||
         (s.country || "").toLowerCase().includes(q) ||
-        (s.major || "").toLowerCase().includes(q);
-      return matchesCycle && matchesGroupCat && matchesSearch;
+        (s.major || "").toLowerCase().includes(q) ||
+        (s.subgroups || []).some((sg) => sg.name.toLowerCase().includes(q));
+      return (
+        matchesCycle &&
+        matchesGroupCat &&
+        matchesSubgroup &&
+        matchesColor &&
+        matchesSearch
+      );
     });
-  }, [rows, cycleFilter, groupCategoryFilter, groupCategoryMap, search]);
+  }, [
+    rows,
+    cycleFilter,
+    groupCategoryFilter,
+    subgroupFilter,
+    subgroupColorFilter,
+    groupCategoryMap,
+    search,
+  ]);
 
   const primaryStudents = useMemo(
     () =>
@@ -218,6 +256,23 @@ export default function CuratorStudentsPage() {
       setModalError(tr("First name, last name, and email are required.", "Укажите имя, фамилию и email студента."));
       return;
     }
+    if (
+      form.programStartDate &&
+      form.programEndDate &&
+      form.programEndDate < form.programStartDate
+    ) {
+      setModalError(
+        tr(
+          "Expected end date cannot be earlier than start date.",
+          "Дата окончания не может быть раньше даты начала.",
+        ),
+      );
+      return;
+    }
+    const citizenships = form.citizenshipInput
+      .split(",")
+      .map((item) => item.trim())
+      .filter(Boolean);
     setSubmitting(true);
     setModalError("");
     try {
@@ -227,11 +282,15 @@ export default function CuratorStudentsPage() {
         fullName,
         email: form.email,
         phone: form.phone,
+        parentPhone: form.parentPhone.trim() || undefined,
         country: form.country,
+        citizenships: citizenships.length ? citizenships : undefined,
         targetCountry: form.targetCountry,
         major: form.major,
         grade: form.grade,
         graduationYear: form.graduationYear,
+        programStartDate: form.programStartDate || undefined,
+        programEndDate: form.programEndDate || undefined,
         admissionCycleId: form.admissionCycleId || undefined,
         groupId: form.groupId || undefined,
         initialNote: form.initialNote,
@@ -417,6 +476,33 @@ export default function CuratorStudentsPage() {
               style={{ minWidth: 155 }}
             />
 
+            {subgroups.length > 0 && (
+              <WiseSelect
+                ariaLabel={tr("Filter by subgroup", "Подгруппа")}
+                value={subgroupFilter}
+                onChange={setSubgroupFilter}
+                options={[
+                  { value: "ALL", label: tr("All Subgroups", "Все подгруппы") },
+                  ...subgroups.map((sg) => ({ value: sg.id, label: sg.name })),
+                ]}
+                style={{ minWidth: 150 }}
+              />
+            )}
+
+            <WiseSelect
+              ariaLabel={tr("Filter by subgroup color", "Цвет подгруппы")}
+              value={subgroupColorFilter}
+              onChange={setSubgroupColorFilter}
+              options={[
+                { value: "ALL", label: tr("All Colors", "Все цвета") },
+                ...GROUP_COLOR_OPTIONS.map((c) => ({
+                  value: c.key,
+                  label: isRu ? c.ru : c.en,
+                })),
+              ]}
+              style={{ minWidth: 135 }}
+            />
+
             {cycleNames.length > 0 && (
               <WiseSelect
                 ariaLabel={tr("Filter by admission cycle", "Фильтр по циклу")}
@@ -476,6 +562,7 @@ export default function CuratorStudentsPage() {
                     <th>{tr("Country", "Страна")}</th>
                     <th>{tr("Major & Cycle", "Специальность и цикл")}</th>
                     <th>{tr("Progress", "Прогресс")}</th>
+                    <th>{tr("Presence", "Присутствие")}</th>
                     <th>{tr("Status", "Статус")}</th>
                     <th style={{ textAlign: "right" }}>{tr("Actions", "Действия")}</th>
                   </tr>
@@ -500,6 +587,19 @@ export default function CuratorStudentsPage() {
                                 {stu.name}
                               </Link>
                               <span>{stu.email}</span>
+                              {stu.subgroups?.length > 0 && (
+                                <div style={{ display: "flex", gap: 4, flexWrap: "wrap", marginTop: 4 }}>
+                                  {stu.subgroups.map((sg) => (
+                                    <GroupColorBadge
+                                      key={sg.id}
+                                      name={sg.name}
+                                      color={sg.color}
+                                      parentName={sg.parentGroupName}
+                                      compact
+                                    />
+                                  ))}
+                                </div>
+                              )}
                             </div>
                           </div>
                         </td>
@@ -522,6 +622,13 @@ export default function CuratorStudentsPage() {
                               {stu.progress}%
                             </span>
                           </div>
+                        </td>
+                        <td>
+                          <PresenceBadge
+                            presence={stu.presence}
+                            lastSeenAt={stu.lastSeenAt}
+                            compact
+                          />
                         </td>
                         <td>
                           <StatusBadge value={stu.status} />
@@ -680,12 +787,32 @@ export default function CuratorStudentsPage() {
             </div>
 
             <div className={styles.formGroup}>
+              <label>{tr("Parent / Guardian Phone", "Телефон родителя / опекуна")}</label>
+              <input
+                type="text"
+                value={form.parentPhone}
+                onChange={(e) => setForm((f) => ({ ...f, parentPhone: e.target.value }))}
+                placeholder="+7 700 111 2222"
+              />
+            </div>
+
+            <div className={styles.formGroup}>
               <label>{tr("Current Country", "Страна проживания")}</label>
               <input
                 type="text"
                 value={form.country}
                 onChange={(e) => setForm((f) => ({ ...f, country: e.target.value }))}
                 placeholder={tr("Kazakhstan", "Казахстан")}
+              />
+            </div>
+
+            <div className={styles.formGroup}>
+              <label>{tr("Citizenship / Nationality", "Гражданство")}</label>
+              <input
+                type="text"
+                value={form.citizenshipInput}
+                onChange={(e) => setForm((f) => ({ ...f, citizenshipInput: e.target.value }))}
+                placeholder={tr("e.g. Kazakhstan, Kyrgyzstan", "напр. Казахстан, Кыргызстан")}
               />
             </div>
 
@@ -727,6 +854,24 @@ export default function CuratorStudentsPage() {
                 max={2035}
                 value={form.graduationYear}
                 onChange={(e) => setForm((f) => ({ ...f, graduationYear: e.target.value }))}
+              />
+            </div>
+
+            <div className={styles.formGroup}>
+              <label>{tr("Program Start Date", "Дата начала обучения")}</label>
+              <input
+                type="date"
+                value={form.programStartDate}
+                onChange={(e) => setForm((f) => ({ ...f, programStartDate: e.target.value }))}
+              />
+            </div>
+
+            <div className={styles.formGroup}>
+              <label>{tr("Expected End Date", "Ожидаемая дата окончания")}</label>
+              <input
+                type="date"
+                value={form.programEndDate}
+                onChange={(e) => setForm((f) => ({ ...f, programEndDate: e.target.value }))}
               />
             </div>
 

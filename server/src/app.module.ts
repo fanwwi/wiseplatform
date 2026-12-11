@@ -18,13 +18,18 @@ import { CuratorsModule } from './modules/curators/curators.module';
 import { DeadlinesModule } from './modules/deadlines/deadlines.module';
 import { DocumentsModule } from './modules/documents/documents.module';
 import { GoalsModule } from './modules/goals/goals.module';
+import { GoogleCalendarModule } from './modules/google-calendar/google-calendar.module';
 import { IssuesModule } from './modules/issues/issues.module';
+import { LearningModule } from './modules/learning/learning.module';
+import { MeetingsModule } from './modules/meetings/meetings.module';
 import { NotesModule } from './modules/notes/notes.module';
 import { NotificationsModule } from './modules/notifications/notifications.module';
+import { PresenceModule } from './modules/presence/presence.module';
 import { ReportsModule } from './modules/reports/reports.module';
 import { RequestsModule } from './modules/requests/requests.module';
 import { ResourcesModule } from './modules/resources/resources.module';
 import { SettingsModule } from './modules/settings/settings.module';
+import { StatisticsModule } from './modules/statistics/statistics.module';
 import { StudentsModule } from './modules/students/students.module';
 import { SubmissionsModule } from './modules/submissions/submissions.module';
 import { UniversitiesModule } from './modules/universities/universities.module';
@@ -55,14 +60,19 @@ import { StorageModule } from './storage/storage.module';
     SubmissionsModule,
     GoalsModule,
     DeadlinesModule,
+    MeetingsModule,
+    LearningModule,
     UniversitiesModule,
     ApplicationsModule,
     DocumentsModule,
     ResourcesModule,
     NotificationsModule,
+    PresenceModule,
     IssuesModule,
     NotesModule,
     ReportsModule,
+    StatisticsModule,
+    GoogleCalendarModule,
     RequestsModule,
     ActivityLogsModule,
     SettingsModule,

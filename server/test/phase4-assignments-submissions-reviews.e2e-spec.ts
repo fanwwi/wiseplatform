@@ -68,7 +68,11 @@ describe('WISE Phase 4.1 — Assignments, Submissions, Reviews & RBAC (E2E)', ()
           initials: 'CR',
           isActive: true,
           curatorProfile: {
-            create: { capacity: 10, specialization: 'Admissions' },
+            create: {
+              capacity: 10,
+              specialization: 'Admissions',
+              status: 'ACTIVE',
+            },
           },
         },
         include: { curatorProfile: true },
@@ -208,9 +212,10 @@ describe('WISE Phase 4.1 — Assignments, Submissions, Reviews & RBAC (E2E)', ()
 
   it('supports Admin category CRUD, versioned templates, duplicate, archive & restore (with Curator/Student RBAC)', async () => {
     // Non-admin cannot create category or template
+    // Students cannot create categories (Admin & Curator only per controller policy)
     await request(app.getHttpServer())
       .post('/api/v1/assignments/categories')
-      .set('Cookie', primaryCuratorCookies)
+      .set('Cookie', studentACookies)
       .send({ name: `Cat Forbidden ${tag}` })
       .expect(403);
 
@@ -410,7 +415,7 @@ describe('WISE Phase 4.1 — Assignments, Submissions, Reviews & RBAC (E2E)', ()
     });
     expect(sub1Res.body.submission.attachments.length).toBe(1);
     expect(sub1Res.body.submission.attachments[0].documentId).toBe(studentADocId);
-    expect(sub1Res.body.assignmentStatus).toBe(AssignmentStatus.SUBMITTED);
+    expect(sub1Res.body.assignmentStatus).toBe(AssignmentStatus.REQUIRES_CHECK);
 
     // Student A cannot review their own assignment (403)
     await request(app.getHttpServer())

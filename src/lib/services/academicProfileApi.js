@@ -145,6 +145,8 @@ export const academicProfileApi = {
           ? payload.sectionScores
           : undefined,
       testDate: toIsoDate(payload.testDate),
+      reportUrl: payload.reportUrl?.trim(),
+      documentId: payload.documentId || undefined,
       notes: payload.notes?.trim(),
       ...(allowVerification && payload.isVerified !== undefined
         ? { isVerified: Boolean(payload.isVerified) }
@@ -174,6 +176,14 @@ export const academicProfileApi = {
           ? payload.sectionScores
           : undefined,
       testDate: toIsoDate(payload.testDate),
+      reportUrl:
+        payload.reportUrl === "" || payload.reportUrl === null
+          ? null
+          : payload.reportUrl?.trim(),
+      documentId:
+        payload.documentId === "" || payload.documentId === null
+          ? null
+          : payload.documentId || undefined,
       notes: payload.notes?.trim(),
       ...(allowVerification && payload.isVerified !== undefined
         ? { isVerified: Boolean(payload.isVerified) }

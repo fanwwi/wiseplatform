@@ -5,7 +5,8 @@ import {
   Injectable,
 } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
-import { UserRole } from '@prisma/client';
+import { CuratorStatus, UserRole } from '@prisma/client';
+import { ALLOW_PENDING_CURATOR_KEY } from '../decorators/allow-pending-curator.decorator';
 import { ROLES_KEY } from '../decorators/roles.decorator';
 import { AuthenticatedUser } from '../interfaces/authenticated-user.interface';
 
@@ -35,6 +36,21 @@ export class RolesGuard implements CanActivate {
       throw new ForbiddenException(
         `Access denied. Required role: ${requiredRoles.join(' or ')}.`,
       );
+    }
+
+    if (
+      request.user.role === UserRole.CURATOR &&
+      request.user.curatorStatus === CuratorStatus.PENDING
+    ) {
+      const allowPending = this.reflector.getAllAndOverride<boolean>(
+        ALLOW_PENDING_CURATOR_KEY,
+        [context.getHandler(), context.getClass()],
+      );
+      if (!allowPending) {
+        throw new ForbiddenException(
+          'Curator profile activation is required before accessing platform features.',
+        );
+      }
     }
 
     return true;

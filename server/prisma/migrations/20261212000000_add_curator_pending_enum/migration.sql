@@ -1,0 +1,2 @@
+-- AlterEnum
+ALTER TYPE "CuratorStatus" ADD VALUE IF NOT EXISTS 'PENDING';

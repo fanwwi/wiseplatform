@@ -3,6 +3,7 @@ import {
   ForbiddenException,
   Injectable,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
 import {
   CuratorAssignmentRole,
@@ -16,6 +17,7 @@ import { OwnershipService } from '../../common/services/ownership.service';
 import { computeDaysLateUtc } from '../../common/utils/date-time.util';
 import { buildPaginatedResponse } from '../../common/utils/pagination.util';
 import { PrismaService } from '../../prisma/prisma.service';
+import { GoogleCalendarService } from '../google-calendar/google-calendar.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import {
   CreateDeadlineDto,
@@ -60,6 +62,7 @@ export class DeadlinesService {
     private readonly prisma: PrismaService,
     private readonly ownershipService: OwnershipService,
     private readonly notificationsService: NotificationsService,
+    @Optional() private readonly googleCalendar?: GoogleCalendarService,
   ) {}
 
   private enrichDeadline<
@@ -380,6 +383,8 @@ export class DeadlinesService {
       sendEmail: true,
     });
 
+    this.googleCalendar?.triggerNonBlockingSyncForUsers([student.userId]);
+
     return this.enrichDeadline(created);
   }
 
@@ -536,12 +541,15 @@ export class DeadlinesService {
       sendEmail: true,
     });
 
+    this.googleCalendar?.triggerNonBlockingSyncForUsers([existing.student.userId]);
+
     return this.enrichDeadline(updated);
   }
 
   async archive(actor: AuthenticatedUser, deadlineId: string) {
     const existing = await this.prisma.deadline.findUnique({
       where: { id: deadlineId },
+      include: { student: { select: { userId: true } } },
     });
     if (!existing || existing.archivedAt) {
       throw new NotFoundException(`Deadline "${deadlineId}" not found.`);
@@ -552,10 +560,14 @@ export class DeadlinesService {
       false,
     );
 
-    return this.prisma.deadline.update({
+    const archived = await this.prisma.deadline.update({
       where: { id: deadlineId },
       data: { archivedAt: new Date() },
     });
+    this.googleCalendar?.triggerNonBlockingSyncForUsers([
+      existing.student?.userId,
+    ]);
+    return archived;
   }
 
   async deletePermanent(actor: AuthenticatedUser, deadlineId: string) {

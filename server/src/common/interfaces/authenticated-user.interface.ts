@@ -1,4 +1,4 @@
-import { UserRole } from '@prisma/client';
+import { CuratorStatus, UserRole } from '@prisma/client';
 
 export interface AuthenticatedUser {
   id: string;
@@ -7,6 +7,7 @@ export interface AuthenticatedUser {
   fullName: string;
   timezone: string;
   curatorProfileId: string | null;
+  curatorStatus?: CuratorStatus | null;
   studentProfileId: string | null;
 }
 

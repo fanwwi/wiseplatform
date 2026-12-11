@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   ConflictException,
   ForbiddenException,
   Injectable,
@@ -6,12 +7,18 @@ import {
 } from '@nestjs/common';
 import {
   CuratorAssignmentRole,
+  Prisma,
   StudentStatus,
   UserRole,
 } from '@prisma/client';
 import { AuthenticatedUser } from '../../common/interfaces/authenticated-user.interface';
 import { OwnershipService } from '../../common/services/ownership.service';
 import { PrismaService } from '../../prisma/prisma.service';
+import {
+  GROUP_COLOR_PALETTE,
+  GroupColorKey,
+  ListStudentGroupsQueryDto,
+} from './dto/groups.dto';
 
 @Injectable()
 export class StudentGroupsService {
@@ -20,7 +27,7 @@ export class StudentGroupsService {
     private readonly ownershipService: OwnershipService,
   ) {}
 
-  async listGroups(actor: AuthenticatedUser) {
+  async listGroups(actor: AuthenticatedUser, query?: ListStudentGroupsQueryDto) {
     let allowedStudentIds: string[] | null = null;
     let curatorGroupIds: string[] | null = null;
     if (actor.role === UserRole.CURATOR) {
@@ -33,8 +40,7 @@ export class StudentGroupsService {
         allowedStudentIds.length > 0
           ? this.prisma.studentGroupMembership.findMany({
               where: { studentId: { in: allowedStudentIds }, leftAt: null },
-              select: { groupId: true },
-              distinct: ['groupId'],
+              select: { groupId: true, group: { select: { parentGroupId: true } } },
             })
           : Promise.resolve([]),
         this.prisma.activityLog.findMany({
@@ -48,25 +54,65 @@ export class StudentGroupsService {
           select: { entityId: true },
         }),
       ]);
-      curatorGroupIds = Array.from(
-        new Set([
-          ...memberGroups.map((m) => m.groupId),
-          ...createdLogs
-            .map((l) => l.entityId)
-            .filter((id): id is string => Boolean(id)),
-        ]),
-      );
-      if (curatorGroupIds.length === 0) {
+      const baseIds = new Set([
+        ...memberGroups.map((m) => m.groupId),
+        ...memberGroups
+          .map((m) => m.group?.parentGroupId)
+          .filter((id): id is string => Boolean(id)),
+        ...createdLogs
+          .map((l) => l.entityId)
+          .filter((id): id is string => Boolean(id)),
+      ]);
+      if (baseIds.size === 0) {
         return [];
       }
+      // Also include subgroups belonging to main groups the curator owns
+      const childSubgroups = await this.prisma.studentGroup.findMany({
+        where: { archivedAt: null, parentGroupId: { in: Array.from(baseIds) } },
+        select: { id: true },
+      });
+      for (const sub of childSubgroups) baseIds.add(sub.id);
+      curatorGroupIds = Array.from(baseIds);
     }
 
+    const where: Prisma.StudentGroupWhereInput = {
+      archivedAt: null,
+      ...(curatorGroupIds ? { id: { in: curatorGroupIds } } : {}),
+      ...(query?.mainGroupId
+        ? {
+            OR: [
+              { id: query.mainGroupId },
+              { parentGroupId: query.mainGroupId },
+            ],
+          }
+        : {}),
+      ...(query?.color ? { color: query.color } : {}),
+      ...(query?.search
+        ? {
+            OR: [
+              { name: { contains: query.search, mode: 'insensitive' } },
+              { category: { contains: query.search, mode: 'insensitive' } },
+              {
+                parentGroup: {
+                  name: { contains: query.search, mode: 'insensitive' },
+                },
+              },
+            ],
+          }
+        : {}),
+    };
+
     const groups = await this.prisma.studentGroup.findMany({
-      where: {
-        archivedAt: null,
-        ...(curatorGroupIds ? { id: { in: curatorGroupIds } } : {}),
-      },
+      where,
       include: {
+        parentGroup: {
+          select: { id: true, name: true, color: true, category: true },
+        },
+        _count: {
+          select: {
+            subgroups: { where: { archivedAt: null } },
+          },
+        },
         memberships: {
           where: {
             leftAt: null,
@@ -89,13 +135,18 @@ export class StudentGroupsService {
           orderBy: { joinedAt: 'desc' },
         },
       },
-      orderBy: { name: 'asc' },
+      orderBy: [{ parentGroupId: 'asc' }, { name: 'asc' }],
     });
 
     return groups.map((g) => ({
       id: g.id,
       name: g.name,
       category: g.category || 'General',
+      color: (g.color as GroupColorKey) || 'BLUE',
+      parentGroupId: g.parentGroupId ?? null,
+      parentGroup: g.parentGroup ?? null,
+      isSubgroup: Boolean(g.parentGroupId),
+      subgroupCount: g._count?.subgroups ?? 0,
       description: g.description,
       memberCount: g.memberships.length,
       members: g.memberships.map((m) => ({
@@ -122,13 +173,95 @@ export class StudentGroupsService {
     );
   }
 
+  private normalizeColor(color?: string): GroupColorKey {
+    const upper = String(color || 'BLUE').trim().toUpperCase();
+    if (!(GROUP_COLOR_PALETTE as readonly string[]).includes(upper)) {
+      throw new BadRequestException(
+        `Invalid group color "${color}". Allowed: ${GROUP_COLOR_PALETTE.join(', ')}.`,
+      );
+    }
+    return upper as GroupColorKey;
+  }
+
+  private async assertCuratorOwnsGroup(
+    actor: AuthenticatedUser,
+    groupId: string,
+  ): Promise<void> {
+    if (actor.role === UserRole.ADMIN) return;
+    const createdLog = await this.prisma.activityLog.findFirst({
+      where: {
+        category: 'group',
+        actionType: 'STUDENT_GROUP_CREATED',
+        entityType: 'student_group',
+        entityId: groupId,
+      },
+      select: { actorUserId: true },
+    });
+    if (!createdLog || createdLog.actorUserId !== actor.id) {
+      throw new ForbiddenException(
+        'Curators can only modify student groups or subgroups they created.',
+      );
+    }
+  }
+
   async createGroup(
     actor: AuthenticatedUser,
-    dto: { name: string; category?: string; description?: string },
+    dto: {
+      name: string;
+      category?: string;
+      description?: string;
+      color?: GroupColorKey;
+      parentGroupId?: string | null;
+    },
   ) {
     await this.assertCanManageGroups(actor);
     const trimmed = dto.name.trim();
-    const category = dto.category?.trim() || 'General';
+    const color = this.normalizeColor(dto.color);
+    let parentGroup: { id: string; category: string; parentGroupId: string | null } | null =
+      null;
+
+    if (dto.parentGroupId) {
+      parentGroup = await this.prisma.studentGroup.findFirst({
+        where: { id: dto.parentGroupId, archivedAt: null },
+        select: { id: true, category: true, parentGroupId: true },
+      });
+      if (!parentGroup) {
+        throw new NotFoundException(
+          `Parent main group "${dto.parentGroupId}" not found.`,
+        );
+      }
+      if (parentGroup.parentGroupId) {
+        throw new BadRequestException(
+          'Subgroups can only be nested directly under a main group (maximum depth: 2 levels).',
+        );
+      }
+      if (actor.role === UserRole.CURATOR) {
+        // Curators can attach subgroups to groups they created or have active primary members in
+        const hasMember = actor.curatorProfileId
+          ? await this.prisma.studentGroupMembership.findFirst({
+              where: {
+                groupId: parentGroup.id,
+                leftAt: null,
+                student: {
+                  curatorAssignments: {
+                    some: {
+                      curatorId: actor.curatorProfileId,
+                      isActive: true,
+                      assignmentRole: CuratorAssignmentRole.PRIMARY,
+                    },
+                  },
+                },
+              },
+              select: { id: true },
+            })
+          : null;
+        if (!hasMember) {
+          await this.assertCuratorOwnsGroup(actor, parentGroup.id);
+        }
+      }
+    }
+
+    const category = dto.category?.trim() || parentGroup?.category || 'General';
     const existing = await this.prisma.studentGroup.findFirst({
       where: { name: { equals: trimmed, mode: 'insensitive' } },
     });
@@ -141,7 +274,14 @@ export class StudentGroupsService {
         data: {
           name: trimmed,
           category,
+          color,
+          parentGroupId: dto.parentGroupId || null,
           description: dto.description?.trim() || null,
+        },
+        include: {
+          parentGroup: {
+            select: { id: true, name: true, color: true, category: true },
+          },
         },
       });
       await tx.activityLog.create({
@@ -150,9 +290,13 @@ export class StudentGroupsService {
           curatorId: actor.curatorProfileId,
           category: 'group',
           actionType: 'STUDENT_GROUP_CREATED',
-          actionDescription: `${actor.fullName} created student group "${created.name}" (${created.category})`,
+          actionDescription: `${actor.fullName} created ${created.parentGroupId ? 'subgroup' : 'group'} "${created.name}" (${created.color})`,
           entityType: 'student_group',
           entityId: created.id,
+          metadata: {
+            parentGroupId: created.parentGroupId,
+            color: created.color,
+          },
         },
       });
       return created;
@@ -162,31 +306,52 @@ export class StudentGroupsService {
   async updateGroup(
     actor: AuthenticatedUser,
     groupId: string,
-    dto: { name?: string; category?: string; description?: string },
+    dto: {
+      name?: string;
+      category?: string;
+      description?: string;
+      color?: GroupColorKey;
+      parentGroupId?: string | null;
+    },
   ) {
     await this.assertCanManageGroups(actor);
     const existing = await this.prisma.studentGroup.findFirst({
       where: { id: groupId, archivedAt: null },
+      include: { _count: { select: { subgroups: { where: { archivedAt: null } } } } },
     });
     if (!existing) {
       throw new NotFoundException(`Student group "${groupId}" not found.`);
     }
-    if (actor.role === UserRole.CURATOR) {
-      const createdLog = await this.prisma.activityLog.findFirst({
-        where: {
-          category: 'group',
-          actionType: 'STUDENT_GROUP_CREATED',
-          entityType: 'student_group',
-          entityId: groupId,
-        },
-        select: { actorUserId: true },
+    await this.assertCuratorOwnsGroup(actor, groupId);
+
+    if (dto.parentGroupId !== undefined && dto.parentGroupId !== null) {
+      if (dto.parentGroupId === groupId) {
+        throw new BadRequestException('A group cannot be its own parent.');
+      }
+      if (existing._count.subgroups > 0) {
+        throw new BadRequestException(
+          'A main group that already contains subgroups cannot become a subgroup.',
+        );
+      }
+      const parentGroup = await this.prisma.studentGroup.findFirst({
+        where: { id: dto.parentGroupId, archivedAt: null },
+        select: { id: true, parentGroupId: true },
       });
-      if (!createdLog || createdLog.actorUserId !== actor.id) {
-        throw new ForbiddenException(
-          'Curators can only modify student groups they created.',
+      if (!parentGroup) {
+        throw new NotFoundException(
+          `Parent main group "${dto.parentGroupId}" not found.`,
+        );
+      }
+      if (parentGroup.parentGroupId) {
+        throw new BadRequestException(
+          'Subgroups can only belong to a top-level main group.',
         );
       }
     }
+
+    const nextColor =
+      dto.color !== undefined ? this.normalizeColor(dto.color) : undefined;
+
     if (dto.name) {
       const dup = await this.prisma.studentGroup.findFirst({
         where: {
@@ -200,17 +365,40 @@ export class StudentGroupsService {
         );
       }
     }
-    return this.prisma.studentGroup.update({
-      where: { id: groupId },
-      data: {
-        ...(dto.name !== undefined ? { name: dto.name.trim() } : {}),
-        ...(dto.category !== undefined
-          ? { category: dto.category.trim() || 'General' }
-          : {}),
-        ...(dto.description !== undefined
-          ? { description: dto.description.trim() || null }
-          : {}),
-      },
+    return this.prisma.$transaction(async (tx) => {
+      const updated = await tx.studentGroup.update({
+        where: { id: groupId },
+        data: {
+          ...(dto.name !== undefined ? { name: dto.name.trim() } : {}),
+          ...(dto.category !== undefined
+            ? { category: dto.category.trim() || 'General' }
+            : {}),
+          ...(nextColor !== undefined ? { color: nextColor } : {}),
+          ...(dto.parentGroupId !== undefined
+            ? { parentGroupId: dto.parentGroupId }
+            : {}),
+          ...(dto.description !== undefined
+            ? { description: dto.description.trim() || null }
+            : {}),
+        },
+        include: {
+          parentGroup: {
+            select: { id: true, name: true, color: true, category: true },
+          },
+        },
+      });
+      await tx.activityLog.create({
+        data: {
+          actorUserId: actor.id,
+          curatorId: actor.curatorProfileId,
+          category: 'group',
+          actionType: 'STUDENT_GROUP_UPDATED',
+          actionDescription: `${actor.fullName} updated group "${updated.name}"`,
+          entityType: 'student_group',
+          entityId: groupId,
+        },
+      });
+      return updated;
     });
   }
 

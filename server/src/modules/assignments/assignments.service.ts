@@ -20,6 +20,11 @@ import {
 import { SAFE_USER_SELECT } from '../../common/constants/prisma-selects';
 import { AuthenticatedUser } from '../../common/interfaces/authenticated-user.interface';
 import { OwnershipService } from '../../common/services/ownership.service';
+import { StudentWorkTrackerService } from '../../common/services/student-work-tracker.service';
+import {
+  calculateGoalProgressFromMilestones,
+  calculateWeightedGoalProgress,
+} from '../../common/utils/goal-progress.util';
 import { buildPaginatedResponse } from '../../common/utils/pagination.util';
 import { PrismaService } from '../../prisma/prisma.service';
 import { NotificationsService } from '../notifications/notifications.service';
@@ -48,6 +53,20 @@ const ASSIGNMENT_LIST_INCLUDE = {
       userId: true,
       status: true,
       user: { select: SAFE_USER_SELECT },
+      curatorAssignments: {
+        where: { isActive: true },
+        select: {
+          id: true,
+          curatorId: true,
+          assignmentRole: true,
+          curator: {
+            select: {
+              id: true,
+              user: { select: { id: true, fullName: true, email: true } },
+            },
+          },
+        },
+      },
     },
   },
   curator: {
@@ -124,6 +143,8 @@ export class AssignmentsService {
     private readonly notificationsService: NotificationsService,
     @Optional()
     private readonly templatesService?: AssignmentTemplatesService,
+    @Optional()
+    private readonly workTracker?: StudentWorkTrackerService,
   ) {}
 
   findTemplates(
@@ -206,8 +227,44 @@ export class AssignmentsService {
       scopeWhere.studentId = query.studentId;
     }
 
-    if (actor.role === UserRole.ADMIN && query.curatorId) {
-      scopeWhere.curatorId = query.curatorId;
+    if (actor.role === UserRole.ADMIN) {
+      if (query.curatorId) {
+        scopeWhere.student = {
+          ...(scopeWhere.student as Prisma.StudentProfileWhereInput | undefined),
+          curatorAssignments: {
+            some: {
+              isActive: true,
+              curatorId: query.curatorId,
+            },
+          },
+        };
+      }
+      if (query.curatorSearch?.trim()) {
+        const cTerm = query.curatorSearch.trim();
+        const existingStudentWhere =
+          (scopeWhere.student as Prisma.StudentProfileWhereInput | undefined) || {};
+        scopeWhere.AND = [
+          ...(Array.isArray(scopeWhere.AND) ? scopeWhere.AND : []),
+          {
+            student: {
+              ...existingStudentWhere,
+              curatorAssignments: {
+                some: {
+                  isActive: true,
+                  curator: {
+                    user: {
+                      OR: [
+                        { fullName: { contains: cTerm, mode: 'insensitive' } },
+                        { email: { contains: cTerm, mode: 'insensitive' } },
+                      ],
+                    },
+                  },
+                },
+              },
+            },
+          },
+        ];
+      }
     }
 
     const baseWhere: Prisma.StudentAssignmentWhereInput = {
@@ -331,11 +388,13 @@ export class AssignmentsService {
         total: activeTotal,
         assigned: statusCountMap.get(AssignmentStatus.ASSIGNED) ?? 0,
         inProgress: statusCountMap.get(AssignmentStatus.IN_PROGRESS) ?? 0,
+        requiresCheck: statusCountMap.get(AssignmentStatus.REQUIRES_CHECK) ?? 0,
         submitted: statusCountMap.get(AssignmentStatus.SUBMITTED) ?? 0,
         underReview: statusCountMap.get(AssignmentStatus.UNDER_REVIEW) ?? 0,
         revisionRequired:
           statusCountMap.get(AssignmentStatus.REVISION_REQUIRED) ?? 0,
         pendingReview:
+          (statusCountMap.get(AssignmentStatus.REQUIRES_CHECK) ?? 0) +
           (statusCountMap.get(AssignmentStatus.SUBMITTED) ?? 0) +
           (statusCountMap.get(AssignmentStatus.UNDER_REVIEW) ?? 0),
         approved: statusCountMap.get(AssignmentStatus.APPROVED) ?? 0,
@@ -559,6 +618,11 @@ export class AssignmentsService {
         },
       });
 
+      await tx.studentProfile.update({
+        where: { id: studentId },
+        data: { lastCuratorActivityAt: new Date() },
+      });
+
       return tx.studentAssignment.findUniqueOrThrow({
         where: { id: created.id },
         include: ASSIGNMENT_DETAIL_INCLUDE,
@@ -657,11 +721,13 @@ export class AssignmentsService {
       }
     }
 
-    // MODE B: Assign to One or More Groups
+    // MODE B: Assign to One or More Groups / Subgroups (deduplicated per student)
     const allGroupIds = Array.from(
       new Set([
         ...(dto.groupId ? [dto.groupId] : []),
         ...(dto.groupIds ?? []),
+        ...(dto.subgroupId ? [dto.subgroupId] : []),
+        ...(dto.subgroupIds ?? []),
       ]),
     );
     if (allGroupIds.length > 0) {
@@ -1089,6 +1155,12 @@ export class AssignmentsService {
       if (activityLogsToCreate.length > 0) {
         await tx.activityLog.createMany({ data: activityLogsToCreate });
       }
+      if (finalTargetIds.length > 0) {
+        await tx.studentProfile.updateMany({
+          where: { id: { in: finalTargetIds } },
+          data: { lastCuratorActivityAt: new Date() },
+        });
+      }
 
       const assignments = await tx.studentAssignment.findMany({
         where: { id: { in: createdIds } },
@@ -1217,10 +1289,22 @@ export class AssignmentsService {
       nextDeadline.getTime() !== current.currentDeadlineAt.getTime();
 
     if (
-      dto.status === AssignmentStatus.APPROVED &&
-      current.status === AssignmentStatus.APPROVED
+      current.status === AssignmentStatus.APPROVED &&
+      (dto.title !== undefined ||
+        dto.description !== undefined ||
+        dto.instructions !== undefined ||
+        dto.personalInstruction !== undefined ||
+        dto.submissionRequirements !== undefined ||
+        dto.externalLinks !== undefined ||
+        dto.checklist !== undefined ||
+        dto.categoryId !== undefined ||
+        dto.priority !== undefined ||
+        dto.currentDeadlineAt !== undefined ||
+        dto.status !== undefined)
     ) {
-      throw new ConflictException('Assignment is already approved.');
+      throw new ConflictException(
+        'Approved assignments are locked and cannot be edited without following workflow rules.',
+      );
     }
 
     const normalizedExternalLinks =
@@ -1280,6 +1364,7 @@ export class AssignmentsService {
           ...(dto.milestoneId !== undefined ? { milestoneId: dto.milestoneId } : {}),
           ...(dto.priority !== undefined ? { priority: dto.priority } : {}),
           ...(dto.status !== undefined ? { status: dto.status } : {}),
+          ...(dto.sortOrder !== undefined ? { sortOrder: dto.sortOrder } : {}),
           ...(dto.allowResubmission !== undefined
             ? { allowResubmission: dto.allowResubmission }
             : {}),
@@ -1749,6 +1834,66 @@ export class AssignmentsService {
         },
       });
 
+      await tx.studentProfile.update({
+        where: { id: assignment.studentId },
+        data: { lastCuratorActivityAt: new Date() },
+      });
+
+      if (updatedAssignment.goalId && tx.goalMilestone?.findMany && tx.goal?.findMany) {
+        const goalMilestones = await tx.goalMilestone.findMany({
+          where: { goalId: updatedAssignment.goalId, archivedAt: null },
+          select: {
+            id: true,
+            status: true,
+            archivedAt: true,
+            assignments: {
+              where: { archivedAt: null },
+              select: { id: true, status: true, archivedAt: true },
+            },
+          },
+        });
+        const goalRecord = await tx.goal.findUnique({
+          where: { id: updatedAssignment.goalId },
+          select: { status: true },
+        });
+        if (goalRecord) {
+          await tx.goal.update({
+            where: { id: updatedAssignment.goalId },
+            data: {
+              progressPercent: calculateGoalProgressFromMilestones(
+                goalMilestones,
+                goalRecord.status,
+              ),
+            },
+          });
+        }
+        const activeGoals = await tx.goal.findMany({
+          where: { studentId: assignment.studentId, archivedAt: null },
+          select: {
+            id: true,
+            weight: true,
+            status: true,
+            archivedAt: true,
+            milestones: {
+              where: { archivedAt: null },
+              select: {
+                id: true,
+                status: true,
+                archivedAt: true,
+                assignments: {
+                  where: { archivedAt: null },
+                  select: { id: true, status: true, archivedAt: true },
+                },
+              },
+            },
+          },
+        });
+        await tx.studentProfile.update({
+          where: { id: assignment.studentId },
+          data: { cachedProgressPercent: calculateWeightedGoalProgress(activeGoals) },
+        });
+      }
+
       return {
         review,
         assignment: updatedAssignment,
@@ -1842,6 +1987,13 @@ export class AssignmentsService {
           metadata: { commentId: created.id },
         },
       });
+
+      if (actor.role === UserRole.ADMIN || actor.role === UserRole.CURATOR) {
+        await tx.studentProfile.update({
+          where: { id: access.studentId },
+          data: { lastCuratorActivityAt: new Date() },
+        });
+      }
 
       return created;
     });

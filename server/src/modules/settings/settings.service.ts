@@ -4,7 +4,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { Prisma, UserRole } from '@prisma/client';
+import { AdmissionCycleStatus, Prisma, UserRole } from '@prisma/client';
 import { AuthenticatedUser } from '../../common/interfaces/authenticated-user.interface';
 import { OwnershipService } from '../../common/services/ownership.service';
 import { isValidIanaTimezone } from '../../common/utils/date-time.util';
@@ -54,15 +54,18 @@ export class SettingsService {
           include: { defaultCycle: true },
         }),
         this.prisma.admissionCycle.findMany({
-          where: { archivedAt: null },
-          orderBy: { name: 'desc' },
+          include: {
+            _count: { select: { students: true, applications: true } },
+          },
+          orderBy: [{ archivedAt: 'asc' }, { status: 'asc' }, { name: 'desc' }],
         }),
         this.prisma.studentGroup.findMany({
           where: { archivedAt: null },
           include: {
+            parentGroup: { select: { id: true, name: true, color: true } },
             _count: { select: { memberships: { where: { leftAt: null } } } },
           },
-          orderBy: { name: 'asc' },
+          orderBy: [{ parentGroupId: 'asc' }, { name: 'asc' }],
         }),
         this.prisma.assignmentCategory.findMany({
           where: { archivedAt: null },
@@ -76,7 +79,12 @@ export class SettingsService {
 
     return {
       settings,
-      cycles,
+      cycles: cycles.map((c) => ({
+        ...c,
+        isDefault: settings.defaultCycleId === c.id,
+        studentCount: c._count.students,
+        applicationCount: c._count.applications,
+      })),
       groups,
       assignmentCategories,
       resourceCategories,
@@ -162,15 +170,18 @@ export class SettingsService {
           },
         }),
         this.prisma.admissionCycle.findMany({
-          where: { archivedAt: null },
-          orderBy: { name: 'desc' },
+          include: {
+            _count: { select: { students: true, applications: true } },
+          },
+          orderBy: [{ archivedAt: 'asc' }, { status: 'asc' }, { name: 'desc' }],
         }),
         this.prisma.studentGroup.findMany({
           where: groupWhere,
           include: {
+            parentGroup: { select: { id: true, name: true, color: true } },
             _count: { select: { memberships: { where: membershipCountWhere } } },
           },
-          orderBy: { name: 'asc' },
+          orderBy: [{ parentGroupId: 'asc' }, { name: 'asc' }],
         }),
         this.prisma.assignmentCategory.findMany({
           where: { archivedAt: null },
@@ -205,11 +216,15 @@ export class SettingsService {
 
     if (dto.defaultCycleId) {
       const cycle = await this.prisma.admissionCycle.findFirst({
-        where: { id: dto.defaultCycleId, archivedAt: null },
+        where: {
+          id: dto.defaultCycleId,
+          archivedAt: null,
+          status: AdmissionCycleStatus.ACTIVE,
+        },
       });
       if (!cycle) {
         throw new NotFoundException(
-          `Admission cycle "${dto.defaultCycleId}" not found.`,
+          `Active admission cycle "${dto.defaultCycleId}" not found.`,
         );
       }
     }

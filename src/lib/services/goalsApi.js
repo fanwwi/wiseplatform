@@ -5,9 +5,33 @@ import {
   mapGoalHistoryEntry,
   mapGoalMilestone,
   mapMilestoneReview,
+  normalizePaginatedResponse,
 } from "../apiMappers.js";
 
 export const goalsApi = {
+  async list(params = {}, options = {}) {
+    const response = await apiClient.get("/goals", {
+      ...options,
+      query: {
+        page: params.page,
+        limit: params.limit,
+        includeArchived:
+          params.includeArchived !== undefined
+            ? Boolean(params.includeArchived)
+            : undefined,
+        search: params.search?.trim() || undefined,
+        status: params.status || undefined,
+        stage: params.stage || undefined,
+        studentId: params.studentId || undefined,
+        curatorId: params.curatorId || undefined,
+        curatorSearch: params.curatorSearch?.trim() || undefined,
+        sortBy: params.sortBy || undefined,
+        sortOrder: params.sortOrder || undefined,
+      },
+    });
+    return normalizePaginatedResponse(response, mapGoal);
+  },
+
   async listByStudent(studentId, { includeArchived = false } = {}, options = {}) {
     const raw = await apiClient.get(`/goals/students/${studentId}`, {
       ...options,
@@ -222,6 +246,24 @@ export const goalsApi = {
       documentIds: Array.isArray(payload.documentIds)
         ? payload.documentIds
         : undefined,
+      existingAssignmentIds: Array.isArray(payload.existingAssignmentIds)
+        ? payload.existingAssignmentIds
+        : undefined,
+      templateIds: Array.isArray(payload.templateIds)
+        ? payload.templateIds
+        : undefined,
+      newAssignments: Array.isArray(payload.newAssignments)
+        ? payload.newAssignments
+        : undefined,
+      detachAssignmentIds: Array.isArray(payload.detachAssignmentIds)
+        ? payload.detachAssignmentIds
+        : undefined,
+      orderedAssignmentIds: Array.isArray(payload.orderedAssignmentIds)
+        ? payload.orderedAssignmentIds
+        : undefined,
+      assignmentEdits: Array.isArray(payload.assignmentEdits)
+        ? payload.assignmentEdits
+        : undefined,
     });
     const raw = await apiClient.patch(
       `/goals/${goalId}/milestones/${milestoneId}`,
@@ -236,6 +278,24 @@ export const goalsApi = {
       links: Array.isArray(payload.links) ? payload.links : undefined,
       documentIds: Array.isArray(payload.documentIds)
         ? payload.documentIds
+        : undefined,
+      existingAssignmentIds: Array.isArray(payload.existingAssignmentIds)
+        ? payload.existingAssignmentIds
+        : undefined,
+      templateIds: Array.isArray(payload.templateIds)
+        ? payload.templateIds
+        : undefined,
+      newAssignments: Array.isArray(payload.newAssignments)
+        ? payload.newAssignments
+        : undefined,
+      detachAssignmentIds: Array.isArray(payload.detachAssignmentIds)
+        ? payload.detachAssignmentIds
+        : undefined,
+      orderedAssignmentIds: Array.isArray(payload.orderedAssignmentIds)
+        ? payload.orderedAssignmentIds
+        : undefined,
+      assignmentEdits: Array.isArray(payload.assignmentEdits)
+        ? payload.assignmentEdits
         : undefined,
     });
     const raw = await apiClient.post(

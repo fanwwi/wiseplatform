@@ -65,6 +65,10 @@ describe('WISE Phase 3 — Academic Profiles, Goals, Universities, Applications 
         .send({ email, password, fullName: `P3 ${name}`, capacity: 10 })
         .expect(201);
       const cookies = await loginAndGetCookies(app, email, password);
+      await request(app.getHttpServer())
+        .post('/api/v1/curators/me/activate')
+        .set('Cookie', cookies)
+        .expect(200);
       return { id: res.body.id as string, cookies };
     };
 
@@ -365,7 +369,16 @@ describe('WISE Phase 3 — Academic Profiles, Goals, Universities, Applications 
           stage: GoalStage.ESSAYS_DOCS,
           priority: PriorityLevel.HIGH,
           weight: 30,
-          milestones: [{ title: 'Complete Outline' }, { title: 'Submit First Draft' }],
+          milestones: [
+            {
+              title: 'Complete Outline',
+              newAssignments: [{ title: 'Write outline bullets', deadlineAt: new Date(Date.now() + 7 * 86_400_000).toISOString() }],
+            },
+            {
+              title: 'Submit First Draft',
+              newAssignments: [{ title: 'Upload Essay Draft 1', deadlineAt: new Date(Date.now() + 14 * 86_400_000).toISOString() }],
+            },
+          ],
         })
         .expect(201);
       goal1Id = g1.body.goal.id;

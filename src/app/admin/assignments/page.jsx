@@ -35,9 +35,11 @@ import CategoryQuickCreateRow from "../../../components/assignments/CategoryQuic
 import { useLanguage } from "../../../i18n/LanguageContext";
 import {
   ASSIGNMENT_STATUS_OPTIONS,
+  GOAL_STAGE_OPTIONS,
   PRIORITY_OPTIONS,
 } from "../../../lib/apiMappers";
 import { assignmentsApi } from "../../../lib/services/assignmentsApi";
+import { curatorsApi } from "../../../lib/services/curatorsApi";
 import { studentsApi } from "../../../lib/services/studentsApi";
 import AssignmentDistributionWizard from "../../../components/phase5/AssignmentDistributionWizard";
 
@@ -89,6 +91,9 @@ function AdminAssignmentsContent() {
       : "ALL",
   );
   const [categoryFilter, setCategoryFilter] = useState("");
+  const [curatorFilter, setCuratorFilter] = useState("");
+  const [curatorSearchInput, setCuratorSearchInput] = useState("");
+  const [debouncedCuratorSearch, setDebouncedCuratorSearch] = useState("");
   const [searchInput, setSearchInput] = useState("");
   const [debouncedSearch, setDebouncedSearch] = useState("");
   const [tasksLoading, setTasksLoading] = useState(true);
@@ -106,6 +111,13 @@ function AdminAssignmentsContent() {
   });
   const [templatesPage, setTemplatesPage] = useState(1);
   const [templateSearch, setTemplateSearch] = useState("");
+  const [tplCategoryFilter, setTplCategoryFilter] = useState("");
+  const [tplSubcategoryFilter, setTplSubcategoryFilter] = useState("");
+  const [tplTypeFilter, setTplTypeFilter] = useState("");
+  const [tplPriorityFilter, setTplPriorityFilter] = useState("");
+  const [tplStageFilter, setTplStageFilter] = useState("");
+  const [tplSortBy, setTplSortBy] = useState("updatedAt");
+  const [tplSortOrder, setTplSortOrder] = useState("desc");
   const [templatesLoading, setTemplatesLoading] = useState(false);
 
   // Distribution history state
@@ -123,6 +135,7 @@ function AdminAssignmentsContent() {
 
   // Reference data
   const [categories, setCategories] = useState([]);
+  const [curators, setCurators] = useState([]);
   const [activeStudents, setActiveStudents] = useState([]);
 
   const [feedback, setFeedback] = useState(null);
@@ -141,6 +154,9 @@ function AdminAssignmentsContent() {
     title: "",
     description: "",
     categoryId: "",
+    subcategory: "",
+    assignmentType: "CORE",
+    programStage: "",
     priority: "MEDIUM",
     defaultDays: 7,
   });
@@ -190,6 +206,16 @@ function AdminAssignmentsContent() {
     return () => clearTimeout(t);
   }, [searchInput, debouncedSearch]);
 
+  useEffect(() => {
+    const trimmed = curatorSearchInput.trim();
+    if (trimmed === debouncedCuratorSearch) return;
+    const t = setTimeout(() => {
+      setDebouncedCuratorSearch(trimmed);
+      setTasksPage(1);
+    }, 280);
+    return () => clearTimeout(t);
+  }, [curatorSearchInput, debouncedCuratorSearch]);
+
   const reloadAll = useCallback(() => {
     setReloadTick((n) => n + 1);
   }, []);
@@ -199,13 +225,15 @@ function AdminAssignmentsContent() {
     let active = true;
     async function loadRefs() {
       try {
-        const [cats, stuRes] = await Promise.all([
+        const [cats, stuRes, curRes] = await Promise.all([
           assignmentsApi.listCategories(),
           studentsApi.list({ page: 1, limit: 100, status: "ACTIVE" }),
+          curatorsApi.list({ page: 1, limit: 100 }).catch(() => ({ data: [] })),
         ]);
         if (!active) return;
         setCategories(cats);
         setActiveStudents(stuRes.data || []);
+        setCurators(curRes.data || []);
       } catch {
         // non-fatal
       }
@@ -230,6 +258,8 @@ function AdminAssignmentsContent() {
             includeArchived: showArchived,
             status: statusFilter === "ALL" ? undefined : statusFilter,
             categoryId: categoryFilter || undefined,
+            curatorId: curatorFilter || undefined,
+            curatorSearch: debouncedCuratorSearch || undefined,
             search: debouncedSearch || undefined,
             sortBy: "currentDeadlineAt",
             sortOrder: "asc",
@@ -262,6 +292,8 @@ function AdminAssignmentsContent() {
     showArchived,
     statusFilter,
     categoryFilter,
+    curatorFilter,
+    debouncedCuratorSearch,
     debouncedSearch,
     reloadTick,
     tr,
@@ -279,6 +311,13 @@ function AdminAssignmentsContent() {
             page: templatesPage,
             limit: PAGE_SIZE,
             includeArchived: showArchived,
+            categoryId: tplCategoryFilter || undefined,
+            subcategory: tplSubcategoryFilter.trim() || undefined,
+            assignmentType: tplTypeFilter || undefined,
+            priority: tplPriorityFilter || undefined,
+            programStage: tplStageFilter || undefined,
+            sortBy: tplSortBy,
+            sortOrder: tplSortOrder,
             search: templateSearch.trim() || undefined,
           },
           { signal: controller.signal },
@@ -297,7 +336,19 @@ function AdminAssignmentsContent() {
       active = false;
       controller.abort();
     };
-  }, [templatesPage, showArchived, templateSearch, reloadTick]);
+  }, [
+    templatesPage,
+    showArchived,
+    tplCategoryFilter,
+    tplSubcategoryFilter,
+    tplTypeFilter,
+    tplPriorityFilter,
+    tplStageFilter,
+    tplSortBy,
+    tplSortOrder,
+    templateSearch,
+    reloadTick,
+  ]);
 
   // Load distribution batches
   useEffect(() => {
@@ -352,6 +403,9 @@ function AdminAssignmentsContent() {
       title: tpl?.title || "",
       description: tpl?.description || "",
       categoryId: tpl?.categoryId || categories[0]?.id || "",
+      subcategory: tpl?.subcategory || "",
+      assignmentType: tpl?.assignmentType || "CORE",
+      programStage: tpl?.programStage || "",
       priority: tpl?.rawPriority || "MEDIUM",
       defaultDays: tpl?.defaultDays ?? 7,
     });
@@ -721,6 +775,42 @@ function AdminAssignmentsContent() {
 
             <div className={styles.controlsRight}>
               <WiseSelect
+                ariaLabel={tr("Filter by curator", "Фильтр по куратору")}
+                value={curatorFilter}
+                onChange={(val) => {
+                  setCuratorFilter(val);
+                  setTasksPage(1);
+                }}
+                options={[
+                  { value: "", label: tr("All Curators", "Все кураторы") },
+                  ...curators.map((c) => ({ value: c.id, label: c.name })),
+                ]}
+                style={{ minWidth: 165 }}
+              />
+              <div className={styles.searchInputWrap} style={{ maxWidth: 190 }}>
+                <Search size={14} />
+                <input
+                  type="search"
+                  value={curatorSearchInput}
+                  onChange={(e) => setCuratorSearchInput(e.target.value)}
+                  placeholder={tr("Curator name...", "Имя куратора...")}
+                />
+              </div>
+              {(curatorFilter || curatorSearchInput) && (
+                <button
+                  type="button"
+                  className={styles.smallButton}
+                  onClick={() => {
+                    setCuratorFilter("");
+                    setCuratorSearchInput("");
+                    setDebouncedCuratorSearch("");
+                    setTasksPage(1);
+                  }}
+                >
+                  <X size={13} /> {tr("Clear curator", "Сброс")}
+                </button>
+              )}
+              <WiseSelect
                 ariaLabel={tr("Filter by category", "Фильтр по категории")}
                 value={categoryFilter}
                 onChange={(val) => {
@@ -800,6 +890,11 @@ function AdminAssignmentsContent() {
                           >
                             {item.studentName || item.studentEmail}
                           </Link>
+                          {item.curatorName && (
+                            <div style={{ fontSize: 11.5, color: "var(--wise-muted)", marginTop: 2 }}>
+                              {tr("Curator", "Куратор")}: {item.curatorName}
+                            </div>
+                          )}
                         </td>
                         <td>
                           <span>{item.category}</span>
@@ -919,23 +1014,99 @@ function AdminAssignmentsContent() {
             <div className={styles.filterGroup} style={{ flexWrap: "wrap" }}>
               <button
                 type="button"
-                className={`${styles.filterPill} ${!categoryFilter ? styles.filterPillActive : ""}`}
-                onClick={() => setCategoryFilter("")}
+                className={`${styles.filterPill} ${!tplCategoryFilter ? styles.filterPillActive : ""}`}
+                onClick={() => {
+                  setTplCategoryFilter("");
+                  setTemplatesPage(1);
+                }}
               >
-                {tr("All Categories", "Все категории")} ({templates.length})
+                {tr("All Categories", "Все категории")}
               </button>
               {categories.map((c) => (
                 <button
                   key={c.id}
                   type="button"
-                  className={`${styles.filterPill} ${categoryFilter === c.id ? styles.filterPillActive : ""}`}
-                  onClick={() => setCategoryFilter(c.id)}
+                  className={`${styles.filterPill} ${tplCategoryFilter === c.id ? styles.filterPillActive : ""}`}
+                  onClick={() => {
+                    setTplCategoryFilter(c.id);
+                    setTemplatesPage(1);
+                  }}
                 >
                   {c.name}
                 </button>
               ))}
             </div>
-            <div className={styles.controlsRight}>
+            <div className={styles.controlsRight} style={{ flexWrap: "wrap" }}>
+              <div className={styles.searchInputWrap} style={{ maxWidth: 165 }}>
+                <Tag size={14} />
+                <input
+                  type="search"
+                  value={tplSubcategoryFilter}
+                  onChange={(e) => {
+                    setTplSubcategoryFilter(e.target.value);
+                    setTemplatesPage(1);
+                  }}
+                  placeholder={tr("Subcategory...", "Подкатегория...")}
+                />
+              </div>
+              <WiseSelect
+                ariaLabel={tr("Filter by task type", "Тип задания")}
+                value={tplTypeFilter}
+                onChange={(val) => {
+                  setTplTypeFilter(val);
+                  setTemplatesPage(1);
+                }}
+                options={[
+                  { value: "", label: tr("All Types", "Все типы") },
+                  { value: "CORE", label: "CORE" },
+                  { value: "RECOMMENDED", label: "RECOMMENDED" },
+                  { value: "CONDITIONAL", label: "CONDITIONAL" },
+                ]}
+                style={{ minWidth: 145 }}
+              />
+              <WiseSelect
+                ariaLabel={tr("Filter by priority", "Приоритет")}
+                value={tplPriorityFilter}
+                onChange={(val) => {
+                  setTplPriorityFilter(val);
+                  setTemplatesPage(1);
+                }}
+                options={[
+                  { value: "", label: tr("All Priorities", "Все приоритеты") },
+                  ...PRIORITY_OPTIONS.map((o) => ({ value: o.value, label: translateStatus(o.label) })),
+                ]}
+                style={{ minWidth: 145 }}
+              />
+              <WiseSelect
+                ariaLabel={tr("Filter by stage", "Этап")}
+                value={tplStageFilter}
+                onChange={(val) => {
+                  setTplStageFilter(val);
+                  setTemplatesPage(1);
+                }}
+                options={[
+                  { value: "", label: tr("All Stages", "Все этапы") },
+                  ...GOAL_STAGE_OPTIONS.map((o) => ({ value: o.value, label: o.label })),
+                ]}
+                style={{ minWidth: 140 }}
+              />
+              <WiseSelect
+                ariaLabel={tr("Sort templates", "Сортировка")}
+                value={`${tplSortBy}:${tplSortOrder}`}
+                onChange={(val) => {
+                  const [sb, so] = val.split(":");
+                  setTplSortBy(sb);
+                  setTplSortOrder(so);
+                  setTemplatesPage(1);
+                }}
+                options={[
+                  { value: "updatedAt:desc", label: tr("Recently Updated", "Недавно обновлённые") },
+                  { value: "title:asc", label: tr("Title A–Z", "Название А–Я") },
+                  { value: "priority:desc", label: tr("Highest Priority", "По приоритету") },
+                  { value: "defaultDays:asc", label: tr("Shortest Window", "По сроку") },
+                ]}
+                style={{ minWidth: 155 }}
+              />
               <button
                 type="button"
                 className={styles.secondaryButton}
@@ -972,40 +1143,82 @@ function AdminAssignmentsContent() {
             <div className={styles.emptyState}>
               <h3>{tr("Loading templates...", "Загрузка шаблонов...")}</h3>
             </div>
-          ) : templates.filter((t) => !categoryFilter || t.categoryId === categoryFilter).length === 0 ? (
+          ) : templates.length === 0 ? (
             <div className={styles.emptyState}>
               <FolderPlus size={28} />
-              <h3>{tr("No templates in this category", "В этой категории пока нет шаблонов")}</h3>
-              <button type="button" className={styles.primaryButton} onClick={() => openTemplateModal(null)}>
-                <Plus size={14} /> {tr("Create Template", "Создать шаблон")}
+              <h3>{tr("No templates match your filters", "Нет шаблонов по выбранным фильтрам")}</h3>
+              <button
+                type="button"
+                className={styles.secondaryButton}
+                onClick={() => {
+                  setTplCategoryFilter("");
+                  setTplSubcategoryFilter("");
+                  setTplTypeFilter("");
+                  setTplPriorityFilter("");
+                  setTplStageFilter("");
+                  setTemplateSearch("");
+                  setTemplatesPage(1);
+                }}
+              >
+                {tr("Reset filters", "Сбросить фильтры")}
               </button>
             </div>
           ) : (
-            <AssignmentTemplateGrid
-              templates={templates.filter((t) => !categoryFilter || t.categoryId === categoryFilter)}
-              mode="admin"
-              onUseTemplate={(tpl) => {
-                setWizardTemplate(tpl);
-                setShowWizard(true);
-              }}
-              onDuplicate={handleDuplicateTemplate}
-              onEdit={openTemplateModal}
-              onToggleArchive={(tpl) =>
-                setConfirmAction({
-                  kind: "template",
-                  item: tpl,
-                  restore: tpl.isArchived,
-                })
-              }
-              onDelete={(tpl) =>
-                setConfirmAction({
-                  kind: "template-delete",
-                  item: tpl,
-                  restore: false,
-                })
-              }
-              tr={tr}
-            />
+            <>
+              <AssignmentTemplateGrid
+                templates={templates}
+                mode="admin"
+                onUseTemplate={(tpl) => {
+                  setWizardTemplate(tpl);
+                  setShowWizard(true);
+                }}
+                onDuplicate={handleDuplicateTemplate}
+                onEdit={openTemplateModal}
+                onToggleArchive={(tpl) =>
+                  setConfirmAction({
+                    kind: "template",
+                    item: tpl,
+                    restore: tpl.isArchived,
+                  })
+                }
+                onDelete={(tpl) =>
+                  setConfirmAction({
+                    kind: "template-delete",
+                    item: tpl,
+                    restore: false,
+                  })
+                }
+                tr={tr}
+              />
+              {templatesMeta.totalPages > 1 && (
+                <div className={styles.paginationBar} style={{ padding: "12px 18px" }}>
+                  <span>
+                    {tr(
+                      `Page ${templatesMeta.page} of ${templatesMeta.totalPages} (${templatesMeta.total} templates)`,
+                      `Страница ${templatesMeta.page} из ${templatesMeta.totalPages} (всего: ${templatesMeta.total})`,
+                    )}
+                  </span>
+                  <div className={styles.paginationControls}>
+                    <button
+                      type="button"
+                      className={styles.smallButton}
+                      disabled={!templatesMeta.hasPreviousPage}
+                      onClick={() => setTemplatesPage((p) => Math.max(1, p - 1))}
+                    >
+                      <ChevronLeft size={14} /> {tr("Previous", "Назад")}
+                    </button>
+                    <button
+                      type="button"
+                      className={styles.smallButton}
+                      disabled={!templatesMeta.hasNextPage}
+                      onClick={() => setTemplatesPage((p) => p + 1)}
+                    >
+                      {tr("Next", "Далее")} <ChevronRight size={14} />
+                    </button>
+                  </div>
+                </div>
+              )}
+            </>
           )}
         </section>
       )}
@@ -1197,15 +1410,50 @@ function AdminAssignmentsContent() {
                 </select>
               </div>
             </div>
-            <div className={styles.formField}>
-              <label>{tr("Default Deadline Window (days)", "Срок по умолчанию (дней)")}</label>
-              <input
-                type="number"
-                min={1}
-                max={365}
-                value={templateForm.defaultDays}
-                onChange={(e) => setTemplateForm((p) => ({ ...p, defaultDays: e.target.value }))}
-              />
+            <div className={styles.formGrid}>
+              <div className={styles.formField}>
+                <label>{tr("Subcategory (optional)", "Подкатегория")}</label>
+                <input
+                  value={templateForm.subcategory}
+                  onChange={(e) => setTemplateForm((p) => ({ ...p, subcategory: e.target.value }))}
+                  placeholder={tr("e.g., Personal Statement, SAT Reading", "напр., Personal Statement")}
+                />
+              </div>
+              <div className={styles.formField}>
+                <label>{tr("Task Type", "Тип задания")}</label>
+                <select
+                  value={templateForm.assignmentType}
+                  onChange={(e) => setTemplateForm((p) => ({ ...p, assignmentType: e.target.value }))}
+                >
+                  <option value="CORE">CORE</option>
+                  <option value="RECOMMENDED">RECOMMENDED</option>
+                  <option value="CONDITIONAL">CONDITIONAL</option>
+                </select>
+              </div>
+            </div>
+            <div className={styles.formGrid}>
+              <div className={styles.formField}>
+                <label>{tr("Program Stage", "Этап программы")}</label>
+                <select
+                  value={templateForm.programStage}
+                  onChange={(e) => setTemplateForm((p) => ({ ...p, programStage: e.target.value }))}
+                >
+                  <option value="">{tr("Any Stage", "Любой этап")}</option>
+                  {GOAL_STAGE_OPTIONS.map((o) => (
+                    <option key={o.value} value={o.value}>{o.label}</option>
+                  ))}
+                </select>
+              </div>
+              <div className={styles.formField}>
+                <label>{tr("Default Deadline Window (days)", "Срок по умолчанию (дней)")}</label>
+                <input
+                  type="number"
+                  min={1}
+                  max={365}
+                  value={templateForm.defaultDays}
+                  onChange={(e) => setTemplateForm((p) => ({ ...p, defaultDays: e.target.value }))}
+                />
+              </div>
             </div>
             <div className={styles.formField}>
               <label>{tr("Description / Instructions", "Описание / Инструкции")}</label>

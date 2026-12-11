@@ -67,6 +67,7 @@ describe('Duplicate Approvals & Concurrent Status Transition Protection', () => 
       });
 
       const txMock = {
+        studentProfile: { update: jest.fn().mockResolvedValue({}) },
         studentAssignment: {
           updateMany: jest.fn(async ({ where, data }: any) => {
             if (
@@ -622,6 +623,7 @@ describe('Duplicate Approvals & Concurrent Status Transition Protection', () => 
       let scoreVerified = false;
 
       const txMock = {
+        studentProfile: { update: jest.fn().mockResolvedValue({}) },
         academicRecord: {
           findFirst: jest.fn(async () => ({
             id: 'rec-1',

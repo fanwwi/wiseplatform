@@ -44,52 +44,51 @@ export class AssignmentTemplatesService {
     const includeArchived =
       actor.role === UserRole.ADMIN ? Boolean(query.includeArchived) : false;
 
+    const andClauses: Prisma.AssignmentTemplateWhereInput[] = [];
+    if (actor.role === UserRole.CURATOR) {
+      andClauses.push({
+        OR: [
+          { visibility: ResourceVisibility.PUBLISHED },
+          { createdById: actor.id },
+        ],
+      });
+    }
+    if (query.search?.trim()) {
+      const term = query.search.trim();
+      andClauses.push({
+        OR: [
+          { title: { contains: term, mode: 'insensitive' } },
+          { titleRu: { contains: term, mode: 'insensitive' } },
+          { description: { contains: term, mode: 'insensitive' } },
+          { descriptionRu: { contains: term, mode: 'insensitive' } },
+          { category: { name: { contains: term, mode: 'insensitive' } } },
+          { subcategory: { contains: term, mode: 'insensitive' } },
+        ],
+      });
+    }
+
     const where: Prisma.AssignmentTemplateWhereInput = {
       ...(includeArchived ? {} : { archivedAt: null }),
       ...(query.categoryId ? { categoryId: query.categoryId } : {}),
+      ...(query.subcategory?.trim()
+        ? {
+            subcategory: {
+              equals: query.subcategory.trim(),
+              mode: 'insensitive',
+            },
+          }
+        : {}),
       ...(query.priority ? { priority: query.priority } : {}),
       ...(query.programStage ? { programStage: query.programStage } : {}),
       ...(query.assignmentType ? { assignmentType: query.assignmentType } : {}),
       ...(query.visibility ? { visibility: query.visibility } : {}),
-      ...(actor.role === UserRole.CURATOR
-        ? {
-            OR: [
-              { visibility: ResourceVisibility.PUBLISHED },
-              { createdById: actor.id },
-            ],
-          }
-        : {}),
       ...(query.country?.trim()
         ? { targetCountries: { has: query.country.trim() } }
         : {}),
       ...(query.educationLevel?.trim()
         ? { educationLevels: { has: query.educationLevel.trim() } }
         : {}),
-      ...(query.search?.trim()
-        ? {
-            OR: [
-              { title: { contains: query.search.trim(), mode: 'insensitive' } },
-              { titleRu: { contains: query.search.trim(), mode: 'insensitive' } },
-              {
-                description: {
-                  contains: query.search.trim(),
-                  mode: 'insensitive',
-                },
-              },
-              {
-                descriptionRu: {
-                  contains: query.search.trim(),
-                  mode: 'insensitive',
-                },
-              },
-              {
-                category: {
-                  name: { contains: query.search.trim(), mode: 'insensitive' },
-                },
-              },
-            ],
-          }
-        : {}),
+      ...(andClauses.length > 0 ? { AND: andClauses } : {}),
     };
 
     const page = query.page ?? 1;
@@ -190,6 +189,7 @@ export class AssignmentTemplatesService {
           educationLevels: dto.educationLevels ?? [],
           programStage: dto.programStage ?? null,
           assignmentType: dto.assignmentType ?? 'CORE',
+          subcategory: dto.subcategory?.trim() || null,
           estimatedMinutes: dto.estimatedMinutes ?? null,
           submissionFormat: dto.submissionFormat?.trim() || null,
           visibility: dto.visibility ?? ResourceVisibility.PUBLISHED,
@@ -210,6 +210,7 @@ export class AssignmentTemplatesService {
           createdById: actor.id,
           title: template.title,
           description: template.description,
+          subcategory: template.subcategory,
           priority: template.priority,
           defaultDays: template.defaultDays,
         },
@@ -290,6 +291,9 @@ export class AssignmentTemplatesService {
           ...(dto.assignmentType !== undefined
             ? { assignmentType: dto.assignmentType }
             : {}),
+          ...(dto.subcategory !== undefined
+            ? { subcategory: dto.subcategory.trim() || null }
+            : {}),
           ...(dto.estimatedMinutes !== undefined
             ? { estimatedMinutes: dto.estimatedMinutes }
             : {}),
@@ -318,6 +322,7 @@ export class AssignmentTemplatesService {
           createdById: actor.id,
           title: updated.title,
           description: updated.description,
+          subcategory: updated.subcategory,
           priority: updated.priority,
           defaultDays: updated.defaultDays,
         },

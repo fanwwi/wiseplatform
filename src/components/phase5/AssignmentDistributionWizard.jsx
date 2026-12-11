@@ -13,6 +13,7 @@ import {
 import styles from "../../app/admin/Admin.module.css";
 import { Modal } from "../../app/admin/components/AdminUI";
 import WiseSelect from "../common/WiseSelect";
+import GroupColorBadge from "../common/GroupColorBadge";
 import CategoryQuickCreateRow from "../assignments/CategoryQuickCreateRow";
 import { useLanguage } from "../../i18n/LanguageContext";
 import { PRIORITY_OPTIONS } from "../../lib/apiMappers";
@@ -402,13 +403,18 @@ function DirectAssignModalInner({
                       fontSize: 13,
                     }}
                   >
-                    <span style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
+                    <span style={{ display: "inline-flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
                       <input
                         type="checkbox"
                         checked={checked}
                         onChange={() => toggleGroup(g.id)}
                       />
-                      <strong>{g.name}</strong>
+                      {g.parentGroup?.name && (
+                        <span style={{ fontSize: 11, color: "var(--wise-muted)" }}>
+                          {g.parentGroup.name} ↳
+                        </span>
+                      )}
+                      <GroupColorBadge name={g.name} color={g.color} compact />
                       <span className={`${styles.badge} ${styles.badgeBlue}`}>
                         {g.category || "General"}
                       </span>

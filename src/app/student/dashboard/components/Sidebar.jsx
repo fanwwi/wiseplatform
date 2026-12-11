@@ -10,6 +10,8 @@ import {
   GraduationCap,
   CalendarClock,
   BookOpen,
+  PlayCircle,
+  BarChart3,
   MessageCircle,
   HelpCircle,
   Send,
@@ -53,11 +55,24 @@ export default function Sidebar({ isOpen, onClose }) {
           href: "/student/deadlines",
           icon: CalendarClock,
         },
+        {
+          label: tr("Meetings", "Встречи"),
+          href: "/student/meetings",
+          icon: CalendarClock,
+        },
+        {
+          label: tr("Statistics", "Статистика"),
+          href: "/student/statistics",
+          icon: BarChart3,
+        },
       ],
     },
     {
       title: t("nav.studyMaterials"),
-      items: [{ label: t("nav.resources"), href: "/student/resources", icon: BookOpen }],
+      items: [
+        { label: t("nav.resources"), href: "/student/resources", icon: BookOpen },
+        { label: tr("Video Lessons", "Видеоуроки"), href: "/student/lessons", icon: PlayCircle },
+      ],
     },
     {
       title: t("nav.communication"),

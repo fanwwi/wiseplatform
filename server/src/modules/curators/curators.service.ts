@@ -4,12 +4,14 @@ import {
   ForbiddenException,
   Injectable,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
 import {
   AssignmentStatus,
   CuratorAssignmentRole,
   CuratorStatus,
   DigestFrequency,
+  NotificationEventType,
   Prisma,
   SupportedLocale,
   UserRole,
@@ -29,6 +31,8 @@ import {
 } from '../../common/utils/password-generator.util';
 import { PrismaService } from '../../prisma/prisma.service';
 import { AuthService } from '../auth/auth.service';
+import { NotificationsService } from '../notifications/notifications.service';
+import { PresenceService } from '../presence/presence.service';
 import { AssignStudentsToCuratorDto } from './dto/assign-students-to-curator.dto';
 import { CreateCuratorDto } from './dto/create-curator.dto';
 import {
@@ -50,6 +54,7 @@ const SAFE_CURATOR_USER_SELECT = {
   timezone: true,
   isActive: true,
   lastLoginAt: true,
+  lastSeenAt: true,
   archivedAt: true,
   createdAt: true,
 } as const;
@@ -60,6 +65,8 @@ export class CuratorsService {
     private readonly prisma: PrismaService,
     private readonly ownershipService: OwnershipService,
     private readonly authService: AuthService,
+    @Optional() private readonly notificationsService?: NotificationsService,
+    @Optional() private readonly presenceService?: PresenceService,
   ) {}
 
   async createCurator(actor: AuthenticatedUser, dto: CreateCuratorDto) {
@@ -111,7 +118,8 @@ export class CuratorsService {
           phone: dto.phone ?? null,
           locale: dto.locale ?? SupportedLocale.EN,
           timezone,
-          isActive: dto.status !== CuratorStatus.INACTIVE,
+          // Always allow login for initial activation flow; CuratorProfile starts as PENDING
+          isActive: true,
           notificationPreference: {
             create: {
               newSubmissions: true,
@@ -135,7 +143,8 @@ export class CuratorsService {
           specialization: dto.specialization ?? null,
           region: dto.region ?? null,
           capacity: dto.capacity ?? 50,
-          status: dto.status ?? CuratorStatus.ACTIVE,
+          status: CuratorStatus.PENDING,
+          activatedAt: null,
           bio: dto.bio ?? null,
         },
         include: {
@@ -165,6 +174,87 @@ export class CuratorsService {
         },
       };
     });
+  }
+
+  async activateSelf(actor: AuthenticatedUser) {
+    if (actor.role !== UserRole.CURATOR || !actor.curatorProfileId) {
+      throw new ForbiddenException('Only a curator can activate their own profile.');
+    }
+
+    const curatorId = actor.curatorProfileId;
+    const now = new Date();
+
+    const activated = await this.prisma.$transaction(async (tx) => {
+      const claimed = await tx.curatorProfile.updateMany({
+        where: {
+          id: curatorId,
+          userId: actor.id,
+          status: CuratorStatus.PENDING,
+          archivedAt: null,
+        },
+        data: {
+          status: CuratorStatus.ACTIVE,
+          activatedAt: now,
+        },
+      });
+
+      if (claimed.count !== 1) {
+        throw new ConflictException(
+          'Curator profile is already active or cannot be activated.',
+        );
+      }
+
+      await tx.user.update({
+        where: { id: actor.id },
+        data: { isActive: true, lastSeenAt: now },
+      });
+
+      const updated = await tx.curatorProfile.findUnique({
+        where: { id: curatorId },
+        include: { user: { select: SAFE_CURATOR_USER_SELECT } },
+      });
+
+      await tx.activityLog.create({
+        data: {
+          actorUserId: actor.id,
+          curatorId,
+          category: 'system',
+          actionType: 'CURATOR_ACTIVATED',
+          actionDescription: `${actor.fullName} activated their curator profile`,
+          entityType: 'curator_profile',
+          entityId: curatorId,
+        },
+      });
+
+      return updated;
+    });
+
+    if (this.notificationsService && activated) {
+      try {
+        const admins = await this.prisma.user.findMany({
+          where: { role: UserRole.ADMIN, isActive: true, archivedAt: null },
+          select: { id: true },
+        });
+        for (const admin of admins) {
+          await this.notificationsService.dispatch({
+            recipientUserId: admin.id,
+            senderUserId: actor.id,
+            eventType: NotificationEventType.NEW_FEEDBACK,
+            title: 'Curator Profile Activated',
+            message: `${activated.user.fullName} (${activated.user.email}) confirmed activation and is now ACTIVE.`,
+            relatedEntityType: 'curator_profile',
+            relatedEntityId: curatorId,
+            targetHref: '/admin/curators',
+            adminHref: '/admin/curators',
+            dedupeKey: `curator-activated:${curatorId}`,
+          });
+        }
+      } catch {
+        // Non-blocking notification
+      }
+    }
+
+    return activated;
   }
 
   async findAll(actor: AuthenticatedUser, query: ListCuratorsQueryDto) {
@@ -237,6 +327,10 @@ export class CuratorsService {
       }),
     ]);
 
+    const curatorPresenceMap = this.presenceService
+      ? await this.presenceService.computePresenceMap(curators.map((c) => c.user))
+      : new Map();
+
     const enriched = curators.map(({ studentAssignments, ...curator }) => {
       const activePrimaryCount = studentAssignments.filter(
         (a) => a.assignmentRole === CuratorAssignmentRole.PRIMARY,
@@ -263,6 +357,7 @@ export class CuratorsService {
 
       return {
         ...curator,
+        presence: curatorPresenceMap.get(curator.user.id) ?? null,
         workload: {
           activeStudentCount,
           activePrimaryCount,
@@ -321,6 +416,13 @@ export class CuratorsService {
         where: { curatorId, isActive: false },
       });
 
+    const presenceMap = this.presenceService
+      ? await this.presenceService.computePresenceMap([
+          curator.user,
+          ...curator.studentAssignments.map((a) => a.student.user),
+        ])
+      : new Map();
+
     const activeAssignments = curator.studentAssignments.map((assignment) => {
       const { goals, ...studentRest } = assignment.student;
       return {
@@ -329,6 +431,7 @@ export class CuratorsService {
         assignedAt: assignment.assignedAt,
         student: {
           ...studentRest,
+          presence: presenceMap.get(studentRest.user.id) ?? null,
           weightedProgressPercent: calculateWeightedGoalProgress(goals),
         },
       };
@@ -353,6 +456,10 @@ export class CuratorsService {
 
     return {
       ...curator,
+      presence:
+        actor.role === UserRole.ADMIN
+          ? (presenceMap.get(curator.user.id) ?? null)
+          : null,
       studentAssignments: activeAssignments,
       historicalAssignmentsCount,
       workload: {
@@ -381,9 +488,13 @@ export class CuratorsService {
     }
 
     if (actor.role !== UserRole.ADMIN) {
-      if (dto.capacity !== undefined || dto.status !== undefined) {
+      if (
+        dto.capacity !== undefined ||
+        dto.status !== undefined ||
+        dto.email !== undefined
+      ) {
         throw new ForbiddenException(
-          'Only Admin can change curator capacity or account status.',
+          'Only Admin can change curator email, capacity, or account status.',
         );
       }
     }
@@ -391,13 +502,34 @@ export class CuratorsService {
     return this.prisma.$transaction(async (tx) => {
       const existing = await tx.curatorProfile.findUnique({
         where: { id: curatorId },
-        include: { user: { select: { id: true, fullName: true } } },
+        include: { user: { select: { id: true, fullName: true, email: true } } },
       });
       if (!existing) {
         throw new NotFoundException(`Curator profile "${curatorId}" not found.`);
       }
 
+      let emailChanged = false;
+      const normalizedEmail =
+        dto.email !== undefined ? dto.email.trim().toLowerCase() : undefined;
+      if (
+        actor.role === UserRole.ADMIN &&
+        normalizedEmail &&
+        normalizedEmail !== existing.user.email
+      ) {
+        const duplicateEmail = await tx.user.findFirst({
+          where: { email: normalizedEmail, id: { not: existing.userId } },
+          select: { id: true },
+        });
+        if (duplicateEmail) {
+          throw new ConflictException(
+            `A user account with email "${normalizedEmail}" already exists.`,
+          );
+        }
+        emailChanged = true;
+      }
+
       const userUpdate: Prisma.UserUpdateInput = {
+        ...(emailChanged && normalizedEmail ? { email: normalizedEmail } : {}),
         ...(dto.fullName !== undefined
           ? {
               fullName: dto.fullName.trim(),
@@ -420,6 +552,19 @@ export class CuratorsService {
         });
       }
 
+      if (
+        emailChanged ||
+        (actor.role === UserRole.ADMIN && dto.status === CuratorStatus.INACTIVE)
+      ) {
+        await tx.refreshToken.updateMany({
+          where: { userId: existing.userId, revokedAt: null },
+          data: {
+            revokedAt: new Date(),
+            revokedReason: emailChanged ? 'EMAIL_CHANGED' : 'CURATOR_DEACTIVATED',
+          },
+        });
+      }
+
       const updated = await tx.curatorProfile.update({
         where: { id: curatorId },
         data: {
@@ -432,7 +577,12 @@ export class CuratorsService {
             ? { capacity: dto.capacity }
             : {}),
           ...(actor.role === UserRole.ADMIN && dto.status !== undefined
-            ? { status: dto.status }
+            ? {
+                status: dto.status,
+                ...(dto.status === CuratorStatus.ACTIVE && !existing.activatedAt
+                  ? { activatedAt: new Date() }
+                  : {}),
+              }
             : {}),
         },
         include: {
@@ -570,8 +720,14 @@ export class CuratorsService {
         !curator ||
         curator.archivedAt ||
         curator.status === CuratorStatus.INACTIVE ||
+        curator.status === CuratorStatus.PENDING ||
         !curator.user.isActive
       ) {
+        if (curator && curator.status === CuratorStatus.PENDING) {
+          throw new ConflictException(
+            'Curator profile is PENDING activation and cannot receive student assignments until activated.',
+          );
+        }
         throw new NotFoundException(`Active curator "${curatorId}" not found.`);
       }
 
@@ -759,6 +915,12 @@ export class CuratorsService {
       }),
     ]);
 
+    const studentPresenceMap = this.presenceService
+      ? await this.presenceService.computePresenceMap(
+          assignments.map((a) => a.student.user),
+        )
+      : new Map();
+
     const data = assignments.map((assignment) => {
       const { goals, ...student } = assignment.student;
       return {
@@ -770,6 +932,7 @@ export class CuratorsService {
         unassignReason: assignment.unassignReason,
         student: {
           ...student,
+          presence: studentPresenceMap.get(student.user.id) ?? null,
           weightedProgressPercent: calculateWeightedGoalProgress(goals),
         },
       };

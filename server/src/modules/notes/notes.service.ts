@@ -118,6 +118,11 @@ export class NotesService {
         },
       });
 
+      await tx.studentProfile.update({
+        where: { id: studentId },
+        data: { lastCuratorActivityAt: new Date() },
+      });
+
       return created;
     });
 

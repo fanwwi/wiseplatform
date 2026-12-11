@@ -26,6 +26,7 @@ import { Modal, StatusBadge } from "../admin/components/AdminUI";
 import { useAuth } from "../providers/AuthProvider";
 import { useLanguage } from "../../i18n/LanguageContext";
 import { studentsApi } from "../../lib/services/studentsApi";
+import GroupColorBadge from "../../components/common/GroupColorBadge";
 import AcademicProfilePanel from "../../components/phase3/AcademicProfilePanel";
 import StudentGoalsPanel from "../../components/phase3/StudentGoalsPanel";
 import StudentApplicationsPanel from "../../components/phase3/StudentApplicationsPanel";
@@ -241,6 +242,14 @@ export default function StudentSelfProfilePage() {
                           {student.name}
                         </h1>
                         <StatusBadge value={student.status} />
+                        {student.subgroups?.map((sg) => (
+                          <GroupColorBadge
+                            key={sg.id}
+                            name={sg.name}
+                            color={sg.color}
+                            parentName={sg.parentGroupName}
+                          />
+                        ))}
                       </div>
                       <div
                         style={{
@@ -338,6 +347,36 @@ export default function StudentSelfProfilePage() {
                       {[student.grade, student.graduationYear].filter(Boolean).join(" · ") || "—"}
                     </div>
                   </div>
+                  <div>
+                    <div style={{ fontSize: 11.5, color: "var(--wise-muted)" }}>
+                      {tr("Citizenship (read-only)", "Гражданство (только чтение)")}
+                    </div>
+                    <div style={{ fontSize: 14, fontWeight: 600, color: "var(--wise-navy)", marginTop: 3 }}>
+                      {student.citizenships?.length > 0
+                        ? student.citizenships.join(", ")
+                        : student.citizenship || "—"}
+                    </div>
+                  </div>
+                  <div>
+                    <div style={{ fontSize: 11.5, color: "var(--wise-muted)" }}>
+                      {tr("Program Dates (read-only)", "Даты программы (только чтение)")}
+                    </div>
+                    <div style={{ fontSize: 14, fontWeight: 600, color: "var(--wise-navy)", marginTop: 3 }}>
+                      {student.programStartDate || student.programEndDate
+                        ? `${student.programStartDate ? String(student.programStartDate).slice(0, 10) : "—"} → ${student.programEndDate ? String(student.programEndDate).slice(0, 10) : "—"}`
+                        : "—"}
+                    </div>
+                  </div>
+                  {student.parentPhone && (
+                    <div>
+                      <div style={{ fontSize: 11.5, color: "var(--wise-muted)" }}>
+                        {tr("Parent / Guardian Phone", "Телефон родителя / опекуна")}
+                      </div>
+                      <div style={{ fontSize: 14, fontWeight: 600, color: "var(--wise-navy)", marginTop: 3 }}>
+                        {student.parentPhone}
+                      </div>
+                    </div>
+                  )}
                   <div>
                     <div style={{ fontSize: 11.5, color: "var(--wise-muted)" }}>
                       {tr("Confirmed Goal Progress", "Подтверждённый прогресс")}

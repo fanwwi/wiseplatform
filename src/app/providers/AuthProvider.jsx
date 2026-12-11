@@ -15,6 +15,7 @@ import {
   setAuthFailureHandler,
 } from "../../lib/apiClient";
 import { authApi } from "../../lib/services/authApi";
+import { presenceApi } from "../../lib/services/presenceApi";
 import { setLocaleSyncAuthenticated } from "../../i18n/LanguageContext";
 
 const AuthContext = createContext(null);
@@ -32,6 +33,7 @@ export function AuthProvider({ children }) {
   const [user, setUser] = useState(null);
   const [isLoading, setIsLoading] = useState(true);
   const expiryHandledRef = useRef(false);
+  const lastActivityRef = useRef(0);
 
   const handleSessionExpired = useCallback(() => {
     setUser(null);
@@ -51,6 +53,55 @@ export function AuthProvider({ children }) {
   useEffect(() => {
     setLocaleSyncAuthenticated(Boolean(user), user?.locale);
   }, [user]);
+
+  // Track user activity, send throttled presence heartbeats, and extend session safely while active
+  useEffect(() => {
+    if (!user?.id) return;
+    const isPendingCurator =
+      user.role === "CURATOR" &&
+      (user.curatorStatus === "PENDING" || user.curatorProfile?.status === "PENDING");
+    if (isPendingCurator) return;
+
+    lastActivityRef.current = Date.now();
+    const markActive = () => {
+      lastActivityRef.current = Date.now();
+    };
+
+    const sendHeartbeat = () => {
+      if (typeof document !== "undefined" && document.visibilityState === "hidden") {
+        return;
+      }
+      presenceApi.heartbeat().catch(() => {});
+    };
+
+    const onVisibilityChange = () => {
+      if (document.visibilityState === "visible") {
+        markActive();
+        sendHeartbeat();
+      }
+    };
+
+    sendHeartbeat();
+    const heartbeatTimer = window.setInterval(sendHeartbeat, 60_000);
+    // Proactive silent refresh every 20 minutes if user was active in the last 25 minutes
+    const sessionKeepAliveTimer = window.setInterval(() => {
+      if (Date.now() - lastActivityRef.current <= 25 * 60_000) {
+        authApi.refreshSession().catch(() => {});
+      }
+    }, 20 * 60_000);
+
+    window.addEventListener("pointerdown", markActive, { passive: true });
+    window.addEventListener("keydown", markActive, { passive: true });
+    document.addEventListener("visibilitychange", onVisibilityChange);
+
+    return () => {
+      window.clearInterval(heartbeatTimer);
+      window.clearInterval(sessionKeepAliveTimer);
+      window.removeEventListener("pointerdown", markActive);
+      window.removeEventListener("keydown", markActive);
+      document.removeEventListener("visibilitychange", onVisibilityChange);
+    };
+  }, [user?.id, user?.role, user?.curatorStatus, user?.curatorProfile?.status]);
 
   const getCurrentUser = useCallback(async (options = {}) => {
     const profile = await authApi.getCurrentUser(options);
@@ -178,6 +229,7 @@ export function AuthProvider({ children }) {
 
   const logout = useCallback(async () => {
     try {
+      await presenceApi.offline().catch(() => {});
       await authApi.logout();
     } catch {
       // Even if session is already expired on the server, clear local state cleanly

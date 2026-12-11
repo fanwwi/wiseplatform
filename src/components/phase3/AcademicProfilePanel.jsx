@@ -7,6 +7,7 @@ import {
   Building2,
   CheckCircle2,
   ExternalLink,
+  FileText,
   GraduationCap,
   History,
   Lock,
@@ -29,6 +30,7 @@ import {
   VERIFICATION_STATUS_OPTIONS,
 } from "../../lib/apiMappers";
 import { academicProfileApi } from "../../lib/services/academicProfileApi";
+import { documentsApi } from "../../lib/services/documentsApi";
 
 /**
  * Reusable live Academic Profile panel connected to /api/v1/students/:studentId/academic.
@@ -52,6 +54,7 @@ export default function AcademicProfilePanel({
     !isReadOnly && (mode === "admin" || mode === "primary-curator");
 
   const [profile, setProfile] = useState(null);
+  const [studentDocs, setStudentDocs] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [feedback, setFeedback] = useState(null);
@@ -104,6 +107,8 @@ export default function AcademicProfilePanel({
     score: "",
     maxScore: "",
     testDate: "",
+    reportUrl: "",
+    documentId: "",
     notes: "",
     isVerified: false,
   });
@@ -144,11 +149,17 @@ export default function AcademicProfilePanel({
 
     async function load() {
       try {
-        const data = await academicProfileApi.getFullProfile(studentId, {
-          signal: controller.signal,
-        });
+        const [data, docs] = await Promise.all([
+          academicProfileApi.getFullProfile(studentId, {
+            signal: controller.signal,
+          }),
+          documentsApi
+            .listByStudent(studentId, { signal: controller.signal })
+            .catch(() => []),
+        ]);
         if (!active || controller.signal.aborted) return;
         setProfile(data);
+        setStudentDocs(Array.isArray(docs) ? docs : []);
         setError("");
       } catch (err) {
         if (!active || controller.signal.aborted) return;
@@ -346,6 +357,8 @@ export default function AcademicProfilePanel({
       score: score?.score || "",
       maxScore: score?.maxScore || "",
       testDate: score?.testDate || "",
+      reportUrl: score?.reportUrl || "",
+      documentId: score?.documentId || "",
       notes: score?.notes || "",
       isVerified: Boolean(score?.isVerified),
     });
@@ -355,6 +368,15 @@ export default function AcademicProfilePanel({
   async function saveScore(e) {
     e.preventDefault();
     if (!scoreForm.name.trim() || !String(scoreForm.score).trim()) return;
+    if (scoreForm.reportUrl.trim() && !toSafeExternalUrl(scoreForm.reportUrl.trim())) {
+      setModalError(
+        tr(
+          "Report URL must be a valid http:// or https:// link.",
+          "Ссылка на отчёт должна начинаться с http:// или https://.",
+        ),
+      );
+      return;
+    }
     setSaving(true);
     setModalError("");
     try {
@@ -817,6 +839,44 @@ export default function AcademicProfilePanel({
                   <p style={{ margin: "4px 0 0", fontSize: 12.5, color: "var(--wise-muted)" }}>
                     {[ts.testDate, ts.notes].filter(Boolean).join(" · ") || "—"}
                   </p>
+                  {(ts.reportUrl || ts.document) && (
+                    <div style={{ display: "flex", gap: 10, flexWrap: "wrap", marginTop: 6 }}>
+                      {ts.reportUrl && toSafeExternalUrl(ts.reportUrl) && (
+                        <a
+                          href={toSafeExternalUrl(ts.reportUrl)}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          style={{
+                            display: "inline-flex",
+                            alignItems: "center",
+                            gap: 4,
+                            fontSize: 12,
+                            fontWeight: 600,
+                            color: "var(--wise-accent-text)",
+                          }}
+                        >
+                          <ExternalLink size={12} /> {tr("Official Score Report", "Официальный отчёт")}
+                        </a>
+                      )}
+                      {ts.document && (
+                        <a
+                          href={documentsApi.getDirectDownloadUrl(ts.document.id)}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          style={{
+                            display: "inline-flex",
+                            alignItems: "center",
+                            gap: 4,
+                            fontSize: 12,
+                            fontWeight: 600,
+                            color: "var(--wise-purple-text)",
+                          }}
+                        >
+                          <FileText size={12} /> {ts.document.title || ts.document.originalFileName}
+                        </a>
+                      )}
+                    </div>
+                  )}
                 </div>
                 {canWrite && (
                   <div className={styles.rowActions}>
@@ -1301,6 +1361,37 @@ export default function AcademicProfilePanel({
                   onChange={(e) => setScoreForm((p) => ({ ...p, testDate: e.target.value }))}
                 />
               </div>
+              <div className={styles.formField}>
+                <label>{tr("Attached Document (Optional)", "Прикреплённый документ")}</label>
+                <WiseSelect
+                  value={scoreForm.documentId || ""}
+                  onChange={(val) => setScoreForm((p) => ({ ...p, documentId: val }))}
+                  options={[
+                    { value: "", label: tr("None", "Не выбран") },
+                    ...studentDocs.map((d) => ({
+                      value: d.id,
+                      label: d.title || d.originalFileName || d.id,
+                    })),
+                  ]}
+                />
+              </div>
+            </div>
+            <div className={styles.formField}>
+              <label>{tr("Official Score Report URL (https://...)", "Ссылка на официальный отчёт (https://...)")}</label>
+              <input
+                type="url"
+                value={scoreForm.reportUrl}
+                onChange={(e) => setScoreForm((p) => ({ ...p, reportUrl: e.target.value }))}
+                placeholder="https://studentscores.collegeboard.org/..."
+              />
+            </div>
+            <div className={styles.formField}>
+              <label>{tr("Notes", "Заметки")}</label>
+              <input
+                value={scoreForm.notes}
+                onChange={(e) => setScoreForm((p) => ({ ...p, notes: e.target.value }))}
+                placeholder={tr("Optional test notes...", "Заметки о тесте...")}
+              />
             </div>
             {canVerify && (
               <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 13.5 }}>

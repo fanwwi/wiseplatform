@@ -5,6 +5,8 @@ import Link from "next/link";
 import {
   Archive,
   CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
   Clock3,
   Eye,
   History,
@@ -61,16 +63,23 @@ export default function GoalsWorkspace({ mode = "admin" }) {
   const { locale, tr, translateStatus } = useLanguage();
 
   const [students, setStudents] = useState([]);
+  const [curators, setCurators] = useState([]);
   const [goals, setGoals] = useState([]);
+  const [goalsMeta, setGoalsMeta] = useState({ page: 1, limit: 20, total: 0, totalPages: 1 });
+  const [goalsPage, setGoalsPage] = useState(1);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [feedback, setFeedback] = useState(null);
   const [reloadTick, setReloadTick] = useState(0);
 
   const [studentFilter, setStudentFilter] = useState("All");
+  const [curatorFilter, setCuratorFilter] = useState("");
+  const [curatorSearch, setCuratorSearch] = useState("");
+  const [debouncedCuratorSearch, setDebouncedCuratorSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState("All");
   const [stageFilter, setStageFilter] = useState("All");
   const [search, setSearch] = useState("");
+  const [debouncedSearch, setDebouncedSearch] = useState("");
 
   const [modalMode, setModalMode] = useState(null);
   const [form, setForm] = useState(() => buildEmptyForm(mode));
@@ -80,7 +89,6 @@ export default function GoalsWorkspace({ mode = "admin" }) {
   const [historyModal, setHistoryModal] = useState(null);
   const [reviewModal, setReviewModal] = useState(null);
   const [reviewFeedback, setReviewFeedback] = useState("");
-  const [newMilestoneTitle, setNewMilestoneTitle] = useState("");
   const [busy, setBusy] = useState(false);
   const [modalError, setModalError] = useState("");
 
@@ -90,10 +98,44 @@ export default function GoalsWorkspace({ mode = "admin" }) {
     return () => clearTimeout(t);
   }, [feedback]);
 
+  useEffect(() => {
+    const t = setTimeout(() => {
+      setDebouncedSearch(search.trim());
+      setGoalsPage(1);
+    }, 250);
+    return () => clearTimeout(t);
+  }, [search]);
+
+  useEffect(() => {
+    const t = setTimeout(() => {
+      setDebouncedCuratorSearch(curatorSearch.trim());
+      setGoalsPage(1);
+    }, 250);
+    return () => clearTimeout(t);
+  }, [curatorSearch]);
+
   const reload = useCallback(() => {
     setLoading(true);
     setReloadTick((n) => n + 1);
   }, []);
+
+  useEffect(() => {
+    if (isCurator) return;
+    let active = true;
+    Promise.all([
+      studentsApi.list({ page: 1, limit: 100, status: "ACTIVE" }),
+      curatorsApi.list({ page: 1, limit: 100 }).catch(() => ({ data: [] })),
+    ])
+      .then(([stuRes, curRes]) => {
+        if (!active) return;
+        setStudents(stuRes.data || []);
+        setCurators(curRes.data || []);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [isCurator, reloadTick]);
 
   useEffect(() => {
     let active = true;
@@ -131,29 +173,19 @@ export default function GoalsWorkspace({ mode = "admin" }) {
           }
           setGoals(merged);
         } else {
-          const stuRes = await studentsApi.list({ page: 1, limit: 100, status: "ACTIVE" });
+          const res = await goalsApi.list({
+            page: goalsPage,
+            limit: 20,
+            studentId: studentFilter !== "All" ? studentFilter : undefined,
+            curatorId: curatorFilter || undefined,
+            curatorSearch: debouncedCuratorSearch || undefined,
+            status: statusFilter !== "All" ? statusFilter : undefined,
+            stage: stageFilter !== "All" ? stageFilter : undefined,
+            search: debouncedSearch || undefined,
+          });
           if (!active) return;
-          const activeStudents = stuRes.data || [];
-          setStudents(activeStudents);
-
-          const goalResults = await Promise.allSettled(
-            activeStudents.map(async (stu) => {
-              const res = await goalsApi.listByStudent(stu.id);
-              return res.goals.map((g) => ({
-                ...g,
-                studentName: stu.name,
-                studentEmail: stu.email,
-                weightedProgressPercent: res.weightedProgressPercent,
-              }));
-            }),
-          );
-          if (!active) return;
-
-          const merged = [];
-          for (const r of goalResults) {
-            if (r.status === "fulfilled") merged.push(...r.value);
-          }
-          setGoals(merged);
+          setGoals(res.data || []);
+          setGoalsMeta(res.meta || { page: 1, limit: 20, total: 0, totalPages: 1 });
         }
         setError("");
       } catch (err) {
@@ -172,7 +204,18 @@ export default function GoalsWorkspace({ mode = "admin" }) {
     return () => {
       active = false;
     };
-  }, [isCurator, reloadTick, tr]);
+  }, [
+    isCurator,
+    reloadTick,
+    tr,
+    goalsPage,
+    studentFilter,
+    curatorFilter,
+    debouncedCuratorSearch,
+    statusFilter,
+    stageFilter,
+    debouncedSearch,
+  ]);
 
   const primaryStudents = useMemo(
     () =>
@@ -348,18 +391,6 @@ export default function GoalsWorkspace({ mode = "admin" }) {
     }
   }
 
-  async function handleAddMilestone(e) {
-    e.preventDefault();
-    if (!viewGoal || !canEditGoal(viewGoal) || !newMilestoneTitle.trim()) return;
-    try {
-      await goalsApi.addMilestone(viewGoal.id, { title: newMilestoneTitle });
-      setNewMilestoneTitle("");
-      await refreshViewGoal(viewGoal);
-    } catch (err) {
-      setFeedback({ type: "error", text: err instanceof Error ? err.message : "Failed." });
-    }
-  }
-
   async function handleArchiveMilestone(goal, milestone) {
     if (!canEditGoal(goal)) return;
     try {
@@ -505,22 +536,66 @@ export default function GoalsWorkspace({ mode = "admin" }) {
         <div className={adminStyles.toolbar}>
           <div className={adminStyles.filterGroup}>
             {!isCurator && (
-              <WiseSelect
-                ariaLabel={tr("Filter by student", "Фильтр по студенту")}
-                value={studentFilter}
-                onChange={setStudentFilter}
-                options={[
-                  { value: "All", label: tr("All students", "Все студенты") },
-                  ...students.map((s) => ({ value: s.id, label: s.name })),
-                ]}
-                className={styles.filterSelect}
-              />
+              <>
+                <WiseSelect
+                  ariaLabel={tr("Filter by curator", "Фильтр по куратору")}
+                  value={curatorFilter}
+                  onChange={(val) => {
+                    setCuratorFilter(val);
+                    setGoalsPage(1);
+                  }}
+                  options={[
+                    { value: "", label: tr("All curators", "Все кураторы") },
+                    ...curators.map((c) => ({ value: c.id, label: c.name })),
+                  ]}
+                  className={styles.filterSelect}
+                />
+                <div className={adminStyles.searchInputWrap} style={{ maxWidth: 190 }}>
+                  <Search size={14} />
+                  <input
+                    type="text"
+                    placeholder={tr("Curator name...", "Имя куратора...")}
+                    value={curatorSearch}
+                    onChange={(e) => setCuratorSearch(e.target.value)}
+                  />
+                </div>
+                {(curatorFilter || curatorSearch) && (
+                  <button
+                    type="button"
+                    className={adminStyles.smallButton}
+                    onClick={() => {
+                      setCuratorFilter("");
+                      setCuratorSearch("");
+                      setDebouncedCuratorSearch("");
+                      setGoalsPage(1);
+                    }}
+                  >
+                    {tr("Clear curator", "Сбросить куратора")}
+                  </button>
+                )}
+                <WiseSelect
+                  ariaLabel={tr("Filter by student", "Фильтр по студенту")}
+                  value={studentFilter}
+                  onChange={(val) => {
+                    setStudentFilter(val);
+                    setGoalsPage(1);
+                  }}
+                  options={[
+                    { value: "All", label: tr("All students", "Все студенты") },
+                    ...students.map((s) => ({ value: s.id, label: s.name })),
+                  ]}
+                  className={styles.filterSelect}
+                />
+              </>
             )}
 
             <WiseSelect
               ariaLabel={tr("Filter by status", "Фильтр по статусу")}
               value={statusFilter}
-              onChange={setStatusFilter}
+              onChange={(val) => {
+                setStatusFilter(val);
+                setGoalsPage(1);
+              }}
               options={[
                 { value: "All", label: tr("All statuses", "Все статусы") },
                 ...GOAL_STATUS_OPTIONS.map((o) => ({
@@ -535,7 +610,10 @@ export default function GoalsWorkspace({ mode = "admin" }) {
               <WiseSelect
                 ariaLabel={tr("Filter by stage", "Фильтр по этапу")}
                 value={stageFilter}
-                onChange={setStageFilter}
+                onChange={(val) => {
+                  setStageFilter(val);
+                  setGoalsPage(1);
+                }}
                 options={[
                   { value: "All", label: tr("All stages", "Все этапы") },
                   ...GOAL_STAGE_OPTIONS.map((o) => ({ value: o.value, label: o.label })),
@@ -628,6 +706,11 @@ export default function GoalsWorkspace({ mode = "admin" }) {
                         >
                           {g.studentName}
                         </Link>
+                        {!isCurator && g.curatorName && (
+                          <div style={{ fontSize: 11.5, color: "var(--wise-muted)", marginTop: 2 }}>
+                            {tr("Curator", "Куратор")}: {g.curatorName}
+                          </div>
+                        )}
                         {isCurator && (
                           <div className={styles.roleTagWrap}>
                             <span
@@ -671,7 +754,6 @@ export default function GoalsWorkspace({ mode = "admin" }) {
                             type="button"
                             className={adminStyles.smallButton}
                             onClick={() => {
-                              setNewMilestoneTitle("");
                               setViewGoal(g);
                             }}
                           >
@@ -746,6 +828,48 @@ export default function GoalsWorkspace({ mode = "admin" }) {
                 })}
               </tbody>
             </table>
+            {!isCurator && goalsMeta.totalPages > 1 && (
+              <div
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "space-between",
+                  gap: 12,
+                  padding: "12px 16px",
+                  borderTop: "1px solid var(--wise-border)",
+                  flexWrap: "wrap",
+                }}
+              >
+                <span style={{ fontSize: 12.5, color: "var(--wise-muted)" }}>
+                  {tr(
+                    `Page ${goalsMeta.page} of ${goalsMeta.totalPages} (${goalsMeta.total} total)`,
+                    `Страница ${goalsMeta.page} из ${goalsMeta.totalPages} (всего ${goalsMeta.total})`,
+                  )}
+                </span>
+                <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                  <button
+                    type="button"
+                    className={adminStyles.secondaryButton}
+                    disabled={goalsPage <= 1}
+                    onClick={() => setGoalsPage((p) => Math.max(1, p - 1))}
+                  >
+                    <ChevronLeft size={14} />
+                    {tr("Prev", "Назад")}
+                  </button>
+                  <button
+                    type="button"
+                    className={adminStyles.secondaryButton}
+                    disabled={goalsPage >= goalsMeta.totalPages}
+                    onClick={() =>
+                      setGoalsPage((p) => Math.min(goalsMeta.totalPages, p + 1))
+                    }
+                  >
+                    {tr("Next", "Вперёд")}
+                    <ChevronRight size={14} />
+                  </button>
+                </div>
+              </div>
+            )}
           </div>
         )}
       </section>
@@ -769,14 +893,11 @@ export default function GoalsWorkspace({ mode = "admin" }) {
         <GoalMilestonesModal
           goal={viewGoal}
           canEdit={canEditGoal(viewGoal)}
-          newMilestoneTitle={newMilestoneTitle}
-          setNewMilestoneTitle={setNewMilestoneTitle}
           onToggleMilestone={handleToggleMilestone}
           onEditMilestone={(g, m) => setMilestoneEditor({ goal: g, milestone: m })}
           onOpenMilestoneDetail={(g, m) => setMilestoneDetail({ goal: g, milestone: m })}
           onOpenAddMilestone={(g) => setMilestoneEditor({ goal: g, milestone: null })}
           onArchiveMilestone={handleArchiveMilestone}
-          onAddMilestone={handleAddMilestone}
           onClose={() => setViewGoal(null)}
           tr={tr}
         />

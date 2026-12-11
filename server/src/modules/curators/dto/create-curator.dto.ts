@@ -77,7 +77,11 @@ export class CreateCuratorDto {
   @Max(50)
   capacity?: number;
 
-  @ApiPropertyOptional({ enum: [CuratorStatus.ACTIVE, CuratorStatus.ON_LEAVE] })
+  @ApiPropertyOptional({
+    enum: [CuratorStatus.PENDING],
+    default: CuratorStatus.PENDING,
+    description: 'Newly created curators always start in PENDING status until self-activation.',
+  })
   @IsOptional()
   @IsEnum(CuratorStatus)
   status?: CuratorStatus;

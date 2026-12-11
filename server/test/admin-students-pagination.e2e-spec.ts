@@ -30,18 +30,25 @@ describe('Admin Students Server-Side Pagination, Filters, Sorting & Mutations (E
     const adminPassword = process.env.INITIAL_ADMIN_PASSWORD || '';
     adminCookies = await loginAndGetCookies(app, adminEmail, adminPassword);
 
-    // Create two test curators for curator filtering
+    // Create two test curators for curator filtering (activate them per Feature 1 PENDING flow)
     const createCurator = async (label: string) => {
+      const email = `curator-${label}.${tag}@wise.edu`;
+      const password = 'CuratorPagPass123!';
       const res = await request(app.getHttpServer())
         .post('/api/v1/curators')
         .set('Cookie', adminCookies)
         .send({
-          email: `curator-${label}.${tag}@wise.edu`,
-          password: 'CuratorPagPass123!',
+          email,
+          password,
           fullName: `Pagination Curator ${label}`,
           capacity: 25,
         })
         .expect(201);
+      const curCookies = await loginAndGetCookies(app, email, password);
+      await request(app.getHttpServer())
+        .post('/api/v1/curators/me/activate')
+        .set('Cookie', curCookies)
+        .expect(200);
       return res.body.id as string;
     };
 

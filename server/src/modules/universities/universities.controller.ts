@@ -25,6 +25,7 @@ import { PaginationQueryDto } from '../../common/dto/pagination-query.dto';
 import { AuthenticatedUser } from '../../common/interfaces/authenticated-user.interface';
 import { AUTH_COOKIE_NAMES } from '../auth/auth.constants';
 import {
+  ActivateAdmissionCycleDto,
   CreateAdmissionCycleDto,
   CreateUniversityDto,
   CreateUniversityProgramDto,
@@ -81,6 +82,31 @@ export class UniversitiesController {
     return this.universitiesService.updateAdmissionCycle(user, cycleId, dto);
   }
 
+  @Post('cycles/:cycleId/activate')
+  @HttpCode(HttpStatus.OK)
+  @Roles(UserRole.ADMIN)
+  @ApiParam({ name: 'cycleId', description: 'AdmissionCycle UUID' })
+  @ApiOperation({ summary: 'Activate an admission cycle and optionally set as platform default (Admin only)' })
+  activateCycle(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('cycleId', ParseUUIDPipe) cycleId: string,
+    @Body() dto: ActivateAdmissionCycleDto,
+  ) {
+    return this.universitiesService.activateAdmissionCycle(user, cycleId, dto?.setAsDefault);
+  }
+
+  @Post('cycles/:cycleId/deactivate')
+  @HttpCode(HttpStatus.OK)
+  @Roles(UserRole.ADMIN)
+  @ApiParam({ name: 'cycleId', description: 'AdmissionCycle UUID' })
+  @ApiOperation({ summary: 'Deactivate (close) an admission cycle without reassigning historical records (Admin only)' })
+  deactivateCycle(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('cycleId', ParseUUIDPipe) cycleId: string,
+  ) {
+    return this.universitiesService.deactivateAdmissionCycle(user, cycleId);
+  }
+
   @Post('cycles/:cycleId/archive')
   @HttpCode(HttpStatus.OK)
   @Roles(UserRole.ADMIN)
@@ -92,6 +118,29 @@ export class UniversitiesController {
     @Param('cycleId', ParseUUIDPipe) cycleId: string,
   ) {
     return this.universitiesService.archiveAdmissionCycle(user, cycleId);
+  }
+
+  @Post('cycles/:cycleId/restore')
+  @HttpCode(HttpStatus.OK)
+  @Roles(UserRole.ADMIN)
+  @ApiParam({ name: 'cycleId', description: 'AdmissionCycle UUID' })
+  @ApiOperation({ summary: 'Restore an archived admission cycle (Admin only)' })
+  restoreCycle(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('cycleId', ParseUUIDPipe) cycleId: string,
+  ) {
+    return this.universitiesService.restoreAdmissionCycle(user, cycleId);
+  }
+
+  @Delete('cycles/:cycleId')
+  @Roles(UserRole.ADMIN)
+  @ApiParam({ name: 'cycleId', description: 'AdmissionCycle UUID' })
+  @ApiOperation({ summary: 'Delete an unused admission cycle safely (Admin only)' })
+  deleteCycle(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('cycleId', ParseUUIDPipe) cycleId: string,
+  ) {
+    return this.universitiesService.deleteAdmissionCycle(user, cycleId);
   }
 
   // --- University Catalog ---

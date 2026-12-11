@@ -5,6 +5,7 @@ import { AlertTriangle, X } from "lucide-react";
 import styles from "../Admin.module.css";
 import uiStyles from "./AdminUI.module.css";
 import { useLanguage } from "../../../i18n/LanguageContext";
+import { getSemanticColorForStatus } from "../../../lib/semanticColors";
 
 export function Modal({ title, subtitle, onClose, maxWidth = 540, children }) {
   useEffect(() => {
@@ -114,6 +115,7 @@ const badgeToneMap = {
   "New Plan Version": "badgePurple",
   "In Progress": "badgePurple",
   Shortlisted: "badgePurple",
+  "Requires Check": "badgeWarning",
   "Partially Read": "badgeWarning",
   "Pending Review": "badgeWarning",
   "Revision Requested": "badgeWarning",
@@ -157,9 +159,20 @@ const badgeToneMap = {
 
 export function StatusBadge({ value }) {
   const { translateStatus } = useLanguage();
-  const tone = badgeToneMap[value] || "badgeMuted";
+  const semantic = getSemanticColorForStatus(value);
+  const tone = semantic.badgeClass || badgeToneMap[value] || "badgeMuted";
   return (
     <span className={`${styles.badge} ${styles[tone]}`}>
+      <span
+        aria-hidden="true"
+        style={{
+          width: 6,
+          height: 6,
+          borderRadius: "50%",
+          background: semantic.dot || "currentColor",
+          flexShrink: 0,
+        }}
+      />
       {translateStatus(value)}
     </span>
   );

@@ -1,9 +1,16 @@
-import { GoalStatus, MilestoneStatus } from '@prisma/client';
+import { AssignmentStatus, GoalStatus, MilestoneStatus } from '@prisma/client';
+
+export interface MilestoneTaskProgressInput {
+  id?: string;
+  status: AssignmentStatus | string;
+  archivedAt?: Date | null;
+}
 
 export interface MilestoneProgressInput {
   id?: string;
   status: MilestoneStatus;
   archivedAt?: Date | null;
+  assignments?: MilestoneTaskProgressInput[];
 }
 
 export interface WeightedGoalInput {
@@ -15,14 +22,42 @@ export interface WeightedGoalInput {
 }
 
 /**
- * Calculates an individual goal's progress percentage strictly from
- * curator-approved milestones (MilestoneStatus.APPROVED).
- * Checking a checkbox or submitting a milestone NEVER increases goal progress.
+ * Computes completion ratio [0, 1] for a single milestone.
+ * - If curator approved the milestone, ratio is 1.
+ * - If milestone has active tasks, progress is calculated from APPROVED tasks / total active tasks.
+ * - Legacy title-only milestones with 0 tasks rely solely on MilestoneStatus.APPROVED.
+ */
+export function calculateMilestoneCompletionRatio(
+  milestone: MilestoneProgressInput,
+): number {
+  if (milestone.status === MilestoneStatus.APPROVED) {
+    return 1;
+  }
+  const activeTasks = Array.isArray(milestone.assignments)
+    ? milestone.assignments.filter((t) => !t.archivedAt)
+    : [];
+  if (activeTasks.length > 0) {
+    const approvedTasks = activeTasks.filter(
+      (t) => t.status === AssignmentStatus.APPROVED,
+    ).length;
+    return approvedTasks / activeTasks.length;
+  }
+  return 0;
+}
+
+/**
+ * Calculates an individual goal's progress percentage from its milestones
+ * and their associated approved tasks.
+ * Checking a draft checkbox or submitting work NEVER increases goal progress.
  */
 export function calculateGoalProgressFromMilestones(
   milestones: MilestoneProgressInput[],
   goalStatus: GoalStatus,
 ): number {
+  if (goalStatus === GoalStatus.COMPLETED) {
+    return 100;
+  }
+
   const seenIds = new Set<string>();
   const activeMilestones: MilestoneProgressInput[] = [];
 
@@ -36,22 +71,19 @@ export function calculateGoalProgressFromMilestones(
   }
 
   if (activeMilestones.length > 0) {
-    const approvedCount = activeMilestones.filter(
-      (ms) => ms.status === MilestoneStatus.APPROVED,
-    ).length;
-    return Math.round((approvedCount / activeMilestones.length) * 100);
+    const ratioSum = activeMilestones.reduce(
+      (sum, ms) => sum + calculateMilestoneCompletionRatio(ms),
+      0,
+    );
+    return Math.round((ratioSum / activeMilestones.length) * 100);
   }
 
-  return goalStatus === GoalStatus.COMPLETED ? 100 : 0;
+  return 0;
 }
 
 /**
- * Calculates overall student progress strictly from curator-approved goals
- * and curator-approved milestones, weighted by goal weight, avoiding double-counting.
- *
- * - If a goal is COMPLETED, 100% of its weight counts.
- * - Else if a goal has active milestones, (approvedMilestones / totalActiveMilestones) * weight counts.
- * - Else 0% of its weight counts.
+ * Calculates overall student progress from approved goals and task-based milestones,
+ * weighted by goal weight, avoiding double-counting.
  */
 export function calculateWeightedGoalProgress(goals: WeightedGoalInput[]): number {
   const seenIds = new Set<string>();
@@ -80,10 +112,11 @@ export function calculateWeightedGoalProgress(goals: WeightedGoalInput[]): numbe
     if (Array.isArray(goal.milestones)) {
       const activeMilestones = goal.milestones.filter((m) => !m.archivedAt);
       if (activeMilestones.length > 0) {
-        const approvedCount = activeMilestones.filter(
-          (m) => m.status === MilestoneStatus.APPROVED,
-        ).length;
-        return approvedCount / activeMilestones.length;
+        const ratioSum = activeMilestones.reduce(
+          (sum, m) => sum + calculateMilestoneCompletionRatio(m),
+          0,
+        );
+        return ratioSum / activeMilestones.length;
       }
     }
     return 0;

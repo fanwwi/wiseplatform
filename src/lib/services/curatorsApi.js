@@ -64,22 +64,36 @@ export const curatorsApi = {
   },
 
   async update(curatorId, payload) {
-    const body = cleanPayload({
-      fullName: payload.fullName?.trim(),
-      phone: payload.phone?.trim(),
-      photoUrl: payload.photoUrl?.trim(),
-      specialization: payload.specialization?.trim(),
-      region: payload.region?.trim(),
-      capacity:
-        payload.capacity !== undefined && payload.capacity !== ""
-          ? Number(payload.capacity)
-          : undefined,
-      status: payload.status || undefined,
-      bio: payload.bio?.trim(),
-      locale: payload.locale,
-      timezone: payload.timezone,
-    });
+    const body = cleanPayload(
+      {
+        email: payload.email?.trim().toLowerCase(),
+        fullName: payload.fullName?.trim(),
+        phone: payload.phone?.trim(),
+        photoUrl:
+          payload.photoUrl === null
+            ? null
+            : payload.photoUrl !== undefined
+              ? payload.photoUrl.trim()
+              : undefined,
+        specialization: payload.specialization?.trim(),
+        region: payload.region?.trim(),
+        capacity:
+          payload.capacity !== undefined && payload.capacity !== ""
+            ? Number(payload.capacity)
+            : undefined,
+        status: payload.status || undefined,
+        bio: payload.bio?.trim(),
+        locale: payload.locale,
+        timezone: payload.timezone,
+      },
+      { preserveNull: true },
+    );
     const raw = await apiClient.patch(`/curators/${curatorId}`, body);
+    return mapCurator(raw);
+  },
+
+  async activateSelf() {
+    const raw = await apiClient.post("/curators/me/activate");
     return mapCurator(raw);
   },
 

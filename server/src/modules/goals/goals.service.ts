@@ -26,6 +26,7 @@ import {
   calculateGoalProgressFromMilestones,
   calculateWeightedGoalProgress,
 } from '../../common/utils/goal-progress.util';
+import { buildPaginatedResponse } from '../../common/utils/pagination.util';
 import { PrismaService } from '../../prisma/prisma.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import {
@@ -34,6 +35,7 @@ import {
   CreateMilestoneAssignmentDto,
   CreateMilestoneDto,
   GoalReviewDecision,
+  ListGoalsQueryDto,
   MilestoneReviewDecision,
   ReviewGoalDto,
   ReviewMilestoneDto,
@@ -92,7 +94,7 @@ const MILESTONE_INCLUDE = {
         },
       },
     },
-    orderBy: { currentDeadlineAt: 'asc' },
+    orderBy: [{ sortOrder: 'asc' }, { currentDeadlineAt: 'asc' }],
   },
   attachments: {
     orderBy: { createdAt: 'asc' },
@@ -222,7 +224,15 @@ export class GoalsService {
     }
     const activeMilestones = await tx.goalMilestone.findMany({
       where: { goalId, archivedAt: null },
-      select: { id: true, status: true, archivedAt: true },
+      select: {
+        id: true,
+        status: true,
+        archivedAt: true,
+        assignments: {
+          where: { archivedAt: null },
+          select: { id: true, status: true, archivedAt: true },
+        },
+      },
     });
 
     const goalStatus =
@@ -284,7 +294,15 @@ export class GoalsService {
         archivedAt: true,
         milestones: {
           where: { archivedAt: null },
-          select: { id: true, status: true, archivedAt: true },
+          select: {
+            id: true,
+            status: true,
+            archivedAt: true,
+            assignments: {
+              where: { archivedAt: null },
+              select: { id: true, status: true, archivedAt: true },
+            },
+          },
         },
       },
     });
@@ -471,7 +489,7 @@ export class GoalsService {
       }
     }
 
-    // Option B: Create brand-new assignments in the unified StudentAssignment database
+    // Option B: Create brand-new or template-customized independent assignments
     if (Array.isArray(newAssignments) && newAssignments.length > 0) {
       const catIds = Array.from(
         new Set(newAssignments.map((a) => a.categoryId).filter(Boolean) as string[]),
@@ -486,40 +504,106 @@ export class GoalsService {
         }
       }
 
-      for (const item of newAssignments) {
+      const customTplIds = Array.from(
+        new Set(newAssignments.map((a) => a.templateId).filter(Boolean) as string[]),
+      );
+      const customTplMap = new Map<string, any>();
+      if (customTplIds.length > 0) {
+        const tpls = await tx.assignmentTemplate.findMany({
+          where: { id: { in: customTplIds }, archivedAt: null },
+          include: {
+            versions: { orderBy: { versionNumber: 'desc' }, take: 1 },
+          },
+        });
+        if (tpls.length !== customTplIds.length) {
+          throw new NotFoundException(
+            'One or more selected assignment templates were not found.',
+          );
+        }
+        for (const tpl of tpls) {
+          if (
+            tpl.visibility === ResourceVisibility.DRAFT &&
+            tpl.createdById !== actor.id
+          ) {
+            throw new ForbiddenException(
+              'Draft assignment templates are private to their author.',
+            );
+          }
+          customTplMap.set(tpl.id, tpl);
+        }
+      }
+
+      const baseOrder = tx.studentAssignment.count
+        ? await tx.studentAssignment.count({
+            where: { milestoneId, archivedAt: null },
+          })
+        : 0;
+
+      for (let idx = 0; idx < newAssignments.length; idx++) {
+        const item = newAssignments[idx];
+        const sourceTpl = item.templateId
+          ? customTplMap.get(item.templateId)
+          : null;
+        const tplDeadline =
+          sourceTpl && !item.deadlineAt
+            ? new Date(
+                Date.now() + (sourceTpl.defaultDays || 7) * 24 * 60 * 60 * 1000,
+              )
+            : null;
         const deadlineDate = item.deadlineAt
           ? new Date(item.deadlineAt)
-          : defaultDeadline;
-        const checklistArray = (item.checklist || [])
-          .map((line) => String(line || '').trim())
-          .filter(Boolean);
+          : (tplDeadline ?? defaultDeadline);
+        const tplChecklist = Array.isArray(sourceTpl?.checklist)
+          ? sourceTpl.checklist
+              .map((line: unknown) => String(line || '').trim())
+              .filter(Boolean)
+          : [];
+        const checklistArray =
+          item.checklist !== undefined
+            ? item.checklist
+                .map((line) => String(line || '').trim())
+                .filter(Boolean)
+            : tplChecklist;
         const normalizedLinks = this.normalizeMilestoneLinks(item.externalLinks);
 
+        // Snapshot into independent StudentAssignment row — NEVER modifies AssignmentTemplate
         const created = await tx.studentAssignment.create({
           data: {
+            templateId: sourceTpl?.id ?? null,
+            templateVersionId: sourceTpl?.versions?.[0]?.id ?? null,
             studentId,
             curatorId,
             assignedById: actor.id,
             goalId,
             milestoneId,
-            categoryId: item.categoryId ?? null,
-            title: item.title.trim(),
-            description: item.description?.trim() || null,
-            instructions: item.instructions?.trim() || null,
+            categoryId: item.categoryId ?? sourceTpl?.categoryId ?? null,
+            title: item.title.trim() || sourceTpl?.title || 'Task',
+            description:
+              item.description !== undefined
+                ? item.description.trim() || null
+                : (sourceTpl?.description ?? null),
+            instructions:
+              item.instructions !== undefined
+                ? item.instructions.trim() || null
+                : (sourceTpl?.instructions ?? null),
             personalInstruction: item.personalInstruction?.trim() || null,
-            submissionRequirements: item.submissionRequirements?.trim() || null,
+            submissionRequirements:
+              item.submissionRequirements !== undefined
+                ? item.submissionRequirements.trim() || null
+                : (sourceTpl?.submissionFormat ?? null),
             externalLinks: normalizedLinks,
-            priority: item.priority ?? PriorityLevel.MEDIUM,
+            priority: item.priority ?? sourceTpl?.priority ?? PriorityLevel.MEDIUM,
             initialDeadlineAt: deadlineDate,
             currentDeadlineAt: deadlineDate,
+            sortOrder: item.sortOrder ?? baseOrder + idx,
             allowResubmission: item.allowResubmission ?? true,
             status: AssignmentStatus.ASSIGNED,
             ...(checklistArray.length > 0
               ? {
                   checklistItems: {
-                    create: checklistArray.map((title, idx) => ({
+                    create: checklistArray.map((title: string, cIdx: number) => ({
                       title,
-                      sortOrder: idx,
+                      sortOrder: cIdx,
                     })),
                   },
                 }
@@ -609,6 +693,193 @@ export class GoalsService {
     return goal;
   }
 
+  async findAll(actor: AuthenticatedUser, query: ListGoalsQueryDto) {
+    const page = query.page ?? 1;
+    const limit = query.limit ?? 20;
+    const includeArchived =
+      actor.role === UserRole.ADMIN ? Boolean(query.includeArchived) : false;
+
+    const where: Prisma.GoalWhereInput = {
+      ...(includeArchived ? {} : { archivedAt: null }),
+    };
+
+    if (actor.role === UserRole.STUDENT) {
+      if (!actor.studentProfileId) {
+        return buildPaginatedResponse([], 0, page, limit);
+      }
+      if (query.studentId && query.studentId !== actor.studentProfileId) {
+        throw new ForbiddenException('You can only view your own goals.');
+      }
+      if (query.curatorId || query.curatorSearch?.trim()) {
+        throw new ForbiddenException('Students cannot filter goals by curator.');
+      }
+      where.studentId = actor.studentProfileId;
+    } else if (actor.role === UserRole.CURATOR) {
+      if (!actor.curatorProfileId) {
+        return buildPaginatedResponse([], 0, page, limit);
+      }
+      if (query.curatorId && query.curatorId !== actor.curatorProfileId) {
+        throw new ForbiddenException(
+          'You cannot query goals belonging to another curator.',
+        );
+      }
+      const assignedIds = await this.ownershipService.getAssignedStudentIds(
+        actor.curatorProfileId,
+        false,
+      );
+      if (assignedIds.length === 0) {
+        return buildPaginatedResponse([], 0, page, limit);
+      }
+      if (query.studentId) {
+        if (!assignedIds.includes(query.studentId)) {
+          throw new ForbiddenException(
+            'You do not have access to this student’s goals.',
+          );
+        }
+        where.studentId = query.studentId;
+      } else {
+        where.studentId = { in: assignedIds };
+      }
+    } else {
+      // ADMIN
+      if (query.studentId) {
+        where.studentId = query.studentId;
+      }
+      where.student = { archivedAt: null };
+      if (query.curatorId) {
+        where.AND = [
+          ...(Array.isArray(where.AND) ? where.AND : []),
+          {
+            OR: [
+              { curatorId: query.curatorId },
+              {
+                student: {
+                  curatorAssignments: {
+                    some: { isActive: true, curatorId: query.curatorId },
+                  },
+                },
+              },
+            ],
+          },
+        ];
+      }
+      if (query.curatorSearch?.trim()) {
+        const cTerm = query.curatorSearch.trim();
+        where.AND = [
+          ...(Array.isArray(where.AND) ? where.AND : []),
+          {
+            student: {
+              curatorAssignments: {
+                some: {
+                  isActive: true,
+                  curator: {
+                    user: {
+                      OR: [
+                        { fullName: { contains: cTerm, mode: 'insensitive' } },
+                        { email: { contains: cTerm, mode: 'insensitive' } },
+                      ],
+                    },
+                  },
+                },
+              },
+            },
+          },
+        ];
+      }
+    }
+
+    if (query.status) {
+      where.status = query.status;
+    }
+    if (query.stage) {
+      where.stage = query.stage;
+    }
+    if (query.search?.trim()) {
+      const term = query.search.trim();
+      where.AND = [
+        ...(Array.isArray(where.AND) ? where.AND : []),
+        {
+          OR: [
+            { title: { contains: term, mode: 'insensitive' } },
+            { description: { contains: term, mode: 'insensitive' } },
+            {
+              student: {
+                user: { fullName: { contains: term, mode: 'insensitive' } },
+              },
+            },
+            {
+              student: {
+                user: { email: { contains: term, mode: 'insensitive' } },
+              },
+            },
+          ],
+        },
+      ];
+    }
+
+    const sortBy = query.sortBy ?? 'updatedAt';
+    const sortOrder = query.sortOrder ?? 'desc';
+    const orderBy: Prisma.GoalOrderByWithRelationInput[] = [
+      { [sortBy]: sortOrder },
+      { id: 'asc' },
+    ];
+
+    const [total, goals] = await Promise.all([
+      this.prisma.goal.count({ where }),
+      this.prisma.goal.findMany({
+        where,
+        skip: (page - 1) * limit,
+        take: limit,
+        orderBy,
+        include: {
+          student: {
+            select: {
+              id: true,
+              userId: true,
+              cachedProgressPercent: true,
+              user: { select: SAFE_USER_SELECT },
+              curatorAssignments: {
+                where: { isActive: true },
+                select: {
+                  id: true,
+                  curatorId: true,
+                  assignmentRole: true,
+                  curator: {
+                    select: {
+                      id: true,
+                      user: { select: { id: true, fullName: true, email: true } },
+                    },
+                  },
+                },
+              },
+            },
+          },
+          curator: {
+            select: {
+              id: true,
+              user: { select: SAFE_USER_SELECT },
+            },
+          },
+          confirmedBy: {
+            select: { id: true, fullName: true, role: true },
+          },
+          milestones: {
+            where: { archivedAt: null },
+            include: MILESTONE_INCLUDE,
+            orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }],
+          },
+        },
+      }),
+    ]);
+
+    return buildPaginatedResponse(
+      goals.map((g) => this.enrichGoalResponse(g)),
+      total,
+      page,
+      limit,
+    );
+  }
+
   async findStudentGoalsWithProgress(
     actor: AuthenticatedUser,
     studentId: string,
@@ -661,6 +932,17 @@ export class GoalsService {
         ),
       ),
     );
+    for (const ms of dto.milestones || []) {
+      const hasMsTasks =
+        (ms.existingAssignmentIds?.length ?? 0) > 0 ||
+        (ms.templateIds?.length ?? 0) > 0 ||
+        (ms.newAssignments?.length ?? 0) > 0;
+      if (!hasMsTasks) {
+        throw new BadRequestException(
+          `Milestone "${ms.title}" must contain one or more tasks.`,
+        );
+      }
+    }
     if (allDraftDocIds.length > 0) {
       await this.validateDocumentsForStudent(studentId, allDraftDocIds);
     }
@@ -792,6 +1074,11 @@ export class GoalsService {
           entityType: 'goal',
           entityId: goal.id,
         },
+      });
+
+      await tx.studentProfile.update({
+        where: { id: studentId },
+        data: { lastCuratorActivityAt: new Date() },
       });
 
       const fullGoal = await tx.goal.findUniqueOrThrow({
@@ -941,6 +1228,11 @@ export class GoalsService {
           entityType: 'goal',
           entityId: updated.id,
         },
+      });
+
+      await tx.studentProfile.update({
+        where: { id: existing.studentId },
+        data: { lastCuratorActivityAt: new Date() },
       });
 
       return {
@@ -1316,6 +1608,11 @@ export class GoalsService {
         },
       });
 
+      await tx.studentProfile.update({
+        where: { id: existing.studentId },
+        data: { lastCuratorActivityAt: new Date() },
+      });
+
       return {
         goal: this.enrichGoalResponse(updated),
         weightedProgressPercent,
@@ -1405,6 +1702,16 @@ export class GoalsService {
 
     if (existing.archivedAt) {
       throw new BadRequestException('Cannot add milestones to an archived goal.');
+    }
+
+    const hasTasks =
+      (dto.existingAssignmentIds?.length ?? 0) > 0 ||
+      (dto.templateIds?.length ?? 0) > 0 ||
+      (dto.newAssignments?.length ?? 0) > 0;
+    if (!hasTasks) {
+      throw new BadRequestException(
+        'A milestone must contain one or more tasks. Add a task from a template, pick an existing task, or create a custom task.',
+      );
     }
 
     const validDocIds =
@@ -1535,7 +1842,22 @@ export class GoalsService {
           )
         : null;
 
-    return this.prisma.$transaction(async (tx) => {
+    if (actor.role === UserRole.STUDENT) {
+      if (
+        dto.existingAssignmentIds !== undefined ||
+        dto.templateIds !== undefined ||
+        dto.newAssignments !== undefined ||
+        dto.detachAssignmentIds !== undefined ||
+        dto.orderedAssignmentIds !== undefined ||
+        dto.assignmentEdits !== undefined
+      ) {
+        throw new ForbiddenException(
+          'Students cannot add, edit, detach, or reorder milestone tasks.',
+        );
+      }
+    }
+
+    const txResult = await this.prisma.$transaction(async (tx) => {
       const existingMilestone = await tx.goalMilestone.findFirst({
         where: { id: milestoneId, goalId, archivedAt: null },
       });
@@ -1602,6 +1924,180 @@ export class GoalsService {
         }
       }
 
+      const pendingAssignmentNotifs: PendingAssignmentNotification[] = [];
+      const hasTaskMutations =
+        Boolean(dto.detachAssignmentIds?.length) ||
+        Boolean(dto.existingAssignmentIds?.length) ||
+        Boolean(dto.templateIds?.length) ||
+        Boolean(dto.newAssignments?.length) ||
+        Boolean(dto.assignmentEdits?.length) ||
+        Boolean(dto.orderedAssignmentIds?.length);
+
+      if (actor.role !== UserRole.STUDENT) {
+        if (dto.detachAssignmentIds && dto.detachAssignmentIds.length > 0) {
+          await tx.studentAssignment.updateMany({
+            where: {
+              id: { in: dto.detachAssignmentIds },
+              studentId: existingGoal.studentId,
+              milestoneId,
+              archivedAt: null,
+              status: { not: AssignmentStatus.APPROVED },
+            },
+            data: { milestoneId: null },
+          });
+        }
+
+        if (
+          (dto.existingAssignmentIds?.length ?? 0) > 0 ||
+          (dto.templateIds?.length ?? 0) > 0 ||
+          (dto.newAssignments?.length ?? 0) > 0
+        ) {
+          const student = await tx.studentProfile.findUniqueOrThrow({
+            where: { id: existingGoal.studentId },
+            select: { userId: true },
+          });
+          const defaultDeadline =
+            (dto.dueAt ? new Date(dto.dueAt) : existingMilestone.dueAt) ??
+            existingGoal.targetDate ??
+            new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);
+          const notifs = await this.attachAssignmentsToMilestoneTx(tx, {
+            actor,
+            studentId: existingGoal.studentId,
+            studentUserId: student.userId,
+            goalId,
+            milestoneId,
+            curatorId:
+              dto.curatorId ??
+              existingMilestone.curatorId ??
+              existingGoal.curatorId ??
+              actor.curatorProfileId ??
+              null,
+            defaultDeadline,
+            existingAssignmentIds: dto.existingAssignmentIds,
+            templateIds: dto.templateIds,
+            newAssignments: dto.newAssignments,
+          });
+          pendingAssignmentNotifs.push(...notifs);
+        }
+
+        if (dto.assignmentEdits && dto.assignmentEdits.length > 0) {
+          for (const edit of dto.assignmentEdits) {
+            const targetTask = await tx.studentAssignment.findFirst({
+              where: {
+                id: edit.id,
+                studentId: existingGoal.studentId,
+                milestoneId,
+                archivedAt: null,
+              },
+              include: { deadlineRecord: true },
+            });
+            if (!targetTask) {
+              throw new NotFoundException(
+                `Task "${edit.id}" is not attached to this milestone.`,
+              );
+            }
+            const hasContentEdits =
+              edit.title !== undefined ||
+              edit.description !== undefined ||
+              edit.instructions !== undefined ||
+              edit.personalInstruction !== undefined ||
+              edit.submissionRequirements !== undefined ||
+              edit.categoryId !== undefined ||
+              edit.priority !== undefined ||
+              edit.deadlineAt !== undefined ||
+              edit.checklist !== undefined;
+            if (targetTask.status === AssignmentStatus.APPROVED && hasContentEdits) {
+              throw new ConflictException(
+                `Task "${targetTask.title}" is already approved and cannot be modified.`,
+              );
+            }
+            const nextDeadline =
+              edit.deadlineAt !== undefined ? new Date(edit.deadlineAt) : null;
+            if (edit.checklist !== undefined) {
+              const cleaned = edit.checklist
+                .map((c) => String(c || '').trim())
+                .filter(Boolean);
+              await tx.assignmentChecklistItem.deleteMany({
+                where: { assignmentId: targetTask.id },
+              });
+              if (cleaned.length > 0) {
+                await tx.assignmentChecklistItem.createMany({
+                  data: cleaned.map((title, idx) => ({
+                    assignmentId: targetTask.id,
+                    title,
+                    sortOrder: idx,
+                  })),
+                });
+              }
+            }
+            await tx.studentAssignment.update({
+              where: { id: targetTask.id },
+              data: {
+                ...(edit.title !== undefined ? { title: edit.title.trim() } : {}),
+                ...(edit.description !== undefined
+                  ? { description: edit.description.trim() || null }
+                  : {}),
+                ...(edit.instructions !== undefined
+                  ? { instructions: edit.instructions.trim() || null }
+                  : {}),
+                ...(edit.personalInstruction !== undefined
+                  ? { personalInstruction: edit.personalInstruction.trim() || null }
+                  : {}),
+                ...(edit.submissionRequirements !== undefined
+                  ? {
+                      submissionRequirements:
+                        edit.submissionRequirements.trim() || null,
+                    }
+                  : {}),
+                ...(edit.categoryId !== undefined
+                  ? { categoryId: edit.categoryId }
+                  : {}),
+                ...(edit.priority !== undefined ? { priority: edit.priority } : {}),
+                ...(edit.sortOrder !== undefined ? { sortOrder: edit.sortOrder } : {}),
+                ...(nextDeadline ? { currentDeadlineAt: nextDeadline } : {}),
+              },
+            });
+            if (nextDeadline && targetTask.deadlineRecord) {
+              await tx.deadline.update({
+                where: { id: targetTask.deadlineRecord.id },
+                data: {
+                  currentDueAt: nextDeadline,
+                  ...(edit.title ? { title: edit.title.trim() } : {}),
+                },
+              });
+            }
+          }
+        }
+
+        if (dto.orderedAssignmentIds && dto.orderedAssignmentIds.length > 0) {
+          for (let idx = 0; idx < dto.orderedAssignmentIds.length; idx++) {
+            await tx.studentAssignment.updateMany({
+              where: {
+                id: dto.orderedAssignmentIds[idx],
+                studentId: existingGoal.studentId,
+                milestoneId,
+                archivedAt: null,
+              },
+              data: { sortOrder: idx },
+            });
+          }
+        }
+
+        if (
+          tx.studentAssignment?.count &&
+          (hasTaskMutations || dto.title !== undefined || dto.description !== undefined)
+        ) {
+          const finalTaskCount = await tx.studentAssignment.count({
+            where: { milestoneId, archivedAt: null },
+          });
+          if (finalTaskCount < 1) {
+            throw new BadRequestException(
+              'A milestone must contain one or more tasks. Add at least one task before saving.',
+            );
+          }
+        }
+      }
+
       const shouldMoveToInProgress =
         existingMilestone.status === MilestoneStatus.NOT_STARTED &&
         (dto.isCompleted === true ||
@@ -1634,12 +2130,26 @@ export class GoalsService {
         include: MILESTONE_INCLUDE,
       });
 
-      // Goal progress is NEVER increased by checking isCompleted; only APPROVED milestones count.
+      if (actor.role === UserRole.ADMIN || actor.role === UserRole.CURATOR) {
+        await tx.studentProfile.update({
+          where: { id: existingGoal.studentId },
+          data: { lastCuratorActivityAt: new Date() },
+        });
+      }
+
+      // Goal progress is NEVER increased by checking isCompleted; only APPROVED milestones/tasks count.
       await this.recalculateGoalProgressTx(tx, goalId, existingGoal.status);
       await this.recalculateStudentProgress(tx, existingGoal.studentId);
 
-      return updated;
+      return { updated, pendingAssignmentNotifs };
     });
+
+    await this.dispatchAssignmentNotifications(
+      actor,
+      txResult.pendingAssignmentNotifs,
+    );
+
+    return txResult.updated;
   }
 
   async submitMilestone(
@@ -2007,6 +2517,11 @@ export class GoalsService {
         },
       });
 
+      await tx.studentProfile.update({
+        where: { id: existingGoal.studentId },
+        data: { lastCuratorActivityAt: new Date() },
+      });
+
       const updatedMilestone = await tx.goalMilestone.findUniqueOrThrow({
         where: { id: milestoneId },
         include: MILESTONE_INCLUDE,
@@ -2185,6 +2700,19 @@ export class GoalsService {
     if (!assignment) {
       throw new NotFoundException(
         `Assignment "${assignmentId}" is not attached to milestone "${milestoneId}".`,
+      );
+    }
+
+    const remainingCount = await this.prisma.studentAssignment.count({
+      where: {
+        milestoneId,
+        studentId: existingGoal.studentId,
+        archivedAt: null,
+      },
+    });
+    if (remainingCount <= 1) {
+      throw new BadRequestException(
+        'A milestone must contain at least one task. Add another task before detaching this one.',
       );
     }
 

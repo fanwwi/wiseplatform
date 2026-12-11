@@ -65,8 +65,18 @@ describe('GoalsService Milestones (Workflow, Approvals, Progress & Assignments)'
         findMany: jest
           .fn()
           .mockResolvedValue([
-            { id: 'ms-1', status: MilestoneStatus.NOT_STARTED, archivedAt: null },
+            { id: 'ms-1', status: MilestoneStatus.NOT_STARTED, archivedAt: null, assignments: [] },
           ]),
+      },
+      studentAssignment: {
+        count: jest.fn().mockResolvedValue(0),
+        create: jest.fn(async ({ data }: any) => ({ id: 'assign-1', ...data })),
+      },
+      deadline: {
+        create: jest.fn().mockResolvedValue({ id: 'dl-1' }),
+      },
+      activityLog: {
+        create: jest.fn().mockResolvedValue({}),
       },
       goal: {
         findMany: jest.fn().mockResolvedValue([]),
@@ -76,6 +86,7 @@ describe('GoalsService Milestones (Workflow, Approvals, Progress & Assignments)'
         }),
       },
       studentProfile: {
+        findUnique: jest.fn().mockResolvedValue({ userId: 'stu-u-1' }),
         update: jest.fn().mockResolvedValue({}),
       },
     };
@@ -111,6 +122,7 @@ describe('GoalsService Milestones (Workflow, Approvals, Progress & Assignments)'
         { title: 'Invalid', url: 'javascript:alert(1)' },
       ],
       documentIds: ['doc-1'],
+      newAssignments: [{ title: 'Complete first essay outline' }],
     });
 
     expect(res.title).toBe('Write Essay Outline');
@@ -146,8 +158,15 @@ describe('GoalsService Milestones (Workflow, Approvals, Progress & Assignments)'
 
     await expect(
       service.addMilestone(curatorActor, 'goal-1', {
+        title: 'Title-only legacy milestone',
+      }),
+    ).rejects.toThrow(BadRequestException);
+
+    await expect(
+      service.addMilestone(curatorActor, 'goal-1', {
         title: 'Step 1',
         documentIds: ['foreign-doc-id'],
+        newAssignments: [{ title: 'Step 1 Task' }],
       }),
     ).rejects.toThrow(BadRequestException);
   });

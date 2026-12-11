@@ -35,6 +35,7 @@ export const assignmentsApi = {
         categoryId: params.categoryId || undefined,
         studentId: params.studentId || undefined,
         curatorId: params.curatorId || undefined,
+        curatorSearch: params.curatorSearch?.trim() || undefined,
         goalId: params.goalId || undefined,
         milestoneId: params.milestoneId || undefined,
         overdueOnly:
@@ -108,6 +109,10 @@ export const assignmentsApi = {
       groupId: payload.groupId || undefined,
       ...(Array.isArray(payload.groupIds) && payload.groupIds.length > 0
         ? { groupIds: payload.groupIds }
+        : {}),
+      subgroupId: payload.subgroupId || undefined,
+      ...(Array.isArray(payload.subgroupIds) && payload.subgroupIds.length > 0
+        ? { subgroupIds: payload.subgroupIds }
         : {}),
       ...(Array.isArray(payload.studentIds) && payload.studentIds.length > 0
         ? { studentIds: payload.studentIds }
@@ -186,6 +191,10 @@ export const assignmentsApi = {
       ...(Array.isArray(payload.groupIds) && payload.groupIds.length > 0
         ? { groupIds: payload.groupIds }
         : {}),
+      subgroupId: payload.subgroupId || undefined,
+      ...(Array.isArray(payload.subgroupIds) && payload.subgroupIds.length > 0
+        ? { subgroupIds: payload.subgroupIds }
+        : {}),
       ...(Array.isArray(payload.studentIds) && payload.studentIds.length > 0
         ? { studentIds: payload.studentIds }
         : {}),
@@ -236,6 +245,8 @@ export const assignmentsApi = {
       milestoneId: payload.milestoneId !== undefined ? payload.milestoneId : undefined,
       priority: payload.priority || undefined,
       status: payload.status || undefined,
+      sortOrder:
+        payload.sortOrder !== undefined ? Number(payload.sortOrder) : undefined,
       currentDeadlineAt: toIsoDate(
         payload.currentDeadlineAt || payload.deadline,
       ),
@@ -324,6 +335,7 @@ export const assignmentsApi = {
             : undefined,
         search: params.search?.trim() || undefined,
         categoryId: params.categoryId || undefined,
+        subcategory: params.subcategory?.trim() || undefined,
         priority: params.priority || undefined,
         country: params.country || undefined,
         educationLevel: params.educationLevel || undefined,
@@ -353,6 +365,7 @@ export const assignmentsApi = {
       priority: payload.priority || undefined,
       programStage: payload.programStage || undefined,
       assignmentType: payload.assignmentType || undefined,
+      subcategory: payload.subcategory?.trim(),
       submissionFormat: payload.submissionFormat?.trim(),
       visibility: payload.visibility || undefined,
       targetCountries: Array.isArray(payload.targetCountries)
@@ -388,6 +401,7 @@ export const assignmentsApi = {
       priority: payload.priority || undefined,
       programStage: payload.programStage || undefined,
       assignmentType: payload.assignmentType || undefined,
+      subcategory: payload.subcategory?.trim(),
       submissionFormat: payload.submissionFormat?.trim(),
       visibility: payload.visibility || undefined,
       targetCountries: Array.isArray(payload.targetCountries)

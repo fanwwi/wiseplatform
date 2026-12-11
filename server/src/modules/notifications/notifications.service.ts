@@ -13,6 +13,7 @@ import {
   CuratorAssignmentRole,
   CuratorStatus,
   DigestFrequency,
+  MeetingStatus,
   NotificationEventType,
   NotificationRecipientScope,
   Prisma,
@@ -71,6 +72,11 @@ export class NotificationsService implements OnModuleInit, OnModuleDestroy {
           `Scheduled deadline reminder tick failed: ${err instanceof Error ? err.message : String(err)}`,
         );
       });
+      void this.runStudentInactivityReminders().catch((err) => {
+        this.logger.warn(
+          `Scheduled student inactivity reminder tick failed: ${err instanceof Error ? err.message : String(err)}`,
+        );
+      });
     };
     this.startupTimer = setTimeout(runSafe, 15 * 1000);
     this.startupTimer.unref();
@@ -104,7 +110,12 @@ export class NotificationsService implements OnModuleInit, OnModuleDestroy {
     switch (eventType) {
       case NotificationEventType.DEADLINE_REMINDER:
       case NotificationEventType.DEADLINE_CHANGED:
+      case NotificationEventType.MEETING_REMINDER:
         return prefs.deadlineReminders;
+      case NotificationEventType.MEETING_BOOKED:
+      case NotificationEventType.MEETING_UPDATED:
+      case NotificationEventType.MEETING_CANCELLED:
+        return prefs.feedbackAlerts;
       case NotificationEventType.OVERDUE:
         return prefs.overdueAlerts;
       case NotificationEventType.NEW_ASSIGNMENT:
@@ -116,6 +127,8 @@ export class NotificationsService implements OnModuleInit, OnModuleDestroy {
       case NotificationEventType.NEW_GOAL:
       case NotificationEventType.NEW_PLAN_VERSION:
         return prefs.goalReviewRequests;
+      case NotificationEventType.STUDENT_INACTIVITY_REMINDER:
+        return prefs.overdueAlerts;
       default:
         return true;
     }
@@ -629,7 +642,9 @@ export class NotificationsService implements OnModuleInit, OnModuleDestroy {
         skippedByLock: true,
         sent3Day: 0,
         sent24Hour: 0,
+        sent3Hour: 0,
         sentOverdue: 0,
+        sentMeetingReminders: 0,
       };
     }
 
@@ -651,7 +666,9 @@ export class NotificationsService implements OnModuleInit, OnModuleDestroy {
         skippedBySettings: true,
         sent3Day: 0,
         sent24Hour: 0,
+        sent3Hour: 0,
         sentOverdue: 0,
+        sentMeetingReminders: 0,
       };
     }
 
@@ -662,8 +679,25 @@ export class NotificationsService implements OnModuleInit, OnModuleDestroy {
     );
     const reminderHorizonMs = reminderDays * 24 * 60 * 60 * 1000;
     const hours24Ms = 24 * 60 * 60 * 1000;
+    const hours3Ms = 3 * 60 * 60 * 1000;
     const horizon = new Date(now.getTime() + reminderHorizonMs);
     const shouldAutoEscalateIssue = settings?.escalateOverdueTasks ?? true;
+
+    const formatTz = (date: Date, tz?: string | null): string => {
+      try {
+        return new Intl.DateTimeFormat('en-US', {
+          timeZone: tz || 'UTC',
+          year: 'numeric',
+          month: 'short',
+          day: '2-digit',
+          hour: '2-digit',
+          minute: '2-digit',
+          hour12: false,
+        }).format(date);
+      } catch {
+        return date.toISOString().slice(0, 16).replace('T', ' ') + ' UTC';
+      }
+    };
 
     const deadlines = await this.prisma.deadline.findMany({
       where: {
@@ -677,7 +711,7 @@ export class NotificationsService implements OnModuleInit, OnModuleDestroy {
           select: {
             id: true,
             userId: true,
-            user: { select: { fullName: true } },
+            user: { select: { fullName: true, timezone: true } },
             curatorAssignments: {
               where: {
                 isActive: true,
@@ -696,6 +730,7 @@ export class NotificationsService implements OnModuleInit, OnModuleDestroy {
 
     let sent3Day = 0;
     let sent24Hour = 0;
+    let sent3Hour = 0;
     let sentOverdue = 0;
 
     for (const dl of deadlines) {
@@ -703,7 +738,8 @@ export class NotificationsService implements OnModuleInit, OnModuleDestroy {
       // never falsely flag as overdue or fire reminders!
       if (
         dl.assignment &&
-        (dl.assignment.status === AssignmentStatus.SUBMITTED ||
+        (dl.assignment.status === AssignmentStatus.REQUIRES_CHECK ||
+          dl.assignment.status === AssignmentStatus.SUBMITTED ||
           dl.assignment.status === AssignmentStatus.UNDER_REVIEW ||
           dl.assignment.status === AssignmentStatus.APPROVED)
       ) {
@@ -712,6 +748,9 @@ export class NotificationsService implements OnModuleInit, OnModuleDestroy {
 
       const diffMs = dl.currentDueAt.getTime() - now.getTime();
       const dueDateKey = dl.currentDueAt.toISOString().slice(0, 10);
+      const dueStampKey = dl.currentDueAt.toISOString();
+      const eventLabel = dl.assignmentId ? 'Task Deadline' : 'General Deadline';
+      const studentTzFormatted = formatTz(dl.currentDueAt, dl.student.user?.timezone);
 
       if (diffMs <= 0) {
         // Missed deadline -> mark historicalOverdue + escalate assignment + notify student & Primary Curator
@@ -814,12 +853,12 @@ export class NotificationsService implements OnModuleInit, OnModuleDestroy {
             dedupeKey: `deadline:${dl.id}:overdue:curator:${ca.curatorId}:${dueDateKey}`,
           });
         }
-      } else if (diffMs <= hours24Ms) {
+      } else if (diffMs <= hours3Ms) {
         const notif = await this.dispatch({
           recipientUserId: dl.student.userId,
           eventType: NotificationEventType.DEADLINE_REMINDER,
-          title: `Deadline in 24 Hours: ${dl.title}`,
-          message: `Reminder: "${dl.title}" is due within 24 hours (${dueDateKey}).`,
+          title: `3 Hours Left (${eventLabel}): ${dl.title}`,
+          message: `${eventLabel} "${dl.title}" is due in less than 3 hours (${studentTzFormatted}).`,
           relatedEntityType: 'deadline',
           relatedEntityId: dl.id,
           targetHref: dl.assignmentId
@@ -827,15 +866,31 @@ export class NotificationsService implements OnModuleInit, OnModuleDestroy {
             : '/student/deadlines',
           adminHref: '/admin/deadlines',
           sendEmail: true,
-          dedupeKey: `deadline:${dl.id}:24h:${dueDateKey}`,
+          dedupeKey: `deadline:${dl.id}:3h:${dueStampKey}`,
+        });
+        if (notif) sent3Hour += 1;
+      } else if (diffMs <= hours24Ms) {
+        const notif = await this.dispatch({
+          recipientUserId: dl.student.userId,
+          eventType: NotificationEventType.DEADLINE_REMINDER,
+          title: `1 Day Left (${eventLabel}): ${dl.title}`,
+          message: `Reminder: ${eventLabel} "${dl.title}" is due within 24 hours (${studentTzFormatted}).`,
+          relatedEntityType: 'deadline',
+          relatedEntityId: dl.id,
+          targetHref: dl.assignmentId
+            ? '/student/assignments'
+            : '/student/deadlines',
+          adminHref: '/admin/deadlines',
+          sendEmail: true,
+          dedupeKey: `deadline:${dl.id}:24h:${dueStampKey}`,
         });
         if (notif) sent24Hour += 1;
       } else {
         const notif = await this.dispatch({
           recipientUserId: dl.student.userId,
           eventType: NotificationEventType.DEADLINE_REMINDER,
-          title: `Upcoming Deadline (3 Days): ${dl.title}`,
-          message: `Reminder: "${dl.title}" is due on ${dueDateKey}.`,
+          title: `3 Days Left (${eventLabel}): ${dl.title}`,
+          message: `Reminder: ${eventLabel} "${dl.title}" is due in ~3 days (${studentTzFormatted}).`,
           relatedEntityType: 'deadline',
           relatedEntityId: dl.id,
           targetHref: dl.assignmentId
@@ -843,18 +898,221 @@ export class NotificationsService implements OnModuleInit, OnModuleDestroy {
             : '/student/deadlines',
           adminHref: '/admin/deadlines',
           sendEmail: true,
-          dedupeKey: `deadline:${dl.id}:3d:${dueDateKey}`,
+          dedupeKey: `deadline:${dl.id}:3d:${dueStampKey}`,
         });
         if (notif) sent3Day += 1;
+      }
+    }
+
+    // Also run automatic 3d / 1d / 3h reminders for active scheduled/rescheduled Meetings
+    const meetingsHorizon = new Date(now.getTime() + 3 * hours24Ms);
+    const upcomingMeetings = this.prisma.meeting?.findMany
+      ? await this.prisma.meeting.findMany({
+          where: {
+            archivedAt: null,
+            status: { in: [MeetingStatus.SCHEDULED, MeetingStatus.RESCHEDULED] },
+            scheduledStartAt: { gt: now, lte: meetingsHorizon },
+          },
+          include: {
+            student: {
+              select: {
+                userId: true,
+                user: { select: { fullName: true, timezone: true } },
+              },
+            },
+            curator: {
+              select: {
+                userId: true,
+                user: { select: { fullName: true, timezone: true } },
+              },
+            },
+          },
+        })
+      : [];
+
+    let sentMeetingReminders = 0;
+    for (const mtg of upcomingMeetings) {
+      const diffMs = mtg.scheduledStartAt.getTime() - now.getTime();
+      const interval =
+        diffMs <= hours3Ms ? '3h' : diffMs <= hours24Ms ? '24h' : '3d';
+      const remainingLabel =
+        interval === '3h'
+          ? 'in less than 3 hours'
+          : interval === '24h'
+            ? 'in 1 day'
+            : 'in 3 days';
+      const startStamp = mtg.scheduledStartAt.toISOString();
+
+      const participants = [
+        {
+          userId: mtg.student.userId,
+          tz: mtg.student.user?.timezone,
+          href: '/student/meetings',
+        },
+        {
+          userId: mtg.curator.userId,
+          tz: mtg.curator.user?.timezone,
+          href: '/curator/meetings',
+        },
+      ];
+
+      for (const p of participants) {
+        const res = await this.dispatch({
+          recipientUserId: p.userId,
+          eventType: NotificationEventType.MEETING_REMINDER,
+          title: `Upcoming Meeting (${interval === '3h' ? '3 Hours' : interval === '24h' ? '1 Day' : '3 Days'}): ${mtg.title}`,
+          message: `Meeting "${mtg.title}" starts ${remainingLabel} (${formatTz(mtg.scheduledStartAt, p.tz)}).`,
+          relatedEntityType: 'meeting',
+          relatedEntityId: mtg.id,
+          targetHref: p.href,
+          adminHref: '/admin/meetings',
+          sendEmail: true,
+          dedupeKey: `meeting:${mtg.id}:${interval}:${startStamp}:${p.userId}`,
+        });
+        if (res) sentMeetingReminders += 1;
       }
     }
 
     return {
       skippedBySettings: false,
       checkedDeadlines: deadlines.length,
+      checkedMeetings: upcomingMeetings.length,
       sent3Day,
       sent24Hour,
+      sent3Hour,
       sentOverdue,
+      sentMeetingReminders,
+    };
+  }
+
+  // ===========================================================================
+  // STUDENT INACTIVITY REMINDERS FOR CURATORS (3+ DAYS WITHOUT MEANINGFUL WORK)
+  // ===========================================================================
+
+  async runStudentInactivityReminders() {
+    const lockKey = 88421002;
+    let lockAcquired = false;
+    try {
+      const rows = await this.prisma.$queryRaw<Array<{ acquired: boolean }>>`
+        SELECT pg_try_advisory_lock(${lockKey}) AS acquired
+      `;
+      lockAcquired = Boolean(rows?.[0]?.acquired);
+    } catch {
+      lockAcquired = true;
+    }
+
+    if (!lockAcquired) {
+      return { skippedByLock: true, checkedAssignments: 0, sentReminders: 0 };
+    }
+
+    try {
+      return await this.runStudentInactivityRemindersLocked();
+    } finally {
+      await this.prisma
+        .$queryRaw`SELECT pg_advisory_unlock(${lockKey})`
+        .catch(() => undefined);
+    }
+  }
+
+  private async runStudentInactivityRemindersLocked() {
+    const thresholdDays = Math.max(
+      1,
+      Number(this.configService.get<number>('INACTIVITY_REMINDER_DAYS', 3)) || 3,
+    );
+    const cooldownHours = Math.max(
+      12,
+      Number(
+        this.configService.get<number>('INACTIVITY_REMINDER_COOLDOWN_HOURS', 72),
+      ) || 72,
+    );
+    const thresholdMs = thresholdDays * 24 * 60 * 60 * 1000;
+    const cooldownMs = cooldownHours * 60 * 60 * 1000;
+    const now = new Date();
+    const nowMs = now.getTime();
+
+    const activeAssignments = await this.prisma.curatorStudentAssignment.findMany({
+      where: {
+        isActive: true,
+        assignmentRole: CuratorAssignmentRole.PRIMARY,
+        student: {
+          archivedAt: null,
+          status: StudentStatus.ACTIVE,
+        },
+        curator: {
+          archivedAt: null,
+          status: CuratorStatus.ACTIVE,
+          user: { isActive: true, archivedAt: null },
+        },
+      },
+      include: {
+        student: {
+          select: {
+            id: true,
+            lastCuratorActivityAt: true,
+            user: { select: { fullName: true } },
+          },
+        },
+        curator: {
+          select: {
+            id: true,
+            userId: true,
+          },
+        },
+      },
+    });
+
+    let sentReminders = 0;
+
+    for (const assignment of activeAssignments) {
+      const lastWorkMs = Math.max(
+        assignment.assignedAt.getTime(),
+        assignment.student.lastCuratorActivityAt?.getTime() ?? 0,
+      );
+      const inactiveMs = nowMs - lastWorkMs;
+
+      if (inactiveMs < thresholdMs) {
+        continue;
+      }
+
+      if (
+        assignment.lastInactivityReminderAt &&
+        assignment.lastInactivityReminderAt.getTime() > lastWorkMs &&
+        nowMs - assignment.lastInactivityReminderAt.getTime() < cooldownMs
+      ) {
+        continue;
+      }
+
+      const inactiveDays = Math.floor(inactiveMs / (24 * 60 * 60 * 1000));
+      const baselineKey = new Date(lastWorkMs).toISOString().slice(0, 10);
+      const bucket = Math.floor(inactiveMs / cooldownMs);
+      const dedupeKey = `inactivity:${assignment.id}:${baselineKey}:${bucket}`;
+
+      const dispatched = await this.dispatch({
+        recipientUserId: assignment.curator.userId,
+        eventType: NotificationEventType.STUDENT_INACTIVITY_REMINDER,
+        title: `Student Inactivity Reminder: ${assignment.student.user.fullName}`,
+        message: `No meaningful curator workflow activity has been recorded for ${assignment.student.user.fullName} in ${inactiveDays} day(s). Please check in, review submissions, or update their plan.`,
+        relatedEntityType: 'StudentProfile',
+        relatedEntityId: assignment.student.id,
+        targetHref: `/curator/students/${assignment.student.id}`,
+        adminHref: `/admin/students/${assignment.student.id}`,
+        sendEmail: true,
+        dedupeKey,
+      });
+
+      if (dispatched) {
+        sentReminders += 1;
+        await this.prisma.curatorStudentAssignment.update({
+          where: { id: assignment.id },
+          data: { lastInactivityReminderAt: now },
+        });
+      }
+    }
+
+    return {
+      skippedByLock: false,
+      checkedAssignments: activeAssignments.length,
+      sentReminders,
     };
   }
 }

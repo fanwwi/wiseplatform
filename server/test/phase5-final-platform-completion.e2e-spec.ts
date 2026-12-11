@@ -120,6 +120,12 @@ describe('Phase 5 — Final Platform Completion (E2E)', () => {
       sCuratorEmail,
       testPassword,
     );
+    for (const cookies of [primaryCuratorCookies, secondaryCuratorCookies]) {
+      await request(app.getHttpServer())
+        .post('/api/v1/curators/me/activate')
+        .set('Cookie', cookies)
+        .expect(200);
+    }
   });
 
   afterAll(async () => {
@@ -613,7 +619,7 @@ describe('Phase 5 — Final Platform Completion (E2E)', () => {
       .get('/api/v1/reports/export')
       .set('Cookie', adminCookies)
       .expect(200);
-    expect(csvRes.text).toContain('Student Name,Email,Status');
+    expect(csvRes.text).toContain('"Student Name","Email","Status"');
 
     // Settings GET/PATCH + role-scoped reference
     const refRes = await request(app.getHttpServer())
@@ -651,10 +657,14 @@ describe('Phase 5 — Final Platform Completion (E2E)', () => {
       Array.isArray(notifUnread.body.data || notifUnread.body.items),
     ).toBe(true);
 
-    // 2. Shared notes & issues readable by Student
-    const sharedIssues = await request(app.getHttpServer())
+    // 2. Shared issues are staff-only by design (students are forbidden)
+    await request(app.getHttpServer())
       .get(`/api/v1/issues/students/${studentId}/shared`)
       .set('Cookie', studentCookies)
+      .expect(403);
+    const sharedIssues = await request(app.getHttpServer())
+      .get(`/api/v1/issues/students/${studentId}/shared`)
+      .set('Cookie', adminCookies)
       .expect(200);
     expect(Array.isArray(sharedIssues.body)).toBe(true);
 

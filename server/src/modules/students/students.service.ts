@@ -7,6 +7,7 @@ import {
   Optional,
 } from '@nestjs/common';
 import {
+  AdmissionCycleStatus,
   CuratorAssignmentRole,
   CuratorStatus,
   DigestFrequency,
@@ -18,6 +19,7 @@ import {
 } from '@prisma/client';
 import { AuthenticatedUser } from '../../common/interfaces/authenticated-user.interface';
 import { OwnershipService } from '../../common/services/ownership.service';
+import { StudentWorkTrackerService } from '../../common/services/student-work-tracker.service';
 import { isValidIanaTimezone } from '../../common/utils/date-time.util';
 import { calculateWeightedGoalProgress } from '../../common/utils/goal-progress.util';
 import {
@@ -32,6 +34,7 @@ import {
 import { hashPasswordArgon2id } from '../../common/utils/password-hash.util';
 import { PrismaService } from '../../prisma/prisma.service';
 import { NotificationsService } from '../notifications/notifications.service';
+import { PresenceService } from '../presence/presence.service';
 import { StudentGroupsService } from './student-groups.service';
 import {
   AssignPrimaryCuratorDto,
@@ -56,6 +59,7 @@ const SAFE_USER_SELECT = {
   timezone: true,
   isActive: true,
   lastLoginAt: true,
+  lastSeenAt: true,
   archivedAt: true,
   createdAt: true,
 } as const;
@@ -67,14 +71,44 @@ export class StudentsService {
     private readonly ownershipService: OwnershipService,
     private readonly notificationsService: NotificationsService,
     @Optional() private readonly groupsService?: StudentGroupsService,
+    @Optional() private readonly presenceService?: PresenceService,
+    @Optional() private readonly workTracker?: StudentWorkTrackerService,
   ) {}
 
-  private sanitizeStudentForRole<T extends { attentionReason?: string | null }>(
+  private normalizeCitizenships(
+    citizenships?: string[],
+    citizenship?: string,
+  ): string[] | undefined {
+    if (citizenships === undefined && citizenship === undefined) {
+      return undefined;
+    }
+    const raw =
+      citizenships !== undefined
+        ? citizenships
+        : citizenship
+          ? citizenship.split(',').map((c) => c.trim())
+          : [];
+    return Array.from(
+      new Set(raw.map((c) => String(c || '').trim()).filter(Boolean)),
+    );
+  }
+
+  private sanitizeStudentForRole<
+    T extends { attentionReason?: string | null; parentPhone?: string | null },
+  >(
     actor: AuthenticatedUser,
     student: T,
+    options?: { isList?: boolean },
   ): T {
     if (actor.role === UserRole.STUDENT) {
-      return { ...student, attentionReason: null };
+      return {
+        ...student,
+        attentionReason: null,
+        ...(options?.isList ? { parentPhone: undefined } : {}),
+      };
+    }
+    if (options?.isList) {
+      return { ...student, parentPhone: undefined };
     }
     return student;
   }
@@ -106,6 +140,22 @@ export class StudentsService {
     if (!isValidIanaTimezone(timezone)) {
       throw new BadRequestException(`Invalid IANA timezone "${timezone}".`);
     }
+
+    const resolvedStartRaw = dto.programStartDate ?? dto.startDate;
+    const resolvedEndRaw = dto.programEndDate ?? dto.endDate;
+    const resolvedStartDate = resolvedStartRaw ? new Date(resolvedStartRaw) : null;
+    const resolvedEndDate = resolvedEndRaw ? new Date(resolvedEndRaw) : null;
+    if (
+      resolvedStartDate &&
+      resolvedEndDate &&
+      resolvedEndDate.getTime() < resolvedStartDate.getTime()
+    ) {
+      throw new BadRequestException(
+        'Expected end date cannot be earlier than start date.',
+      );
+    }
+    const normalizedCitizenships =
+      this.normalizeCitizenships(dto.citizenships, dto.citizenship) ?? [];
 
     const normalizedTargets =
       dto.targetCountries && dto.targetCountries.length > 0
@@ -145,12 +195,16 @@ export class StudentsService {
 
       if (dto.admissionCycleId) {
         const cycle = await tx.admissionCycle.findFirst({
-          where: { id: dto.admissionCycleId, archivedAt: null },
+          where: {
+            id: dto.admissionCycleId,
+            archivedAt: null,
+            status: AdmissionCycleStatus.ACTIVE,
+          },
           select: { id: true },
         });
         if (!cycle) {
-          throw new NotFoundException(
-            `Admission cycle "${dto.admissionCycleId}" not found.`,
+          throw new BadRequestException(
+            `Active admission cycle "${dto.admissionCycleId}" not found.`,
           );
         }
       }
@@ -209,9 +263,10 @@ export class StudentsService {
           major: dto.major ?? null,
           grade: dto.grade ?? null,
           graduationYear: dto.graduationYear ?? null,
-          programStartDate: dto.programStartDate
-            ? new Date(dto.programStartDate)
-            : null,
+          citizenships: normalizedCitizenships,
+          parentPhone: dto.parentPhone ?? null,
+          programStartDate: resolvedStartDate,
+          programEndDate: resolvedEndDate,
           status: StudentStatus.ACTIVE,
           attentionReason:
             dto.attentionReason ??
@@ -264,8 +319,16 @@ export class StudentsService {
           admissionCycle: true,
           academicProfile: true,
           groupMemberships: {
-            where: { leftAt: null },
-            include: { group: true },
+            where: { leftAt: null, group: { archivedAt: null } },
+            include: {
+              group: {
+                include: {
+                  parentGroup: {
+                    select: { id: true, name: true, color: true, category: true },
+                  },
+                },
+              },
+            },
           },
           curatorAssignments: {
             where: { isActive: true },
@@ -336,24 +399,77 @@ export class StudentsService {
       where.admissionCycleId = query.admissionCycleId;
     }
 
-    if (query.groupId || query.groupCategory) {
-      where.groupMemberships = {
-        some: {
-          leftAt: null,
-          ...(query.groupId ? { groupId: query.groupId } : {}),
-          ...(query.groupCategory
-            ? {
-                group: {
-                  archivedAt: null,
-                  category: {
-                    equals: query.groupCategory.trim(),
-                    mode: 'insensitive',
-                  },
-                },
-              }
-            : {}),
-        },
-      };
+    if (
+      query.groupId ||
+      query.groupCategory ||
+      query.mainGroupId ||
+      query.subgroupId ||
+      query.subgroupColor ||
+      query.subgroupSearch
+    ) {
+      const groupFilterConditions: Prisma.StudentGroupMembershipWhereInput[] = [];
+      if (query.groupId) {
+        groupFilterConditions.push({
+          OR: [
+            { groupId: query.groupId },
+            { group: { parentGroupId: query.groupId, archivedAt: null } },
+          ],
+        });
+      }
+      if (query.mainGroupId) {
+        groupFilterConditions.push({
+          OR: [
+            { groupId: query.mainGroupId },
+            { group: { parentGroupId: query.mainGroupId, archivedAt: null } },
+          ],
+        });
+      }
+      if (query.subgroupId) {
+        groupFilterConditions.push({
+          groupId: query.subgroupId,
+          group: { archivedAt: null },
+        });
+      }
+      if (query.subgroupColor) {
+        groupFilterConditions.push({
+          group: {
+            archivedAt: null,
+            parentGroupId: { not: null },
+            color: query.subgroupColor,
+          },
+        });
+      }
+      if (query.subgroupSearch) {
+        groupFilterConditions.push({
+          group: {
+            archivedAt: null,
+            parentGroupId: { not: null },
+            name: { contains: query.subgroupSearch.trim(), mode: 'insensitive' },
+          },
+        });
+      }
+      if (query.groupCategory) {
+        groupFilterConditions.push({
+          group: {
+            archivedAt: null,
+            category: {
+              equals: query.groupCategory.trim(),
+              mode: 'insensitive',
+            },
+          },
+        });
+      }
+      where.AND = [
+        ...(Array.isArray(where.AND) ? where.AND : []),
+        ...groupFilterConditions.map((cond) => ({
+          groupMemberships: {
+            some: {
+              leftAt: null,
+              ...cond,
+            },
+          },
+        })),
+      ];
     }
 
     if (query.targetCountry) {
@@ -447,8 +563,16 @@ export class StudentsService {
           admissionCycle: true,
           academicProfile: true,
           groupMemberships: {
-            where: { leftAt: null },
-            include: { group: true },
+            where: { leftAt: null, group: { archivedAt: null } },
+            include: {
+              group: {
+                include: {
+                  parentGroup: {
+                    select: { id: true, name: true, color: true, category: true },
+                  },
+                },
+              },
+            },
           },
           curatorAssignments: {
             where: { isActive: true },
@@ -477,11 +601,25 @@ export class StudentsService {
       }),
     ]);
 
+    const canViewPresence =
+      actor.role === UserRole.ADMIN || actor.role === UserRole.CURATOR;
+    const presenceMap =
+      canViewPresence && this.presenceService
+        ? await this.presenceService.computePresenceMap(items.map((s) => s.user))
+        : new Map();
+
     const enriched = items.map(({ goals, ...student }) =>
-      this.sanitizeStudentForRole(actor, {
-        ...student,
-        weightedProgressPercent: calculateWeightedGoalProgress(goals),
-      }),
+      this.sanitizeStudentForRole(
+        actor,
+        {
+          ...student,
+          ...(canViewPresence
+            ? { presence: presenceMap.get(student.user.id) ?? null }
+            : {}),
+          weightedProgressPercent: calculateWeightedGoalProgress(goals),
+        },
+        { isList: true },
+      ),
     );
 
     return buildPaginatedResponse(enriched, total, page, limit);
@@ -509,6 +647,18 @@ export class StudentsService {
         },
         testScores: {
           where: { archivedAt: null },
+          include: {
+            document: {
+              select: {
+                id: true,
+                title: true,
+                originalFileName: true,
+                mimeType: true,
+                fileSizeBytes: true,
+                verificationStatus: true,
+              },
+            },
+          },
           orderBy: { createdAt: 'desc' },
         },
         activities: {
@@ -516,8 +666,16 @@ export class StudentsService {
           orderBy: { createdAt: 'desc' },
         },
         groupMemberships: {
-          where: { leftAt: null },
-          include: { group: true },
+          where: { leftAt: null, group: { archivedAt: null } },
+          include: {
+            group: {
+              include: {
+                parentGroup: {
+                  select: { id: true, name: true, color: true, category: true },
+                },
+              },
+            },
+          },
         },
         curatorAssignments: {
           where: { isActive: true },
@@ -607,10 +765,16 @@ export class StudentsService {
     }
 
     const weightedProgressPercent = calculateWeightedGoalProgress(student.goals);
+    const presence =
+      isStaff && this.presenceService
+        ? (await this.presenceService.computePresenceMap([student.user])).get(
+            student.user.id,
+          ) ?? null
+        : undefined;
 
     return {
       ...student,
-      ...(isStaff ? {} : { attentionReason: null }),
+      ...(isStaff ? { presence } : { attentionReason: null }),
       universityApplications: student.universityApplications.map((app) =>
         isStaff ? app : { ...app, internalNotes: null },
       ),
@@ -755,6 +919,18 @@ export class StudentsService {
         },
         testScores: {
           where: { archivedAt: null },
+          include: {
+            document: {
+              select: {
+                id: true,
+                title: true,
+                originalFileName: true,
+                mimeType: true,
+                fileSizeBytes: true,
+                verificationStatus: true,
+              },
+            },
+          },
           orderBy: { createdAt: 'desc' },
         },
         activities: {
@@ -796,6 +972,12 @@ export class StudentsService {
         if (
           dto.attentionReason !== undefined ||
           dto.programStartDate !== undefined ||
+          dto.startDate !== undefined ||
+          dto.programEndDate !== undefined ||
+          dto.endDate !== undefined ||
+          dto.citizenship !== undefined ||
+          dto.citizenships !== undefined ||
+          dto.parentPhone !== undefined ||
           dto.gpa !== undefined ||
           dto.gradingScale !== undefined ||
           dto.satScore !== undefined ||
@@ -803,7 +985,7 @@ export class StudentsService {
           dto.toeflScore !== undefined
         ) {
           throw new ForbiddenException(
-            'Students cannot modify internal flags, official program dates, or verified academic summary scores via profile update.',
+            'Students cannot modify internal flags, program dates, citizenship, parent contact, or verified academic summary scores.',
           );
         }
       }
@@ -819,14 +1001,18 @@ export class StudentsService {
         throw new NotFoundException(`Student profile "${studentId}" not found.`);
       }
 
-      if (dto.admissionCycleId) {
+      if (dto.admissionCycleId && dto.admissionCycleId !== existing.admissionCycleId) {
         const cycle = await tx.admissionCycle.findFirst({
-          where: { id: dto.admissionCycleId, archivedAt: null },
+          where: {
+            id: dto.admissionCycleId,
+            archivedAt: null,
+            status: AdmissionCycleStatus.ACTIVE,
+          },
           select: { id: true },
         });
         if (!cycle) {
-          throw new NotFoundException(
-            `Admission cycle "${dto.admissionCycleId}" not found.`,
+          throw new BadRequestException(
+            `Active admission cycle "${dto.admissionCycleId}" not found.`,
           );
         }
       }
@@ -901,6 +1087,37 @@ export class StudentsService {
             ? dto.targetCountries[0]
             : undefined;
 
+      const rawStartInput =
+        dto.programStartDate !== undefined ? dto.programStartDate : dto.startDate;
+      const rawEndInput =
+        dto.programEndDate !== undefined ? dto.programEndDate : dto.endDate;
+      const nextStartDate =
+        rawStartInput !== undefined
+          ? rawStartInput
+            ? new Date(rawStartInput)
+            : null
+          : existing.programStartDate;
+      const nextEndDate =
+        rawEndInput !== undefined
+          ? rawEndInput
+            ? new Date(rawEndInput)
+            : null
+          : existing.programEndDate;
+      if (
+        nextStartDate &&
+        nextEndDate &&
+        nextEndDate.getTime() < nextStartDate.getTime()
+      ) {
+        throw new BadRequestException(
+          'Expected end date cannot be earlier than start date.',
+        );
+      }
+
+      const normalizedCitizenships = this.normalizeCitizenships(
+        dto.citizenships,
+        dto.citizenship,
+      );
+
       const updated = await tx.studentProfile.update({
         where: { id: studentId },
         data: {
@@ -912,13 +1129,22 @@ export class StudentsService {
           ...(dto.targetCountries !== undefined
             ? { targetCountries: dto.targetCountries }
             : {}),
+          ...(normalizedCitizenships !== undefined
+            ? { citizenships: normalizedCitizenships }
+            : {}),
+          ...(dto.parentPhone !== undefined
+            ? { parentPhone: dto.parentPhone }
+            : {}),
           ...(dto.major !== undefined ? { major: dto.major } : {}),
           ...(dto.grade !== undefined ? { grade: dto.grade } : {}),
           ...(dto.graduationYear !== undefined
             ? { graduationYear: dto.graduationYear }
             : {}),
-          ...(dto.programStartDate !== undefined
-            ? { programStartDate: new Date(dto.programStartDate) }
+          ...(rawStartInput !== undefined
+            ? { programStartDate: nextStartDate }
+            : {}),
+          ...(rawEndInput !== undefined
+            ? { programEndDate: nextEndDate }
             : {}),
           ...(dto.admissionCycleId !== undefined
             ? { admissionCycleId: dto.admissionCycleId }
@@ -933,8 +1159,16 @@ export class StudentsService {
           admissionCycle: true,
           academicProfile: true,
           groupMemberships: {
-            where: { leftAt: null },
-            include: { group: true },
+            where: { leftAt: null, group: { archivedAt: null } },
+            include: {
+              group: {
+                include: {
+                  parentGroup: {
+                    select: { id: true, name: true, color: true, category: true },
+                  },
+                },
+              },
+            },
           },
         },
       });
@@ -951,6 +1185,13 @@ export class StudentsService {
           entityId: studentId,
         },
       });
+
+      if (actor.role === UserRole.ADMIN || actor.role === UserRole.CURATOR) {
+        await tx.studentProfile.update({
+          where: { id: studentId },
+          data: { lastCuratorActivityAt: new Date() },
+        });
+      }
 
       return this.sanitizeStudentForRole(actor, updated);
     });
@@ -1235,8 +1476,14 @@ export class StudentsService {
         !curator ||
         curator.archivedAt ||
         curator.status === CuratorStatus.INACTIVE ||
+        curator.status === CuratorStatus.PENDING ||
         !curator.user.isActive
       ) {
+        if (curator && curator.status === CuratorStatus.PENDING) {
+          throw new ConflictException(
+            'Curator profile is PENDING activation and cannot be assigned students.',
+          );
+        }
         throw new NotFoundException(
           `Active curator "${dto.curatorId}" not found.`,
         );
@@ -1555,8 +1802,14 @@ export class StudentsService {
       !curator ||
       curator.archivedAt ||
       curator.status === CuratorStatus.INACTIVE ||
+      curator.status === CuratorStatus.PENDING ||
       !curator.user.isActive
     ) {
+      if (curator && curator.status === CuratorStatus.PENDING) {
+        throw new ConflictException(
+          'Curator profile is PENDING activation and cannot be assigned students.',
+        );
+      }
       throw new NotFoundException(`Active curator "${curatorId}" not found.`);
     }
 

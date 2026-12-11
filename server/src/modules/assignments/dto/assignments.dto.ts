@@ -81,6 +81,13 @@ export class ListAssignmentTemplatesQueryDto extends PaginationQueryDto {
   @IsUUID('4')
   categoryId?: string;
 
+  @ApiPropertyOptional({ maxLength: 100 })
+  @IsOptional()
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
+  @IsString()
+  @MaxLength(100)
+  subcategory?: string;
+
   @ApiPropertyOptional({ enum: PriorityLevel })
   @IsOptional()
   @IsEnum(PriorityLevel)
@@ -159,6 +166,13 @@ export class CreateAssignmentTemplateDto {
   @IsOptional()
   @IsUUID('4')
   categoryId?: string;
+
+  @ApiPropertyOptional({ maxLength: 100 })
+  @IsOptional()
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
+  @IsString()
+  @MaxLength(100)
+  subcategory?: string;
 
   @ApiPropertyOptional({ type: [String] })
   @IsOptional()
@@ -261,6 +275,13 @@ export class UpdateAssignmentTemplateDto {
   @IsOptional()
   @IsUUID('4')
   categoryId?: string;
+
+  @ApiPropertyOptional({ maxLength: 100 })
+  @IsOptional()
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
+  @IsString()
+  @MaxLength(100)
+  subcategory?: string;
 
   @ApiPropertyOptional({ type: [String] })
   @IsOptional()
@@ -369,6 +390,12 @@ export class ListAssignmentsQueryDto extends PaginationQueryDto {
   @IsOptional()
   @IsUUID('4')
   curatorId?: string;
+
+  @ApiPropertyOptional({ description: 'Admin filter by curator name or email' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(150)
+  curatorSearch?: string;
 
   @ApiPropertyOptional({ format: 'uuid' })
   @IsOptional()
@@ -612,6 +639,17 @@ export class DistributeAssignmentDto {
   @IsArray()
   @IsUUID('4', { each: true })
   groupIds?: string[];
+
+  @ApiPropertyOptional({ format: 'uuid' })
+  @IsOptional()
+  @IsUUID('4')
+  subgroupId?: string;
+
+  @ApiPropertyOptional({ type: [String] })
+  @IsOptional()
+  @IsArray()
+  @IsUUID('4', { each: true })
+  subgroupIds?: string[];
 
   @ApiPropertyOptional({ type: [String] })
   @IsOptional()

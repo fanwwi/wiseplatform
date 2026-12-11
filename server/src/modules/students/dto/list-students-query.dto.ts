@@ -1,8 +1,9 @@
 import { ApiPropertyOptional } from '@nestjs/swagger';
 import { StudentStatus } from '@prisma/client';
 import { Transform } from 'class-transformer';
-import { IsBoolean, IsEnum, IsOptional, IsString, IsUUID, MaxLength } from 'class-validator';
+import { IsBoolean, IsEnum, IsIn, IsOptional, IsString, IsUUID, MaxLength } from 'class-validator';
 import { PaginationQueryDto } from '../../../common/dto/pagination-query.dto';
+import { GROUP_COLOR_PALETTE, GroupColorKey } from './groups.dto';
 
 export enum StudentSortField {
   CreatedAt = 'createdAt',
@@ -45,6 +46,31 @@ export class ListStudentsQueryDto extends PaginationQueryDto {
   @IsString()
   @MaxLength(80)
   groupCategory?: string;
+
+  @ApiPropertyOptional({ format: 'uuid', description: 'Filter by main group (includes its subgroups)' })
+  @IsOptional()
+  @IsUUID()
+  mainGroupId?: string;
+
+  @ApiPropertyOptional({ format: 'uuid', description: 'Filter by specific subgroup UUID' })
+  @IsOptional()
+  @IsUUID()
+  subgroupId?: string;
+
+  @ApiPropertyOptional({ enum: GROUP_COLOR_PALETTE, description: 'Filter by subgroup badge color' })
+  @IsOptional()
+  @Transform(({ value }) =>
+    typeof value === 'string' ? value.trim().toUpperCase() : value,
+  )
+  @IsIn(GROUP_COLOR_PALETTE)
+  subgroupColor?: GroupColorKey;
+
+  @ApiPropertyOptional({ description: 'Filter by subgroup name' })
+  @IsOptional()
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
+  @IsString()
+  @MaxLength(100)
+  subgroupSearch?: string;
 
   @ApiPropertyOptional({ description: 'Filter by actively assigned curator UUID (Admin only)' })
   @IsOptional()

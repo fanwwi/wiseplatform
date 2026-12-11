@@ -24,6 +24,10 @@ export const studentsApi = {
         admissionCycleId: params.admissionCycleId || undefined,
         groupId: params.groupId || undefined,
         groupCategory: params.groupCategory || undefined,
+        mainGroupId: params.mainGroupId || undefined,
+        subgroupId: params.subgroupId || undefined,
+        subgroupColor: params.subgroupColor || undefined,
+        subgroupSearch: params.subgroupSearch?.trim() || undefined,
         curatorId: params.curatorId || undefined,
         unassignedOnly: params.unassignedOnly ? true : undefined,
         targetCountry: params.targetCountry || undefined,
@@ -68,7 +72,13 @@ export const studentsApi = {
         payload.graduationYear !== undefined && payload.graduationYear !== ""
           ? Number(payload.graduationYear)
           : undefined,
-      programStartDate: payload.programStartDate,
+      programStartDate: payload.programStartDate || payload.startDate,
+      programEndDate: payload.programEndDate || payload.endDate,
+      citizenship: payload.citizenship?.trim(),
+      citizenships: Array.isArray(payload.citizenships)
+        ? payload.citizenships.map((c) => String(c || "").trim()).filter(Boolean)
+        : undefined,
+      parentPhone: payload.parentPhone?.trim(),
       admissionCycleId: payload.admissionCycleId || undefined,
       groupId: payload.groupId || undefined,
       primaryCuratorId: payload.primaryCuratorId || undefined,
@@ -112,7 +122,22 @@ export const studentsApi = {
         payload.graduationYear !== undefined && payload.graduationYear !== ""
           ? Number(payload.graduationYear)
           : undefined,
-      programStartDate: payload.programStartDate,
+      programStartDate:
+        payload.programStartDate === ""
+          ? null
+          : payload.programStartDate || payload.startDate,
+      programEndDate:
+        payload.programEndDate === ""
+          ? null
+          : payload.programEndDate || payload.endDate,
+      citizenship: payload.citizenship?.trim(),
+      citizenships: Array.isArray(payload.citizenships)
+        ? payload.citizenships.map((c) => String(c || "").trim()).filter(Boolean)
+        : undefined,
+      parentPhone:
+        payload.parentPhone === "" || payload.parentPhone === null
+          ? null
+          : payload.parentPhone?.trim(),
       admissionCycleId: payload.admissionCycleId || undefined,
       groupId: payload.groupId || undefined,
       status: payload.status || undefined,
@@ -144,10 +169,15 @@ export const studentsApi = {
 
   // --- Student Groups ---
 
-  async listGroups({ includeArchived = false } = {}, options = {}) {
+  async listGroups({ includeArchived = false, mainGroupId, color, search } = {}, options = {}) {
     const list = await apiClient.get("/students/groups", {
       signal: options.signal,
-      query: includeArchived ? { includeArchived: true } : undefined,
+      query: {
+        ...(includeArchived ? { includeArchived: true } : {}),
+        ...(mainGroupId ? { mainGroupId } : {}),
+        ...(color ? { color } : {}),
+        ...(search?.trim() ? { search: search.trim() } : {}),
+      },
     });
     return Array.isArray(list) ? list.map(mapStudentGroup).filter(Boolean) : [];
   },
@@ -156,6 +186,8 @@ export const studentsApi = {
     const body = cleanPayload({
       name: payload.name?.trim(),
       category: payload.category?.trim() || "General",
+      color: payload.color || undefined,
+      parentGroupId: payload.parentGroupId || undefined,
       description: payload.description?.trim(),
     });
     const raw = await apiClient.post("/students/groups", body);
@@ -173,6 +205,8 @@ export const studentsApi = {
     const body = cleanPayload({
       name: payload.name?.trim(),
       category: payload.category?.trim(),
+      color: payload.color || undefined,
+      parentGroupId: payload.parentGroupId !== undefined ? payload.parentGroupId : undefined,
       description: payload.description !== undefined ? payload.description : undefined,
     });
     const raw = await apiClient.patch(`/students/groups/${groupId}`, body);

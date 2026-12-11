@@ -17,6 +17,7 @@ import {
   RefreshCw,
   Search,
   Send,
+  Tag,
   X,
 } from "lucide-react";
 
@@ -31,6 +32,8 @@ import { useAuth } from "../../providers/AuthProvider";
 import { useLanguage } from "../../../i18n/LanguageContext";
 import {
   ASSIGNMENT_STATUS_OPTIONS,
+  GOAL_STAGE_OPTIONS,
+  PRIORITY_OPTIONS,
 } from "../../../lib/apiMappers";
 import { assignmentsApi } from "../../../lib/services/assignmentsApi";
 import { curatorsApi } from "../../../lib/services/curatorsApi";
@@ -76,9 +79,25 @@ export default function CuratorAssignmentsPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
 
-  // Templates state (read-only library)
+  // Templates state (Task Bank with backend filters + pagination)
   const [templates, setTemplates] = useState([]);
+  const [templatesMeta, setTemplatesMeta] = useState({
+    page: 1,
+    limit: PAGE_SIZE,
+    total: 0,
+    totalPages: 1,
+    hasNextPage: false,
+    hasPreviousPage: false,
+  });
+  const [templatesPage, setTemplatesPage] = useState(1);
   const [templateSearch, setTemplateSearch] = useState("");
+  const [tplCategoryFilter, setTplCategoryFilter] = useState("");
+  const [tplSubcategoryFilter, setTplSubcategoryFilter] = useState("");
+  const [tplTypeFilter, setTplTypeFilter] = useState("");
+  const [tplPriorityFilter, setTplPriorityFilter] = useState("");
+  const [tplStageFilter, setTplStageFilter] = useState("");
+  const [tplSortBy, setTplSortBy] = useState("updatedAt");
+  const [tplSortOrder, setTplSortOrder] = useState("desc");
 
   const [feedback, setFeedback] = useState(null);
   const [reloadTick, setReloadTick] = useState(0);
@@ -98,6 +117,9 @@ export default function CuratorAssignmentsPage() {
     description: "",
     instructions: "",
     categoryId: "",
+    subcategory: "",
+    assignmentType: "CORE",
+    programStage: "",
     priority: "MEDIUM",
     defaultDays: 7,
   });
@@ -138,20 +160,18 @@ export default function CuratorAssignmentsPage() {
     [assignedRows],
   );
 
-  // Load curator's assigned students, categories, and read-only templates
+  // Load curator's assigned students & categories
   useEffect(() => {
     let active = true;
     async function loadRefs() {
       try {
-        const [stuRes, cats, tplRes] = await Promise.all([
+        const [stuRes, cats] = await Promise.all([
           curatorsApi.getMyStudents({ page: 1, limit: 100 }),
           assignmentsApi.listCategories(),
-          assignmentsApi.listTemplates({ page: 1, limit: 100 }),
         ]);
         if (!active) return;
         setAssignedRows(stuRes.data || []);
         setCategories(cats);
-        setTemplates(tplRes.data || []);
       } catch {
         // handled by main list
       }
@@ -161,6 +181,52 @@ export default function CuratorAssignmentsPage() {
       active = false;
     };
   }, [reloadTick]);
+
+  // Load filtered templates from backend Task Bank query
+  useEffect(() => {
+    let active = true;
+    const controller = new AbortController();
+    async function loadBank() {
+      try {
+        const tplRes = await assignmentsApi.listTemplates(
+          {
+            page: templatesPage,
+            limit: PAGE_SIZE,
+            categoryId: tplCategoryFilter || undefined,
+            subcategory: tplSubcategoryFilter.trim() || undefined,
+            assignmentType: tplTypeFilter || undefined,
+            priority: tplPriorityFilter || undefined,
+            programStage: tplStageFilter || undefined,
+            search: templateSearch.trim() || undefined,
+            sortBy: tplSortBy,
+            sortOrder: tplSortOrder,
+          },
+          { signal: controller.signal },
+        );
+        if (!active || controller.signal.aborted) return;
+        setTemplates(tplRes.data || []);
+        setTemplatesMeta(tplRes.meta);
+      } catch {
+        // ignore abort
+      }
+    }
+    void loadBank();
+    return () => {
+      active = false;
+      controller.abort();
+    };
+  }, [
+    templatesPage,
+    tplCategoryFilter,
+    tplSubcategoryFilter,
+    tplTypeFilter,
+    tplPriorityFilter,
+    tplStageFilter,
+    templateSearch,
+    tplSortBy,
+    tplSortOrder,
+    reloadTick,
+  ]);
 
   // Load curator-scoped assignments
   useEffect(() => {
@@ -204,16 +270,7 @@ export default function CuratorAssignmentsPage() {
     };
   }, [page, statusFilter, studentFilter, debouncedSearch, reloadTick, tr]);
 
-  const filteredTemplates = useMemo(() => {
-    const q = templateSearch.trim().toLowerCase();
-    if (!q) return templates;
-    return templates.filter(
-      (t) =>
-        t.title.toLowerCase().includes(q) ||
-        t.category.toLowerCase().includes(q) ||
-        t.description.toLowerCase().includes(q),
-    );
-  }, [templates, templateSearch]);
+  const filteredTemplates = templates;
 
   async function openReviewModal(item) {
     setModalError("");
@@ -312,6 +369,9 @@ export default function CuratorAssignmentsPage() {
       description: tpl?.description || "",
       instructions: tpl?.instructions || "",
       categoryId: tpl?.categoryId || categories[0]?.id || "",
+      subcategory: tpl?.subcategory || "",
+      assignmentType: tpl?.assignmentType || "CORE",
+      programStage: tpl?.programStage || "",
       priority: tpl?.rawPriority || "MEDIUM",
       defaultDays: tpl?.defaultDays ?? 7,
     });
@@ -680,13 +740,101 @@ export default function CuratorAssignmentsPage() {
       {activeTab === "templates" && (
         <section className={styles.panelFlush}>
           <div className={styles.toolbar} style={{ flexWrap: "wrap", gap: 10 }}>
-            <span style={{ fontSize: 13, color: "var(--wise-muted, #475569)" }}>
-              {tr(
-                "Shared template bank: create reusable templates, edit or delete your own, and customize any template when assigning to students.",
-                "Общий банк заданий: добавляйте свои шаблоны, редактируйте или удаляйте их, а также используйте любой шаблон с настройкой под студентов.",
-              )}
-            </span>
-            <div className={styles.controlsRight}>
+            <div className={styles.filterGroup} style={{ flexWrap: "wrap" }}>
+              <button
+                type="button"
+                className={`${styles.filterPill} ${!tplCategoryFilter ? styles.filterPillActive : ""}`}
+                onClick={() => {
+                  setTplCategoryFilter("");
+                  setTemplatesPage(1);
+                }}
+              >
+                {tr("All Categories", "Все категории")}
+              </button>
+              {categories.map((c) => (
+                <button
+                  key={c.id}
+                  type="button"
+                  className={`${styles.filterPill} ${tplCategoryFilter === c.id ? styles.filterPillActive : ""}`}
+                  onClick={() => {
+                    setTplCategoryFilter(c.id);
+                    setTemplatesPage(1);
+                  }}
+                >
+                  {c.name}
+                </button>
+              ))}
+            </div>
+            <div className={styles.controlsRight} style={{ flexWrap: "wrap" }}>
+              <div className={styles.searchInputWrap} style={{ maxWidth: 165 }}>
+                <Tag size={14} />
+                <input
+                  type="search"
+                  value={tplSubcategoryFilter}
+                  onChange={(e) => {
+                    setTplSubcategoryFilter(e.target.value);
+                    setTemplatesPage(1);
+                  }}
+                  placeholder={tr("Subcategory...", "Подкатегория...")}
+                />
+              </div>
+              <WiseSelect
+                ariaLabel={tr("Task type", "Тип задания")}
+                value={tplTypeFilter}
+                onChange={(val) => {
+                  setTplTypeFilter(val);
+                  setTemplatesPage(1);
+                }}
+                options={[
+                  { value: "", label: tr("All Types", "Все типы") },
+                  { value: "CORE", label: "CORE" },
+                  { value: "RECOMMENDED", label: "RECOMMENDED" },
+                  { value: "CONDITIONAL", label: "CONDITIONAL" },
+                ]}
+                style={{ minWidth: 135 }}
+              />
+              <WiseSelect
+                ariaLabel={tr("Priority", "Приоритет")}
+                value={tplPriorityFilter}
+                onChange={(val) => {
+                  setTplPriorityFilter(val);
+                  setTemplatesPage(1);
+                }}
+                options={[
+                  { value: "", label: tr("All Priorities", "Все приоритеты") },
+                  ...PRIORITY_OPTIONS.map((o) => ({ value: o.value, label: translateStatus(o.label) })),
+                ]}
+                style={{ minWidth: 140 }}
+              />
+              <WiseSelect
+                ariaLabel={tr("Stage", "Этап")}
+                value={tplStageFilter}
+                onChange={(val) => {
+                  setTplStageFilter(val);
+                  setTemplatesPage(1);
+                }}
+                options={[
+                  { value: "", label: tr("All Stages", "Все этапы") },
+                  ...GOAL_STAGE_OPTIONS.map((o) => ({ value: o.value, label: o.label })),
+                ]}
+                style={{ minWidth: 135 }}
+              />
+              <WiseSelect
+                ariaLabel={tr("Sort templates", "Сортировка")}
+                value={`${tplSortBy}:${tplSortOrder}`}
+                onChange={(val) => {
+                  const [sb, so] = val.split(":");
+                  setTplSortBy(sb);
+                  setTplSortOrder(so);
+                  setTemplatesPage(1);
+                }}
+                options={[
+                  { value: "updatedAt:desc", label: tr("Recently Updated", "Недавно обновлённые") },
+                  { value: "title:asc", label: tr("Title A–Z", "Название А–Я") },
+                  { value: "priority:desc", label: tr("Highest Priority", "По приоритету") },
+                ]}
+                style={{ minWidth: 150 }}
+              />
               <button
                 type="button"
                 className={styles.primaryButton}
@@ -699,7 +847,10 @@ export default function CuratorAssignmentsPage() {
                 <input
                   type="search"
                   value={templateSearch}
-                  onChange={(e) => setTemplateSearch(e.target.value)}
+                  onChange={(e) => {
+                    setTemplateSearch(e.target.value);
+                    setTemplatesPage(1);
+                  }}
                   placeholder={tr("Search templates...", "Поиск шаблонов...")}
                 />
               </div>
@@ -709,30 +860,68 @@ export default function CuratorAssignmentsPage() {
           {filteredTemplates.length === 0 ? (
             <div className={styles.emptyState}>
               <BookOpen size={28} />
-              <h3>{tr("No templates in the bank yet", "В банке пока нет шаблонов")}</h3>
+              <h3>{tr("No templates match your filters", "Нет шаблонов по выбранным фильтрам")}</h3>
               <button
                 type="button"
-                className={styles.primaryButton}
-                onClick={() => openTemplateEditor(null)}
+                className={styles.secondaryButton}
+                onClick={() => {
+                  setTplCategoryFilter("");
+                  setTplSubcategoryFilter("");
+                  setTplTypeFilter("");
+                  setTplPriorityFilter("");
+                  setTplStageFilter("");
+                  setTemplateSearch("");
+                  setTemplatesPage(1);
+                }}
               >
-                <Plus size={14} /> {tr("Create First Template", "Создать шаблон")}
+                {tr("Reset filters", "Сбросить фильтры")}
               </button>
             </div>
           ) : (
-            <AssignmentTemplateGrid
-              templates={filteredTemplates}
-              mode="curator"
-              currentUser={user}
-              canAssign={primaryStudents.length > 0}
-              onUseTemplate={(tpl) => {
-                setWizardTemplate(tpl);
-                setShowWizard(true);
-              }}
-              onDuplicate={handleDuplicateTemplate}
-              onEdit={openTemplateEditor}
-              onDelete={(tpl) => setConfirmDeleteTemplate(tpl)}
-              tr={tr}
-            />
+            <>
+              <AssignmentTemplateGrid
+                templates={filteredTemplates}
+                mode="curator"
+                currentUser={user}
+                canAssign={primaryStudents.length > 0}
+                onUseTemplate={(tpl) => {
+                  setWizardTemplate(tpl);
+                  setShowWizard(true);
+                }}
+                onDuplicate={handleDuplicateTemplate}
+                onEdit={openTemplateEditor}
+                onDelete={(tpl) => setConfirmDeleteTemplate(tpl)}
+                tr={tr}
+              />
+              {templatesMeta.totalPages > 1 && (
+                <div className={styles.paginationBar} style={{ padding: "12px 18px" }}>
+                  <span>
+                    {tr(
+                      `Page ${templatesMeta.page} of ${templatesMeta.totalPages} (${templatesMeta.total} templates)`,
+                      `Страница ${templatesMeta.page} из ${templatesMeta.totalPages} (всего: ${templatesMeta.total})`,
+                    )}
+                  </span>
+                  <div className={styles.paginationControls}>
+                    <button
+                      type="button"
+                      className={styles.smallButton}
+                      disabled={!templatesMeta.hasPreviousPage}
+                      onClick={() => setTemplatesPage((p) => Math.max(1, p - 1))}
+                    >
+                      <ChevronLeft size={14} /> {tr("Previous", "Назад")}
+                    </button>
+                    <button
+                      type="button"
+                      className={styles.smallButton}
+                      disabled={!templatesMeta.hasNextPage}
+                      onClick={() => setTemplatesPage((p) => p + 1)}
+                    >
+                      {tr("Next", "Далее")} <ChevronRight size={14} />
+                    </button>
+                  </div>
+                </div>
+              )}
+            </>
           )}
         </section>
       )}
@@ -926,6 +1115,26 @@ export default function CuratorAssignmentsPage() {
                     }
                   }}
                 />
+              </div>
+              <div className={styles.formGroup}>
+                <label>{tr("Subcategory (optional)", "Подкатегория")}</label>
+                <input
+                  type="text"
+                  value={newTpl.subcategory}
+                  onChange={(e) => setNewTpl((f) => ({ ...f, subcategory: e.target.value }))}
+                  placeholder={tr("e.g., Personal Statement", "напр., Personal Statement")}
+                />
+              </div>
+              <div className={styles.formGroup}>
+                <label>{tr("Task Type", "Тип задания")}</label>
+                <select
+                  value={newTpl.assignmentType}
+                  onChange={(e) => setNewTpl((f) => ({ ...f, assignmentType: e.target.value }))}
+                >
+                  <option value="CORE">CORE</option>
+                  <option value="RECOMMENDED">RECOMMENDED</option>
+                  <option value="CONDITIONAL">CONDITIONAL</option>
+                </select>
               </div>
               <div className={styles.formGroup}>
                 <label>{tr("Default Days", "Срок по умолчанию (дн.)")}</label>

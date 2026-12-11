@@ -312,7 +312,8 @@ export class UpdateUniversityProgramDto {
 }
 
 export class CreateAdmissionCycleDto {
-  @ApiProperty({ example: 'Fall 2028' })
+  @ApiProperty({ example: '2028-2029' })
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
   @IsString()
   @IsNotEmpty()
   @MaxLength(80)
@@ -323,16 +324,39 @@ export class CreateAdmissionCycleDto {
   @IsEnum(AdmissionCycleStatus)
   status?: AdmissionCycleStatus;
 
-  @ApiPropertyOptional({ example: '2028-01-15T23:59:59.000Z' })
+  @ApiPropertyOptional({ example: '2028-09-01T00:00:00.000Z' })
   @IsOptional()
   @IsDateString()
-  deadlineAt?: string;
+  startDate?: string | null;
+
+  @ApiPropertyOptional({ example: '2029-05-31T23:59:59.000Z' })
+  @IsOptional()
+  @IsDateString()
+  endDate?: string | null;
+
+  @ApiPropertyOptional({ example: '2029-01-15T23:59:59.000Z' })
+  @IsOptional()
+  @IsDateString()
+  deadlineAt?: string | null;
+
+  @ApiPropertyOptional({ example: 'Main 2028-2029 international admissions cycle' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(500)
+  description?: string | null;
+
+  @ApiPropertyOptional({ default: false })
+  @IsOptional()
+  @IsBoolean()
+  setAsDefault?: boolean;
 }
 
 export class UpdateAdmissionCycleDto {
   @ApiPropertyOptional()
   @IsOptional()
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
   @IsString()
+  @IsNotEmpty()
   @MaxLength(80)
   name?: string;
 
@@ -344,5 +368,28 @@ export class UpdateAdmissionCycleDto {
   @ApiPropertyOptional()
   @IsOptional()
   @IsDateString()
-  deadlineAt?: string;
+  startDate?: string | null;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsDateString()
+  endDate?: string | null;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsDateString()
+  deadlineAt?: string | null;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  @MaxLength(500)
+  description?: string | null;
+}
+
+export class ActivateAdmissionCycleDto {
+  @ApiPropertyOptional({ default: false })
+  @IsOptional()
+  @IsBoolean()
+  setAsDefault?: boolean;
 }

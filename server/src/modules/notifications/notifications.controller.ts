@@ -118,6 +118,17 @@ export class NotificationsController {
     return this.notificationsService.runDeadlineReminders();
   }
 
+  @Post('reminders/inactivity/run')
+  @HttpCode(HttpStatus.OK)
+  @Roles(UserRole.ADMIN)
+  @ApiOperation({
+    summary:
+      'Trigger idempotent 3+ day student inactivity reminders for curators (Admin only)',
+  })
+  runInactivityReminders() {
+    return this.notificationsService.runStudentInactivityReminders();
+  }
+
   @Patch(':notificationId/read')
   @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.STUDENT)
   @ApiOperation({ summary: 'Mark a single notification as read' })

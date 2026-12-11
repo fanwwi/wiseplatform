@@ -1105,20 +1105,24 @@
   align-items: center;
   gap: 5px;
   padding: 4px 9px;
-  border-radius: 6px;
+  border-radius: 999px;
+  border: 1px solid transparent;
   font-size: 11px;
   font-weight: 650;
   white-space: nowrap;
+  transition: background-color 0.15s ease, border-color 0.15s ease;
 }
 
 .badgeSuccess,
 .badgeGreen {
   background: var(--wise-success-bg);
+  border-color: var(--wise-success-border);
   color: var(--wise-success-text);
 }
 
 .badgeBlue {
   background: var(--wise-info-bg);
+  border-color: var(--wise-info-border);
   color: var(--wise-info-text);
 }
 
@@ -1126,22 +1130,26 @@
 .badgeYellow,
 .badgeAmber {
   background: var(--wise-warning-bg);
+  border-color: var(--wise-warning-border);
   color: var(--wise-warning-text);
 }
 
 .badgeDanger {
   background: var(--wise-danger-bg);
+  border-color: var(--wise-danger-border);
   color: var(--wise-danger-text);
 }
 
 .badgeMuted,
 .badgeGray {
   background: var(--wise-neutral-bg);
+  border-color: var(--wise-neutral-border);
   color: var(--wise-neutral-text);
 }
 
 .badgePurple {
   background: var(--wise-purple-bg);
+  border-color: var(--wise-purple-border);
   color: var(--wise-purple-text);
 }
 

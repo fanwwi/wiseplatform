@@ -48,10 +48,22 @@ export default function AssignmentTemplateGrid({
           >
             <div>
               <div className={styles.topRow}>
-                <span className={`${adminStyles.badge} ${adminStyles.badgeBlue}`}>
-                  <Tag size={11} className={styles.tagIcon} />
-                  {tpl.category || tr("General", "Общая")}
-                </span>
+                <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+                  <span className={`${adminStyles.badge} ${adminStyles.badgeBlue}`}>
+                    <Tag size={11} className={styles.tagIcon} />
+                    {tpl.category || tr("General", "Общая")}
+                  </span>
+                  {tpl.subcategory && (
+                    <span className={`${adminStyles.badge} ${adminStyles.badgePurple}`}>
+                      {tpl.subcategory}
+                    </span>
+                  )}
+                  {tpl.assignmentType && (
+                    <span className={`${adminStyles.badge} ${adminStyles.badgeMuted}`}>
+                      {tpl.assignmentType}
+                    </span>
+                  )}
+                </div>
                 <div className={styles.badgeGroup}>
                   <StatusBadge value={tpl.priority} />
                   {mode === "admin" ? (

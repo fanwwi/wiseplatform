@@ -3,24 +3,31 @@
 import { useCallback, useEffect, useState } from "react";
 import {
   Archive,
+  CalendarRange,
   CheckCircle2,
   Database,
   Globe,
   Mail,
+  Pencil,
   Plus,
+  Power,
   RefreshCw,
+  RotateCcw,
   Save,
   Server,
   ShieldCheck,
+  Star,
+  Trash2,
 } from "lucide-react";
 
 import styles from "../Admin.module.css";
-import { StatusBadge } from "../components/AdminUI";
+import { ConfirmDialog, Modal, StatusBadge } from "../components/AdminUI";
 import { useLanguage } from "../../../i18n/LanguageContext";
 import { settingsApi } from "../../../lib/services/settingsApi";
 import RequestCategoriesManager from "../../../components/requests/RequestCategoriesManager";
 import { resourcesApi } from "../../../lib/services/resourcesApi";
 import { assignmentsApi } from "../../../lib/services/assignmentsApi";
+import { universitiesApi } from "../../../lib/services/universitiesApi";
 import WiseSelect from "../../../components/common/WiseSelect";
 
 export default function AdminSettingsPage() {
@@ -35,6 +42,22 @@ export default function AdminSettingsPage() {
 
   const [newAssignCat, setNewAssignCat] = useState("");
   const [newResCat, setNewResCat] = useState("");
+
+  // Admission Cycles CRUD state
+  const [showCycleModal, setShowCycleModal] = useState(false);
+  const [editCycleTarget, setEditCycleTarget] = useState(null);
+  const [cycleSaving, setCycleSaving] = useState(false);
+  const [cycleDeleteTarget, setCycleDeleteTarget] = useState(null);
+  const [showArchivedCycles, setShowArchivedCycles] = useState(false);
+  const [cycleForm, setCycleForm] = useState({
+    name: "",
+    startDate: "",
+    endDate: "",
+    deadlineAt: "",
+    description: "",
+    status: "ACTIVE",
+    setAsDefault: false,
+  });
 
   const [reloadTick, setReloadTick] = useState(0);
   const load = useCallback(() => {
@@ -122,6 +145,124 @@ export default function AdminSettingsPage() {
       await load();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed.");
+    }
+  };
+
+  const openCreateCycleModal = () => {
+    setEditCycleTarget(null);
+    setCycleForm({
+      name: "",
+      startDate: "",
+      endDate: "",
+      deadlineAt: "",
+      description: "",
+      status: "ACTIVE",
+      setAsDefault: false,
+    });
+    setShowCycleModal(true);
+  };
+
+  const openEditCycleModal = (cycle) => {
+    setEditCycleTarget(cycle);
+    setCycleForm({
+      name: cycle.name || "",
+      startDate: cycle.startDate ? String(cycle.startDate).slice(0, 10) : "",
+      endDate: cycle.endDate ? String(cycle.endDate).slice(0, 10) : "",
+      deadlineAt: cycle.deadlineAt ? String(cycle.deadlineAt).slice(0, 10) : "",
+      description: cycle.description || "",
+      status: cycle.status || "ACTIVE",
+      setAsDefault: Boolean(cycle.isDefault),
+    });
+    setShowCycleModal(true);
+  };
+
+  const handleSaveCycle = async (e) => {
+    e.preventDefault();
+    if (!cycleForm.name.trim()) return;
+    setCycleSaving(true);
+    setError("");
+    setNotice("");
+    try {
+      if (editCycleTarget) {
+        await universitiesApi.updateCycle(editCycleTarget.id, cycleForm);
+        setNotice(tr(`Admission cycle "${cycleForm.name}" updated.`, `Цикл «${cycleForm.name}» обновлён.`));
+      } else {
+        await universitiesApi.createCycle(cycleForm);
+        setNotice(tr(`Admission cycle "${cycleForm.name}" created.`, `Цикл «${cycleForm.name}» создан.`));
+      }
+      setShowCycleModal(false);
+      await load();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : tr("Failed to save admission cycle.", "Не удалось сохранить цикл."));
+    } finally {
+      setCycleSaving(false);
+    }
+  };
+
+  const handleActivateCycle = async (cycle, setAsDefault = false) => {
+    setError("");
+    setNotice("");
+    try {
+      await universitiesApi.activateCycle(cycle.id, { setAsDefault });
+      setNotice(
+        setAsDefault
+          ? tr(`"${cycle.name}" is now the active default cycle.`, `Цикл «${cycle.name}» установлен как активный по умолчанию.`)
+          : tr(`"${cycle.name}" activated.`, `Цикл «${cycle.name}» активирован.`),
+      );
+      await load();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed.");
+    }
+  };
+
+  const handleDeactivateCycle = async (cycle) => {
+    setError("");
+    setNotice("");
+    try {
+      await universitiesApi.deactivateCycle(cycle.id);
+      setNotice(tr(`"${cycle.name}" deactivated (existing student & application links preserved).`, `Цикл «${cycle.name}» деактивирован (исторические связи сохранены).`));
+      await load();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed.");
+    }
+  };
+
+  const handleArchiveCycle = async (cycle) => {
+    setError("");
+    setNotice("");
+    try {
+      await universitiesApi.archiveCycle(cycle.id);
+      setNotice(tr(`"${cycle.name}" archived.`, `Цикл «${cycle.name}» архивирован.`));
+      await load();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed.");
+    }
+  };
+
+  const handleRestoreCycle = async (cycle) => {
+    setError("");
+    setNotice("");
+    try {
+      await universitiesApi.restoreCycle(cycle.id);
+      setNotice(tr(`"${cycle.name}" restored.`, `Цикл «${cycle.name}» восстановлен.`));
+      await load();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed.");
+    }
+  };
+
+  const handleConfirmDeleteCycle = async () => {
+    if (!cycleDeleteTarget) return;
+    setError("");
+    setNotice("");
+    try {
+      await universitiesApi.deleteCycle(cycleDeleteTarget.id);
+      setNotice(tr(`Admission cycle "${cycleDeleteTarget.name}" deleted.`, `Цикл «${cycleDeleteTarget.name}» удалён.`));
+      setCycleDeleteTarget(null);
+      await load();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed.");
+      setCycleDeleteTarget(null);
     }
   };
 
@@ -263,7 +404,9 @@ export default function AdminSettingsPage() {
                     onChange={(val) => setForm((f) => ({ ...f, defaultCycleId: val }))}
                     options={[
                       { value: "", label: tr("None", "Не выбран") },
-                      ...(data?.cycles || []).map((c) => ({ value: c.id, label: c.name })),
+                      ...(data?.cycles || [])
+                        .filter((c) => !c.archivedAt && c.status === "ACTIVE")
+                        .map((c) => ({ value: c.id, label: c.name })),
                     ]}
                   />
                 </div>
@@ -459,20 +602,149 @@ export default function AdminSettingsPage() {
               </div>
             </section>
 
-            {/* Active Admission Cycles & Groups Summary */}
+            {/* Admission Cycles Management */}
             <section className={styles.panel}>
               <div className={styles.panelHeader}>
                 <div>
-                  <h2>{tr("Active Cycles & Student Groups", "Циклы и группы студентов")}</h2>
+                  <h2>
+                    <CalendarRange size={16} style={{ verticalAlign: "middle", marginRight: 6 }} />
+                    {tr("Admission Cycles", "Циклы поступления")}
+                  </h2>
+                  <p style={{ fontSize: 12, color: "var(--wise-muted)", margin: "4px 0 0" }}>
+                    {tr(
+                      "Manage intake cycles (e.g. 2027-2028). Deactivating or archiving preserves all linked student and application history.",
+                      "Управление циклами приёма. Деактивация или архивация сохраняет все существующие связи студентов и заявок.",
+                    )}
+                  </p>
+                </div>
+                <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+                  <button
+                    type="button"
+                    className={styles.smallButton}
+                    onClick={() => setShowArchivedCycles((v) => !v)}
+                  >
+                    {showArchivedCycles ? tr("Hide Archived", "Скрыть архив") : tr("Show Archived", "Показать архив")}
+                  </button>
+                  <button type="button" className={styles.primaryButton} onClick={openCreateCycleModal}>
+                    <Plus size={14} /> {tr("New Cycle", "Новый цикл")}
+                  </button>
                 </div>
               </div>
               <div style={{ display: "flex", flexDirection: "column", gap: 8, fontSize: 13 }}>
-                {(data?.cycles || []).map((c) => (
-                  <div key={c.id} style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                    <strong>{c.name}</strong>
-                    <StatusBadge value={c.status === "ACTIVE" ? "Active" : "Archived"} />
-                  </div>
-                ))}
+                {(data?.cycles || [])
+                  .filter((c) => showArchivedCycles || !c.archivedAt)
+                  .map((c) => {
+                    const isArchived = Boolean(c.archivedAt);
+                    const isActive = c.status === "ACTIVE" && !isArchived;
+                    const linkedCount = (c.studentCount ?? 0) + (c.applicationCount ?? 0);
+                    return (
+                      <div
+                        key={c.id}
+                        style={{
+                          display: "flex",
+                          justifyContent: "space-between",
+                          alignItems: "center",
+                          gap: 10,
+                          padding: "10px 12px",
+                          borderRadius: 10,
+                          border: "1px solid var(--wise-border)",
+                          background: "var(--wise-surface-alt)",
+                          flexWrap: "wrap",
+                        }}
+                      >
+                        <div style={{ minWidth: 160 }}>
+                          <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                            <strong>{c.name}</strong>
+                            <StatusBadge value={isArchived ? "Archived" : isActive ? "Active" : "Closed"} />
+                            {c.isDefault && (
+                              <span className={`${styles.badge} ${styles.badgePurple}`}>
+                                {tr("Default", "По умолчанию")}
+                              </span>
+                            )}
+                          </div>
+                          <div style={{ fontSize: 11.5, color: "var(--wise-muted)", marginTop: 3 }}>
+                            {c.startDate ? `${String(c.startDate).slice(0, 10)} → ` : ""}
+                            {c.endDate ? String(c.endDate).slice(0, 10) : c.deadlineAt ? `Deadline: ${String(c.deadlineAt).slice(0, 10)}` : tr("No dates set", "Даты не заданы")}
+                            {` · ${c.studentCount ?? 0} ${tr("students", "студ.")} · ${c.applicationCount ?? 0} ${tr("apps", "заяв.")}`}
+                          </div>
+                        </div>
+
+                        <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                          <button
+                            type="button"
+                            className={styles.iconActionBtn}
+                            title={tr("Edit cycle", "Редактировать цикл")}
+                            onClick={() => openEditCycleModal(c)}
+                          >
+                            <Pencil size={13} />
+                          </button>
+                          {!isArchived && !c.isDefault && (
+                            <button
+                              type="button"
+                              className={styles.smallButton}
+                              title={tr("Set as active default cycle", "Сделать активным по умолчанию")}
+                              onClick={() => handleActivateCycle(c, true)}
+                            >
+                              <Star size={12} /> {tr("Set Default", "По умолч.")}
+                            </button>
+                          )}
+                          {!isArchived && (
+                            isActive ? (
+                              <button
+                                type="button"
+                                className={styles.iconActionBtn}
+                                title={tr("Deactivate cycle", "Деактивировать")}
+                                onClick={() => handleDeactivateCycle(c)}
+                              >
+                                <Power size={13} />
+                              </button>
+                            ) : (
+                              <button
+                                type="button"
+                                className={styles.iconActionBtn}
+                                title={tr("Activate cycle", "Активировать")}
+                                onClick={() => handleActivateCycle(c, false)}
+                              >
+                                <Power size={13} />
+                              </button>
+                            )
+                          )}
+                          {!isArchived ? (
+                            <button
+                              type="button"
+                              className={styles.iconActionBtn}
+                              title={tr("Archive cycle", "Архивировать")}
+                              onClick={() => handleArchiveCycle(c)}
+                            >
+                              <Archive size={13} />
+                            </button>
+                          ) : (
+                            <button
+                              type="button"
+                              className={styles.iconActionBtn}
+                              title={tr("Restore cycle", "Восстановить")}
+                              onClick={() => handleRestoreCycle(c)}
+                            >
+                              <RotateCcw size={13} />
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            className={`${styles.iconActionBtn} ${styles.iconActionDanger}`}
+                            disabled={linkedCount > 0 || c.isDefault}
+                            title={
+                              linkedCount > 0 || c.isDefault
+                                ? tr("Cannot delete cycle with linked students/applications", "Нельзя удалить цикл с привязанными записями")
+                                : tr("Delete unused cycle", "Удалить неиспользуемый цикл")
+                            }
+                            onClick={() => setCycleDeleteTarget(c)}
+                          >
+                            <Trash2 size={13} />
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
                 <div style={{ borderTop: "1px solid var(--wise-border)", paddingTop: 8, color: "var(--wise-muted)" }}>
                   {tr("Active student groups", "Активные группы студентов")}:{" "}
                   <strong>{(data?.groups || []).length}</strong>
@@ -487,6 +759,108 @@ export default function AdminSettingsPage() {
         <div style={{ marginTop: 18 }}>
           <RequestCategoriesManager />
         </div>
+      )}
+
+      {showCycleModal && (
+        <Modal
+          title={
+            editCycleTarget
+              ? tr(`Edit Cycle — ${editCycleTarget.name}`, `Редактировать цикл — ${editCycleTarget.name}`)
+              : tr("Create Admission Cycle", "Создать цикл поступления")
+          }
+          onClose={() => setShowCycleModal(false)}
+        >
+          <form onSubmit={handleSaveCycle} className={styles.formStack}>
+            <div className={styles.formField}>
+              <label>{tr("Cycle Name *", "Название цикла *")}</label>
+              <input
+                required
+                value={cycleForm.name}
+                onChange={(e) => setCycleForm((f) => ({ ...f, name: e.target.value }))}
+                placeholder="2028-2029"
+              />
+            </div>
+            <div className={styles.formGrid}>
+              <div className={styles.formField}>
+                <label>{tr("Start Date", "Дата начала")}</label>
+                <input
+                  type="date"
+                  value={cycleForm.startDate}
+                  onChange={(e) => setCycleForm((f) => ({ ...f, startDate: e.target.value }))}
+                />
+              </div>
+              <div className={styles.formField}>
+                <label>{tr("End Date", "Дата окончания")}</label>
+                <input
+                  type="date"
+                  value={cycleForm.endDate}
+                  onChange={(e) => setCycleForm((f) => ({ ...f, endDate: e.target.value }))}
+                />
+              </div>
+            </div>
+            <div className={styles.formGrid}>
+              <div className={styles.formField}>
+                <label>{tr("Primary Deadline", "Основной дедлайн")}</label>
+                <input
+                  type="date"
+                  value={cycleForm.deadlineAt}
+                  onChange={(e) => setCycleForm((f) => ({ ...f, deadlineAt: e.target.value }))}
+                />
+              </div>
+              <div className={styles.formField}>
+                <label>{tr("Status", "Статус")}</label>
+                <WiseSelect
+                  value={cycleForm.status}
+                  onChange={(val) => setCycleForm((f) => ({ ...f, status: val }))}
+                  options={[
+                    { value: "ACTIVE", label: tr("Active", "Активный") },
+                    { value: "CLOSED", label: tr("Closed", "Закрытый") },
+                  ]}
+                />
+              </div>
+            </div>
+            <div className={styles.formField}>
+              <label>{tr("Description", "Описание")}</label>
+              <textarea
+                rows={2}
+                value={cycleForm.description}
+                onChange={(e) => setCycleForm((f) => ({ ...f, description: e.target.value }))}
+              />
+            </div>
+            {!editCycleTarget && (
+              <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 13 }}>
+                <input
+                  type="checkbox"
+                  checked={cycleForm.setAsDefault}
+                  onChange={(e) => setCycleForm((f) => ({ ...f, setAsDefault: e.target.checked }))}
+                />
+                <span>{tr("Set as default active cycle", "Установить как цикл по умолчанию")}</span>
+              </label>
+            )}
+            <div className={styles.modalActions}>
+              <button type="button" className={styles.secondaryButton} onClick={() => setShowCycleModal(false)}>
+                {tr("Cancel", "Отмена")}
+              </button>
+              <button type="submit" className={styles.primaryButton} disabled={cycleSaving}>
+                {cycleSaving ? tr("Saving...", "Сохранение...") : tr("Save Cycle", "Сохранить цикл")}
+              </button>
+            </div>
+          </form>
+        </Modal>
+      )}
+
+      {cycleDeleteTarget && (
+        <ConfirmDialog
+          title={tr("Delete Admission Cycle?", "Удалить цикл поступления?")}
+          message={tr(
+            `Are you sure you want to permanently delete "${cycleDeleteTarget.name}"?`,
+            `Вы уверены, что хотите навсегда удалить цикл «${cycleDeleteTarget.name}»?`,
+          )}
+          confirmLabel={tr("Delete", "Удалить")}
+          danger
+          onCancel={() => setCycleDeleteTarget(null)}
+          onConfirm={handleConfirmDeleteCycle}
+        />
       )}
     </div>
   );

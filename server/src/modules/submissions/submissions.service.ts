@@ -327,6 +327,7 @@ export class SubmissionsService {
         );
       }
       const nextAttemptNumber = latestAttempt + 1;
+      const isFirstSubmission = !lockedIsResubmission;
 
       const attachmentsToCreate: Prisma.SubmissionAttachmentCreateWithoutSubmissionInput[] =
         [
@@ -359,6 +360,7 @@ export class SubmissionsService {
             ? (dto.structuredResponse as Prisma.InputJsonValue)
             : undefined,
           submittedAt: now,
+          isFirstSubmission,
           isLate,
           daysLate,
           ...(attachmentsToCreate.length > 0
@@ -371,7 +373,9 @@ export class SubmissionsService {
       const updatedAssignment = await tx.studentAssignment.update({
         where: { id: assignment.id },
         data: {
-          status: AssignmentStatus.SUBMITTED,
+          status: isFirstSubmission
+            ? AssignmentStatus.REQUIRES_CHECK
+            : AssignmentStatus.SUBMITTED,
           actualSubmittedAt: now,
         },
       });
@@ -425,12 +429,15 @@ export class SubmissionsService {
             eventType: NotificationEventType.NEW_FEEDBACK,
             title: txResult.lockedIsResubmission
               ? `Resubmission (Attempt #${txResult.nextAttemptNumber}): ${assignment.title}`
-              : `New Submission: ${assignment.title}`,
-            message: `${actor.fullName} submitted attempt #${txResult.nextAttemptNumber} for "${assignment.title}".`,
+              : `Requires Check — First Submission: ${assignment.title}`,
+            message: txResult.lockedIsResubmission
+              ? `${actor.fullName} resubmitted attempt #${txResult.nextAttemptNumber} for "${assignment.title}".`
+              : `${actor.fullName} submitted "${assignment.title}" for the first time. Initial check required.`,
             relatedEntityType: 'student_assignment',
             relatedEntityId: assignment.id,
             targetHref: '/curator/assignments',
             adminHref: '/admin/assignments',
+            dedupeKey: `assignment-submission:${assignment.id}:${txResult.submission.id}:${pc.curator.userId}`,
             sendEmail: true,
           }),
         ),

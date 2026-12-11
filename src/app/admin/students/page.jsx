@@ -30,7 +30,10 @@ import { curatorsApi } from "../../../lib/services/curatorsApi";
 import { mapUiStatusToStudentEnum } from "../../../lib/apiMappers";
 import StudentGroupsManager from "../../../components/phase5/StudentGroupsManager";
 import CredentialsRevealModal from "../../../components/common/CredentialsRevealModal";
+import GroupColorBadge from "../../../components/common/GroupColorBadge";
+import PresenceBadge from "../../../components/common/PresenceBadge";
 import WiseSelect from "../../../components/common/WiseSelect";
+import { GROUP_COLOR_OPTIONS } from "../../../lib/groupColors";
 
 const DEFAULT_PAGE_LIMIT = 20;
 const PAGE_SIZE_OPTIONS = [10, 20, 50];
@@ -72,12 +75,16 @@ const emptyStudentForm = {
   lastName: "",
   email: "",
   phone: "",
+  parentPhone: "",
   country: "Kyrgyzstan",
   city: "",
+  citizenshipInput: "",
   targetCountry: "United States",
   major: "",
   grade: "Grade 11",
   graduationYear: "2027",
+  programStartDate: "",
+  programEndDate: "",
   admissionCycleId: "",
   groupId: "",
   primaryCuratorId: "",
@@ -97,7 +104,8 @@ function AdminStudentsContent() {
   const curatorParam = searchParams.get("curator");
   const pageParam = Number(searchParams.get("page"));
   const initialPage = Number.isInteger(pageParam) && pageParam >= 1 ? pageParam : 1;
-  const { tr, translateStatus } = useLanguage();
+  const { tr, translateStatus, locale } = useLanguage();
+  const isRu = locale === "ru";
 
   // Query state
   const [statusFilter, setStatusFilter] = useState(
@@ -109,7 +117,9 @@ function AdminStudentsContent() {
     curatorParam === "unassigned" ? "unassigned" : "all",
   );
   const [groupCategoryFilter, setGroupCategoryFilter] = useState("all");
+  const [mainGroupFilter, setMainGroupFilter] = useState("all");
   const [groupFilter, setGroupFilter] = useState("all");
+  const [subgroupColorFilter, setSubgroupColorFilter] = useState("all");
   const [sortBy, setSortBy] = useState("createdAt");
   const [sortOrder, setSortOrder] = useState("desc");
   const [searchInput, setSearchInput] = useState("");
@@ -236,7 +246,10 @@ function AdminStudentsContent() {
             unassignedOnly: curatorFilter === "unassigned" ? true : undefined,
             groupCategory:
               groupCategoryFilter !== "all" ? groupCategoryFilter : undefined,
-            groupId: groupFilter !== "all" ? groupFilter : undefined,
+            mainGroupId: mainGroupFilter !== "all" ? mainGroupFilter : undefined,
+            subgroupId: groupFilter !== "all" ? groupFilter : undefined,
+            subgroupColor:
+              subgroupColorFilter !== "all" ? subgroupColorFilter : undefined,
             sortBy,
             sortOrder,
           },
@@ -272,7 +285,7 @@ function AdminStudentsContent() {
       active = false;
       controller.abort();
     };
-  }, [page, limit, statusFilter, debouncedSearch, curatorFilter, groupCategoryFilter, groupFilter, sortBy, sortOrder, reloadTick, tr]);
+  }, [page, limit, statusFilter, debouncedSearch, curatorFilter, groupCategoryFilter, mainGroupFilter, groupFilter, subgroupColorFilter, sortBy, sortOrder, reloadTick, tr]);
 
   const goToPage = useCallback(
     (nextPage) => {
@@ -311,12 +324,33 @@ function AdminStudentsContent() {
       .filter(Boolean)
       .join(" ");
     if (!fullName || !form.email.trim()) return;
+    if (
+      form.programStartDate &&
+      form.programEndDate &&
+      form.programEndDate < form.programStartDate
+    ) {
+      setModalError(
+        tr(
+          "Expected end date cannot be earlier than start date.",
+          "Дата окончания не может быть раньше даты начала.",
+        ),
+      );
+      return;
+    }
+    const citizenships = form.citizenshipInput
+      .split(",")
+      .map((item) => item.trim())
+      .filter(Boolean);
     setSubmitting(true);
     setModalError("");
     try {
       const result = await studentsApi.create({
         ...form,
         fullName,
+        parentPhone: form.parentPhone.trim() || undefined,
+        citizenships: citizenships.length ? citizenships : undefined,
+        programStartDate: form.programStartDate || undefined,
+        programEndDate: form.programEndDate || undefined,
         autoGeneratePassword: true,
       });
       setShowAddModal(false);
@@ -504,10 +538,15 @@ function AdminStudentsContent() {
     ]),
   );
 
-  const filteredGroupsForSelect =
-    groupCategoryFilter === "all"
-      ? groups
-      : groups.filter((g) => (g.category || "General") === groupCategoryFilter);
+  const mainGroups = groups.filter((g) => !g.parentGroupId);
+  const subgroupsForSelect = groups.filter((g) => {
+    if (!g.parentGroupId) return false;
+    if (mainGroupFilter !== "all" && g.parentGroupId !== mainGroupFilter) return false;
+    if (groupCategoryFilter !== "all" && (g.category || "General") !== groupCategoryFilter) {
+      return false;
+    }
+    return true;
+  });
 
   return (
     <div>
@@ -688,7 +727,26 @@ function AdminStudentsContent() {
             />
 
             <WiseSelect
-              ariaLabel={tr("Filter by group", "Фильтр по группе")}
+              ariaLabel={tr("Filter by main group", "Основная группа")}
+              value={mainGroupFilter}
+              onChange={(val) => {
+                setLoading(true);
+                setMainGroupFilter(val);
+                setGroupFilter("all");
+                setPage(1);
+              }}
+              options={[
+                { value: "all", label: tr("All main groups", "Все осн. группы") },
+                ...mainGroups.map((g) => ({
+                  value: g.id,
+                  label: g.name,
+                })),
+              ]}
+              style={{ minWidth: 155 }}
+            />
+
+            <WiseSelect
+              ariaLabel={tr("Filter by subgroup", "Подгруппа")}
               value={groupFilter}
               onChange={(val) => {
                 setLoading(true);
@@ -696,13 +754,31 @@ function AdminStudentsContent() {
                 setPage(1);
               }}
               options={[
-                { value: "all", label: tr("All groups", "Все группы") },
-                ...filteredGroupsForSelect.map((g) => ({
+                { value: "all", label: tr("All subgroups", "Все подгруппы") },
+                ...subgroupsForSelect.map((g) => ({
                   value: g.id,
-                  label: `${g.name}${g.category ? ` · ${g.category}` : ""}`,
+                  label: `${g.name}${g.parentGroup?.name ? ` (${g.parentGroup.name})` : ""}`,
                 })),
               ]}
               style={{ minWidth: 165 }}
+            />
+
+            <WiseSelect
+              ariaLabel={tr("Filter by subgroup color", "Цвет подгруппы")}
+              value={subgroupColorFilter}
+              onChange={(val) => {
+                setLoading(true);
+                setSubgroupColorFilter(val);
+                setPage(1);
+              }}
+              options={[
+                { value: "all", label: tr("All colors", "Все цвета") },
+                ...GROUP_COLOR_OPTIONS.map((c) => ({
+                  value: c.key,
+                  label: isRu ? c.ru : c.en,
+                })),
+              ]}
+              style={{ minWidth: 135 }}
             />
 
             <WiseSelect
@@ -788,7 +864,9 @@ function AdminStudentsContent() {
                   setStatusFilter("All");
                   setCuratorFilter("all");
                   setGroupCategoryFilter("all");
+                  setMainGroupFilter("all");
                   setGroupFilter("all");
+                  setSubgroupColorFilter("all");
                   setSearchInput("");
                   setDebouncedSearch("");
                   setPage(1);
@@ -822,6 +900,7 @@ function AdminStudentsContent() {
                     <th>{tr("Academic & Target", "Обучение и цель")}</th>
                     <th>{tr("Curator", "Куратор")}</th>
                     <th>{tr("Progress", "Прогресс")}</th>
+                    <th>{tr("Presence", "Присутствие")}</th>
                     <th>{tr("Status", "Статус")}</th>
                     <th style={{ textAlign: "right" }}>{tr("Actions", "Действия")}</th>
                   </tr>
@@ -841,6 +920,19 @@ function AdminStudentsContent() {
                           <div className={styles.personMeta}>
                             <strong>{student.name}</strong>
                             <span>{student.email}</span>
+                            {student.subgroups?.length > 0 && (
+                              <div style={{ display: "flex", gap: 4, flexWrap: "wrap", marginTop: 4 }}>
+                                {student.subgroups.map((sg) => (
+                                  <GroupColorBadge
+                                    key={sg.id}
+                                    name={sg.name}
+                                    color={sg.color}
+                                    parentName={sg.parentGroupName}
+                                    compact
+                                  />
+                                ))}
+                              </div>
+                            )}
                           </div>
                         </Link>
                       </td>
@@ -899,6 +991,13 @@ function AdminStudentsContent() {
                             {student.progress}%
                           </span>
                         </div>
+                      </td>
+                      <td>
+                        <PresenceBadge
+                          presence={student.presence}
+                          lastSeenAt={student.lastSeenAt}
+                          compact
+                        />
                       </td>
                       <td>
                         <StatusBadge value={student.status} />
@@ -1129,6 +1228,29 @@ function AdminStudentsContent() {
 
             <div className={styles.formGrid}>
               <div className={styles.formField}>
+                <label>{tr("Parent / Guardian Phone", "Телефон родителя / опекуна")}</label>
+                <input
+                  value={form.parentPhone}
+                  onChange={(e) =>
+                    setForm((prev) => ({ ...prev, parentPhone: e.target.value }))
+                  }
+                  placeholder="+996 700 111 222"
+                />
+              </div>
+              <div className={styles.formField}>
+                <label>{tr("Citizenship / Nationality", "Гражданство")}</label>
+                <input
+                  value={form.citizenshipInput}
+                  onChange={(e) =>
+                    setForm((prev) => ({ ...prev, citizenshipInput: e.target.value }))
+                  }
+                  placeholder={tr("e.g. Kyrgyzstan, Kazakhstan", "напр. Кыргызстан, Казахстан")}
+                />
+              </div>
+            </div>
+
+            <div className={styles.formGrid}>
+              <div className={styles.formField}>
                 <label>{tr("Residence Country", "Страна проживания")}</label>
                 <input
                   value={form.country}
@@ -1178,6 +1300,29 @@ function AdminStudentsContent() {
                     { value: "Singapore", label: tr("Singapore", "Сингапур") },
                     { value: "Germany", label: tr("Germany", "Германия") },
                   ]}
+                />
+              </div>
+            </div>
+
+            <div className={styles.formGrid}>
+              <div className={styles.formField}>
+                <label>{tr("Program Start Date", "Дата начала обучения")}</label>
+                <input
+                  type="date"
+                  value={form.programStartDate}
+                  onChange={(e) =>
+                    setForm((prev) => ({ ...prev, programStartDate: e.target.value }))
+                  }
+                />
+              </div>
+              <div className={styles.formField}>
+                <label>{tr("Expected End Date", "Ожидаемая дата окончания")}</label>
+                <input
+                  type="date"
+                  value={form.programEndDate}
+                  onChange={(e) =>
+                    setForm((prev) => ({ ...prev, programEndDate: e.target.value }))
+                  }
                 />
               </div>
             </div>

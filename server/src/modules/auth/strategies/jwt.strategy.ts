@@ -81,6 +81,7 @@ export class JwtStrategy extends PassportStrategy(Strategy, 'jwt') {
       fullName: user.fullName,
       timezone: user.timezone,
       curatorProfileId: user.curatorProfile?.id ?? null,
+      curatorStatus: user.curatorProfile?.status ?? null,
       studentProfileId: user.studentProfile?.id ?? null,
     };
   }

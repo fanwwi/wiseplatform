@@ -4,6 +4,7 @@ const STUDENT_STATUS_TO_UI = {
 };
 
 const CURATOR_STATUS_TO_UI = {
+  PENDING: "Pending",
   ACTIVE: "Active",
   ON_LEAVE: "On Leave",
   INACTIVE: "Inactive",
@@ -37,6 +38,7 @@ export const ASSIGNMENT_STATUS_TO_UI = {
   ASSIGNED: "Assigned",
   NOT_STARTED: "Assigned",
   IN_PROGRESS: "In Progress",
+  REQUIRES_CHECK: "Requires Check",
   SUBMITTED: "Submitted",
   UNDER_REVIEW: "Under Review",
   REVISION_REQUIRED: "Revision Required",
@@ -48,6 +50,7 @@ export const ASSIGNMENT_STATUS_TO_UI = {
 export const ASSIGNMENT_STATUS_OPTIONS = [
   { value: "ASSIGNED", label: "Assigned" },
   { value: "IN_PROGRESS", label: "In Progress" },
+  { value: "REQUIRES_CHECK", label: "Requires Check" },
   { value: "SUBMITTED", label: "Submitted" },
   { value: "UNDER_REVIEW", label: "Under Review" },
   { value: "REVISION_REQUIRED", label: "Revision Required" },
@@ -252,6 +255,7 @@ export function mapCuratorStatusToUi(status) {
 
 export function mapUiStatusToCuratorEnum(status) {
   if (!status || status === "All") return undefined;
+  if (status === "Pending" || status === "PENDING") return "PENDING";
   if (status === "Active" || status === "ACTIVE") return "ACTIVE";
   if (status === "On Leave" || status === "ON_LEAVE") return "ON_LEAVE";
   if (status === "Inactive" || status === "INACTIVE") return "INACTIVE";
@@ -320,6 +324,8 @@ export function mapStudentListItem(raw) {
     timezone: user.timezone || "UTC",
     accountActivated: Boolean(user.isActive),
     lastLoginAt: user.lastLoginAt || null,
+    lastSeenAt: user.lastSeenAt || raw.presence?.lastSeenAt || null,
+    presence: raw.presence || null,
     rawStatus: raw.status || "ACTIVE",
     status: mapStudentStatusToUi(raw.status),
     isArchived: Boolean(raw.archivedAt) || raw.status === "ARCHIVED",
@@ -344,13 +350,45 @@ export function mapStudentListItem(raw) {
     major: raw.major || "",
     grade: raw.grade || "",
     graduationYear: raw.graduationYear ?? null,
+    citizenships: Array.isArray(raw.citizenships) ? raw.citizenships : [],
+    citizenship: Array.isArray(raw.citizenships)
+      ? raw.citizenships.join(", ")
+      : "",
+    parentPhone: raw.parentPhone || "",
     programStartDate: formatIsoDate(raw.programStartDate),
+    programEndDate: formatIsoDate(raw.programEndDate),
+    startDate: formatIsoDate(raw.programStartDate),
+    endDate: formatIsoDate(raw.programEndDate),
+    lastCuratorActivityAt: raw.lastCuratorActivityAt || null,
     joinedAt: formatIsoDate(raw.joinedAt || raw.createdAt),
     cycle: raw.admissionCycle?.name || "",
     admissionCycleId: raw.admissionCycleId || raw.admissionCycle?.id || null,
     group: primaryGroupMembership?.group?.name || "",
     groupId:
       primaryGroupMembership?.groupId || primaryGroupMembership?.group?.id || null,
+    groupColor: primaryGroupMembership?.group?.color || "BLUE",
+    subgroups: Array.isArray(raw.groupMemberships)
+      ? raw.groupMemberships
+          .filter((m) => !m.leftAt && m.group && !m.group.archivedAt && Boolean(m.group.parentGroupId))
+          .map((m) => ({
+            id: m.group.id,
+            name: m.group.name,
+            color: m.group.color || "BLUE",
+            parentGroupId: m.group.parentGroupId,
+            parentGroupName: m.group.parentGroup?.name || "",
+          }))
+      : [],
+    groups: Array.isArray(raw.groupMemberships)
+      ? raw.groupMemberships
+          .filter((m) => !m.leftAt && m.group && !m.group.archivedAt)
+          .map((m) => ({
+            id: m.group.id,
+            name: m.group.name,
+            color: m.group.color || "BLUE",
+            parentGroupId: m.group.parentGroupId || null,
+            parentGroupName: m.group.parentGroup?.name || "",
+          }))
+      : [],
     curatorId: primaryAssignment?.curatorId || null,
     primaryCurator: primaryAssignment,
     secondaryCurators: secondaryAssignments,
@@ -454,6 +492,17 @@ export function mapTestScore(raw) {
         ? raw.sectionScores
         : null,
     testDate: formatIsoDate(raw.testDate),
+    reportUrl: raw.reportUrl || "",
+    documentId: raw.documentId || raw.document?.id || null,
+    document: raw.document
+      ? {
+          id: raw.document.id,
+          title: raw.document.title || raw.document.originalFileName || "Document",
+          originalFileName: raw.document.originalFileName || "",
+          mimeType: raw.document.mimeType || "",
+          fileSizeBytes: Number(raw.document.fileSizeBytes ?? 0),
+        }
+      : null,
     notes: raw.notes || "",
     isVerified: Boolean(raw.isVerified),
     verifiedAt: raw.verifiedAt || null,
@@ -625,27 +674,50 @@ export function mapGoalMilestone(raw) {
     reviews: Array.isArray(raw.reviews)
       ? raw.reviews.map(mapMilestoneReview).filter(Boolean)
       : [],
-    assignments: Array.isArray(raw.assignments)
-      ? raw.assignments.map((a) => ({
-          id: a.id,
-          title: a.title || "",
-          description: a.description || "",
-          instructions: a.instructions || "",
-          submissionRequirements: a.submissionRequirements || "",
-          rawStatus: a.status || "ASSIGNED",
-          status: ASSIGNMENT_STATUS_TO_UI[a.status] || a.status || "Assigned",
-          deadlineAt: a.currentDeadlineAt || null,
-          deadline: formatIsoDate(a.currentDeadlineAt),
-          actualSubmittedAt: a.actualSubmittedAt || null,
-          submittedDate: formatIsoDate(a.actualSubmittedAt),
-          rawPriority: a.priority || "MEDIUM",
-          priority: PRIORITY_TO_UI[a.priority] || a.priority || "Medium",
-          checklistItems: Array.isArray(a.checklistItems)
-            ? a.checklistItems.map(mapAssignmentChecklistItem).filter(Boolean)
-            : [],
-          externalLinks: Array.isArray(a.externalLinks) ? a.externalLinks : [],
-        }))
-      : [],
+    assignments: (() => {
+      const mapped = Array.isArray(raw.assignments)
+        ? raw.assignments.map((a) => ({
+            id: a.id,
+            templateId: a.templateId || a.template?.id || null,
+            categoryId: a.categoryId || a.category?.id || null,
+            sortOrder: Number(a.sortOrder ?? 0),
+            title: a.title || "",
+            description: a.description || "",
+            instructions: a.instructions || "",
+            personalInstruction: a.personalInstruction || "",
+            submissionRequirements: a.submissionRequirements || "",
+            rawStatus: a.status || "ASSIGNED",
+            status: ASSIGNMENT_STATUS_TO_UI[a.status] || a.status || "Assigned",
+            deadlineAt: a.currentDeadlineAt || null,
+            deadline: formatIsoDate(a.currentDeadlineAt),
+            actualSubmittedAt: a.actualSubmittedAt || null,
+            submittedDate: formatIsoDate(a.actualSubmittedAt),
+            rawPriority: a.priority || "MEDIUM",
+            priority: PRIORITY_TO_UI[a.priority] || a.priority || "Medium",
+            checklistItems: Array.isArray(a.checklistItems)
+              ? a.checklistItems.map(mapAssignmentChecklistItem).filter(Boolean)
+              : [],
+            externalLinks: Array.isArray(a.externalLinks) ? a.externalLinks : [],
+          }))
+        : [];
+      mapped.sort((a, b) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0));
+      return mapped;
+    })(),
+    taskCount: Array.isArray(raw.assignments) ? raw.assignments.length : 0,
+    approvedTaskCount: Array.isArray(raw.assignments)
+      ? raw.assignments.filter((a) => a.status === "APPROVED").length
+      : 0,
+    taskProgressPercent:
+      Array.isArray(raw.assignments) && raw.assignments.length > 0
+        ? Math.round(
+            (raw.assignments.filter((a) => a.status === "APPROVED").length /
+              raw.assignments.length) *
+              100,
+          )
+        : rawStatus === "APPROVED"
+          ? 100
+          : 0,
+    isLegacyTitleOnly: !Array.isArray(raw.assignments) || raw.assignments.length === 0,
     createdAt: raw.createdAt || null,
     updatedAt: raw.updatedAt || null,
   };
@@ -687,10 +759,24 @@ export function mapGoal(raw) {
   const milestones = Array.isArray(raw.milestones)
     ? raw.milestones.map(mapGoalMilestone)
     : [];
+  const studentAssignments = Array.isArray(raw.student?.curatorAssignments)
+    ? raw.student.curatorAssignments
+    : [];
+  const activePrimaryCurator =
+    studentAssignments.find((a) => a.assignmentRole === "PRIMARY") ||
+    studentAssignments[0] ||
+    null;
+  const curatorName =
+    activePrimaryCurator?.curator?.user?.fullName ||
+    raw.curator?.user?.fullName ||
+    "";
   return {
     id: raw.id,
     studentId: raw.studentId,
-    curatorId: raw.curatorId || null,
+    studentName: raw.student?.user?.fullName || "",
+    studentEmail: raw.student?.user?.email || "",
+    curatorId: activePrimaryCurator?.curatorId || raw.curatorId || null,
+    curatorName,
     title: raw.title || "",
     description: raw.description || "",
     category: raw.category || "",
@@ -821,8 +907,15 @@ export function mapAdmissionCycle(raw) {
     id: raw.id,
     name: raw.name || "",
     status: raw.status || "ACTIVE",
+    startDate: formatIsoDate(raw.startDate),
+    endDate: formatIsoDate(raw.endDate),
     deadlineAt: formatIsoDate(raw.deadlineAt),
+    description: raw.description || "",
+    isDefault: Boolean(raw.isDefault),
+    studentCount: raw.studentCount ?? raw._count?.students ?? 0,
+    applicationCount: raw.applicationCount ?? raw._count?.applications ?? 0,
     archivedAt: raw.archivedAt || null,
+    isArchived: Boolean(raw.archivedAt),
   };
 }
 
@@ -978,6 +1071,7 @@ export function mapAssignmentTemplate(raw) {
     educationLevels: Array.isArray(raw.educationLevels) ? raw.educationLevels : [],
     programStage: raw.programStage || "",
     assignmentType: raw.assignmentType || "CORE",
+    subcategory: raw.subcategory || "",
     estimatedMinutes:
       raw.estimatedMinutes !== null && raw.estimatedMinutes !== undefined
         ? Number(raw.estimatedMinutes)
@@ -1100,6 +1194,14 @@ export function mapAssignment(raw) {
   const latestReview = reviews[0] || null;
   const latestSubmission = submissions[0] || null;
 
+  const studentCurators = Array.isArray(raw.student?.curatorAssignments)
+    ? raw.student.curatorAssignments
+    : [];
+  const primaryStudentCurator =
+    studentCurators.find((a) => a.assignmentRole === "PRIMARY") ||
+    studentCurators[0] ||
+    null;
+
   return {
     id: raw.id,
     templateId: raw.templateId || raw.template?.id || null,
@@ -1109,8 +1211,11 @@ export function mapAssignment(raw) {
     studentId: raw.studentId || raw.student?.id || null,
     studentName: raw.student?.user?.fullName || "",
     studentEmail: raw.student?.user?.email || "",
-    curatorId: raw.curatorId || raw.curator?.id || null,
-    curatorName: raw.curator?.user?.fullName || "",
+    curatorId: primaryStudentCurator?.curatorId || raw.curatorId || raw.curator?.id || null,
+    curatorName:
+      primaryStudentCurator?.curator?.user?.fullName ||
+      raw.curator?.user?.fullName ||
+      "",
     assignedById: raw.assignedById || raw.assignedBy?.id || null,
     assignedByName: raw.assignedBy?.fullName || "",
     goalId: raw.goalId || raw.goal?.id || null,
@@ -1146,6 +1251,8 @@ export function mapAssignment(raw) {
     priority: PRIORITY_TO_UI[raw.priority] || raw.priority || "Medium",
     rawStatus: raw.status || "ASSIGNED",
     status: ASSIGNMENT_STATUS_TO_UI[raw.status] || raw.status || "Assigned",
+    sortOrder: Number(raw.sortOrder ?? 0),
+    templateId: raw.templateId || raw.template?.id || null,
     isOverdue:
       raw.status === "OVERDUE" ||
       (["ASSIGNED", "IN_PROGRESS", "REVISION_REQUIRED"].includes(raw.status) &&
@@ -1380,6 +1487,10 @@ export function mapCurator(raw) {
     bio: raw.bio || "",
     rawStatus: raw.status || "ACTIVE",
     status: mapCuratorStatusToUi(raw.status),
+    activatedAt: raw.activatedAt || null,
+    lastLoginAt: user.lastLoginAt || null,
+    lastSeenAt: user.lastSeenAt || raw.presence?.lastSeenAt || null,
+    presence: raw.presence || null,
     isArchived: Boolean(raw.archivedAt),
     archivedAt: raw.archivedAt || null,
     isActive: Boolean(user.isActive),
@@ -1434,6 +1545,11 @@ export function mapStudentGroup(raw) {
     id: raw.id,
     name: raw.name || "",
     category: raw.category || "General",
+    color: raw.color || "BLUE",
+    parentGroupId: raw.parentGroupId || null,
+    parentGroup: raw.parentGroup || null,
+    isSubgroup: Boolean(raw.parentGroupId),
+    subgroupCount: Number(raw.subgroupCount ?? raw._count?.subgroups ?? 0),
     description: raw.description || "",
     memberCount: raw.memberCount ?? raw._count?.memberships ?? members.length,
     members,
@@ -1764,6 +1880,50 @@ export function mapStudentRequest(raw) {
     resubmittedAt: raw.resubmittedAt || null,
     revisionCount: Number(raw.revisionCount ?? 0),
     attachments,
+    createdAt: raw.createdAt || null,
+    updatedAt: raw.updatedAt || null,
+  };
+}
+
+export const MEETING_STATUS_TO_UI = {
+  SCHEDULED: "Scheduled",
+  RESCHEDULED: "Rescheduled",
+  COMPLETED: "Completed",
+  CANCELLED: "Cancelled",
+};
+
+export function mapMeeting(raw) {
+  if (!raw) return null;
+  const startAt = raw.scheduledStartAt || raw.startAt || null;
+  const startDateObj = startAt ? new Date(startAt) : null;
+  const dateKey =
+    startDateObj && !Number.isNaN(startDateObj.getTime())
+      ? `${startDateObj.getFullYear()}-${String(startDateObj.getMonth() + 1).padStart(2, "0")}-${String(startDateObj.getDate()).padStart(2, "0")}`
+      : formatIsoDate(startAt);
+  return {
+    id: raw.id,
+    title: raw.title || "",
+    topic: raw.topic || "",
+    notes: raw.notes || "",
+    meetingUrl: raw.meetingUrl || "",
+    curatorId: raw.curatorId || raw.curator?.id || null,
+    curatorUserId: raw.curator?.userId || raw.curator?.user?.id || null,
+    curatorName: raw.curator?.user?.fullName || "",
+    curatorTimezone: raw.curator?.user?.timezone || "UTC",
+    studentId: raw.studentId || raw.student?.id || null,
+    studentUserId: raw.student?.userId || raw.student?.user?.id || null,
+    studentName: raw.student?.user?.fullName || "",
+    studentEmail: raw.student?.user?.email || "",
+    studentTimezone: raw.student?.user?.timezone || "UTC",
+    scheduledStartAt: startAt,
+    scheduledEndAt: raw.scheduledEndAt || null,
+    date: formatIsoDate(startAt),
+    localDateKey: dateKey,
+    durationMinutes: Number(raw.durationMinutes ?? 30),
+    rawStatus: raw.status || "SCHEDULED",
+    status: MEETING_STATUS_TO_UI[raw.status] || raw.status || "Scheduled",
+    cancelledReason: raw.cancelledReason || "",
+    cancelledAt: raw.cancelledAt || null,
     createdAt: raw.createdAt || null,
     updatedAt: raw.updatedAt || null,
   };

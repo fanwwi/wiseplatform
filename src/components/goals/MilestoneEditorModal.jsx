@@ -2,22 +2,27 @@
 
 import { useEffect, useState } from "react";
 import {
+  AlertTriangle,
+  ArrowDown,
+  ArrowUp,
   ChevronDown,
   ChevronRight,
   ClipboardList,
   Info,
   Link2,
+  Lock,
   Paperclip,
   Plus,
+  Sparkles,
   Trash2,
   Upload,
   X,
 } from "lucide-react";
 
 import adminStyles from "../../app/admin/Admin.module.css";
-import { Modal } from "../../app/admin/components/AdminUI";
+import { Modal, StatusBadge } from "../../app/admin/components/AdminUI";
 import WiseSelect from "../common/WiseSelect";
-import { PRIORITY_OPTIONS } from "../../lib/apiMappers";
+import { ASSIGNMENT_STATUS_TO_UI, PRIORITY_OPTIONS } from "../../lib/apiMappers";
 import { assignmentsApi } from "../../lib/services/assignmentsApi";
 import {
   documentsApi,
@@ -45,6 +50,63 @@ function normalizeLinkDraft(rawUrl, rawTitle, fallbackLabel) {
           ? "Notion"
           : safe);
   return { link: { title, url: safe }, error: "" };
+}
+
+function addDaysIsoDate(days = 7) {
+  const d = new Date(Date.now() + Number(days || 7) * 86400000);
+  return d.toISOString().slice(0, 10);
+}
+
+function mapExistingTaskToItem(a, defaultDue = "") {
+  const checklistText = Array.isArray(a.checklistItems)
+    ? a.checklistItems.map((c) => c.title).filter(Boolean).join("\n")
+    : "";
+  return {
+    localKey: `existing-${a.id}`,
+    kind: "existing",
+    id: a.id,
+    templateId: a.templateId || null,
+    title: a.title || "",
+    description: a.description || "",
+    instructions: a.instructions || "",
+    personalInstruction: a.personalInstruction || "",
+    submissionRequirements: a.submissionRequirements || "",
+    categoryId: a.categoryId || "",
+    priority: a.rawPriority || "MEDIUM",
+    deadlineAt: a.deadline || (a.deadlineAt ? String(a.deadlineAt).slice(0, 10) : defaultDue),
+    checklistText,
+    rawStatus: a.rawStatus || "ASSIGNED",
+    status: a.status || ASSIGNMENT_STATUS_TO_UI[a.rawStatus] || "Assigned",
+    isLockedApproved: a.rawStatus === "APPROVED",
+    dirty: false,
+    expanded: false,
+  };
+}
+
+function mapTemplateToDraftItem(tpl, defaultDue = "") {
+  const checklistText = Array.isArray(tpl.checklist)
+    ? tpl.checklist.filter(Boolean).join("\n")
+    : "";
+  return {
+    localKey: `tpl-${tpl.id}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+    kind: "template",
+    templateId: tpl.id,
+    sourceTemplateTitle: tpl.title,
+    title: tpl.title || "",
+    description: tpl.description || "",
+    instructions: tpl.instructions || "",
+    personalInstruction: "",
+    submissionRequirements: tpl.submissionFormat || "",
+    categoryId: tpl.categoryId || "",
+    priority: tpl.rawPriority || "MEDIUM",
+    deadlineAt: defaultDue || addDaysIsoDate(tpl.defaultDays ?? 7),
+    checklistText,
+    rawStatus: "ASSIGNED",
+    status: "Assigned",
+    isLockedApproved: false,
+    dirty: true,
+    expanded: true,
+  };
 }
 
 function MilestoneEditorForm({
@@ -83,11 +145,21 @@ function MilestoneEditorForm({
   const [studentDocs, setStudentDocs] = useState([]);
   const [existingAssignments, setExistingAssignments] = useState([]);
   const [templates, setTemplates] = useState([]);
-  const [selectedExistingIds, setSelectedExistingIds] = useState([]);
-  const [selectedTemplateIds, setSelectedTemplateIds] = useState([]);
-  const [newAssignmentsDraft, setNewAssignmentsDraft] = useState([]);
 
-  // Keep optional drawers tidy so milestone creation feels effortless
+  // Unified ordered task list for this milestone (existing tasks + template snapshots + new custom tasks)
+  const [taskItems, setTaskItems] = useState(() =>
+    Array.isArray(milestone?.assignments)
+      ? [...milestone.assignments]
+          .sort((a, b) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0))
+          .map((a) => mapExistingTaskToItem(a, milestone?.dueDate || ""))
+      : [],
+  );
+  const [initialExistingIds] = useState(() =>
+    Array.isArray(milestone?.assignments)
+      ? milestone.assignments.map((a) => a.id)
+      : [],
+  );
+
   const [showResourcesDrawer, setShowResourcesDrawer] = useState(() =>
     Boolean(
       !canEditMeta ||
@@ -95,7 +167,6 @@ function MilestoneEditorForm({
         (milestone?.attachments && milestone.attachments.length > 0),
     ),
   );
-  const [showAssignmentsDrawer, setShowAssignmentsDrawer] = useState(false);
 
   const [uploading, setUploading] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -105,11 +176,11 @@ function MilestoneEditorForm({
     let active = true;
     const resolvedStudentId = studentId || goal?.studentId;
     if (!resolvedStudentId) return undefined;
-    const tasks = [
+    const reqs = [
       documentsApi.listByStudent(resolvedStudentId).catch(() => []),
     ];
-    if (!isEditing && canEditMeta) {
-      tasks.push(
+    if (canEditMeta) {
+      reqs.push(
         assignmentsApi
           .list({ studentId: resolvedStudentId, limit: 100 })
           .then((r) => r?.data || [])
@@ -120,7 +191,7 @@ function MilestoneEditorForm({
           .catch(() => []),
       );
     }
-    Promise.all(tasks).then(([docs, availAssigns, tplList]) => {
+    Promise.all(reqs).then(([docs, availAssigns, tplList]) => {
       if (!active) return;
       setStudentDocs(Array.isArray(docs) ? docs : []);
       if (Array.isArray(availAssigns)) setExistingAssignments(availAssigns);
@@ -129,7 +200,7 @@ function MilestoneEditorForm({
     return () => {
       active = false;
     };
-  }, [studentId, goal?.studentId, isEditing, canEditMeta]);
+  }, [studentId, goal?.studentId, canEditMeta]);
 
   const invalidLinkMsg = tr(
     "Please enter a valid http(s) link (e.g., https://docs.google.com/...).",
@@ -208,9 +279,48 @@ function MilestoneEditorForm({
     }
   }
 
+  function moveTask(idx, delta) {
+    const nextIdx = idx + delta;
+    if (nextIdx < 0 || nextIdx >= taskItems.length) return;
+    setTaskItems((prev) => {
+      const copy = [...prev];
+      const [moved] = copy.splice(idx, 1);
+      copy.splice(nextIdx, 0, moved);
+      return copy;
+    });
+  }
+
+  function removeTask(idx) {
+    setTaskItems((prev) => prev.filter((_, i) => i !== idx));
+  }
+
+  function updateTaskField(idx, patch) {
+    setTaskItems((prev) =>
+      prev.map((item, i) => (i === idx ? { ...item, ...patch, dirty: true } : item)),
+    );
+  }
+
   async function handleSubmit(e) {
     e.preventDefault();
     if (canEditMeta && !title.trim()) return;
+    if (canEditMeta && taskItems.length === 0) {
+      setModalError(
+        tr(
+          "A milestone must contain one or more tasks. Add a task from a template, pick an existing task, or create one.",
+          "Этап должен содержать минимум одно задание. Добавьте задание из шаблона, существующее или создайте новое.",
+        ),
+      );
+      return;
+    }
+
+    for (const item of taskItems) {
+      if (!String(item.title || "").trim()) {
+        setModalError(
+          tr("Every task inside the milestone must have a title.", "У каждого задания внутри этапа должно быть название."),
+        );
+        return;
+      }
+    }
 
     let finalLinks = links;
     if (linkUrl.trim()) {
@@ -231,6 +341,69 @@ function MilestoneEditorForm({
       const completionPatch =
         isEditing && canEditMeta && !isGoalApproved ? { isCompleted } : {};
 
+      const newTaskPayloads = taskItems
+        .map((item, idx) => ({ item, idx }))
+        .filter(({ item }) => item.kind === "new" || item.kind === "template")
+        .map(({ item, idx }) => ({
+          ...(item.templateId ? { templateId: item.templateId } : {}),
+          title: String(item.title).trim(),
+          description: item.description?.trim() || undefined,
+          instructions: item.instructions?.trim() || undefined,
+          personalInstruction: item.personalInstruction?.trim() || undefined,
+          submissionRequirements: item.submissionRequirements?.trim() || undefined,
+          ...(item.categoryId ? { categoryId: item.categoryId } : {}),
+          priority: item.priority || "MEDIUM",
+          deadlineAt: item.deadlineAt || dueAt || undefined,
+          sortOrder: idx,
+          ...(item.checklistText?.trim()
+            ? {
+                checklist: item.checklistText
+                  .split("\n")
+                  .map((l) => l.trim())
+                  .filter(Boolean),
+              }
+            : {}),
+        }));
+
+      const newlyPickedExistingIds = taskItems
+        .filter((item) => item.kind === "existing" && !initialExistingIds.includes(item.id))
+        .map((item) => item.id);
+
+      const currentExistingIds = new Set(
+        taskItems.filter((item) => item.kind === "existing").map((item) => item.id),
+      );
+      const detachAssignmentIds = initialExistingIds.filter(
+        (id) => !currentExistingIds.has(id),
+      );
+
+      const assignmentEdits = taskItems
+        .filter(
+          (item) =>
+            item.kind === "existing" &&
+            !item.isLockedApproved &&
+            item.dirty,
+        )
+        .map((item) => ({
+          id: item.id,
+          title: String(item.title).trim(),
+          description: item.description?.trim() || "",
+          instructions: item.instructions?.trim() || "",
+          personalInstruction: item.personalInstruction?.trim() || "",
+          submissionRequirements: item.submissionRequirements?.trim() || "",
+          priority: item.priority || "MEDIUM",
+          ...(item.deadlineAt ? { deadlineAt: item.deadlineAt } : {}),
+          checklist: item.checklistText
+            ? item.checklistText
+                .split("\n")
+                .map((l) => l.trim())
+                .filter(Boolean)
+            : [],
+        }));
+
+      const orderedAssignmentIds = taskItems
+        .filter((item) => item.kind === "existing")
+        .map((item) => item.id);
+
       let saved;
       if (isEditing) {
         saved = await goalsApi.updateMilestone(goal.id, milestone.id, {
@@ -239,6 +412,19 @@ function MilestoneEditorForm({
                 title: title.trim(),
                 description: description.trim(),
                 dueAt: dueAt || undefined,
+                ...(newlyPickedExistingIds.length > 0
+                  ? { existingAssignmentIds: newlyPickedExistingIds }
+                  : {}),
+                ...(newTaskPayloads.length > 0
+                  ? { newAssignments: newTaskPayloads }
+                  : {}),
+                ...(detachAssignmentIds.length > 0
+                  ? { detachAssignmentIds }
+                  : {}),
+                ...(assignmentEdits.length > 0 ? { assignmentEdits } : {}),
+                ...(orderedAssignmentIds.length > 0
+                  ? { orderedAssignmentIds }
+                  : {}),
               }
             : {}),
           ...completionPatch,
@@ -246,37 +432,16 @@ function MilestoneEditorForm({
           documentIds,
         });
       } else {
-        const newAssignments = newAssignmentsDraft
-          .filter((a) => String(a.title || "").trim())
-          .map((a) => ({
-            title: String(a.title).trim(),
-            description: a.description?.trim() || undefined,
-            instructions: a.instructions?.trim() || undefined,
-            priority: a.priority || "MEDIUM",
-            deadlineAt: a.deadlineAt || dueAt || undefined,
-            ...(a.checklistText?.trim()
-              ? {
-                  checklist: a.checklistText
-                    .split("\n")
-                    .map((l) => l.trim())
-                    .filter(Boolean),
-                }
-              : {}),
-          }));
-
         saved = await goalsApi.addMilestone(goal.id, {
           title: title.trim(),
           description: description.trim() || undefined,
           dueAt: dueAt || undefined,
           links: finalLinks,
           documentIds,
-          ...(selectedExistingIds.length > 0
-            ? { existingAssignmentIds: selectedExistingIds }
+          ...(newlyPickedExistingIds.length > 0
+            ? { existingAssignmentIds: newlyPickedExistingIds }
             : {}),
-          ...(selectedTemplateIds.length > 0
-            ? { templateIds: selectedTemplateIds }
-            : {}),
-          ...(newAssignments.length > 0 ? { newAssignments } : {}),
+          ...(newTaskPayloads.length > 0 ? { newAssignments: newTaskPayloads } : {}),
         });
       }
       await onSaved?.(saved);
@@ -295,17 +460,22 @@ function MilestoneEditorForm({
   const availableExistingDocs = studentDocs.filter(
     (d) => !attachedDocs.some((att) => att.id === d.id),
   );
-  const assignedItemsCount =
-    selectedExistingIds.length +
-    selectedTemplateIds.length +
-    newAssignmentsDraft.length;
+  const selectedExistingIdSet = new Set(
+    taskItems.filter((i) => i.kind === "existing").map((i) => i.id),
+  );
+  const availableExistingTasks = existingAssignments.filter(
+    (a) => !selectedExistingIdSet.has(a.id),
+  );
+  const approvedTaskCount = taskItems.filter((i) => i.isLockedApproved).length;
+  const progressPct =
+    taskItems.length > 0 ? Math.round((approvedTaskCount / taskItems.length) * 100) : 0;
   const resourcesCount = links.length + attachedDocs.length;
 
   return (
     <form className={adminStyles.formStack} onSubmit={handleSubmit}>
       {modalError && <div className={styles.modalError}>{modalError}</div>}
 
-      {/* Core Fields — clean 2-step feel */}
+      {/* Core Fields */}
       <div className={adminStyles.formGrid}>
         <div className={adminStyles.formField} style={{ gridColumn: canEditMeta ? "span 1" : "1 / -1" }}>
           <label>{tr("Milestone Title *", "Название этапа *")}</label>
@@ -335,14 +505,14 @@ function MilestoneEditorForm({
 
       {canEditMeta && (
         <div className={adminStyles.formField}>
-          <label>{tr("Instructions for Student", "Что нужно сделать (описание)")}</label>
+          <label>{tr("Milestone Description / Goal", "Описание этапа")}</label>
           <textarea
             rows={2}
             value={description}
             onChange={(e) => setDescription(e.target.value)}
             placeholder={tr(
-              "Briefly describe the expected result...",
-              "Кратко опишите ожидаемый результат...",
+              "Describe what the student accomplishes in this milestone...",
+              "Опишите ожидаемый результат этого этапа...",
             )}
           />
         </div>
@@ -365,178 +535,230 @@ function MilestoneEditorForm({
         </label>
       )}
 
-      {/* Optional Assignments Accordion (only in Add mode) */}
-      {!isEditing && canEditMeta && (
-        <div>
-          <button
-            type="button"
-            className={styles.accordionToggleBtn}
-            onClick={() => setShowAssignmentsDrawer((p) => !p)}
-          >
-            <span style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
-              <ClipboardList size={15} color="var(--wise-accent-text)" />
-              {tr("Assignments for this milestone (optional)", "Задания для этого этапа (опционально)")}
-              {assignedItemsCount > 0 && (
-                <span className={`${adminStyles.badge} ${adminStyles.badgeBlue}`}>
-                  {assignedItemsCount}
-                </span>
-              )}
-            </span>
-            {showAssignmentsDrawer ? <ChevronDown size={15} /> : <ChevronRight size={15} />}
-          </button>
+      {/* Required Task-Based Workflow Builder */}
+      {canEditMeta && (
+        <div className={styles.editorSectionCard} style={{ gap: 12 }}>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
+            <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+              <ClipboardList size={16} color="var(--wise-accent-text)" />
+              <strong style={{ fontSize: 13.5, color: "var(--wise-navy)" }}>
+                {tr("Milestone Tasks *", "Задания этапа *")} ({taskItems.length})
+              </strong>
+            </div>
+            {taskItems.length > 0 && (
+              <span style={{ fontSize: 12, color: "var(--wise-muted)", fontWeight: 600 }}>
+                {approvedTaskCount}/{taskItems.length} {tr("approved", "одобрено")} ({progressPct}%)
+              </span>
+            )}
+          </div>
 
-          {showAssignmentsDrawer && (
-            <div className={styles.editorSectionCard} style={{ marginTop: 8 }}>
-              <div className={adminStyles.formGrid}>
-                {existingAssignments.length > 0 && (
-                  <div className={adminStyles.formField}>
-                    <label>{tr("Pick Existing Task", "Выбрать существующее задание")}</label>
-                    <WiseSelect
-                      value=""
-                      onChange={(id) => {
-                        if (id) {
-                          setSelectedExistingIds((prev) =>
-                            prev.includes(id) ? prev : [...prev, id],
-                          );
-                        }
-                      }}
-                      options={[
-                        { value: "", label: tr("Select task...", "Выбрать задание...") },
-                        ...existingAssignments
-                          .filter((a) => !selectedExistingIds.includes(a.id))
-                          .map((a) => ({ value: a.id, label: a.title })),
-                      ]}
-                    />
-                  </div>
-                )}
+          {taskItems.length === 0 && (
+            <div
+              style={{
+                padding: "10px 12px",
+                borderRadius: 10,
+                background: "var(--wise-warning-bg)",
+                border: "1px solid var(--wise-warning-border)",
+                color: "var(--wise-warning-text)",
+                fontSize: 12.5,
+                display: "flex",
+                alignItems: "center",
+                gap: 8,
+              }}
+            >
+              <AlertTriangle size={15} style={{ flexShrink: 0 }} />
+              <span>
+                {isEditing
+                  ? tr(
+                      "Legacy title-only milestone detected. Add at least 1 task below before saving.",
+                      "Обнаружен устаревший этап без заданий. Добавьте хотя бы 1 задание перед сохранением.",
+                    )
+                  : tr(
+                      "A milestone requires at least 1 task. Add from a template, pick an existing task, or create a custom task.",
+                      "Этап должен содержать минимум 1 задание. Добавьте из шаблона, выберите существующее или создайте новое.",
+                    )}
+              </span>
+            </div>
+          )}
 
-                {templates.length > 0 && (
-                  <div className={adminStyles.formField}>
-                    <label>{tr("Or Pick from Template", "Или создать из шаблона")}</label>
-                    <WiseSelect
-                      value=""
-                      onChange={(id) => {
-                        if (id) {
-                          setSelectedTemplateIds((prev) =>
-                            prev.includes(id) ? prev : [...prev, id],
-                          );
-                        }
-                      }}
-                      options={[
-                        { value: "", label: tr("Select template...", "Выбрать шаблон...") },
-                        ...templates
-                          .filter((t) => !selectedTemplateIds.includes(t.id))
-                          .map((t) => ({ value: t.id, label: t.title })),
-                      ]}
-                    />
-                  </div>
-                )}
-              </div>
-
-              {(selectedExistingIds.length > 0 || selectedTemplateIds.length > 0) && (
-                <div className={styles.chipWrap} style={{ marginTop: 0 }}>
-                  {selectedExistingIds.map((id) => {
-                    const a = existingAssignments.find((x) => x.id === id);
-                    return (
-                      <span key={`ex-${id}`} className={`${adminStyles.badge} ${adminStyles.badgeBlue} ${styles.chipItem}`}>
-                        <span>{a?.title || id}</span>
-                        <button
-                          type="button"
-                          className={styles.chipRemoveBtn}
-                          onClick={() =>
-                            setSelectedExistingIds((prev) => prev.filter((x) => x !== id))
-                          }
-                        >
-                          <X size={11} />
-                        </button>
-                      </span>
-                    );
-                  })}
-                  {selectedTemplateIds.map((id) => {
-                    const t = templates.find((x) => x.id === id);
-                    return (
-                      <span key={`tp-${id}`} className={`${adminStyles.badge} ${adminStyles.badgeGray} ${styles.chipItem}`}>
-                        <span>{t?.title || id}</span>
-                        <button
-                          type="button"
-                          className={styles.chipRemoveBtn}
-                          onClick={() =>
-                            setSelectedTemplateIds((prev) => prev.filter((x) => x !== id))
-                          }
-                        >
-                          <X size={11} />
-                        </button>
-                      </span>
-                    );
-                  })}
-                </div>
-              )}
-
-              <div>
-                <button
-                  type="button"
-                  className={adminStyles.smallButton}
-                  onClick={() =>
-                    setNewAssignmentsDraft((prev) => [
-                      ...prev,
-                      {
-                        title: "",
-                        instructions: "",
-                        deadlineAt: dueAt || "",
-                        priority: "MEDIUM",
-                        checklistText: "",
-                      },
-                    ])
+          {/* Task Add Controls: Template vs Existing vs Custom */}
+          <div className={adminStyles.formGrid}>
+            <div className={adminStyles.formField}>
+              <label>{tr("Add from Template (independent copy)", "Из шаблона (независимая копия)")}</label>
+              <WiseSelect
+                value=""
+                onChange={(id) => {
+                  const tpl = templates.find((t) => t.id === id);
+                  if (tpl) {
+                    setModalError("");
+                    setTaskItems((prev) => [...prev, mapTemplateToDraftItem(tpl, dueAt)]);
                   }
-                >
-                  <Plus size={12} /> {tr("Create New Assignment", "Создать новое задание")}
-                </button>
+                }}
+                options={[
+                  { value: "", label: tr("Select template to customize...", "Выберите шаблон...") },
+                  ...templates.map((t) => ({
+                    value: t.id,
+                    label: `${t.title}${t.category ? ` · ${t.category}` : ""}`,
+                  })),
+                ]}
+              />
+            </div>
+
+            <div className={adminStyles.formField}>
+              <label>{tr("Pick Existing Student Task (updates in-place)", "Выбрать существующее задание")}</label>
+              <WiseSelect
+                value=""
+                onChange={(id) => {
+                  const existing = availableExistingTasks.find((a) => a.id === id);
+                  if (existing) {
+                    setModalError("");
+                    setTaskItems((prev) => [
+                      ...prev,
+                      { ...mapExistingTaskToItem(existing, dueAt), expanded: true },
+                    ]);
+                  }
+                }}
+                options={[
+                  { value: "", label: tr("Pick existing task...", "Выбрать существующее задание...") },
+                  ...availableExistingTasks.map((a) => ({
+                    value: a.id,
+                    label: `${a.title} (${a.status})`,
+                  })),
+                ]}
+              />
+            </div>
+          </div>
+
+          <div>
+            <button
+              type="button"
+              className={adminStyles.smallButton}
+              onClick={() =>
+                setTaskItems((prev) => [
+                  ...prev,
+                  {
+                    localKey: `custom-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+                    kind: "new",
+                    templateId: null,
+                    title: "",
+                    description: "",
+                    instructions: "",
+                    personalInstruction: "",
+                    submissionRequirements: "",
+                    priority: "MEDIUM",
+                    deadlineAt: dueAt || addDaysIsoDate(7),
+                    checklistText: "",
+                    rawStatus: "ASSIGNED",
+                    status: "Assigned",
+                    isLockedApproved: false,
+                    dirty: true,
+                    expanded: true,
+                  },
+                ])
+              }
+            >
+              <Plus size={12} /> {tr("Create Custom Task", "Создать новое задание")}
+            </button>
+          </div>
+
+          {/* Active Tasks List with Reorder, Inline Edit & Remove */}
+          {taskItems.map((item, idx) => (
+            <div key={item.localKey} className={styles.subCard}>
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                <div style={{ display: "flex", alignItems: "center", gap: 8, minWidth: 0, flexWrap: "wrap" }}>
+                  <span style={{ fontSize: 12, fontWeight: 700, color: "var(--wise-muted)" }}>
+                    #{idx + 1}
+                  </span>
+                  <strong style={{ fontSize: 13, color: "var(--wise-navy)" }}>
+                    {item.title || tr("Untitled Task", "Новое задание")}
+                  </strong>
+                  {item.kind === "template" && (
+                    <span className={`${adminStyles.badge} ${adminStyles.badgePurple}`} style={{ fontSize: 10.5 }}>
+                      <Sparkles size={10} /> {tr("Template copy", "Копия шаблона")}
+                    </span>
+                  )}
+                  {item.kind === "existing" && (
+                    <StatusBadge value={item.status} />
+                  )}
+                  {item.isLockedApproved && (
+                    <span className={`${adminStyles.badge} ${adminStyles.badgeGray}`} style={{ fontSize: 10.5 }}>
+                      <Lock size={10} /> {tr("Completed · Locked", "Одобрено")}
+                    </span>
+                  )}
+                </div>
+
+                <div style={{ display: "flex", alignItems: "center", gap: 4 }}>
+                  <button
+                    type="button"
+                    className={adminStyles.iconActionBtn}
+                    disabled={idx === 0}
+                    onClick={() => moveTask(idx, -1)}
+                    title={tr("Move up", "Выше")}
+                  >
+                    <ArrowUp size={12} />
+                  </button>
+                  <button
+                    type="button"
+                    className={adminStyles.iconActionBtn}
+                    disabled={idx === taskItems.length - 1}
+                    onClick={() => moveTask(idx, 1)}
+                    title={tr("Move down", "Ниже")}
+                  >
+                    <ArrowDown size={12} />
+                  </button>
+                  <button
+                    type="button"
+                    className={adminStyles.smallButton}
+                    onClick={() =>
+                      updateTaskField(idx, { expanded: !item.expanded })
+                    }
+                  >
+                    {item.expanded ? tr("Collapse", "Свернуть") : tr("Edit Details", "Детали")}
+                  </button>
+                  <button
+                    type="button"
+                    className={`${adminStyles.iconActionBtn} ${adminStyles.iconActionDanger}`}
+                    disabled={taskItems.length <= 1}
+                    onClick={() => removeTask(idx)}
+                    title={
+                      taskItems.length <= 1
+                        ? tr("Milestone must keep at least 1 task", "Этап должен содержать минимум 1 задание")
+                        : tr("Remove task from milestone", "Убрать задание из этапа")
+                    }
+                  >
+                    <Trash2 size={13} />
+                  </button>
+                </div>
               </div>
 
-              {newAssignmentsDraft.map((item, idx) => (
-                <div key={`new-ms-assign-${idx}`} className={styles.subCard}>
-                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                    <strong style={{ fontSize: 12.5 }}>
-                      {tr("New Assignment", "Новое задание")} #{idx + 1}
-                    </strong>
-                    <button
-                      type="button"
-                      className={adminStyles.iconActionBtn}
-                      onClick={() =>
-                        setNewAssignmentsDraft((prev) => prev.filter((_, i) => i !== idx))
-                      }
-                      title={tr("Remove", "Удалить")}
-                    >
-                      <Trash2 size={13} />
-                    </button>
-                  </div>
-
+              {item.expanded && (
+                <div style={{ display: "flex", flexDirection: "column", gap: 8, paddingTop: 6, borderTop: "1px dashed var(--wise-border)" }}>
+                  {item.kind === "template" && item.sourceTemplateTitle && (
+                    <div style={{ fontSize: 11.5, color: "var(--wise-muted)" }}>
+                      {tr(
+                        `Customized snapshot from "${item.sourceTemplateTitle}" — source template stays unchanged.`,
+                        `Независимая копия шаблона «${item.sourceTemplateTitle}» — исходный шаблон не изменится.`,
+                      )}
+                    </div>
+                  )}
                   <div className={adminStyles.formGrid}>
                     <div className={adminStyles.formField}>
-                      <label>{tr("Title *", "Название *")}</label>
+                      <label>{tr("Task Title *", "Название задания *")}</label>
                       <input
                         required
+                        disabled={item.isLockedApproved}
                         value={item.title}
-                        onChange={(e) =>
-                          setNewAssignmentsDraft((prev) =>
-                            prev.map((x, i) => (i === idx ? { ...x, title: e.target.value } : x)),
-                          )
-                        }
-                        placeholder={tr("e.g., Outline Essay", "Например: План эссе")}
+                        onChange={(e) => updateTaskField(idx, { title: e.target.value })}
+                        placeholder={tr("e.g., Outline Personal Statement", "Напр., План эссе")}
                       />
                     </div>
                     <div className={adminStyles.formField}>
                       <label>{tr("Deadline", "Дедлайн")}</label>
                       <input
                         type="date"
-                        value={item.deadlineAt}
-                        onChange={(e) =>
-                          setNewAssignmentsDraft((prev) =>
-                            prev.map((x, i) =>
-                              i === idx ? { ...x, deadlineAt: e.target.value } : x,
-                            ),
-                          )
-                        }
+                        disabled={item.isLockedApproved}
+                        value={item.deadlineAt || ""}
+                        onChange={(e) => updateTaskField(idx, { deadlineAt: e.target.value })}
                       />
                     </div>
                   </div>
@@ -545,50 +767,48 @@ function MilestoneEditorForm({
                     <div className={adminStyles.formField}>
                       <label>{tr("Priority", "Приоритет")}</label>
                       <WiseSelect
+                        disabled={item.isLockedApproved}
                         value={item.priority}
-                        onChange={(v) =>
-                          setNewAssignmentsDraft((prev) =>
-                            prev.map((x, i) => (i === idx ? { ...x, priority: v } : x)),
-                          )
-                        }
+                        onChange={(v) => updateTaskField(idx, { priority: v })}
                         options={PRIORITY_OPTIONS.map((o) => ({ value: o.value, label: o.label }))}
                       />
                     </div>
                     <div className={adminStyles.formField}>
-                      <label>{tr("Instructions (optional)", "Инструкция (опц.)")}</label>
+                      <label>{tr("Description", "Описание")}</label>
                       <input
-                        value={item.instructions}
-                        onChange={(e) =>
-                          setNewAssignmentsDraft((prev) =>
-                            prev.map((x, i) =>
-                              i === idx ? { ...x, instructions: e.target.value } : x,
-                            ),
-                          )
-                        }
-                        placeholder={tr("Short details...", "Краткие требования...")}
+                        disabled={item.isLockedApproved}
+                        value={item.description || ""}
+                        onChange={(e) => updateTaskField(idx, { description: e.target.value })}
+                        placeholder={tr("Short task goal...", "Краткое описание...")}
                       />
                     </div>
                   </div>
 
                   <div className={adminStyles.formField}>
-                    <label>{tr("Checklist items (one per line, optional)", "Пункты чек-листа (по одному на строку)")}</label>
+                    <label>{tr("Instructions for Student", "Инструкция для студента")}</label>
                     <textarea
                       rows={2}
-                      value={item.checklistText}
-                      onChange={(e) =>
-                        setNewAssignmentsDraft((prev) =>
-                          prev.map((x, i) =>
-                            i === idx ? { ...x, checklistText: e.target.value } : x,
-                          ),
-                        )
-                      }
-                      placeholder={tr("Outline main story\nCheck word limit", "Составить план\nПроверить объём")}
+                      disabled={item.isLockedApproved}
+                      value={item.instructions || ""}
+                      onChange={(e) => updateTaskField(idx, { instructions: e.target.value })}
+                      placeholder={tr("Step-by-step requirements...", "Требования к выполнению...")}
+                    />
+                  </div>
+
+                  <div className={adminStyles.formField}>
+                    <label>{tr("Checklist items (one per line, optional)", "Пункты чек-листа (по строке)")}</label>
+                    <textarea
+                      rows={2}
+                      disabled={item.isLockedApproved}
+                      value={item.checklistText || ""}
+                      onChange={(e) => updateTaskField(idx, { checklistText: e.target.value })}
+                      placeholder={tr("Outline main theme\nVerify word count", "Составить план\nПроверить объём")}
                     />
                   </div>
                 </div>
-              ))}
+              )}
             </div>
-          )}
+          ))}
         </div>
       )}
 
@@ -619,22 +839,21 @@ function MilestoneEditorForm({
                 <input
                   value={linkTitle}
                   onChange={(e) => setLinkTitle(e.target.value)}
-                  placeholder={tr("e.g., Google Doc", "Например: Google Doc")}
+                  placeholder={tr("e.g. Google Docs Draft", "Напр. Google Docs черновик")}
                 />
               </div>
               <div className={adminStyles.formField}>
-                <label>{tr("URL", "Ссылка (URL)")}</label>
+                <label>{tr("Resource / Submission Link", "Ссылка (Google Docs, Notion...)")}</label>
                 <div style={{ display: "flex", gap: 8 }}>
                   <input
                     value={linkUrl}
                     onChange={(e) => setLinkUrl(e.target.value)}
-                    placeholder="https://docs.google.com/..."
+                    placeholder="https://docs.google.com/document/d/..."
                   />
                   <button
                     type="button"
                     className={adminStyles.secondaryButton}
                     onClick={handleAddLink}
-                    style={{ whiteSpace: "nowrap" }}
                   >
                     <Plus size={14} /> {tr("Add", "Добавить")}
                   </button>
@@ -644,15 +863,15 @@ function MilestoneEditorForm({
 
             {links.length > 0 && (
               <div className={styles.chipWrap} style={{ marginTop: 0 }}>
-                {links.map((lnk, idx) => (
-                  <span key={`ed-lnk-${idx}`} className={`${adminStyles.badge} ${adminStyles.badgeBlue} ${styles.chipItem}`}>
+                {links.map((l) => (
+                  <span key={l.url} className={`${adminStyles.badge} ${adminStyles.badgeBlue} ${styles.chipItem}`}>
                     <Link2 size={11} />
-                    <span>{lnk.title}</span>
+                    <span>{l.title || l.url}</span>
                     <button
                       type="button"
                       className={styles.chipRemoveBtn}
                       onClick={() =>
-                        setLinks((prev) => prev.filter((_, i) => i !== idx))
+                        setLinks((prev) => prev.filter((item) => item.url !== l.url))
                       }
                       title={tr("Remove link", "Удалить ссылку")}
                     >
@@ -663,53 +882,38 @@ function MilestoneEditorForm({
               </div>
             )}
 
-            <div className={styles.inlineInputsRow}>
-              <label className={`${adminStyles.secondaryButton} ${styles.uploadBtnLabel}`}>
+            <div className={styles.resourceToolsRow}>
+              <label className={adminStyles.secondaryButton} style={{ cursor: "pointer" }}>
                 <Upload size={14} />
-                <span>
-                  {uploading
-                    ? tr("Uploading...", "Загрузка...")
-                    : tr("Upload File (max 5 MB)", "Загрузить файл (до 5 МБ)")}
-                </span>
+                {uploading ? tr("Uploading...", "Загрузка...") : tr("Upload File", "Загрузить файл")}
                 <input
                   type="file"
                   multiple
-                  accept=".pdf,.doc,.docx,.txt,.rtf,.png,.jpg,.jpeg,.webp"
-                  onChange={handleFileUpload}
-                  className={styles.hiddenFileInput}
                   disabled={uploading}
+                  accept=".pdf,.doc,.docx,.txt,.png,.jpg,.jpeg"
+                  style={{ display: "none" }}
+                  onChange={handleFileUpload}
                 />
               </label>
 
               {availableExistingDocs.length > 0 && (
-                <div className={styles.docPickerWrap}>
+                <div style={{ minWidth: 230, flex: 1 }}>
                   <WiseSelect
                     value=""
                     onChange={(docId) => {
-                      const picked = studentDocs.find((d) => d.id === docId);
-                      if (picked) {
-                        setAttachedDocs((prev) =>
-                          prev.some((a) => a.id === picked.id)
-                            ? prev
-                            : [
-                                ...prev,
-                                {
-                                  id: picked.id,
-                                  title:
-                                    picked.title || picked.originalFileName || "Document",
-                                },
-                              ],
-                        );
+                      const doc = availableExistingDocs.find((d) => d.id === docId);
+                      if (doc) {
+                        setAttachedDocs((prev) => [
+                          ...prev,
+                          { id: doc.id, title: doc.title || doc.originalFileName || doc.name },
+                        ]);
                       }
                     }}
                     options={[
-                      {
-                        value: "",
-                        label: tr("Attach existing file...", "Выбрать из загруженных..."),
-                      },
+                      { value: "", label: tr("Attach existing student document...", "Прикрепить файл студента...") },
                       ...availableExistingDocs.map((d) => ({
                         value: d.id,
-                        label: d.title || d.originalFileName || d.id,
+                        label: d.title || d.originalFileName || d.name,
                       })),
                     ]}
                   />
@@ -742,8 +946,8 @@ function MilestoneEditorForm({
               <Info size={13} style={{ flexShrink: 0, marginTop: 2 }} />
               <span>
                 {tr(
-                  "Tip: We recommend submitting files through a shareable link whenever possible. This makes it easier for your curator to access and review your work.",
-                  "Совет: по возможности рекомендуем отправлять работы через общую ссылку. Это упрощает куратору доступ и проверку.",
+                  "Tip: We recommend sharing work via Google Docs or Drive links when possible.",
+                  "Совет: по возможности рекомендуем делиться работами через ссылки Google Docs или Drive.",
                 )}
               </span>
             </div>
@@ -762,13 +966,13 @@ function MilestoneEditorForm({
         <button
           type="submit"
           className={adminStyles.primaryButton}
-          disabled={saving || uploading}
+          disabled={saving || uploading || (canEditMeta && taskItems.length === 0)}
         >
           {saving
             ? tr("Saving...", "Сохранение...")
             : isEditing
-              ? tr("Save Changes", "Сохранить изменения")
-              : tr("Add Milestone", "Добавить этап")}
+              ? tr("Save Milestone & Tasks", "Сохранить этап и задания")
+              : tr("Create Milestone & Tasks", "Создать этап с заданиями")}
         </button>
       </div>
     </form>
@@ -776,7 +980,8 @@ function MilestoneEditorForm({
 }
 
 /**
- * Clean modal for creating or editing a goal milestone (core fields at top + optional accordions).
+ * Task-based Milestone editor modal supporting both creation and editing,
+ * template-snapshot customization, in-place existing task editing, and task reordering.
  */
 export default function MilestoneEditorModal({
   open,
@@ -795,12 +1000,12 @@ export default function MilestoneEditorModal({
     <Modal
       title={
         milestone
-          ? tr("Edit Milestone", "Редактировать этап")
-          : tr("Add Milestone", "Добавить этап")
+          ? tr("Edit Milestone & Tasks", "Редактировать этап и задания")
+          : tr("New Task-Based Milestone", "Новый этап с заданиями")
       }
       subtitle={goal.title}
       onClose={onClose}
-      maxWidth={620}
+      maxWidth={720}
     >
       <MilestoneEditorForm
         key={`${goal.id}-${milestone?.id || "new"}`}

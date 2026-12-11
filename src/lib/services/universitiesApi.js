@@ -140,9 +140,56 @@ export const universitiesApi = {
     const body = cleanPayload({
       name: payload.name?.trim(),
       status: payload.status || undefined,
+      startDate: toIsoDate(payload.startDate),
+      endDate: toIsoDate(payload.endDate),
       deadlineAt: toIsoDate(payload.deadlineAt),
+      description: payload.description?.trim(),
+      setAsDefault: Boolean(payload.setAsDefault),
     });
     const raw = await apiClient.post("/universities/cycles", body);
     return mapAdmissionCycle(raw);
+  },
+
+  async updateCycle(cycleId, payload) {
+    const body = cleanPayload(
+      {
+        name: payload.name?.trim(),
+        status: payload.status || undefined,
+        startDate: payload.startDate === "" ? null : toIsoDate(payload.startDate),
+        endDate: payload.endDate === "" ? null : toIsoDate(payload.endDate),
+        deadlineAt: payload.deadlineAt === "" ? null : toIsoDate(payload.deadlineAt),
+        description:
+          payload.description === "" ? null : payload.description?.trim(),
+      },
+      { preserveNull: true },
+    );
+    const raw = await apiClient.patch(`/universities/cycles/${cycleId}`, body);
+    return mapAdmissionCycle(raw);
+  },
+
+  async activateCycle(cycleId, { setAsDefault = false } = {}) {
+    const raw = await apiClient.post(`/universities/cycles/${cycleId}/activate`, {
+      setAsDefault: Boolean(setAsDefault),
+    });
+    return mapAdmissionCycle(raw);
+  },
+
+  async deactivateCycle(cycleId) {
+    const raw = await apiClient.post(`/universities/cycles/${cycleId}/deactivate`);
+    return mapAdmissionCycle(raw);
+  },
+
+  async archiveCycle(cycleId) {
+    const raw = await apiClient.post(`/universities/cycles/${cycleId}/archive`);
+    return mapAdmissionCycle(raw);
+  },
+
+  async restoreCycle(cycleId) {
+    const raw = await apiClient.post(`/universities/cycles/${cycleId}/restore`);
+    return mapAdmissionCycle(raw);
+  },
+
+  async deleteCycle(cycleId) {
+    return apiClient.delete(`/universities/cycles/${cycleId}`);
   },
 };

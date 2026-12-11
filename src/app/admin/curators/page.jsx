@@ -33,6 +33,7 @@ import { curatorsApi } from "../../../lib/services/curatorsApi";
 import { studentsApi } from "../../../lib/services/studentsApi";
 import { mapUiStatusToCuratorEnum } from "../../../lib/apiMappers";
 import CredentialsRevealModal from "../../../components/common/CredentialsRevealModal";
+import PresenceBadge from "../../../components/common/PresenceBadge";
 import WiseSelect from "../../../components/common/WiseSelect";
 
 const PAGE_LIMIT = 15;
@@ -42,11 +43,14 @@ const emptyCuratorForm = {
   lastName: "",
   email: "",
   phone: "",
+  photoUrl: "",
   specialization: "",
   region: "USA & Canada",
   capacity: 50,
   bio: "",
-  status: "ACTIVE",
+  status: "PENDING",
+  timezone: "UTC",
+  locale: "EN",
 };
 
 export default function AdminCuratorsPage() {
@@ -206,11 +210,14 @@ export default function AdminCuratorsPage() {
       lastName: parts.slice(1).join(" ") || "",
       email: curator.email || "",
       phone: curator.phone || "",
+      photoUrl: curator.photoUrl || "",
       specialization: curator.specialization || "",
       region: curator.region || "",
       capacity: curator.capacity ?? 50,
       bio: curator.bio || "",
       status: curator.rawStatus || "ACTIVE",
+      timezone: curator.timezone || "UTC",
+      locale: curator.locale || "EN",
     });
     setShowAddModal(false);
     setEditTarget(curator);
@@ -222,20 +229,24 @@ export default function AdminCuratorsPage() {
       .filter(Boolean)
       .join(" ");
     if (!fullName) return;
-    if (!editTarget && !form.email.trim()) return;
+    if (!form.email.trim()) return;
 
     setSubmitting(true);
     setModalError("");
     try {
       if (editTarget) {
         await curatorsApi.update(editTarget.id, {
+          email: form.email,
           fullName,
           phone: form.phone,
+          photoUrl: form.photoUrl.trim() ? form.photoUrl.trim() : null,
           specialization: form.specialization,
           region: form.region,
           capacity: Number(form.capacity),
           status: form.status,
           bio: form.bio,
+          timezone: form.timezone,
+          locale: form.locale,
         });
         setEditTarget(null);
         setFeedback({
@@ -252,8 +263,9 @@ export default function AdminCuratorsPage() {
           specialization: form.specialization,
           region: form.region,
           capacity: Number(form.capacity) || 50,
-          status: form.status,
           bio: form.bio,
+          timezone: form.timezone,
+          locale: form.locale,
         });
         setShowAddModal(false);
         if (created?.generatedCredentials) {
@@ -261,7 +273,10 @@ export default function AdminCuratorsPage() {
         }
         setFeedback({
           type: "success",
-          text: tr(`Curator ${fullName} created.`, `Куратор ${fullName} создан.`),
+          text: tr(
+            `Curator ${fullName} created with PENDING status (activation required on first login).`,
+            `Куратор ${fullName} создан в статусе PENDING (требуется активация при первом входе).`,
+          ),
         });
       }
       await refreshAll();
@@ -563,7 +578,7 @@ export default function AdminCuratorsPage() {
       <section className={styles.panelFlush}>
         <div className={styles.toolbar}>
           <div className={styles.filterGroup}>
-            {["All", "Active", "On Leave", "Inactive", "Archived"].map((tab) => (
+            {["All", "Pending", "Active", "On Leave", "Inactive", "Archived"].map((tab) => (
               <button
                 key={tab}
                 type="button"
@@ -652,6 +667,7 @@ export default function AdminCuratorsPage() {
                     <th>{tr("Students / Capacity", "Студентов / Лимит")}</th>
                     <th>{tr("Workload", "Нагрузка")}</th>
                     <th>{tr("Avg Progress", "Ср. прогресс")}</th>
+                    <th>{tr("Presence", "Присутствие")}</th>
                     <th>{tr("Status", "Статус")}</th>
                     <th style={{ textAlign: "right" }}>{tr("Actions", "Действия")}</th>
                   </tr>
@@ -700,6 +716,13 @@ export default function AdminCuratorsPage() {
                           <span className={`${styles.badge} ${styles.badgeBlue}`}>
                             {wl.averageStudentProgressPercent ?? 0}%
                           </span>
+                        </td>
+                        <td>
+                          <PresenceBadge
+                            presence={curator.presence}
+                            lastSeenAt={curator.lastSeenAt}
+                            compact
+                          />
                         </td>
                         <td>
                           <StatusBadge value={curator.isArchived ? "Archived" : curator.status} />
@@ -890,12 +913,23 @@ export default function AdminCuratorsPage() {
               <input
                 type="email"
                 required
-                disabled={Boolean(editTarget)}
                 value={form.email}
                 onChange={(e) => setForm((p) => ({ ...p, email: e.target.value }))}
                 placeholder="curator@wise.edu"
               />
             </div>
+
+            {editTarget && (
+              <div className={styles.formField}>
+                <label>{tr("Profile Photo URL", "URL фото профиля")}</label>
+                <input
+                  type="url"
+                  value={form.photoUrl}
+                  onChange={(e) => setForm((p) => ({ ...p, photoUrl: e.target.value }))}
+                  placeholder="https://... or /assets/..."
+                />
+              </div>
+            )}
 
             {!editTarget && (
               <div
@@ -915,8 +949,8 @@ export default function AdminCuratorsPage() {
                 <KeyRound size={15} style={{ flexShrink: 0 }} />
                 <span>
                   {tr(
-                    "An 8-character password (from name + digits + symbol) will be auto-generated right after you click Add Curator. You can copy or screenshot it immediately.",
-                    "8-символьный пароль (имя + цифры + символ) сгенерируется автоматически после нажатия «Добавить куратора». Вы сможете сразу его скопировать или заскринить.",
+                    "New curators start with PENDING status and must confirm activation on first login. An 8-character password will be auto-generated immediately.",
+                    "Новые кураторы создаются в статусе PENDING и должны подтвердить активацию при первом входе. 8-символьный пароль сгенерируется автоматически.",
                   )}
                 </span>
               </div>
@@ -960,20 +994,21 @@ export default function AdminCuratorsPage() {
               </div>
             </div>
 
-            <div className={styles.formField}>
-              <label>{tr("Status", "Статус")}</label>
-              <WiseSelect
-                value={form.status}
-                onChange={(val) => setForm((p) => ({ ...p, status: val }))}
-                options={[
-                  { value: "ACTIVE", label: translateStatus("Active") },
-                  { value: "ON_LEAVE", label: translateStatus("On Leave") },
-                  ...(editTarget
-                    ? [{ value: "INACTIVE", label: translateStatus("Inactive") }]
-                    : []),
-                ]}
-              />
-            </div>
+            {editTarget && (
+              <div className={styles.formField}>
+                <label>{tr("Status", "Статус")}</label>
+                <WiseSelect
+                  value={form.status}
+                  onChange={(val) => setForm((p) => ({ ...p, status: val }))}
+                  options={[
+                    { value: "PENDING", label: translateStatus("Pending") },
+                    { value: "ACTIVE", label: translateStatus("Active") },
+                    { value: "ON_LEAVE", label: translateStatus("On Leave") },
+                    { value: "INACTIVE", label: translateStatus("Inactive") },
+                  ]}
+                />
+              </div>
+            )}
 
             <div className={styles.formField}>
               <label>{tr("Bio", "О кураторе")}</label>
@@ -1023,7 +1058,8 @@ export default function AdminCuratorsPage() {
             </p>
           ) : (
             <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
-              <div style={{ display: "flex", flexWrap: "wrap", gap: 14, fontSize: 13, color: "var(--wise-text-secondary)" }}>
+              <div style={{ display: "flex", flexWrap: "wrap", gap: 14, fontSize: 13, color: "var(--wise-text-secondary)", alignItems: "center" }}>
+                <PresenceBadge presence={viewDetail?.presence || viewTarget.presence} lastSeenAt={viewDetail?.lastSeenAt || viewTarget.lastSeenAt} />
                 <span style={{ display: "flex", alignItems: "center", gap: 6 }}>
                   <Mail size={14} color="var(--wise-accent-text)" /> {viewTarget.email}
                 </span>

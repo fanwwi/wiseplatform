@@ -489,6 +489,8 @@ describe('Service-Layer Security Regression Suite (Mocked DB / No PostgreSQL Mut
         skippedByLock: true,
         sent3Day: 0,
         sent24Hour: 0,
+        sent3Hour: 0,
+        sentMeetingReminders: 0,
         sentOverdue: 0,
       });
 

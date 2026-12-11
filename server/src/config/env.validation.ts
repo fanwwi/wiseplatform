@@ -104,7 +104,7 @@ export class EnvironmentVariables {
 
   @IsString()
   @IsNotEmpty()
-  JWT_ACCESS_EXPIRES_IN = '15m';
+  JWT_ACCESS_EXPIRES_IN = '30m';
 
   @IsString()
   @MinLength(32)
@@ -112,7 +112,41 @@ export class EnvironmentVariables {
 
   @IsString()
   @IsNotEmpty()
-  JWT_REFRESH_EXPIRES_IN = '7d';
+  JWT_REFRESH_EXPIRES_IN = '30d';
+
+  @IsString()
+  @IsNotEmpty()
+  SESSION_MAX_LIFETIME = '90d';
+
+  @Transform(toOptionalNumber(180))
+  @IsInt()
+  @Min(30)
+  @Max(3600)
+  PRESENCE_ONLINE_TIMEOUT_SECONDS = 180;
+
+  @Transform(toOptionalNumber(900))
+  @IsInt()
+  @Min(60)
+  @Max(86400)
+  PRESENCE_RECENT_TIMEOUT_SECONDS = 900;
+
+  @Transform(toOptionalNumber(60))
+  @IsInt()
+  @Min(15)
+  @Max(600)
+  PRESENCE_DB_SYNC_INTERVAL_SECONDS = 60;
+
+  @Transform(toOptionalNumber(3))
+  @IsInt()
+  @Min(1)
+  @Max(30)
+  INACTIVITY_REMINDER_DAYS = 3;
+
+  @Transform(toOptionalNumber(72))
+  @IsInt()
+  @Min(12)
+  @Max(720)
+  INACTIVITY_REMINDER_COOLDOWN_HOURS = 72;
 
   @Transform(toBoolean)
   @IsBoolean()
@@ -221,6 +255,23 @@ export class EnvironmentVariables {
   @IsOptional()
   @IsString()
   SMTP_PASS?: string;
+
+  // Google Calendar OAuth 2.0 Integration (optional unless Google Calendar feature enabled)
+  @IsOptional()
+  @IsString()
+  GOOGLE_CLIENT_ID?: string;
+
+  @IsOptional()
+  @IsString()
+  GOOGLE_CLIENT_SECRET?: string;
+
+  @IsOptional()
+  @IsString()
+  GOOGLE_REDIRECT_URI?: string;
+
+  @IsOptional()
+  @IsString()
+  GOOGLE_TOKEN_ENCRYPTION_KEY?: string;
 }
 
 export function validateEnvironment(config: Record<string, unknown>): EnvironmentVariables {

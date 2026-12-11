@@ -160,14 +160,11 @@ export function GoalFormModal({
 export function GoalMilestonesModal({
   goal,
   canEdit,
-  newMilestoneTitle,
-  setNewMilestoneTitle,
   onToggleMilestone,
   onEditMilestone,
   onOpenMilestoneDetail,
   onOpenAddMilestone,
   onArchiveMilestone,
-  onAddMilestone,
   onClose,
   tr,
 }) {
@@ -234,6 +231,15 @@ export function GoalMilestonesModal({
                       {m.title}
                     </span>
                     <StatusBadge value={m.status || "Not Started"} />
+                    {m.isLegacyTitleOnly ? (
+                      <span className={`${adminStyles.badge} ${adminStyles.badgeWarning}`} style={{ fontSize: 10.5 }}>
+                        {tr("Legacy · Add Task", "Устаревший · Добавьте задание")}
+                      </span>
+                    ) : (
+                      <span className={`${adminStyles.badge} ${adminStyles.badgeGray}`} style={{ fontSize: 10.5 }}>
+                        {m.approvedTaskCount}/{m.taskCount} {tr("tasks", "заданий")} ({m.taskProgressPercent}%)
+                      </span>
+                    )}
                     {m.isLocked && (
                       <span className={`${adminStyles.badge} ${adminStyles.badgeGray}`}>
                         <Lock size={10} /> {tr("Locked", "Заблокирован")}
@@ -318,19 +324,17 @@ export function GoalMilestonesModal({
             ))
           )}
         </div>
-        {canEdit && (
-          <form onSubmit={onAddMilestone} className={styles.addMilestoneForm}>
-            <input
-              value={newMilestoneTitle}
-              onChange={(e) => setNewMilestoneTitle(e.target.value)}
-              placeholder={tr("Quick add milestone title...", "Быстро добавить этап...")}
-              className={styles.addMilestoneInput}
-            />
-            <button type="submit" className={adminStyles.primaryButton}>
+        {canEdit && onOpenAddMilestone && (
+          <div style={{ display: "flex", justifyContent: "flex-end", paddingTop: 6 }}>
+            <button
+              type="button"
+              className={adminStyles.primaryButton}
+              onClick={() => onOpenAddMilestone(goal)}
+            >
               <Plus size={14} />
-              {tr("Add", "Добавить")}
+              {tr("Add Task-Based Milestone", "Добавить этап с заданиями")}
             </button>
-          </form>
+          </div>
         )}
       </div>
     </Modal>

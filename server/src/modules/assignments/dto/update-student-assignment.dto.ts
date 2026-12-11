@@ -7,10 +7,12 @@ import {
   IsBoolean,
   IsDateString,
   IsEnum,
+  IsInt,
   IsOptional,
   IsString,
   IsUUID,
   MaxLength,
+  Min,
   ValidateNested,
 } from 'class-validator';
 import { AssignmentExternalLinkDto } from './assignments.dto';
@@ -96,6 +98,13 @@ export class UpdateStudentAssignmentDto {
   @IsString()
   @MaxLength(500)
   rescheduleReason?: string;
+
+  @ApiPropertyOptional({ minimum: 0 })
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(0)
+  sortOrder?: number;
 
   @ApiPropertyOptional()
   @IsOptional()

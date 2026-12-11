@@ -11,9 +11,11 @@ import {
   Target,
   BookOpen,
   CalendarClock,
+  PlayCircle,
   Bell,
   Send,
   Archive,
+  BarChart3,
   UserRound,
   LogOut,
   X,
@@ -27,6 +29,7 @@ import { getInitials } from "../../../lib/formatters";
 import { useToast } from "../../providers/ToastProvider";
 import { getHomeDashboardForRole, ROLES } from "../../admin/context/permissions";
 import { useAuth } from "../../providers/AuthProvider";
+import { curatorsApi } from "../../../lib/services/curatorsApi";
 import LanguageSwitcher from "../../../components/common/LanguageSwitcher";
 import ThemeToggle from "../../../components/common/ThemeToggle";
 import NotificationBellLink from "../../../components/common/NotificationBellLink";
@@ -40,9 +43,12 @@ const routeTitleKeys = {
   "/curator/assignments": "nav.assignmentsReviews",
   "/curator/goals": "nav.goalsPlans",
   "/curator/resources": "nav.resources",
+  "/curator/lessons": "nav.lessons",
   "/curator/deadlines": "nav.deadlines",
+  "/curator/meetings": "nav.meetings",
   "/curator/requests": "nav.studentRequests",
   "/curator/notifications": "nav.notifications",
+  "/curator/statistics": "nav.statistics",
   "/curator/archive": "nav.archive",
   "/profile/curator": "nav.myProfileSettings",
 };
@@ -59,13 +65,19 @@ function CuratorShellContent({ children }) {
   const pathname = usePathname();
   const router = useRouter();
   const { toast, showToast } = useToast();
-  const { user, isAuthenticated, isLoading, logout } = useAuth();
+  const { user, isAuthenticated, isLoading, logout, getCurrentUser } = useAuth();
   const { t, tr } = useLanguage();
 
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [showLogoutModal, setShowLogoutModal] = useState(false);
+  const [activating, setActivating] = useState(false);
+  const [activationError, setActivationError] = useState("");
+  const isPendingCurator =
+    Boolean(user) &&
+    user.role === ROLES.CURATOR &&
+    (user.curatorStatus === "PENDING" || user.curatorProfile?.status === "PENDING");
   const unreadCount = useUnreadNotifications({
-    enabled: Boolean(isAuthenticated && user?.role === ROLES.CURATOR),
+    enabled: Boolean(isAuthenticated && user?.role === ROLES.CURATOR && !isPendingCurator),
     resetKey: pathname,
   });
 
@@ -87,6 +99,135 @@ function CuratorShellContent({ children }) {
     user.role !== ROLES.CURATOR
   ) {
     return null;
+  }
+
+  async function handleConfirmActivation() {
+    setActivating(true);
+    setActivationError("");
+    try {
+      await curatorsApi.activateSelf();
+      await getCurrentUser({ skipAuthRefresh: true });
+      showToast(
+        tr(
+          "Your curator profile is now active!",
+          "Ваш профиль куратора успешно активирован!",
+        ),
+      );
+    } catch (err) {
+      setActivationError(
+        err instanceof Error
+          ? err.message
+          : tr(
+              "Failed to activate curator profile.",
+              "Не удалось активировать профиль куратора.",
+            ),
+      );
+    } finally {
+      setActivating(false);
+    }
+  }
+
+  if (isPendingCurator) {
+    return (
+      <div
+        className={styles.modalOverlay}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="curator-activation-title"
+        style={{ zIndex: 1200 }}
+      >
+        <div className={styles.modal} style={{ maxWidth: 500 }}>
+          <div className={styles.modalHeader}>
+            <div>
+              <h2 id="curator-activation-title">
+                {tr("Activate Your Curator Profile", "Активируйте профиль куратора")}
+              </h2>
+              <p>
+                {tr(
+                  "Profile confirmation is required before accessing student records.",
+                  "Требуется подтверждение профиля перед началом работы со студентами.",
+                )}
+              </p>
+            </div>
+          </div>
+
+          <div
+            style={{
+              display: "flex",
+              flexDirection: "column",
+              gap: 12,
+              fontSize: 13.5,
+              lineHeight: 1.55,
+              color: "var(--wise-text-secondary)",
+            }}
+          >
+            <div
+              style={{
+                padding: "12px 14px",
+                borderRadius: 12,
+                background: "var(--wise-warning-bg)",
+                border: "1px solid var(--wise-warning-border)",
+                color: "var(--wise-warning-text)",
+                fontWeight: 500,
+              }}
+            >
+              {tr(
+                `Hello, ${user.fullName || user.email}. Your account status is currently PENDING. Until you confirm activation, you cannot access student rosters or receive student assignments.`,
+                `Здравствуйте, ${user.fullName || user.email}. Ваш профиль сейчас находится в статусе ОЖИДАЕТ АКТИВАЦИИ (PENDING). До подтверждения активации доступ к студентам и назначениям закрыт.`,
+              )}
+            </div>
+
+            <p style={{ margin: 0 }}>
+              {tr(
+                "By confirming activation, your curator profile will transition to ACTIVE so administrators can assign students to you and you can enter the Curator Workspace.",
+                "Нажав кнопку подтверждения, вы переведёте профиль куратора в статус ACTIVE и получите доступ к рабочему пространству куратора.",
+              )}
+            </p>
+
+            {activationError && (
+              <div
+                role="alert"
+                style={{
+                  padding: "10px 12px",
+                  borderRadius: 10,
+                  background: "var(--wise-danger-bg)",
+                  border: "1px solid var(--wise-danger-border)",
+                  color: "var(--wise-danger-text)",
+                  fontSize: 13,
+                }}
+              >
+                {activationError}
+              </div>
+            )}
+          </div>
+
+          <div className={styles.modalActions} style={{ marginTop: 18 }}>
+            <button
+              type="button"
+              className={styles.secondaryButton}
+              disabled={activating}
+              onClick={async () => {
+                await logout();
+                router.replace("/login");
+              }}
+            >
+              {tr("Sign Out", "Выйти")}
+            </button>
+            <button
+              type="button"
+              className={styles.primaryButton}
+              disabled={activating}
+              onClick={handleConfirmActivation}
+            >
+              <CheckCircle2 size={15} />
+              {activating
+                ? tr("Activating...", "Активация...")
+                : tr("Confirm & Activate Profile", "Подтвердить и активировать")}
+            </button>
+          </div>
+        </div>
+      </div>
+    );
   }
 
   const navGroups = [
@@ -119,8 +260,18 @@ function CuratorShellContent({ children }) {
           icon: BookOpen,
         },
         {
+          label: tr("Video Lessons", "Видеоуроки"),
+          href: "/curator/lessons",
+          icon: PlayCircle,
+        },
+        {
           label: t("nav.deadlines"),
           href: "/curator/deadlines",
+          icon: CalendarClock,
+        },
+        {
+          label: tr("Meetings", "Встречи"),
+          href: "/curator/meetings",
           icon: CalendarClock,
         },
         {
@@ -137,6 +288,11 @@ function CuratorShellContent({ children }) {
           label: t("nav.notifications"),
           href: "/curator/notifications",
           icon: Bell,
+        },
+        {
+          label: tr("Statistics", "Статистика"),
+          href: "/curator/statistics",
+          icon: BarChart3,
         },
         {
           label: t("nav.archive") === "nav.archive" ? "Archive / Архив" : t("nav.archive"),

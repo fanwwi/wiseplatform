@@ -110,6 +110,12 @@ describe('WISE Phase 2 — Security Audit, Students & Curators (E2E)', () => {
         curatorSecondary.email,
         curatorSecondary.password,
       );
+      for (const cookies of [curatorACookies, curatorBCookies, curatorSecondaryCookies]) {
+        await request(app.getHttpServer())
+          .post('/api/v1/curators/me/activate')
+          .set('Cookie', cookies)
+          .expect(200);
+      }
     });
 
     it('Onboards Student A and Student B with immediate activation and Primary Curator assignment', async () => {
@@ -370,8 +376,15 @@ describe('WISE Phase 2 — Security Audit, Students & Curators (E2E)', () => {
       await request(app.getHttpServer())
         .patch(`/api/v1/students/${studentA.id}`)
         .set('Cookie', studentACookies)
-        .send({ city: 'Osh', satScore: '1520' })
+        .send({ city: 'Osh' })
         .expect(200);
+
+      // Verified academic summary scores are protected from student self-edit
+      await request(app.getHttpServer())
+        .patch(`/api/v1/students/${studentA.id}`)
+        .set('Cookie', studentACookies)
+        .send({ satScore: '1520' })
+        .expect(403);
 
       // Restricted fields rejected
       await request(app.getHttpServer())

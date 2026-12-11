@@ -21,12 +21,42 @@ import {
   UpdateTestScoreDto,
 } from './dto/academic-profile.dto';
 
+const TEST_SCORE_INCLUDE = {
+  document: {
+    select: {
+      id: true,
+      title: true,
+      originalFileName: true,
+      mimeType: true,
+      fileSizeBytes: true,
+      verificationStatus: true,
+    },
+  },
+} as const;
+
 @Injectable()
 export class AcademicProfileService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly ownershipService: OwnershipService,
   ) {}
+
+  private async validateTestScoreDocument(
+    tx: Prisma.TransactionClient,
+    studentId: string,
+    documentId: string | null | undefined,
+  ) {
+    if (!documentId) return;
+    const doc = await tx.document.findFirst({
+      where: { id: documentId, studentId, archivedAt: null },
+      select: { id: true },
+    });
+    if (!doc) {
+      throw new NotFoundException(
+        `Document "${documentId}" not found for this student.`,
+      );
+    }
+  }
 
   async getFullAcademicProfile(actor: AuthenticatedUser, studentId: string) {
     await this.ownershipService.assertCanReadStudent(actor, studentId);
@@ -52,6 +82,7 @@ export class AcademicProfileService {
         },
         testScores: {
           where: { archivedAt: null },
+          include: TEST_SCORE_INCLUDE,
           orderBy: [{ testDate: 'desc' }, { createdAt: 'desc' }],
         },
         activities: {
@@ -552,6 +583,8 @@ export class AcademicProfileService {
       actor.role === UserRole.STUDENT ? false : Boolean(dto.isVerified);
 
     return this.prisma.$transaction(async (tx) => {
+      await this.validateTestScoreDocument(tx, studentId, dto.documentId);
+
       const score = await tx.testScore.create({
         data: {
           studentId,
@@ -564,11 +597,14 @@ export class AcademicProfileService {
               ? (dto.sectionScores as Prisma.InputJsonValue)
               : undefined,
           testDate: dto.testDate ? new Date(dto.testDate) : null,
+          reportUrl: dto.reportUrl ?? null,
+          documentId: dto.documentId ?? null,
           notes: dto.notes ?? null,
           isVerified,
           verifiedById: isVerified ? actor.id : null,
           verifiedAt: isVerified ? new Date() : null,
         },
+        include: TEST_SCORE_INCLUDE,
       });
 
       await tx.activityLog.create({
@@ -583,6 +619,13 @@ export class AcademicProfileService {
           entityId: score.id,
         },
       });
+
+      if (actor.role === UserRole.ADMIN || actor.role === UserRole.CURATOR) {
+        await tx.studentProfile.update({
+          where: { id: studentId },
+          data: { lastCuratorActivityAt: new Date() },
+        });
+      }
 
       return score;
     });
@@ -629,6 +672,7 @@ export class AcademicProfileService {
 
     if (dto.isVerified === true) {
       return this.prisma.$transaction(async (tx) => {
+        await this.validateTestScoreDocument(tx, studentId, dto.documentId);
         const claimed = await tx.testScore.updateMany({
           where: {
             id: testScoreId,
@@ -647,6 +691,8 @@ export class AcademicProfileService {
             ...(dto.testDate !== undefined
               ? { testDate: new Date(dto.testDate) }
               : {}),
+            ...(dto.reportUrl !== undefined ? { reportUrl: dto.reportUrl } : {}),
+            ...(dto.documentId !== undefined ? { documentId: dto.documentId } : {}),
             ...(dto.notes !== undefined ? { notes: dto.notes } : {}),
             isVerified: true,
             verifiedById: actor.id,
@@ -658,36 +704,58 @@ export class AcademicProfileService {
             'This test score has already been verified or is no longer active.',
           );
         }
-        return tx.testScore.findUniqueOrThrow({ where: { id: testScoreId } });
+        if (actor.role === UserRole.ADMIN || actor.role === UserRole.CURATOR) {
+          await tx.studentProfile.update({
+            where: { id: studentId },
+            data: { lastCuratorActivityAt: new Date() },
+          });
+        }
+        return tx.testScore.findUniqueOrThrow({
+          where: { id: testScoreId },
+          include: TEST_SCORE_INCLUDE,
+        });
       });
     }
 
-    return this.prisma.testScore.update({
-      where: { id: testScoreId },
-      data: {
-        ...(dto.testType !== undefined ? { testType: dto.testType } : {}),
-        ...(dto.name !== undefined ? { name: dto.name.trim() } : {}),
-        ...(dto.score !== undefined ? { score: dto.score.trim() } : {}),
-        ...(dto.maxScore !== undefined ? { maxScore: dto.maxScore } : {}),
-        ...(dto.sectionScores !== undefined
-          ? { sectionScores: dto.sectionScores as Prisma.InputJsonValue }
-          : {}),
-        ...(dto.testDate !== undefined ? { testDate: new Date(dto.testDate) } : {}),
-        ...(dto.notes !== undefined ? { notes: dto.notes } : {}),
-        ...(studentModifiedVerifiedScore
-          ? {
-              isVerified: false,
-              verifiedById: null,
-              verifiedAt: null,
-            }
-          : dto.isVerified !== undefined
-            ? {
-                isVerified: dto.isVerified,
-                verifiedById: dto.isVerified ? actor.id : null,
-                verifiedAt: dto.isVerified ? new Date() : null,
-              }
+    return this.prisma.$transaction(async (tx) => {
+      await this.validateTestScoreDocument(tx, studentId, dto.documentId);
+      const updated = await tx.testScore.update({
+        where: { id: testScoreId },
+        data: {
+          ...(dto.testType !== undefined ? { testType: dto.testType } : {}),
+          ...(dto.name !== undefined ? { name: dto.name.trim() } : {}),
+          ...(dto.score !== undefined ? { score: dto.score.trim() } : {}),
+          ...(dto.maxScore !== undefined ? { maxScore: dto.maxScore } : {}),
+          ...(dto.sectionScores !== undefined
+            ? { sectionScores: dto.sectionScores as Prisma.InputJsonValue }
             : {}),
-      },
+          ...(dto.testDate !== undefined ? { testDate: new Date(dto.testDate) } : {}),
+          ...(dto.reportUrl !== undefined ? { reportUrl: dto.reportUrl } : {}),
+          ...(dto.documentId !== undefined ? { documentId: dto.documentId } : {}),
+          ...(dto.notes !== undefined ? { notes: dto.notes } : {}),
+          ...(studentModifiedVerifiedScore
+            ? {
+                isVerified: false,
+                verifiedById: null,
+                verifiedAt: null,
+              }
+            : dto.isVerified !== undefined
+              ? {
+                  isVerified: dto.isVerified,
+                  verifiedById: dto.isVerified ? actor.id : null,
+                  verifiedAt: dto.isVerified ? new Date() : null,
+                }
+              : {}),
+        },
+        include: TEST_SCORE_INCLUDE,
+      });
+      if (actor.role === UserRole.ADMIN || actor.role === UserRole.CURATOR) {
+        await tx.studentProfile.update({
+          where: { id: studentId },
+          data: { lastCuratorActivityAt: new Date() },
+        });
+      }
+      return updated;
     });
   }
 

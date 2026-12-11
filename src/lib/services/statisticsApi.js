@@ -1,0 +1,44 @@
+import { API_BASE_URL, apiClient } from '../apiClient';
+
+export const statisticsApi = {
+  get(params = {}) {
+    return apiClient.get('/statistics', { params });
+  },
+
+  async downloadPdf(params = {}) {
+    const query = new URLSearchParams();
+    if (params.from) query.set('from', params.from);
+    if (params.to) query.set('to', params.to);
+    if (params.admissionCycleId) {
+      query.set('admissionCycleId', params.admissionCycleId);
+    }
+    const qs = query.toString();
+    const url = `${API_BASE_URL}/statistics/export/pdf${qs ? `?${qs}` : ''}`;
+
+    const res = await fetch(url, {
+      method: 'GET',
+      credentials: 'include',
+    });
+    if (!res.ok) {
+      const errText = await res.text().catch(() => 'Export failed');
+      throw new Error(errText || `PDF export failed (${res.status})`);
+    }
+
+    const blob = await res.blob();
+    const disposition = res.headers.get('content-disposition') || '';
+    const match = disposition.match(/filename="([^"]+)"/);
+    const filename = match?.[1] || `wise-statistics-${new Date().toISOString().slice(0, 10)}.pdf`;
+
+    if (typeof window !== 'undefined' && typeof document !== 'undefined') {
+      const objectUrl = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = objectUrl;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
+    }
+    return { filename, size: blob.size };
+  },
+};

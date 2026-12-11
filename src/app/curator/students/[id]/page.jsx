@@ -34,6 +34,8 @@ import { Modal, StatusBadge } from "../../../admin/components/AdminUI";
 import { useAuth } from "../../../providers/AuthProvider";
 import { useLanguage } from "../../../../i18n/LanguageContext";
 import { studentsApi } from "../../../../lib/services/studentsApi";
+import GroupColorBadge from "../../../../components/common/GroupColorBadge";
+import PresenceBadge from "../../../../components/common/PresenceBadge";
 import AcademicProfilePanel from "../../../../components/phase3/AcademicProfilePanel";
 import StudentGoalsPanel from "../../../../components/phase3/StudentGoalsPanel";
 import StudentApplicationsPanel from "../../../../components/phase3/StudentApplicationsPanel";
@@ -94,12 +96,16 @@ export default function CuratorStudentProfilePage() {
   const [editError, setEditError] = useState("");
   const [editForm, setEditForm] = useState({
     phone: "",
+    parentPhone: "",
     city: "",
     country: "",
+    citizenshipInput: "",
     targetCountry: "",
     major: "",
     grade: "",
     graduationYear: "",
+    programStartDate: "",
+    programEndDate: "",
     gpa: "",
     gradingScale: "",
     satScore: "",
@@ -161,12 +167,18 @@ export default function CuratorStudentProfilePage() {
     setEditError("");
     setEditForm({
       phone: student.phone || "",
+      parentPhone: student.parentPhone || "",
       city: student.city || "",
       country: student.country || "",
+      citizenshipInput: Array.isArray(student.citizenships)
+        ? student.citizenships.join(", ")
+        : student.citizenship || "",
       targetCountry: student.targetCountry || "",
       major: student.major || "",
       grade: student.grade || "",
       graduationYear: student.graduationYear ? String(student.graduationYear) : "",
+      programStartDate: student.programStartDate ? String(student.programStartDate).slice(0, 10) : "",
+      programEndDate: student.programEndDate ? String(student.programEndDate).slice(0, 10) : "",
       gpa: student.gpa || "",
       gradingScale: student.gradingScale || "",
       satScore: student.satScore || "",
@@ -180,10 +192,33 @@ export default function CuratorStudentProfilePage() {
   async function handleEditSubmit(e) {
     e.preventDefault();
     if (!student || !isPrimaryCurator) return;
+    if (
+      editForm.programStartDate &&
+      editForm.programEndDate &&
+      editForm.programEndDate < editForm.programStartDate
+    ) {
+      setEditError(
+        tr(
+          "Expected end date cannot be earlier than start date.",
+          "Дата окончания не может быть раньше даты начала.",
+        ),
+      );
+      return;
+    }
+    const citizenships = editForm.citizenshipInput
+      .split(",")
+      .map((item) => item.trim())
+      .filter(Boolean);
     setEditSaving(true);
     setEditError("");
     try {
-      await studentsApi.update(student.id, editForm);
+      await studentsApi.update(student.id, {
+        ...editForm,
+        citizenships,
+        parentPhone: editForm.parentPhone.trim() || null,
+        programStartDate: editForm.programStartDate || null,
+        programEndDate: editForm.programEndDate || null,
+      });
       setShowEditModal(false);
       setFeedback({
         type: "success",
@@ -320,11 +355,20 @@ export default function CuratorStudentProfilePage() {
                   {student.name}
                 </h1>
                 <StatusBadge value={student.status} />
+                <PresenceBadge presence={student.presence} lastSeenAt={student.lastSeenAt} />
                 {student.cycle && (
                   <span className={`${styles.badge} ${styles.badgeBlue}`}>
                     {student.cycle}
                   </span>
                 )}
+                {student.subgroups?.map((sg) => (
+                  <GroupColorBadge
+                    key={sg.id}
+                    name={sg.name}
+                    color={sg.color}
+                    parentName={sg.parentGroupName}
+                  />
+                ))}
               </div>
               <p style={{ margin: "5px 0 0", color: "var(--muted)", fontSize: 13 }}>
                 {student.major || tr("Undecided major", "Специальность не указана")} ·{" "}
@@ -420,11 +464,34 @@ export default function CuratorStudentProfilePage() {
               </div>
               <div className={styles.listRow}>
                 <span style={{ color: "#7d8ba0", fontSize: 13 }}>
+                  <Phone size={14} style={{ verticalAlign: "-2px", marginRight: 6 }} />
+                  {tr("Parent / Guardian Phone", "Телефон родителя / опекуна")}
+                </span>
+                <strong style={{ fontSize: 13 }}>{student.parentPhone || "—"}</strong>
+              </div>
+              <div className={styles.listRow}>
+                <span style={{ color: "#7d8ba0", fontSize: 13 }}>
                   <MapPin size={14} style={{ verticalAlign: "-2px", marginRight: 6 }} />
                   {tr("Residence", "Место проживания")}
                 </span>
                 <strong style={{ fontSize: 13 }}>
                   {[student.city, student.country].filter(Boolean).join(", ") || "—"}
+                </strong>
+              </div>
+              <div className={styles.listRow}>
+                <span style={{ color: "#7d8ba0", fontSize: 13 }}>{tr("Citizenship / Nationality", "Гражданство")}</span>
+                <strong style={{ fontSize: 13 }}>
+                  {student.citizenships?.length > 0
+                    ? student.citizenships.join(", ")
+                    : student.citizenship || "—"}
+                </strong>
+              </div>
+              <div className={styles.listRow}>
+                <span style={{ color: "#7d8ba0", fontSize: 13 }}>{tr("Program Dates", "Даты программы")}</span>
+                <strong style={{ fontSize: 13 }}>
+                  {student.programStartDate || student.programEndDate
+                    ? `${student.programStartDate ? String(student.programStartDate).slice(0, 10) : "—"} → ${student.programEndDate ? String(student.programEndDate).slice(0, 10) : "—"}`
+                    : "—"}
                 </strong>
               </div>
               <div className={styles.listRow}>
@@ -659,6 +726,44 @@ export default function CuratorStudentProfilePage() {
                 <input
                   value={editForm.city}
                   onChange={(e) => setEditForm((p) => ({ ...p, city: e.target.value }))}
+                />
+              </div>
+            </div>
+
+            <div className={styles.formGrid}>
+              <div className={styles.formField}>
+                <label>{tr("Parent / Guardian Phone", "Телефон родителя / опекуна")}</label>
+                <input
+                  value={editForm.parentPhone}
+                  onChange={(e) => setEditForm((p) => ({ ...p, parentPhone: e.target.value }))}
+                  placeholder="+996 700 111 222"
+                />
+              </div>
+              <div className={styles.formField}>
+                <label>{tr("Citizenship / Nationality", "Гражданство")}</label>
+                <input
+                  value={editForm.citizenshipInput}
+                  onChange={(e) => setEditForm((p) => ({ ...p, citizenshipInput: e.target.value }))}
+                  placeholder={tr("e.g. Kyrgyzstan, Kazakhstan", "напр. Кыргызстан, Казахстан")}
+                />
+              </div>
+            </div>
+
+            <div className={styles.formGrid}>
+              <div className={styles.formField}>
+                <label>{tr("Program Start Date", "Дата начала обучения")}</label>
+                <input
+                  type="date"
+                  value={editForm.programStartDate}
+                  onChange={(e) => setEditForm((p) => ({ ...p, programStartDate: e.target.value }))}
+                />
+              </div>
+              <div className={styles.formField}>
+                <label>{tr("Expected End Date", "Ожидаемая дата окончания")}</label>
+                <input
+                  type="date"
+                  value={editForm.programEndDate}
+                  onChange={(e) => setEditForm((p) => ({ ...p, programEndDate: e.target.value }))}
                 />
               </div>
             </div>

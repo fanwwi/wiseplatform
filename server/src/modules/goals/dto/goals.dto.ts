@@ -7,6 +7,7 @@ import {
   IsBoolean,
   IsDateString,
   IsEnum,
+  IsIn,
   IsInt,
   IsNotEmpty,
   IsNumber,
@@ -18,6 +19,7 @@ import {
   Min,
   ValidateNested,
 } from 'class-validator';
+import { PaginationQueryDto } from '../../../common/dto/pagination-query.dto';
 import { IsSafeHttpUrl } from '../../../common/validators/safe-url.validator';
 
 export class GoalMilestoneLinkDto {
@@ -87,6 +89,18 @@ export class CreateMilestoneAssignmentDto {
   @ArrayMaxSize(30)
   @IsString({ each: true })
   checklist?: string[];
+
+  @ApiPropertyOptional({ format: 'uuid' })
+  @IsOptional()
+  @IsUUID('4')
+  templateId?: string;
+
+  @ApiPropertyOptional({ minimum: 0 })
+  @IsOptional()
+  @Transform(({ value }) => (value === undefined ? undefined : Number(value)))
+  @IsInt()
+  @Min(0)
+  sortOrder?: number;
 
   @ApiPropertyOptional({ format: 'uuid' })
   @IsOptional()
@@ -208,6 +222,77 @@ export class CreateMilestoneDto {
   newAssignments?: CreateMilestoneAssignmentDto[];
 }
 
+export class UpdateMilestoneAssignmentDto {
+  @ApiProperty({ format: 'uuid' })
+  @IsUUID('4')
+  id!: string;
+
+  @ApiPropertyOptional({ maxLength: 200 })
+  @IsOptional()
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(200)
+  title?: string;
+
+  @ApiPropertyOptional({ maxLength: 5000 })
+  @IsOptional()
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
+  @IsString()
+  @MaxLength(5000)
+  description?: string;
+
+  @ApiPropertyOptional({ maxLength: 10000 })
+  @IsOptional()
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
+  @IsString()
+  @MaxLength(10000)
+  instructions?: string;
+
+  @ApiPropertyOptional({ maxLength: 3000 })
+  @IsOptional()
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
+  @IsString()
+  @MaxLength(3000)
+  personalInstruction?: string;
+
+  @ApiPropertyOptional({ maxLength: 2000 })
+  @IsOptional()
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
+  @IsString()
+  @MaxLength(2000)
+  submissionRequirements?: string;
+
+  @ApiPropertyOptional({ format: 'uuid' })
+  @IsOptional()
+  @IsUUID('4')
+  categoryId?: string;
+
+  @ApiPropertyOptional({ enum: PriorityLevel })
+  @IsOptional()
+  @IsEnum(PriorityLevel)
+  priority?: PriorityLevel;
+
+  @ApiPropertyOptional({ example: '2026-12-18T23:59:59.000Z' })
+  @IsOptional()
+  @IsDateString()
+  deadlineAt?: string;
+
+  @ApiPropertyOptional({ type: [String] })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(30)
+  @IsString({ each: true })
+  checklist?: string[];
+
+  @ApiPropertyOptional({ minimum: 0 })
+  @IsOptional()
+  @Transform(({ value }) => (value === undefined ? undefined : Number(value)))
+  @IsInt()
+  @Min(0)
+  sortOrder?: number;
+}
+
 export class UpdateMilestoneDto {
   @ApiPropertyOptional()
   @IsOptional()
@@ -260,6 +345,50 @@ export class UpdateMilestoneDto {
   @ArrayMaxSize(10)
   @IsUUID('4', { each: true })
   documentIds?: string[];
+
+  @ApiPropertyOptional({ type: [String], format: 'uuid' })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(25)
+  @IsUUID('4', { each: true })
+  existingAssignmentIds?: string[];
+
+  @ApiPropertyOptional({ type: [String], format: 'uuid' })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(25)
+  @IsUUID('4', { each: true })
+  templateIds?: string[];
+
+  @ApiPropertyOptional({ type: [CreateMilestoneAssignmentDto] })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(20)
+  @ValidateNested({ each: true })
+  @Type(() => CreateMilestoneAssignmentDto)
+  newAssignments?: CreateMilestoneAssignmentDto[];
+
+  @ApiPropertyOptional({ type: [String], format: 'uuid' })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(25)
+  @IsUUID('4', { each: true })
+  detachAssignmentIds?: string[];
+
+  @ApiPropertyOptional({ type: [String], format: 'uuid' })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(50)
+  @IsUUID('4', { each: true })
+  orderedAssignmentIds?: string[];
+
+  @ApiPropertyOptional({ type: [UpdateMilestoneAssignmentDto] })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(25)
+  @ValidateNested({ each: true })
+  @Type(() => UpdateMilestoneAssignmentDto)
+  assignmentEdits?: UpdateMilestoneAssignmentDto[];
 }
 
 export class SubmitMilestoneDto {
@@ -284,6 +413,50 @@ export class SubmitMilestoneDto {
   @ArrayMaxSize(10)
   @IsUUID('4', { each: true })
   documentIds?: string[];
+
+  @ApiPropertyOptional({ type: [String], format: 'uuid' })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(25)
+  @IsUUID('4', { each: true })
+  existingAssignmentIds?: string[];
+
+  @ApiPropertyOptional({ type: [String], format: 'uuid' })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(25)
+  @IsUUID('4', { each: true })
+  templateIds?: string[];
+
+  @ApiPropertyOptional({ type: [CreateMilestoneAssignmentDto] })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(20)
+  @ValidateNested({ each: true })
+  @Type(() => CreateMilestoneAssignmentDto)
+  newAssignments?: CreateMilestoneAssignmentDto[];
+
+  @ApiPropertyOptional({ type: [String], format: 'uuid' })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(25)
+  @IsUUID('4', { each: true })
+  detachAssignmentIds?: string[];
+
+  @ApiPropertyOptional({ type: [String], format: 'uuid' })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(50)
+  @IsUUID('4', { each: true })
+  orderedAssignmentIds?: string[];
+
+  @ApiPropertyOptional({ type: [UpdateMilestoneAssignmentDto] })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(25)
+  @ValidateNested({ each: true })
+  @Type(() => UpdateMilestoneAssignmentDto)
+  assignmentEdits?: UpdateMilestoneAssignmentDto[];
 }
 
 export enum MilestoneReviewDecision {
@@ -492,4 +665,58 @@ export class ReviewGoalDto {
   @IsString()
   @MaxLength(2000)
   feedback?: string;
+}
+
+export const GOAL_SORT_FIELDS = [
+  'updatedAt',
+  'createdAt',
+  'targetDate',
+  'title',
+  'weight',
+] as const;
+
+export type GoalSortField = (typeof GOAL_SORT_FIELDS)[number];
+
+export class ListGoalsQueryDto extends PaginationQueryDto {
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  @MaxLength(150)
+  search?: string;
+
+  @ApiPropertyOptional({ enum: GoalStatus })
+  @IsOptional()
+  @IsEnum(GoalStatus)
+  status?: GoalStatus;
+
+  @ApiPropertyOptional({ enum: GoalStage })
+  @IsOptional()
+  @IsEnum(GoalStage)
+  stage?: GoalStage;
+
+  @ApiPropertyOptional({ format: 'uuid' })
+  @IsOptional()
+  @IsUUID('4')
+  studentId?: string;
+
+  @ApiPropertyOptional({ format: 'uuid', description: 'Admin filter by assigned curator' })
+  @IsOptional()
+  @IsUUID('4')
+  curatorId?: string;
+
+  @ApiPropertyOptional({ description: 'Admin search by curator name or email' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(150)
+  curatorSearch?: string;
+
+  @ApiPropertyOptional({ enum: GOAL_SORT_FIELDS, default: 'updatedAt' })
+  @IsOptional()
+  @IsIn(GOAL_SORT_FIELDS)
+  sortBy?: GoalSortField = 'updatedAt';
+
+  @ApiPropertyOptional({ enum: ['asc', 'desc'], default: 'desc' })
+  @IsOptional()
+  @IsIn(['asc', 'desc'])
+  sortOrder?: 'asc' | 'desc' = 'desc';
 }

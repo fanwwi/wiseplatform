@@ -26,6 +26,7 @@ import {
 import styles from "./CuratorProfile.module.css";
 import adminStyles from "../../admin/Admin.module.css";
 import { Modal, StatusBadge } from "../../admin/components/AdminUI";
+import PresenceBadge from "../../../components/common/PresenceBadge";
 import WiseSelect from "../../../components/common/WiseSelect";
 import ResourcesWorkspace from "../../../components/phase5/ResourcesWorkspace";
 import { useAuth } from "../../providers/AuthProvider";
@@ -42,7 +43,7 @@ const curatorTabs = [
 ];
 
 export default function CuratorProfilePage() {
-  const { user, isLoading: authLoading } = useAuth();
+  const { user, isLoading: authLoading, getCurrentUser } = useAuth();
   const { lang, setLang, tr } = useLanguage();
   const curatorId = user?.curatorProfileId || null;
 
@@ -67,6 +68,7 @@ export default function CuratorProfilePage() {
   const [profileForm, setProfileForm] = useState({
     fullName: "",
     phone: "",
+    photoUrl: "",
     specialization: "",
     region: "",
     bio: "",
@@ -140,6 +142,7 @@ export default function CuratorProfilePage() {
     setProfileForm({
       fullName: curator.fullName || curator.name || "",
       phone: curator.phone || "",
+      photoUrl: curator.photoUrl || "",
       specialization: curator.specialization || "",
       region: curator.region || "",
       bio: curator.bio || "",
@@ -155,16 +158,18 @@ export default function CuratorProfilePage() {
     setSaving(true);
     setModalError("");
     try {
-      // Strictly send ONLY curator-editable self fields (NEVER capacity or status).
+      // Strictly send ONLY curator-editable self fields (NEVER email, capacity, or status).
       await curatorsApi.update(curatorId, {
         fullName: profileForm.fullName,
         phone: profileForm.phone,
+        photoUrl: profileForm.photoUrl.trim() ? profileForm.photoUrl.trim() : null,
         specialization: profileForm.specialization,
         region: profileForm.region,
         bio: profileForm.bio,
         timezone: profileForm.timezone,
         locale: profileForm.locale,
       });
+      await getCurrentUser({ skipAuthRefresh: true }).catch(() => {});
       setShowEditModal(false);
       setFeedback({
         type: "success",
@@ -501,6 +506,7 @@ export default function CuratorProfilePage() {
                     <th>{tr("Student", "Студент")}</th>
                     <th>{tr("Assignment Role", "Роль")}</th>
                     <th>{tr("Target & Major", "Цель и специальность")}</th>
+                    <th>{tr("Presence", "Присутствие")}</th>
                     <th>{tr("Progress", "Прогресс")}</th>
                     <th style={{ textAlign: "right" }}>{tr("Profile", "Профиль")}</th>
                   </tr>
@@ -526,6 +532,13 @@ export default function CuratorProfilePage() {
                           </span>
                         </td>
                         <td>{[s.major, s.targetCountry].filter(Boolean).join(" · ") || "—"}</td>
+                        <td>
+                          <PresenceBadge
+                            presence={s.presence}
+                            lastSeenAt={s.lastSeenAt}
+                            compact
+                          />
+                        </td>
                         <td>{s.progress}%</td>
                         <td style={{ textAlign: "right" }}>
                           <Link
@@ -684,6 +697,15 @@ export default function CuratorProfilePage() {
                   ]}
                 />
               </div>
+            </div>
+            <div className={adminStyles.formField}>
+              <label>{tr("Profile Photo URL", "URL фото профиля")}</label>
+              <input
+                type="url"
+                value={profileForm.photoUrl}
+                onChange={(e) => setProfileForm((p) => ({ ...p, photoUrl: e.target.value }))}
+                placeholder="https://... or /assets/..."
+              />
             </div>
             <div className={adminStyles.formField}>
               <label>{tr("Bio", "О себе")}</label>

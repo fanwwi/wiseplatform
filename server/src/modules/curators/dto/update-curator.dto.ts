@@ -2,6 +2,7 @@ import { ApiPropertyOptional } from '@nestjs/swagger';
 import { CuratorStatus, SupportedLocale } from '@prisma/client';
 import { Transform } from 'class-transformer';
 import {
+  IsEmail,
   IsEnum,
   IsInt,
   IsOptional,
@@ -13,6 +14,15 @@ import {
 import { IsSafePhotoUrl } from '../../../common/validators/safe-url.validator';
 
 export class UpdateCuratorDto {
+  @ApiPropertyOptional({ description: 'Admin only' })
+  @IsOptional()
+  @Transform(({ value }) =>
+    typeof value === 'string' ? value.trim().toLowerCase() : value,
+  )
+  @IsEmail()
+  @MaxLength(255)
+  email?: string;
+
   @ApiPropertyOptional()
   @IsOptional()
   @IsString()
@@ -27,9 +37,10 @@ export class UpdateCuratorDto {
 
   @ApiPropertyOptional()
   @IsOptional()
+  @Transform(({ value }) => (value === '' ? null : value))
   @IsSafePhotoUrl()
   @MaxLength(500)
-  photoUrl?: string;
+  photoUrl?: string | null;
 
   @ApiPropertyOptional()
   @IsOptional()

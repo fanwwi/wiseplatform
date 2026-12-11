@@ -8,6 +8,7 @@ function normalizeAuthUser(raw) {
   return {
     ...raw,
     curatorProfileId: raw.curatorProfileId ?? raw.curatorProfile?.id ?? null,
+    curatorStatus: raw.curatorStatus ?? raw.curatorProfile?.status ?? null,
     studentProfileId: raw.studentProfileId ?? raw.studentProfile?.id ?? null,
   };
 }

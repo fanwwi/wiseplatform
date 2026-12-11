@@ -134,7 +134,12 @@ describe('Final Independent Audit — Security, RBAC & Original TZ Compliance (E
         .post('/api/v1/auth/login')
         .send({ email, password: adminPass })
         .expect(200);
-      return { id: createdCur.id, cookies: extractCookieHeader(login.headers['set-cookie']) };
+      const cookies = extractCookieHeader(login.headers['set-cookie']);
+      await request(app.getHttpServer())
+        .post('/api/v1/curators/me/activate')
+        .set('Cookie', cookies)
+        .expect(200);
+      return { id: createdCur.id, cookies };
     };
 
     const c1 = await mkCurator(cur1Email, `Curator One ${runTag}`);
@@ -487,7 +492,7 @@ describe('Final Independent Audit — Security, RBAC & Original TZ Compliance (E
       where: { id: submittedAssignmentId },
       select: { status: true },
     });
-    expect(afterScan.status).toBe('SUBMITTED');
+    expect(afterScan.status).toBe('REQUIRES_CHECK');
 
     // Curator approves AFTER deadline -> deadline.actualCompletedAt uses submission time
     await request(app.getHttpServer())

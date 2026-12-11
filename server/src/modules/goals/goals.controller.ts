@@ -31,6 +31,7 @@ import {
   AttachMilestoneAssignmentsDto,
   CreateGoalDto,
   CreateMilestoneDto,
+  ListGoalsQueryDto,
   ReviewGoalDto,
   ReviewMilestoneDto,
   SubmitGoalForReviewDto,
@@ -46,6 +47,20 @@ import { GoalsService } from './goals.service';
 @Controller('goals')
 export class GoalsController {
   constructor(private readonly goalsService: GoalsService) {}
+
+  @Get()
+  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.STUDENT)
+  @ApiOperation({
+    summary:
+      'List role-scoped goals & plans with pagination, curator/stage/status filters, and sorting',
+  })
+  @ApiResponse({ status: 200, description: 'Paginated goals returned' })
+  findAll(
+    @CurrentUser() user: AuthenticatedUser,
+    @Query() query: ListGoalsQueryDto,
+  ) {
+    return this.goalsService.findAll(user, query);
+  }
 
   @Get('students/:studentId')
   @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.STUDENT)

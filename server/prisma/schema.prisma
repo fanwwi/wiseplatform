@@ -24,6 +24,7 @@ enum SupportedLocale {
 }
 
 enum CuratorStatus {
+  PENDING
   ACTIVE
   ON_LEAVE
   INACTIVE
@@ -171,6 +172,7 @@ enum MilestoneReviewAction {
 enum AssignmentStatus {
   ASSIGNED
   IN_PROGRESS
+  REQUIRES_CHECK
   SUBMITTED
   UNDER_REVIEW
   REVISION_REQUIRED
@@ -229,6 +231,18 @@ enum NotificationEventType {
   SUBMISSION_APPROVED
   REVISION_REQUIRED
   NEW_PLAN_VERSION
+  STUDENT_INACTIVITY_REMINDER
+  MEETING_BOOKED
+  MEETING_UPDATED
+  MEETING_CANCELLED
+  MEETING_REMINDER
+}
+
+enum MeetingStatus {
+  SCHEDULED
+  RESCHEDULED
+  COMPLETED
+  CANCELLED
 }
 
 enum NotificationRecipientScope {
@@ -311,6 +325,7 @@ model User {
   timezone     String          @default("UTC")
   isActive     Boolean         @default(true) @map("is_active")
   lastLoginAt  DateTime?       @map("last_login_at") @db.Timestamptz(3)
+  lastSeenAt   DateTime?       @map("last_seen_at") @db.Timestamptz(3)
   archivedAt   DateTime?       @map("archived_at") @db.Timestamptz(3)
   createdAt    DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt    DateTime        @updatedAt @map("updated_at") @db.Timestamptz(3)
@@ -360,9 +375,15 @@ model User {
   milestoneReviews            MilestoneReview[]             @relation("MilestoneReviewActor")
   responsibleRequirements     ApplicationRequirement[]      @relation("RequirementResponsibleUser")
   reviewedRequirements        ApplicationRequirement[]      @relation("RequirementReviewedBy")
+  createdMeetings             Meeting[]                     @relation("MeetingCreatedBy")
+  cancelledMeetings           Meeting[]                     @relation("MeetingCancelledBy")
+  createdLearningModules      LearningModule[]              @relation("LearningModuleCreatedBy")
+  createdVideoLessons         VideoLesson[]                 @relation("VideoLessonCreatedBy")
+  googleCalendarConnection    GoogleCalendarConnection?
 
   @@index([role, isActive])
   @@index([archivedAt])
+  @@index([lastSeenAt])
   @@map("users")
 }
 
@@ -375,6 +396,7 @@ model RefreshToken {
   revokedAt         DateTime? @map("revoked_at") @db.Timestamptz(3)
   revokedReason     String?   @map("revoked_reason")
   expiresAt         DateTime  @map("expires_at") @db.Timestamptz(3)
+  sessionStartedAt  DateTime  @default(now()) @map("session_started_at") @db.Timestamptz(3)
   userAgent         String?   @map("user_agent")
   ipAddress         String?   @map("ip_address")
   createdAt         DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
@@ -409,13 +431,16 @@ model PasswordResetToken {
 // =============================================================================
 
 model AdmissionCycle {
-  id         String               @id @default(uuid()) @db.Uuid
-  name       String               @unique
-  status     AdmissionCycleStatus @default(ACTIVE)
-  deadlineAt DateTime?            @map("deadline_at") @db.Timestamptz(3)
-  archivedAt DateTime?            @map("archived_at") @db.Timestamptz(3)
-  createdAt  DateTime             @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt  DateTime             @updatedAt @map("updated_at") @db.Timestamptz(3)
+  id          String               @id @default(uuid()) @db.Uuid
+  name        String               @unique
+  status      AdmissionCycleStatus @default(ACTIVE)
+  startDate   DateTime?            @map("start_date") @db.Timestamptz(3)
+  endDate     DateTime?            @map("end_date") @db.Timestamptz(3)
+  deadlineAt  DateTime?            @map("deadline_at") @db.Timestamptz(3)
+  description String?
+  archivedAt  DateTime?            @map("archived_at") @db.Timestamptz(3)
+  createdAt   DateTime             @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt   DateTime             @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   students       StudentProfile[]
   systemSettings SystemSetting[]
@@ -426,19 +451,25 @@ model AdmissionCycle {
 }
 
 model StudentGroup {
-  id          String    @id @default(uuid()) @db.Uuid
-  name        String    @unique
-  category    String    @default("General")
-  description String?
-  archivedAt  DateTime? @map("archived_at") @db.Timestamptz(3)
-  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt   DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+  id            String    @id @default(uuid()) @db.Uuid
+  name          String    @unique
+  category      String    @default("General")
+  color         String    @default("BLUE")
+  parentGroupId String?   @map("parent_group_id") @db.Uuid
+  description   String?
+  archivedAt    DateTime? @map("archived_at") @db.Timestamptz(3)
+  createdAt     DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt     DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
 
+  parentGroup            StudentGroup?           @relation("StudentGroupSubgroups", fields: [parentGroupId], references: [id], onDelete: SetNull)
+  subgroups              StudentGroup[]          @relation("StudentGroupSubgroups")
   memberships            StudentGroupMembership[]
   targetedResources      Resource[]
   notificationBroadcasts NotificationBroadcast[]
 
   @@index([archivedAt])
+  @@index([parentGroupId, archivedAt])
+  @@index([color])
   @@map("student_groups")
 }
 
@@ -448,7 +479,8 @@ model CuratorProfile {
   specialization String?
   region         String?
   capacity       Int           @default(8)
-  status         CuratorStatus @default(ACTIVE)
+  status         CuratorStatus @default(PENDING)
+  activatedAt    DateTime?     @map("activated_at") @db.Timestamptz(3)
   joinedAt       DateTime      @default(now()) @map("joined_at") @db.Timestamptz(3)
   rating         Decimal?      @db.Decimal(3, 2)
   bio            String?
@@ -463,6 +495,8 @@ model CuratorProfile {
   assignments        StudentAssignment[]
   studentRequests    StudentRequest[]
   activityLogs       ActivityLog[]
+  availabilities     CuratorAvailability[]
+  meetings           Meeting[]
 
   @@index([status, archivedAt])
   @@map("curator_profiles")
@@ -476,10 +510,14 @@ model StudentProfile {
   city                  String?
   targetCountry         String?       @map("target_country")
   targetCountries       String[]      @default([]) @map("target_countries")
+  citizenships          String[]      @default([])
+  parentPhone           String?       @map("parent_phone")
   major                 String?
   grade                 String?
   graduationYear        Int?          @map("graduation_year")
   programStartDate      DateTime?     @map("program_start_date") @db.Timestamptz(3)
+  programEndDate        DateTime?     @map("program_end_date") @db.Timestamptz(3)
+  lastCuratorActivityAt DateTime?     @map("last_curator_activity_at") @db.Timestamptz(3)
   joinedAt              DateTime      @default(now()) @map("joined_at") @db.Timestamptz(3)
   status                StudentStatus @default(ACTIVE)
   attentionReason       String?       @map("attention_reason")
@@ -518,9 +556,13 @@ model StudentProfile {
   curatorNotes           CuratorNote[]
   requests               StudentRequest[]
   activityLogs           ActivityLog[]
+  meetings               Meeting[]
+  videoLessonProgress    VideoLessonProgress[]
+  quizAttempts           QuizAttempt[]
 
   @@index([status, archivedAt])
   @@index([admissionCycleId])
+  @@index([lastCuratorActivityAt])
   @@map("student_profiles")
 }
 
@@ -549,9 +591,10 @@ model CuratorStudentAssignment {
   isActive       Boolean               @default(true) @map("is_active")
   assignedAt     DateTime              @default(now()) @map("assigned_at") @db.Timestamptz(3)
   unassignedAt   DateTime?             @map("unassigned_at") @db.Timestamptz(3)
-  assignedById   String?               @map("assigned_by_id") @db.Uuid
-  unassignReason String?               @map("unassign_reason")
-  createdAt      DateTime              @default(now()) @map("created_at") @db.Timestamptz(3)
+  assignedById             String?               @map("assigned_by_id") @db.Uuid
+  unassignReason           String?               @map("unassign_reason")
+  lastInactivityReminderAt DateTime?             @map("last_inactivity_reminder_at") @db.Timestamptz(3)
+  createdAt                DateTime              @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt      DateTime              @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   curator    CuratorProfile @relation(fields: [curatorId], references: [id], onDelete: Restrict)
@@ -662,6 +705,8 @@ model TestScore {
   maxScore      String?   @map("max_score")
   sectionScores Json?     @map("section_scores")
   testDate      DateTime? @map("test_date") @db.Timestamptz(3)
+  reportUrl     String?   @map("report_url")
+  documentId    String?   @map("document_id") @db.Uuid
   notes         String?
   isVerified    Boolean   @default(false) @map("is_verified")
   verifiedById  String?   @map("verified_by_id") @db.Uuid
@@ -672,6 +717,7 @@ model TestScore {
 
   student    StudentProfile @relation(fields: [studentId], references: [id], onDelete: Restrict)
   verifiedBy User?          @relation("TestScoreVerifiedBy", fields: [verifiedById], references: [id], onDelete: SetNull)
+  document   Document?      @relation(fields: [documentId], references: [id], onDelete: SetNull)
 
   @@index([studentId, testType, archivedAt])
   @@map("test_scores")
@@ -996,6 +1042,7 @@ model AssignmentTemplate {
   educationLevels  String[]           @default([]) @map("education_levels")
   programStage     GoalStage?         @map("program_stage")
   assignmentType   String             @default("CORE") @map("assignment_type")
+  subcategory      String?
   estimatedMinutes Int?               @map("estimated_minutes")
   submissionFormat String?            @map("submission_format")
   visibility       ResourceVisibility @default(PUBLISHED)
@@ -1014,6 +1061,7 @@ model AssignmentTemplate {
   studentAssignments  StudentAssignment[]
 
   @@index([categoryId, archivedAt])
+  @@index([categoryId, subcategory, archivedAt])
   @@map("assignment_templates")
 }
 
@@ -1025,6 +1073,7 @@ model AssignmentTemplateVersion {
   createdById   String        @map("created_by_id") @db.Uuid
   title         String
   description   String?
+  subcategory   String?
   priority      PriorityLevel @default(MEDIUM)
   defaultDays   Int           @default(7) @map("default_days")
   createdAt     DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
@@ -1086,6 +1135,7 @@ model StudentAssignment {
   revisionCount       Int              @default(0) @map("revision_count")
   allowResubmission   Boolean          @default(true) @map("allow_resubmission")
   status              AssignmentStatus @default(ASSIGNED)
+  sortOrder           Int              @default(0) @map("sort_order")
   archivedAt          DateTime?        @map("archived_at") @db.Timestamptz(3)
   createdAt           DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt           DateTime         @updatedAt @map("updated_at") @db.Timestamptz(3)
@@ -1111,6 +1161,7 @@ model StudentAssignment {
   @@index([currentDeadlineAt, status])
   @@index([goalId])
   @@index([milestoneId])
+  @@index([milestoneId, sortOrder])
   @@map("student_assignments")
 }
 
@@ -1139,7 +1190,8 @@ model AssignmentSubmission {
   externalLink       String?  @map("external_link")
   structuredResponse Json?    @map("structured_response")
   submittedAt        DateTime @default(now()) @map("submitted_at") @db.Timestamptz(3)
-  isLate        Boolean  @default(false) @map("is_late")
+  isFirstSubmission  Boolean  @default(false) @map("is_first_submission")
+  isLate             Boolean  @default(false) @map("is_late")
   daysLate      Int      @default(0) @map("days_late")
   createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
 
@@ -1297,6 +1349,7 @@ model Document {
   submissionAttachments   SubmissionAttachment[]
   requestAttachments      StudentRequestAttachment[]
   milestoneAttachments    GoalMilestoneAttachment[]
+  testScores              TestScore[]
   resources               Resource[]
 
   @@index([studentId, documentType, archivedAt])
@@ -1664,4 +1717,253 @@ model StudentRequestAttachment {
   @@unique([requestId, documentId])
   @@index([requestId])
   @@map("student_request_attachments")
+}
+
+// =============================================================================
+// MEETINGS & CURATOR AVAILABILITY (PHASE 4)
+// =============================================================================
+
+model CuratorAvailability {
+  id                  String   @id @default(uuid()) @db.Uuid
+  curatorId           String   @map("curator_id") @db.Uuid
+  dayOfWeek           Int      @map("day_of_week")
+  startMinute         Int      @map("start_minute")
+  endMinute           Int      @map("end_minute")
+  slotDurationMinutes Int      @default(30) @map("slot_duration_minutes")
+  isActive            Boolean  @default(true) @map("is_active")
+  createdAt           DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt           DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  curator CuratorProfile @relation(fields: [curatorId], references: [id], onDelete: Cascade)
+
+  @@index([curatorId, dayOfWeek, isActive])
+  @@map("curator_availabilities")
+}
+
+model Meeting {
+  id               String        @id @default(uuid()) @db.Uuid
+  curatorId        String        @map("curator_id") @db.Uuid
+  studentId        String        @map("student_id") @db.Uuid
+  createdById      String        @map("created_by_id") @db.Uuid
+  title            String
+  topic            String?
+  notes            String?
+  meetingUrl       String?       @map("meeting_url")
+  scheduledStartAt DateTime      @map("scheduled_start_at") @db.Timestamptz(3)
+  scheduledEndAt   DateTime      @map("scheduled_end_at") @db.Timestamptz(3)
+  durationMinutes  Int           @default(30) @map("duration_minutes")
+  status           MeetingStatus @default(SCHEDULED)
+  cancelledReason  String?       @map("cancelled_reason")
+  cancelledAt      DateTime?     @map("cancelled_at") @db.Timestamptz(3)
+  cancelledById    String?       @map("cancelled_by_id") @db.Uuid
+  archivedAt       DateTime?     @map("archived_at") @db.Timestamptz(3)
+  createdAt        DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt        DateTime      @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  curator     CuratorProfile @relation(fields: [curatorId], references: [id], onDelete: Restrict)
+  student     StudentProfile @relation(fields: [studentId], references: [id], onDelete: Restrict)
+  createdBy   User           @relation("MeetingCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
+  cancelledBy User?          @relation("MeetingCancelledBy", fields: [cancelledById], references: [id], onDelete: SetNull)
+
+  @@index([curatorId, scheduledStartAt])
+  @@index([studentId, scheduledStartAt])
+  @@index([status, scheduledStartAt])
+  @@map("meetings")
+}
+
+// =============================================================================
+// VIDEO LESSONS & QUIZZES LMS (PHASE 5)
+// =============================================================================
+
+model LearningModule {
+  id          String    @id @default(uuid()) @db.Uuid
+  title       String
+  description String?
+  sortOrder   Int       @default(0) @map("sort_order")
+  isActive    Boolean   @default(true) @map("is_active")
+  archivedAt  DateTime? @map("archived_at") @db.Timestamptz(3)
+  createdById String?   @map("created_by_id") @db.Uuid
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt   DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  createdBy User?           @relation("LearningModuleCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  stages    LearningStage[]
+
+  @@index([sortOrder, isActive, archivedAt])
+  @@map("learning_modules")
+}
+
+model LearningStage {
+  id          String    @id @default(uuid()) @db.Uuid
+  moduleId    String    @map("module_id") @db.Uuid
+  title       String
+  description String?
+  sortOrder   Int       @default(0) @map("sort_order")
+  archivedAt  DateTime? @map("archived_at") @db.Timestamptz(3)
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt   DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  module  LearningModule @relation(fields: [moduleId], references: [id], onDelete: Cascade)
+  lessons VideoLesson[]
+
+  @@index([moduleId, sortOrder])
+  @@map("learning_stages")
+}
+
+model VideoLesson {
+  id               String    @id @default(uuid()) @db.Uuid
+  stageId          String    @map("stage_id") @db.Uuid
+  createdById      String?   @map("created_by_id") @db.Uuid
+  title            String
+  description      String?
+  externalVideoUrl String    @map("external_video_url")
+  durationMinutes  Int?      @map("duration_minutes")
+  sortOrder        Int       @default(0) @map("sort_order")
+  isActive         Boolean   @default(true) @map("is_active")
+  archivedAt       DateTime? @map("archived_at") @db.Timestamptz(3)
+  createdAt        DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt        DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  stage      LearningStage         @relation(fields: [stageId], references: [id], onDelete: Cascade)
+  createdBy  User?                 @relation("VideoLessonCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  quiz       LessonQuiz?
+  progresses VideoLessonProgress[]
+
+  @@index([stageId, sortOrder, isActive])
+  @@map("video_lessons")
+}
+
+model LessonQuiz {
+  id                   String   @id @default(uuid()) @db.Uuid
+  lessonId             String   @unique @map("lesson_id") @db.Uuid
+  title                String
+  description          String?
+  passingScorePercent  Int      @default(70) @map("passing_score_percent")
+  maxAttempts          Int?     @map("max_attempts")
+  retryCooldownMinutes Int      @default(0) @map("retry_cooldown_minutes")
+  isRequired           Boolean  @default(true) @map("is_required")
+  createdAt            DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt            DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  lesson    VideoLesson    @relation(fields: [lessonId], references: [id], onDelete: Cascade)
+  questions QuizQuestion[]
+  attempts  QuizAttempt[]
+
+  @@map("lesson_quizzes")
+}
+
+model QuizQuestion {
+  id                 String   @id @default(uuid()) @db.Uuid
+  quizId             String   @map("quiz_id") @db.Uuid
+  prompt             String
+  options            Json
+  correctOptionIndex Int      @map("correct_option_index")
+  explanation        String?
+  sortOrder          Int      @default(0) @map("sort_order")
+  createdAt          DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt          DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  quiz LessonQuiz @relation(fields: [quizId], references: [id], onDelete: Cascade)
+
+  @@index([quizId, sortOrder])
+  @@map("quiz_questions")
+}
+
+model VideoLessonProgress {
+  id                   String               @id @default(uuid()) @db.Uuid
+  lessonId             String               @map("lesson_id") @db.Uuid
+  studentId            String               @map("student_id") @db.Uuid
+  status               LessonProgressStatus @default(NOT_STARTED)
+  watchedSeconds       Int                  @default(0) @map("watched_seconds")
+  startedAt            DateTime?            @map("started_at") @db.Timestamptz(3)
+  completedAt          DateTime?            @map("completed_at") @db.Timestamptz(3)
+  passedQuizAt         DateTime?            @map("passed_quiz_at") @db.Timestamptz(3)
+  lastQuizScorePercent Int?                 @map("last_quiz_score_percent")
+  createdAt            DateTime             @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt            DateTime             @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  lesson  VideoLesson    @relation(fields: [lessonId], references: [id], onDelete: Cascade)
+  student StudentProfile @relation(fields: [studentId], references: [id], onDelete: Cascade)
+
+  @@unique([lessonId, studentId])
+  @@index([studentId, status])
+  @@map("video_lesson_progress")
+}
+
+model QuizAttempt {
+  id             String   @id @default(uuid()) @db.Uuid
+  quizId         String   @map("quiz_id") @db.Uuid
+  studentId      String   @map("student_id") @db.Uuid
+  answers        Json
+  scorePercent   Int      @map("score_percent")
+  correctCount   Int      @map("correct_count")
+  totalQuestions Int      @map("total_questions")
+  passed         Boolean
+  attemptNumber  Int      @default(1) @map("attempt_number")
+  submittedAt    DateTime @default(now()) @map("submitted_at") @db.Timestamptz(3)
+
+  quiz    LessonQuiz     @relation(fields: [quizId], references: [id], onDelete: Cascade)
+  student StudentProfile @relation(fields: [studentId], references: [id], onDelete: Cascade)
+
+  @@index([quizId, studentId, submittedAt])
+  @@index([studentId, submittedAt])
+  @@map("quiz_attempts")
+}
+
+// =============================================================================
+// GOOGLE CALENDAR OAUTH & EVENT SYNCHRONIZATION (PHASE 6)
+// =============================================================================
+
+enum CalendarSyncEntityType {
+  MEETING
+  DEADLINE
+  ASSIGNMENT
+}
+
+enum CalendarSyncStatus {
+  SYNCED
+  CANCELLED
+  FAILED
+}
+
+model GoogleCalendarConnection {
+  id                    String    @id @default(uuid()) @db.Uuid
+  userId                String    @unique @map("user_id") @db.Uuid
+  googleEmail           String    @map("google_email")
+  encryptedAccessToken  String    @map("encrypted_access_token")
+  encryptedRefreshToken String?   @map("encrypted_refresh_token")
+  tokenExpiresAt        DateTime? @map("token_expires_at") @db.Timestamptz(3)
+  scope                 String?
+  syncEnabled           Boolean   @default(true) @map("sync_enabled")
+  lastSyncAt            DateTime? @map("last_sync_at") @db.Timestamptz(3)
+  lastSyncError         String?   @map("last_sync_error")
+  revokedAt             DateTime? @map("revoked_at") @db.Timestamptz(3)
+  createdAt             DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt             DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  user         User                @relation(fields: [userId], references: [id], onDelete: Cascade)
+  syncedEvents CalendarEventSync[]
+
+  @@map("google_calendar_connections")
+}
+
+model CalendarEventSync {
+  id               String                 @id @default(uuid()) @db.Uuid
+  connectionId     String                 @map("connection_id") @db.Uuid
+  entityType       CalendarSyncEntityType @map("entity_type")
+  entityId         String                 @map("entity_id") @db.Uuid
+  googleCalendarId String                 @default("primary") @map("google_calendar_id")
+  googleEventId    String                 @map("google_event_id")
+  lastSyncedHash   String?                @map("last_synced_hash")
+  status           CalendarSyncStatus     @default(SYNCED)
+  lastError        String?                @map("last_error")
+  lastSyncedAt     DateTime               @default(now()) @map("last_synced_at") @db.Timestamptz(3)
+  createdAt        DateTime               @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt        DateTime               @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  connection GoogleCalendarConnection @relation(fields: [connectionId], references: [id], onDelete: Cascade)
+
+  @@unique([connectionId, entityType, entityId])
+  @@index([entityType, entityId])
+  @@map("calendar_event_syncs")
 }

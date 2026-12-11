@@ -12,6 +12,7 @@ import {
   Target,
   BookOpen,
   CalendarClock,
+  PlayCircle,
   Bell,
   BarChart3,
   Settings,
@@ -44,9 +45,12 @@ const routeTitleKeys = {
   "/admin/goals": "nav.goalsPlans",
   "/admin/requests": "nav.requests",
   "/admin/resources": "nav.resources",
+  "/admin/lessons": "nav.lessons",
   "/admin/deadlines": "nav.deadlines",
+  "/admin/meetings": "nav.meetings",
   "/admin/notifications": "nav.notifications",
   "/admin/reports": "nav.reports",
+  "/admin/statistics": "nav.statistics",
   "/admin/archive": "nav.archive",
   "/admin/settings": "nav.settings",
 };
@@ -64,7 +68,7 @@ function AdminShellContent({ children }) {
   const router = useRouter();
   const { toast, showToast } = useToast();
   const { user, isAuthenticated, isLoading, logout } = useAuth();
-  const { t } = useLanguage();
+  const { t, tr } = useLanguage();
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [showLogoutModal, setShowLogoutModal] = useState(false);
   const unreadCount = useUnreadNotifications({
@@ -132,8 +136,18 @@ function AdminShellContent({ children }) {
           icon: BookOpen,
         },
         {
+          label: tr("Video Lessons", "Видеоуроки"),
+          href: "/admin/lessons",
+          icon: PlayCircle,
+        },
+        {
           label: t("nav.deadlines"),
           href: "/admin/deadlines",
+          icon: CalendarClock,
+        },
+        {
+          label: tr("Meetings", "Встречи"),
+          href: "/admin/meetings",
           icon: CalendarClock,
         },
       ],
@@ -149,6 +163,11 @@ function AdminShellContent({ children }) {
         {
           label: t("nav.reports"),
           href: "/admin/reports",
+          icon: BarChart3,
+        },
+        {
+          label: tr("Statistics", "Статистика"),
+          href: "/admin/statistics",
           icon: BarChart3,
         },
         {

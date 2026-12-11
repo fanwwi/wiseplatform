@@ -24,6 +24,7 @@ import {
   verifyPasswordArgon2id,
 } from '../../common/utils/password-hash.util';
 import { PrismaService } from '../../prisma/prisma.service';
+import { PresenceService } from '../presence/presence.service';
 import { AUTH_COOKIE_NAMES } from './auth.constants';
 import {
   ChangePasswordDto,
@@ -51,6 +52,7 @@ export class AuthService {
     private readonly jwtService: JwtService,
     private readonly configService: ConfigService,
     @Optional() private readonly rateLimiter?: SecurityRateLimiter,
+    @Optional() private readonly presenceService?: PresenceService,
   ) {}
 
   private getDummyPasswordHash(): Promise<string> {
@@ -110,11 +112,15 @@ export class AuthService {
   }
 
   private getAccessExpiresIn(): string {
-    return this.configService.get<string>('JWT_ACCESS_EXPIRES_IN', '15m');
+    return this.configService.get<string>('JWT_ACCESS_EXPIRES_IN', '30m');
   }
 
   private getRefreshExpiresIn(): string {
-    return this.configService.get<string>('JWT_REFRESH_EXPIRES_IN', '7d');
+    return this.configService.get<string>('JWT_REFRESH_EXPIRES_IN', '30d');
+  }
+
+  private getSessionMaxLifetime(): string {
+    return this.configService.get<string>('SESSION_MAX_LIFETIME', '90d');
   }
 
   private getCookieBaseOptions(): CookieOptions {
@@ -276,13 +282,17 @@ export class AuthService {
       fullName: user.fullName,
       timezone: user.timezone,
       curatorProfileId: user.curatorProfile?.id ?? null,
+      curatorStatus: user.curatorProfile?.status ?? null,
       studentProfileId: user.studentProfile?.id ?? null,
     };
 
+    const now = new Date();
     const tokenId = randomUUID();
     const familyId = randomUUID();
+    const refreshTtlMs = parseDurationToMs(this.getRefreshExpiresIn());
+    const maxLifetimeMs = parseDurationToMs(this.getSessionMaxLifetime());
     const refreshExpiresAt = new Date(
-      Date.now() + parseDurationToMs(this.getRefreshExpiresIn()),
+      now.getTime() + Math.min(refreshTtlMs, maxLifetimeMs),
     );
 
     const [accessToken, refreshToken] = await Promise.all([
@@ -300,6 +310,7 @@ export class AuthService {
           tokenHash,
           familyId,
           expiresAt: refreshExpiresAt,
+          sessionStartedAt: now,
           ipAddress: meta.ipAddress,
           userAgent: meta.userAgent,
         },
@@ -307,7 +318,7 @@ export class AuthService {
 
       await tx.user.update({
         where: { id: user.id },
-        data: { lastLoginAt: new Date() },
+        data: { lastLoginAt: now, lastSeenAt: now },
       });
 
       await tx.activityLog.create({
@@ -393,8 +404,24 @@ export class AuthService {
       throw new UnauthorizedException('Refresh session has been revoked.');
     }
 
-    if (storedToken.expiresAt <= new Date()) {
+    const now = new Date();
+    if (storedToken.expiresAt <= now) {
       throw new UnauthorizedException('Refresh token has expired.');
+    }
+
+    const maxLifetimeMs = parseDurationToMs(this.getSessionMaxLifetime());
+    const sessionCapMs = storedToken.sessionStartedAt.getTime() + maxLifetimeMs;
+    if (now.getTime() >= sessionCapMs) {
+      await this.prisma.refreshToken.updateMany({
+        where: { familyId: storedToken.familyId, revokedAt: null },
+        data: {
+          revokedAt: now,
+          revokedReason: 'SESSION_MAX_LIFETIME_EXCEEDED',
+        },
+      });
+      throw new UnauthorizedException(
+        'Session maximum lifetime reached. Please sign in again.',
+      );
     }
 
     const user = storedToken.user;
@@ -427,12 +454,14 @@ export class AuthService {
       fullName: user.fullName,
       timezone: user.timezone,
       curatorProfileId: user.curatorProfile?.id ?? null,
+      curatorStatus: user.curatorProfile?.status ?? null,
       studentProfileId: user.studentProfile?.id ?? null,
     };
 
     const nextTokenId = randomUUID();
+    const refreshTtlMs = parseDurationToMs(this.getRefreshExpiresIn());
     const nextExpiresAt = new Date(
-      Date.now() + parseDurationToMs(this.getRefreshExpiresIn()),
+      Math.min(now.getTime() + refreshTtlMs, sessionCapMs),
     );
 
     const [accessToken, refreshToken] = await Promise.all([
@@ -446,20 +475,19 @@ export class AuthService {
 
     try {
       await this.prisma.$transaction(async (tx) => {
-        // Atomic conditional revoke MUST succeed before creating the replacement token
-        // so concurrent double-rotation rolls back cleanly without orphan rows.
+        // 1. Atomic conditional revoke first so concurrent double-rotation fails cleanly
         const claimed = await tx.refreshToken.updateMany({
           where: { id: storedToken.id, revokedAt: null },
           data: {
-            revokedAt: new Date(),
+            revokedAt: now,
             revokedReason: 'ROTATED',
-            replacedByTokenId: nextTokenId,
           },
         });
         if (claimed.count !== 1) {
           throw new TokenReuseDetectedError('TOKEN_REUSE_DETECTED');
         }
 
+        // 2. Insert replacement token before linking replacedByTokenId (satisfies FK constraint)
         await tx.refreshToken.create({
           data: {
             id: nextTokenId,
@@ -467,9 +495,15 @@ export class AuthService {
             tokenHash: nextTokenHash,
             familyId: storedToken.familyId,
             expiresAt: nextExpiresAt,
+            sessionStartedAt: storedToken.sessionStartedAt,
             ipAddress: meta.ipAddress,
             userAgent: meta.userAgent,
           },
+        });
+
+        await tx.refreshToken.update({
+          where: { id: storedToken.id },
+          data: { replacedByTokenId: nextTokenId },
         });
       });
     } catch (err) {
@@ -493,6 +527,10 @@ export class AuthService {
   }
 
   async logout(rawRefreshToken: string | undefined, userId?: string): Promise<void> {
+    if (userId && this.presenceService) {
+      await this.presenceService.markOffline(userId);
+    }
+
     if (!rawRefreshToken) {
       if (userId) {
         await this.prisma.refreshToken.updateMany({
@@ -540,7 +578,7 @@ export class AuthService {
     const user = await this.prisma.user.findUnique({
       where: { id: userId },
       include: {
-        curatorProfile: { select: { id: true } },
+        curatorProfile: { select: { id: true, status: true } },
         studentProfile: { select: { id: true } },
       },
     });
@@ -571,13 +609,16 @@ export class AuthService {
       fullName: user.fullName,
       timezone: user.timezone,
       curatorProfileId: user.curatorProfile?.id ?? null,
+      curatorStatus: user.curatorProfile?.status ?? null,
       studentProfileId: user.studentProfile?.id ?? null,
     };
 
     const tokenId = randomUUID();
     const familyId = randomUUID();
+    const refreshTtlMs = parseDurationToMs(this.getRefreshExpiresIn());
+    const maxLifetimeMs = parseDurationToMs(this.getSessionMaxLifetime());
     const refreshExpiresAt = new Date(
-      now.getTime() + parseDurationToMs(this.getRefreshExpiresIn()),
+      now.getTime() + Math.min(refreshTtlMs, maxLifetimeMs),
     );
     const [accessToken, refreshToken] = await Promise.all([
       this.signAccessToken(authUser),
@@ -606,6 +647,7 @@ export class AuthService {
           tokenHash,
           familyId,
           expiresAt: refreshExpiresAt,
+          sessionStartedAt: now,
           ipAddress: meta.ipAddress,
           userAgent: meta.userAgent,
         },
@@ -644,6 +686,7 @@ export class AuthService {
         timezone: true,
         isActive: true,
         lastLoginAt: true,
+        lastSeenAt: true,
         curatorProfile: {
           select: {
             id: true,
@@ -651,6 +694,7 @@ export class AuthService {
             region: true,
             capacity: true,
             status: true,
+            activatedAt: true,
           },
         },
         studentProfile: {
@@ -672,6 +716,7 @@ export class AuthService {
     return {
       ...user,
       curatorProfileId: user.curatorProfile?.id ?? null,
+      curatorStatus: user.curatorProfile?.status ?? null,
       studentProfileId: user.studentProfile?.id ?? null,
     };
   }

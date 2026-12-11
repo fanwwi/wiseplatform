@@ -2,6 +2,7 @@ import { ApiPropertyOptional } from '@nestjs/swagger';
 import { StudentStatus, SupportedLocale } from '@prisma/client';
 import { Transform } from 'class-transformer';
 import {
+  ArrayMaxSize,
   IsArray,
   IsDateString,
   IsEnum,
@@ -9,6 +10,7 @@ import {
   IsOptional,
   IsString,
   IsUUID,
+  Matches,
   Max,
   MaxLength,
   Min,
@@ -89,10 +91,51 @@ export class UpdateStudentDto {
   @Max(2040)
   graduationYear?: number;
 
-  @ApiPropertyOptional()
+  @ApiPropertyOptional({ nullable: true })
   @IsOptional()
+  @Transform(({ value }) => (value === '' ? null : value))
   @IsDateString()
-  programStartDate?: string;
+  programStartDate?: string | null;
+
+  @ApiPropertyOptional({ nullable: true })
+  @IsOptional()
+  @Transform(({ value }) => (value === '' ? null : value))
+  @IsDateString()
+  startDate?: string | null;
+
+  @ApiPropertyOptional({ nullable: true })
+  @IsOptional()
+  @Transform(({ value }) => (value === '' ? null : value))
+  @IsDateString()
+  programEndDate?: string | null;
+
+  @ApiPropertyOptional({ nullable: true })
+  @IsOptional()
+  @Transform(({ value }) => (value === '' ? null : value))
+  @IsDateString()
+  endDate?: string | null;
+
+  @ApiPropertyOptional({ description: 'Admin & Primary Curator only' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(100)
+  citizenship?: string;
+
+  @ApiPropertyOptional({ type: [String], description: 'Admin & Primary Curator only' })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(10)
+  @IsString({ each: true })
+  citizenships?: string[];
+
+  @ApiPropertyOptional({ nullable: true, description: 'Admin & Primary Curator only' })
+  @IsOptional()
+  @Transform(({ value }) => (value === '' ? null : typeof value === 'string' ? value.trim() : value))
+  @Matches(/^\+?[0-9\s().-]{7,25}$/, {
+    message: 'parentPhone must be a valid phone number (7 to 25 characters).',
+  })
+  @MaxLength(40)
+  parentPhone?: string | null;
 
   @ApiPropertyOptional({ description: 'Admin only' })
   @IsOptional()

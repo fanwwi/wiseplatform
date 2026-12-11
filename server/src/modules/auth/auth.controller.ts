@@ -17,6 +17,7 @@ import {
 } from '@nestjs/swagger';
 import { UserRole } from '@prisma/client';
 import { Request, Response } from 'express';
+import { AllowPendingCurator } from '../../common/decorators/allow-pending-curator.decorator';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { Public } from '../../common/decorators/public.decorator';
 import { Roles } from '../../common/decorators/roles.decorator';
@@ -84,6 +85,7 @@ export class AuthController {
   @Post('logout')
   @HttpCode(HttpStatus.OK)
   @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.STUDENT)
+  @AllowPendingCurator()
   @ApiCookieAuth(AUTH_COOKIE_NAMES.ACCESS_TOKEN)
   @ApiOperation({ summary: 'Revoke refresh token session(s) and clear auth cookies' })
   @ApiResponse({ status: 200, description: 'Logged out successfully' })
@@ -104,6 +106,7 @@ export class AuthController {
   @Post('change-password')
   @HttpCode(HttpStatus.OK)
   @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.STUDENT)
+  @AllowPendingCurator()
   @ApiCookieAuth(AUTH_COOKIE_NAMES.ACCESS_TOKEN)
   @ApiOperation({
     summary:
@@ -125,6 +128,7 @@ export class AuthController {
 
   @Get('me')
   @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.STUDENT)
+  @AllowPendingCurator()
   @ApiCookieAuth(AUTH_COOKIE_NAMES.ACCESS_TOKEN)
   @ApiOperation({ summary: 'Get the currently authenticated user profile' })
   @ApiResponse({ status: 200, description: 'Authenticated user profile' })
@@ -135,6 +139,7 @@ export class AuthController {
 
   @Patch('me/preferences')
   @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.STUDENT)
+  @AllowPendingCurator()
   @ApiCookieAuth(AUTH_COOKIE_NAMES.ACCESS_TOKEN)
   @ApiOperation({ summary: 'Update current user language (EN/RU) and timezone preferences (TZ §3.3)' })
   async updateMyPreferences(

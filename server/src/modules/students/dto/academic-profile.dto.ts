@@ -15,6 +15,7 @@ import {
   IsObject,
   IsOptional,
   IsString,
+  IsUUID,
   Max,
   MaxLength,
   Min,
@@ -314,6 +315,19 @@ export class CreateTestScoreDto {
   @IsDateString()
   testDate?: string;
 
+  @ApiPropertyOptional({ example: 'https://studentscores.collegeboard.org/viewscore/12345' })
+  @IsOptional()
+  @Transform(({ value }) => (value === '' ? null : typeof value === 'string' ? value.trim() : value))
+  @IsSafeHttpUrl()
+  @MaxLength(1000)
+  reportUrl?: string | null;
+
+  @ApiPropertyOptional({ format: 'uuid', nullable: true })
+  @IsOptional()
+  @Transform(({ value }) => (value === '' ? null : value))
+  @IsUUID('4')
+  documentId?: string | null;
+
   @ApiPropertyOptional()
   @IsOptional()
   @IsString()
@@ -361,6 +375,19 @@ export class UpdateTestScoreDto {
   @IsOptional()
   @IsDateString()
   testDate?: string;
+
+  @ApiPropertyOptional({ nullable: true })
+  @IsOptional()
+  @Transform(({ value }) => (value === '' ? null : typeof value === 'string' ? value.trim() : value))
+  @IsSafeHttpUrl()
+  @MaxLength(1000)
+  reportUrl?: string | null;
+
+  @ApiPropertyOptional({ format: 'uuid', nullable: true })
+  @IsOptional()
+  @Transform(({ value }) => (value === '' ? null : value))
+  @IsUUID('4')
+  documentId?: string | null;
 
   @ApiPropertyOptional()
   @IsOptional()

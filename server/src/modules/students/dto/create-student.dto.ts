@@ -2,6 +2,7 @@ import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { SupportedLocale } from '@prisma/client';
 import { Transform } from 'class-transformer';
 import {
+  ArrayMaxSize,
   IsArray,
   IsBoolean,
   IsDateString,
@@ -11,6 +12,7 @@ import {
   IsOptional,
   IsString,
   IsUUID,
+  Matches,
   Max,
   MaxLength,
   Min,
@@ -109,6 +111,43 @@ export class CreateStudentDto {
   @IsOptional()
   @IsDateString()
   programStartDate?: string;
+
+  @ApiPropertyOptional({ example: '2026-09-12T00:00:00.000Z' })
+  @IsOptional()
+  @IsDateString()
+  startDate?: string;
+
+  @ApiPropertyOptional({ example: '2027-06-30T23:59:59.000Z' })
+  @IsOptional()
+  @IsDateString()
+  programEndDate?: string;
+
+  @ApiPropertyOptional({ example: '2027-06-30T23:59:59.000Z' })
+  @IsOptional()
+  @IsDateString()
+  endDate?: string;
+
+  @ApiPropertyOptional({ example: 'Kyrgyzstan' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(100)
+  citizenship?: string;
+
+  @ApiPropertyOptional({ type: [String], example: ['Kyrgyzstan', 'Kazakhstan'] })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(10)
+  @IsString({ each: true })
+  citizenships?: string[];
+
+  @ApiPropertyOptional({ example: '+996 555 123 456' })
+  @IsOptional()
+  @Transform(({ value }) => (typeof value === 'string' && value.trim() === '' ? undefined : value?.trim()))
+  @Matches(/^\+?[0-9\s().-]{7,25}$/, {
+    message: 'parentPhone must be a valid phone number (7 to 25 characters).',
+  })
+  @MaxLength(40)
+  parentPhone?: string;
 
   @ApiPropertyOptional({ description: 'Admission cycle UUID' })
   @IsOptional()
