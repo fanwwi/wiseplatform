@@ -2367,6 +2367,18 @@
   border: 1px solid var(--wise-warning-border);
 }
 
+.badgeTeal {
+  background: var(--wise-teal-bg);
+  color: var(--wise-teal-text);
+  border: 1px solid var(--wise-teal-border);
+}
+
+.badgeOrange {
+  background: var(--wise-orange-bg);
+  color: var(--wise-orange-text);
+  border: 1px solid var(--wise-orange-border);
+}
+
 /* =========================================
    SHARED WORKSPACE UTILITIES (Meetings, LMS, Statistics, Google Calendar)
    ========================================= */

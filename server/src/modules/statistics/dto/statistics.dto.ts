@@ -16,4 +16,14 @@ export class StatisticsQueryDto {
   @IsOptional()
   @IsUUID()
   admissionCycleId?: string;
+
+  @ApiPropertyOptional({ description: 'Target individual student UUID (Admin or authorized Curator)' })
+  @IsOptional()
+  @IsUUID()
+  studentId?: string;
+
+  @ApiPropertyOptional({ description: 'Target individual curator UUID (Admin only)' })
+  @IsOptional()
+  @IsUUID()
+  curatorId?: string;
 }

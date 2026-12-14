@@ -551,7 +551,7 @@ export default function CuratorStudentProfilePage() {
         </>
       )}
 
-      {/* ACADEMIC PROFILE (LIVE PHASE 3) */}
+      {/* ACADEMIC PROFILE */}
       {activeTab === "academic" && (
         <AcademicProfilePanel
           studentId={student.id}
@@ -561,7 +561,7 @@ export default function CuratorStudentProfilePage() {
         />
       )}
 
-      {/* GOALS (LIVE PHASE 3) */}
+      {/* GOALS */}
       {activeTab === "goals" && (
         <StudentGoalsPanel
           studentId={student.id}
@@ -573,7 +573,7 @@ export default function CuratorStudentProfilePage() {
         />
       )}
 
-      {/* ASSIGNMENTS (LIVE PHASE 4.1) */}
+      {/* ASSIGNMENTS */}
       {activeTab === "assignments" && (
         <StudentAssignmentsPanel
           studentId={student.id}
@@ -583,7 +583,7 @@ export default function CuratorStudentProfilePage() {
         />
       )}
 
-      {/* DEADLINES (LIVE PHASE 5) */}
+      {/* DEADLINES */}
       {activeTab === "deadlines" && (
         <section className={styles.panel}>
           <StudentDeadlinesPanel
@@ -594,7 +594,7 @@ export default function CuratorStudentProfilePage() {
         </section>
       )}
 
-      {/* DOCUMENTS (LIVE PHASE 5) */}
+      {/* DOCUMENTS */}
       {activeTab === "documents" && (
         <section className={styles.panel}>
           <StudentDocumentsPanel
@@ -606,7 +606,7 @@ export default function CuratorStudentProfilePage() {
         </section>
       )}
 
-      {/* UNIVERSITIES & APPLICATIONS (LIVE PHASE 3) */}
+      {/* UNIVERSITIES & APPLICATIONS */}
       {activeTab === "universities" && (
         <StudentApplicationsPanel
           studentId={student.id}

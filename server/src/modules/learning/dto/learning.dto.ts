@@ -360,6 +360,21 @@ export class LearningReportsQueryDto {
   @ApiPropertyOptional()
   @IsOptional()
   @IsUUID()
+  stageId?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsUUID()
+  lessonId?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsUUID()
+  studentId?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsUUID()
   curatorId?: string;
 
   @ApiPropertyOptional({ enum: LearningReportStatusFilter })

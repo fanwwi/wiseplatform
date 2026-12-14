@@ -1,0 +1,231 @@
+.panel {
+  background: var(--wise-surface);
+  border: 1px solid var(--wise-border);
+  border-radius: 12px;
+  padding: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.lessonHeader {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding-bottom: 14px;
+  border-bottom: 1px solid var(--wise-border-subtle);
+}
+
+.breadcrumb {
+  font-size: 11.5px;
+  font-weight: 650;
+  color: var(--wise-purple-text);
+  margin-bottom: 4px;
+}
+
+.lessonTitle {
+  margin: 0;
+  font-size: 19px;
+  font-weight: 700;
+  color: var(--wise-navy);
+  letter-spacing: -0.015em;
+}
+
+.lessonDesc {
+  margin: 6px 0 0;
+  font-size: 13.5px;
+  color: var(--wise-text-secondary);
+  line-height: 1.55;
+}
+
+.headerActions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.lockedBox {
+  padding: 36px 20px;
+  border-radius: 10px;
+  border: 1px dashed var(--wise-warning-border);
+  background: var(--wise-warning-bg);
+  color: var(--wise-warning-text);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 8px;
+}
+
+.lockedBox h3 {
+  margin: 0;
+  font-size: 16px;
+}
+
+.lockedBox p {
+  margin: 0;
+  font-size: 13px;
+  max-width: 440px;
+}
+
+.videoFrameWrap {
+  position: relative;
+  width: 100%;
+  padding-top: 56.25%;
+  border-radius: 10px;
+  overflow: hidden;
+  border: 1px solid var(--wise-border);
+  background: #0b1120;
+}
+
+.videoFrame {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border: 0;
+}
+
+.externalLinkRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 12px 14px;
+  border-radius: 10px;
+  border: 1px solid var(--wise-border);
+  background: var(--wise-surface-alt);
+}
+
+.externalHref {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 13px;
+  font-weight: 650;
+  color: var(--wise-accent-text);
+}
+
+.externalHref:hover {
+  text-decoration: underline;
+}
+
+.metaPill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+  color: var(--wise-muted);
+}
+
+.quizSection {
+  border-top: 1px solid var(--wise-border);
+  padding-top: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.quizHeader {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.quizTitle {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 700;
+  color: var(--wise-navy);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.quizMeta {
+  margin-top: 4px;
+  font-size: 12.5px;
+  color: var(--wise-muted);
+}
+
+.questionList {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.questionBox {
+  padding: 14px;
+  border-radius: 10px;
+  border: 1px solid var(--wise-border);
+  background: var(--wise-surface-alt);
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+
+.questionPrompt {
+  font-size: 13.5px;
+  font-weight: 650;
+  color: var(--wise-navy);
+}
+
+.optionLabel {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--wise-border);
+  background: var(--wise-surface);
+  font-size: 13px;
+  color: var(--wise-text);
+  cursor: pointer;
+}
+
+.optionLabel:hover {
+  border-color: var(--wise-accent-border);
+}
+
+.optionCorrect {
+  border-color: var(--wise-success-border);
+  background: var(--wise-success-bg);
+  color: var(--wise-success-text);
+  font-weight: 600;
+}
+
+.resultCallout {
+  padding: 12px 14px;
+  border-radius: 10px;
+  font-size: 13px;
+  font-weight: 600;
+  border: 1px solid transparent;
+}
+
+.resultPassed {
+  background: var(--wise-success-bg);
+  border-color: var(--wise-success-border);
+  color: var(--wise-success-text);
+}
+
+.resultFailed {
+  background: var(--wise-orange-bg);
+  border-color: var(--wise-orange-border);
+  color: var(--wise-orange-text);
+}
+
+.emptyPanel {
+  padding: 48px 20px;
+  text-align: center;
+  color: var(--wise-muted);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+}

@@ -1,0 +1,215 @@
+.sidebar {
+  background: var(--wise-surface);
+  border: 1px solid var(--wise-border);
+  border-radius: 12px;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+
+.sidebarHeader {
+  padding: 12px 14px;
+  border-bottom: 1px solid var(--wise-border);
+  background: var(--wise-surface-alt);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.sidebarTitle {
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--wise-muted);
+}
+
+.moduleList {
+  display: flex;
+  flex-direction: column;
+}
+
+.moduleBlock {
+  border-bottom: 1px solid var(--wise-border-subtle);
+}
+
+.moduleBlock:last-child {
+  border-bottom: 0;
+}
+
+.moduleRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 11px 12px;
+  background: var(--wise-surface);
+}
+
+.moduleToggle {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  border: 0;
+  background: transparent;
+  text-align: left;
+  color: var(--wise-navy);
+  font-size: 13.5px;
+  font-weight: 650;
+  padding: 0;
+}
+
+.moduleName {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.rowActions {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  flex-shrink: 0;
+}
+
+.microBtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--wise-muted);
+  cursor: pointer;
+}
+
+.microBtn:hover:not(:disabled) {
+  background: var(--wise-surface-hover);
+  border-color: var(--wise-border);
+  color: var(--wise-navy);
+}
+
+.microBtn:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+
+.stagesContainer {
+  padding: 0 10px 10px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.stageBlock {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding-left: 10px;
+  border-left: 2px solid var(--wise-border-subtle);
+}
+
+.stageHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 3px 0;
+}
+
+.stageTitle {
+  font-size: 11.5px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--wise-muted);
+}
+
+.lessonList {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.lessonRow {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 9px;
+  border-radius: 8px;
+  border: 1px solid transparent;
+  transition: background-color 0.14s ease, border-color 0.14s ease;
+}
+
+.lessonRow:hover {
+  background: var(--wise-surface-alt);
+}
+
+.lessonRowActive {
+  background: var(--wise-accent-soft);
+  border-color: var(--wise-accent-border);
+}
+
+.lessonRowLocked {
+  opacity: 0.62;
+}
+
+.lessonBtn {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  border: 0;
+  background: transparent;
+  padding: 0;
+  text-align: left;
+  color: var(--wise-text);
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.lessonRowActive .lessonBtn {
+  color: var(--wise-navy);
+  font-weight: 650;
+}
+
+.lessonText {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.quizTag {
+  font-size: 10.5px;
+  font-weight: 650;
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: var(--wise-purple-bg);
+  color: var(--wise-purple-text);
+  border: 1px solid var(--wise-purple-border);
+  flex-shrink: 0;
+}
+
+.archivedTag {
+  font-size: 10px;
+  font-weight: 650;
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: var(--wise-neutral-bg);
+  color: var(--wise-neutral-text);
+}
+
+.emptyState {
+  padding: 28px 16px;
+  text-align: center;
+  color: var(--wise-muted);
+  font-size: 13px;
+}

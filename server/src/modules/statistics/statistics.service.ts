@@ -2,6 +2,7 @@ import {
   BadRequestException,
   ForbiddenException,
   Injectable,
+  NotFoundException,
   Optional,
 } from '@nestjs/common';
 import {
@@ -19,6 +20,7 @@ import {
   UserRole,
 } from '@prisma/client';
 import { AuthenticatedUser } from '../../common/interfaces/authenticated-user.interface';
+import { OwnershipService } from '../../common/services/ownership.service';
 import { WisePdfBuilder } from '../../common/utils/pdf-builder.util';
 import { PrismaService } from '../../prisma/prisma.service';
 import { PresenceService } from '../presence/presence.service';
@@ -62,9 +64,16 @@ export class StatisticsService {
   constructor(
     private readonly prisma: PrismaService,
     @Optional() private readonly presenceService?: PresenceService,
+    @Optional() private readonly ownershipService?: OwnershipService,
   ) {}
 
   async getStatistics(actor: AuthenticatedUser, query: StatisticsQueryDto) {
+    if (query.studentId && query.curatorId) {
+      throw new BadRequestException(
+        'Provide either studentId or curatorId, not both.',
+      );
+    }
+
     const window = parseDateWindow(query);
     const periodLabel =
       window.fromDate || window.toDate
@@ -75,12 +84,23 @@ export class StatisticsService {
       if (!actor.studentProfileId) {
         throw new ForbiddenException('Student profile is not linked.');
       }
+      if (
+        query.curatorId ||
+        (query.studentId && query.studentId !== actor.studentProfileId)
+      ) {
+        throw new ForbiddenException(
+          'Students can only access their own statistics.',
+        );
+      }
       const data = await this.buildStudentStats(
         actor.studentProfileId,
         window.createdRange,
       );
       return {
         role: UserRole.STUDENT,
+        scope: 'STUDENT' as const,
+        subjectId: actor.studentProfileId,
+        subjectName: data.profile?.fullName || actor.fullName,
         generatedAt: new Date().toISOString(),
         periodLabel,
         student: data,
@@ -91,12 +111,104 @@ export class StatisticsService {
       if (!actor.curatorProfileId) {
         throw new ForbiddenException('Curator profile is not linked.');
       }
+      if (query.curatorId && query.curatorId !== actor.curatorProfileId) {
+        throw new ForbiddenException(
+          'Curators can only view their own workload statistics.',
+        );
+      }
+      if (query.studentId) {
+        if (this.ownershipService) {
+          await this.ownershipService.assertCanReadStudent(actor, query.studentId);
+        } else {
+          const link = await this.prisma.curatorStudentAssignment?.findFirst?.({
+            where: {
+              curatorId: actor.curatorProfileId,
+              studentId: query.studentId,
+              isActive: true,
+            },
+            select: { id: true },
+          });
+          if (!link) {
+            throw new ForbiddenException(
+              'You are not authorized to view statistics for this student.',
+            );
+          }
+        }
+        const data = await this.buildStudentStats(
+          query.studentId,
+          window.createdRange,
+        );
+        return {
+          role: UserRole.CURATOR,
+          scope: 'STUDENT' as const,
+          subjectId: query.studentId,
+          subjectName: data.profile?.fullName || 'Student',
+          generatedAt: new Date().toISOString(),
+          periodLabel,
+          student: data,
+        };
+      }
+
       const data = await this.buildCuratorStats(
         actor.curatorProfileId,
         window.createdRange,
       );
       return {
         role: UserRole.CURATOR,
+        scope: 'CURATOR' as const,
+        subjectId: actor.curatorProfileId,
+        subjectName: data.profile?.fullName || actor.fullName,
+        generatedAt: new Date().toISOString(),
+        periodLabel,
+        curator: data,
+      };
+    }
+
+    // ADMIN
+    if (query.studentId) {
+      if (this.prisma.studentProfile?.findUnique) {
+        const exists = await this.prisma.studentProfile.findUnique({
+          where: { id: query.studentId },
+          select: { id: true },
+        });
+        if (!exists) {
+          throw new NotFoundException(`Student "${query.studentId}" not found.`);
+        }
+      }
+      const data = await this.buildStudentStats(
+        query.studentId,
+        window.createdRange,
+      );
+      return {
+        role: UserRole.ADMIN,
+        scope: 'STUDENT' as const,
+        subjectId: query.studentId,
+        subjectName: data.profile?.fullName || 'Student',
+        generatedAt: new Date().toISOString(),
+        periodLabel,
+        student: data,
+      };
+    }
+
+    if (query.curatorId) {
+      if (this.prisma.curatorProfile?.findUnique) {
+        const exists = await this.prisma.curatorProfile.findUnique({
+          where: { id: query.curatorId },
+          select: { id: true },
+        });
+        if (!exists) {
+          throw new NotFoundException(`Curator "${query.curatorId}" not found.`);
+        }
+      }
+      const data = await this.buildCuratorStats(
+        query.curatorId,
+        window.createdRange,
+      );
+      return {
+        role: UserRole.ADMIN,
+        scope: 'CURATOR' as const,
+        subjectId: query.curatorId,
+        subjectName: data.profile?.fullName || 'Curator',
         generatedAt: new Date().toISOString(),
         periodLabel,
         curator: data,
@@ -109,6 +221,8 @@ export class StatisticsService {
     );
     return {
       role: UserRole.ADMIN,
+      scope: 'PLATFORM' as const,
+      subjectName: 'Platform Overview',
       generatedAt: new Date().toISOString(),
       periodLabel,
       admin: data,
@@ -137,6 +251,9 @@ export class StatisticsService {
       completedLessons,
       activeLessonsCount,
       passedQuizzes,
+      studentProfile,
+      testScores,
+      quizAgg,
     ] = await Promise.all([
       this.prisma.studentAssignment.groupBy({
         by: ['status'],
@@ -217,6 +334,59 @@ export class StatisticsService {
       this.prisma.videoLessonProgress.count({
         where: { studentId, passedQuizAt: { not: null } },
       }),
+      this.prisma.studentProfile?.findUnique
+        ? this.prisma.studentProfile.findUnique({
+            where: { id: studentId },
+            select: {
+              id: true,
+              status: true,
+              targetCountry: true,
+              major: true,
+              citizenships: true,
+              programStartDate: true,
+              programEndDate: true,
+              cachedProgressPercent: true,
+              user: { select: { fullName: true, email: true, lastSeenAt: true } },
+              admissionCycle: { select: { id: true, name: true, status: true } },
+              academicProfile: { select: { gpa: true, gradingScale: true } },
+              curatorAssignments: {
+                where: { isActive: true, assignmentRole: CuratorAssignmentRole.PRIMARY },
+                take: 1,
+                select: {
+                  curator: {
+                    select: {
+                      id: true,
+                      user: { select: { fullName: true, email: true } },
+                    },
+                  },
+                },
+              },
+            },
+          })
+        : Promise.resolve(null),
+      this.prisma.testScore?.findMany
+        ? this.prisma.testScore.findMany({
+            where: { studentId, archivedAt: null },
+            orderBy: { testDate: 'desc' },
+            take: 10,
+            select: {
+              id: true,
+              testType: true,
+              name: true,
+              score: true,
+              maxScore: true,
+              testDate: true,
+              isVerified: true,
+            },
+          })
+        : Promise.resolve([]),
+      this.prisma.quizAttempt?.aggregate
+        ? this.prisma.quizAttempt.aggregate({
+            where: { studentId },
+            _avg: { scorePercent: true },
+            _count: { _all: true },
+          })
+        : Promise.resolve({ _avg: { scorePercent: null }, _count: { _all: 0 } }),
     ]);
 
     const aMap = mapStatusCounts(assignmentGroups);
@@ -247,7 +417,26 @@ export class StatisticsService {
     const appMap = mapStatusCounts(applicationGroups);
     const totalApplications = Object.values(appMap).reduce((s, v) => s + v, 0);
 
+    const primaryCurator = studentProfile?.curatorAssignments?.[0]?.curator ?? null;
+
     return {
+      profile: studentProfile
+        ? {
+            id: studentProfile.id,
+            fullName: studentProfile.user?.fullName ?? '',
+            email: studentProfile.user?.email ?? '',
+            status: studentProfile.status,
+            targetCountry: studentProfile.targetCountry ?? null,
+            major: studentProfile.major ?? null,
+            citizenships: studentProfile.citizenships ?? [],
+            admissionCycleName: studentProfile.admissionCycle?.name ?? null,
+            programStartDate: studentProfile.programStartDate ?? null,
+            programEndDate: studentProfile.programEndDate ?? null,
+            primaryCuratorName: primaryCurator?.user?.fullName ?? null,
+            gpa: studentProfile.academicProfile?.gpa ?? null,
+            gradingScale: studentProfile.academicProfile?.gradingScale ?? null,
+          }
+        : null,
       assignments: {
         totalAssigned,
         completed: completedTasks,
@@ -299,7 +488,21 @@ export class StatisticsService {
         completedLessons,
         totalLessons: activeLessonsCount,
         passedQuizzes,
+        quizAttempts: quizAgg?._count?._all ?? 0,
+        averageQuizScorePercent:
+          quizAgg?._avg?.scorePercent != null
+            ? Math.round(quizAgg._avg.scorePercent)
+            : null,
       },
+      testScores: (testScores || []).map((t) => ({
+        id: t.id,
+        testType: t.testType,
+        name: t.name,
+        score: t.score,
+        maxScore: t.maxScore,
+        testDate: t.testDate,
+        isVerified: t.isVerified,
+      })),
     };
   }
 
@@ -315,27 +518,49 @@ export class StatisticsService {
     const dateFilter = createdRange ? { createdAt: createdRange } : {};
     const meetingDateFilter = createdRange ? { scheduledStartAt: createdRange } : {};
 
-    const assignedLinks = await this.prisma.curatorStudentAssignment.findMany({
-      where: {
-        curatorId,
-        isActive: true,
-        student: { archivedAt: null, status: StudentStatus.ACTIVE },
-      },
-      include: {
-        student: {
-          include: {
-            user: {
-              select: {
-                id: true,
-                fullName: true,
-                email: true,
-                lastSeenAt: true,
+    const [assignedLinks, curatorProfile] = await Promise.all([
+      this.prisma.curatorStudentAssignment.findMany({
+        where: {
+          curatorId,
+          isActive: true,
+          student: { archivedAt: null, status: StudentStatus.ACTIVE },
+        },
+        include: {
+          student: {
+            include: {
+              user: {
+                select: {
+                  id: true,
+                  fullName: true,
+                  email: true,
+                  lastSeenAt: true,
+                },
               },
             },
           },
         },
-      },
-    });
+      }),
+      this.prisma.curatorProfile?.findUnique
+        ? this.prisma.curatorProfile.findUnique({
+            where: { id: curatorId },
+            select: {
+              id: true,
+              status: true,
+              capacity: true,
+              specialization: true,
+              region: true,
+              user: {
+                select: {
+                  id: true,
+                  fullName: true,
+                  email: true,
+                  lastSeenAt: true,
+                },
+              },
+            },
+          })
+        : Promise.resolve(null),
+    ]);
 
     const studentIds = assignedLinks.map((a) => a.studentId);
     const presenceMap =
@@ -519,7 +744,31 @@ export class StatisticsService {
       };
     });
 
+    const curatorPresence =
+      this.presenceService && curatorProfile?.user
+        ? (
+            await this.presenceService.computePresenceMap([
+              {
+                id: curatorProfile.user.id,
+                lastSeenAt: curatorProfile.user.lastSeenAt,
+              },
+            ])
+          ).get(curatorProfile.user.id)
+        : null;
+
     return {
+      profile: curatorProfile
+        ? {
+            id: curatorProfile.id,
+            fullName: curatorProfile.user?.fullName ?? '',
+            email: curatorProfile.user?.email ?? '',
+            status: curatorProfile.status,
+            capacity: curatorProfile.capacity,
+            specialization: curatorProfile.specialization ?? null,
+            region: curatorProfile.region ?? null,
+            onlineStatus: curatorPresence?.status ?? 'OFFLINE',
+          }
+        : null,
       students: {
         totalAssigned: assignedLinks.length,
         activeStudents,
@@ -754,13 +1003,32 @@ export class StatisticsService {
   ): Promise<{ filename: string; buffer: Buffer }> {
     const stats = await this.getStatistics(actor, query);
     const dateStamp = new Date().toISOString().slice(0, 10);
-    const metaLine = `Generated: ${new Date().toISOString().replace('T', ' ').slice(0, 19)} UTC  |  Period: ${stats.periodLabel}  |  Prepared for: ${actor.fullName} (${actor.role})`;
+    const slug = (value: string) =>
+      value
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, '-')
+        .replace(/^-+|-+$/g, '')
+        .slice(0, 40) || 'report';
+    const metaLine = `Generated: ${new Date().toISOString().replace('T', ' ').slice(0, 19)} UTC  |  Period: ${stats.periodLabel}  |  Prepared by: ${actor.fullName} (${actor.role})`;
 
-    if (stats.role === UserRole.STUDENT && stats.student) {
+    if (stats.scope === 'STUDENT' && stats.student) {
       const s = stats.student;
+      const subjectName = s.profile?.fullName || stats.subjectName || actor.fullName;
+      const profileDetails = [
+        s.profile?.primaryCuratorName ? `Curator: ${s.profile.primaryCuratorName}` : null,
+        s.profile?.admissionCycleName ? `Cycle: ${s.profile.admissionCycleName}` : null,
+        s.profile?.programStartDate
+          ? `Dates: ${new Date(s.profile.programStartDate).toISOString().slice(0, 10)} - ${s.profile.programEndDate ? new Date(s.profile.programEndDate).toISOString().slice(0, 10) : 'TBD'}`
+          : null,
+      ]
+        .filter(Boolean)
+        .join('  |  ');
+
       const pdf = new WisePdfBuilder(
-        'Student Progress & Admissions Statistics Report',
-        `Individual Performance Summary - ${actor.fullName}`,
+        'WISE Student Progress & Admissions Report',
+        profileDetails
+          ? `${subjectName}  —  ${profileDetails}`
+          : `Individual Student Report — ${subjectName}`,
         metaLine,
       );
 
@@ -805,7 +1073,7 @@ export class StatisticsService {
         { label: 'Overdue', value: s.assignments.overdue, colorRgb: [0.76, 0.18, 0.2] },
       ]);
 
-      pdf.addSectionTitle('Academic & Admissions Summary');
+      pdf.addSectionTitle('Academic, Deadlines & Learning Summary');
       pdf.addTable(
         [
           { header: 'Category', width: 210 },
@@ -817,22 +1085,53 @@ export class StatisticsService {
           ['Deadlines', 'Upcoming / Overdue', `${s.deadlines.upcoming} / ${s.deadlines.overdue}`],
           ['University Applications', 'Total Tracked', s.applications.total],
           ['University Applications', 'Submitted / Accepted', `${s.applications.submitted} / ${s.applications.accepted}`],
-          ['Video Lessons LMS', 'Lessons Completed', `${s.learning.completedLessons} / ${s.learning.totalLessons}`],
-          ['Video Lessons LMS', 'Required Quizzes Passed', s.learning.passedQuizzes],
+          ['Learning Library', 'Lessons Completed', `${s.learning.completedLessons} / ${s.learning.totalLessons}`],
+          [
+            'Learning Library',
+            'Quizzes Passed / Avg Score',
+            `${s.learning.passedQuizzes} / ${s.learning.averageQuizScorePercent != null ? `${s.learning.averageQuizScorePercent}%` : 'N/A'}`,
+          ],
         ],
       );
 
+      if (s.testScores && s.testScores.length > 0) {
+        pdf.addSectionTitle('Recorded Test Scores');
+        pdf.addTable(
+          [
+            { header: 'Test', width: 160 },
+            { header: 'Score', width: 120 },
+            { header: 'Date', width: 120 },
+            { header: 'Verified', width: 110 },
+          ],
+          s.testScores.map((t) => [
+            t.name || t.testType,
+            t.maxScore ? `${t.score} / ${t.maxScore}` : t.score,
+            t.testDate ? new Date(t.testDate).toISOString().slice(0, 10) : '-',
+            t.isVerified ? 'Verified' : 'Unverified',
+          ]),
+        );
+      }
+
       return {
-        filename: `wise-student-statistics-${dateStamp}.pdf`,
+        filename: `wise-student-${slug(subjectName)}-${dateStamp}.pdf`,
         buffer: pdf.build(),
       };
     }
 
-    if (stats.role === UserRole.CURATOR && stats.curator) {
+    if (stats.scope === 'CURATOR' && stats.curator) {
       const c = stats.curator;
+      const subjectName = c.profile?.fullName || stats.subjectName || actor.fullName;
+      const curatorSubtitle = [
+        subjectName,
+        c.profile?.status ? `Status: ${c.profile.status}` : null,
+        c.profile?.capacity ? `Capacity: ${c.students.totalAssigned}/${c.profile.capacity}` : null,
+      ]
+        .filter(Boolean)
+        .join('  |  ');
+
       const pdf = new WisePdfBuilder(
-        'Curator Caseload & Student Progress Report',
-        `Authorized Caseload Statistics - ${actor.fullName}`,
+        'WISE Curator Caseload & Performance Report',
+        curatorSubtitle,
         metaLine,
       );
 
@@ -896,7 +1195,7 @@ export class StatisticsService {
       );
 
       return {
-        filename: `wise-curator-statistics-${dateStamp}.pdf`,
+        filename: `wise-curator-${slug(subjectName)}-${dateStamp}.pdf`,
         buffer: pdf.build(),
       };
     }

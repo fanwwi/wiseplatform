@@ -1,0 +1,159 @@
+.grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+  gap: 16px;
+}
+
+.section {
+  background: var(--wise-surface);
+  border: 1px solid var(--wise-border);
+  border-radius: 12px;
+  padding: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.sectionTitle {
+  margin: 0;
+  font-size: 14.5px;
+  font-weight: 700;
+  color: var(--wise-navy);
+}
+
+.bars {
+  display: flex;
+  flex-direction: column;
+  gap: 11px;
+}
+
+.barRow {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.barHead {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 12.5px;
+  color: var(--wise-text-secondary);
+}
+
+.barValue {
+  font-weight: 700;
+  color: var(--wise-navy);
+  font-variant-numeric: tabular-nums;
+}
+
+.barTrack {
+  height: 7px;
+  border-radius: 999px;
+  background: var(--wise-surface-alt);
+  border: 1px solid var(--wise-border-subtle);
+  overflow: hidden;
+}
+
+.barFill {
+  height: 100%;
+  border-radius: 999px;
+  transition: width 0.25s ease;
+}
+
+.summaryList {
+  display: flex;
+  flex-direction: column;
+}
+
+.summaryRow {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 0;
+  border-bottom: 1px solid var(--wise-border-subtle);
+  font-size: 13px;
+  color: var(--wise-text-secondary);
+}
+
+.summaryRow:last-child {
+  border-bottom: 0;
+}
+
+.summaryRow strong {
+  color: var(--wise-navy);
+  font-variant-numeric: tabular-nums;
+}
+
+.tableWrap {
+  overflow-x: auto;
+}
+
+.table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+
+.table th {
+  text-align: left;
+  padding: 9px 10px;
+  font-size: 11.5px;
+  font-weight: 650;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--wise-muted);
+  border-bottom: 1px solid var(--wise-border);
+  white-space: nowrap;
+}
+
+.table td {
+  padding: 10px;
+  border-bottom: 1px solid var(--wise-border-subtle);
+  color: var(--wise-text);
+  vertical-align: middle;
+}
+
+.table tr:last-child td {
+  border-bottom: 0;
+}
+
+.table tr:hover td {
+  background: var(--wise-surface-alt);
+}
+
+.studentLinkBtn {
+  border: 0;
+  background: transparent;
+  padding: 0;
+  text-align: left;
+  font-weight: 650;
+  color: var(--wise-accent-text);
+  cursor: pointer;
+}
+
+.studentLinkBtn:hover {
+  text-decoration: underline;
+}
+
+.subEmail {
+  font-size: 11.5px;
+  color: var(--wise-muted);
+}
+
+.emptyNote {
+  margin: 0;
+  font-size: 13px;
+  color: var(--wise-muted);
+}
+
+@media (max-width: 480px) {
+  .grid {
+    grid-template-columns: 1fr;
+  }
+
+  .section {
+    padding: 14px;
+  }
+}

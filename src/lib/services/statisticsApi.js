@@ -12,6 +12,12 @@ export const statisticsApi = {
     if (params.admissionCycleId) {
       query.set('admissionCycleId', params.admissionCycleId);
     }
+    if (params.studentId) {
+      query.set('studentId', params.studentId);
+    }
+    if (params.curatorId) {
+      query.set('curatorId', params.curatorId);
+    }
     const qs = query.toString();
     const url = `${API_BASE_URL}/statistics/export/pdf${qs ? `?${qs}` : ''}`;
 

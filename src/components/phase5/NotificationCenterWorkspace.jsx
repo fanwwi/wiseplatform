@@ -1,59 +1,267 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import {
   AlertTriangle,
   Archive,
   Bell,
   CalendarClock,
+  CalendarPlus,
+  CalendarX,
   CheckCheck,
   CheckCircle2,
+  ClipboardCheck,
   ClipboardList,
   Clock3,
+  FileCheck2,
   Mail,
   Megaphone,
   MessageSquareText,
   RefreshCw,
+  RotateCcw,
   Send,
   Settings,
+  Target,
+  UserCheck,
+  UserRoundX,
 } from "lucide-react";
 
 import styles from "../../app/admin/Admin.module.css";
+import localStyles from "./NotificationCenterWorkspace.module.css";
 import { Modal, StatusBadge } from "../../app/admin/components/AdminUI";
 import WiseSelect from "../common/WiseSelect";
+import { useAuth } from "../../app/providers/AuthProvider";
 import { useLanguage } from "../../i18n/LanguageContext";
+import { formatDateTime } from "../../lib/formatters";
 import { toSafeAppHref } from "../../lib/urlSafety";
 import { notificationsApi } from "../../lib/services/notificationsApi";
 import { settingsApi } from "../../lib/services/settingsApi";
 import { studentsApi } from "../../lib/services/studentsApi";
 import { curatorsApi } from "../../lib/services/curatorsApi";
 
-const EVENT_STYLES = {
-  NEW_ASSIGNMENT: { icon: ClipboardList, bg: "var(--wise-info-bg)", color: "var(--wise-info-text)", labelEn: "Assignment", labelRu: "Задание" },
-  NEW_GOAL: { icon: CheckCircle2, bg: "var(--wise-purple-bg)", color: "var(--wise-purple-text)", labelEn: "Goal", labelRu: "Цель" },
-  DEADLINE_CHANGED: { icon: CalendarClock, bg: "var(--wise-warning-bg)", color: "var(--wise-warning-text)", labelEn: "Deadline", labelRu: "Перенос срока" },
-  DEADLINE_REMINDER: { icon: Clock3, bg: "var(--wise-warning-bg)", color: "var(--wise-warning-text)", labelEn: "Reminder", labelRu: "Напоминание" },
-  OVERDUE: { icon: AlertTriangle, bg: "var(--wise-danger-bg)", color: "var(--wise-danger-text)", labelEn: "Overdue", labelRu: "Просрочка" },
-  NEW_FEEDBACK: { icon: MessageSquareText, bg: "var(--wise-info-bg)", color: "var(--wise-info-text)", labelEn: "Feedback", labelRu: "Обратная связь" },
-  SUBMISSION_APPROVED: { icon: CheckCircle2, bg: "var(--wise-success-bg)", color: "var(--wise-success-text)", labelEn: "Approved", labelRu: "Одобрено" },
-  REVISION_REQUIRED: { icon: AlertTriangle, bg: "var(--wise-warning-bg)", color: "var(--wise-warning-text)", labelEn: "Revision", labelRu: "Доработка" },
-  NEW_PLAN_VERSION: { icon: Megaphone, bg: "var(--wise-info-bg)", color: "var(--wise-info-text)", labelEn: "Update", labelRu: "Обновление" },
+const TONE_CLASS = {
+  GREEN: { item: localStyles.itemToneGreen, icon: localStyles.iconGreen, dot: "var(--wise-success-dot)" },
+  RED: { item: localStyles.itemToneRed, icon: localStyles.iconRed, dot: "var(--wise-danger-dot)" },
+  AMBER: { item: localStyles.itemToneAmber, icon: localStyles.iconAmber, dot: "var(--wise-warning-dot)" },
+  ORANGE: { item: localStyles.itemToneOrange, icon: localStyles.iconOrange, dot: "var(--wise-orange-dot)" },
+  BLUE: { item: localStyles.itemToneBlue, icon: localStyles.iconBlue, dot: "var(--wise-info-dot)" },
+  TEAL: { item: localStyles.itemToneTeal, icon: localStyles.iconTeal, dot: "var(--wise-teal-dot)" },
+  PURPLE: { item: localStyles.itemTonePurple, icon: localStyles.iconPurple, dot: "var(--wise-purple-dot)" },
+  GRAY: { item: localStyles.itemToneGray, icon: localStyles.iconGray, dot: "var(--wise-neutral-dot)" },
 };
 
+function resolveNotificationMeta(n) {
+  const titleLower = String(n.title || "").toLowerCase();
+  const type = n.eventType;
+
+  if (type === "OVERDUE") {
+    return {
+      icon: AlertTriangle,
+      tone: "RED",
+      group: "deadlines",
+      labelEn: "Overdue",
+      labelRu: "Просрочка",
+    };
+  }
+  if (type === "SUBMISSION_APPROVED") {
+    return {
+      icon: CheckCircle2,
+      tone: "GREEN",
+      group: "tasks",
+      labelEn: "Approved",
+      labelRu: "Одобрено",
+    };
+  }
+  if (type === "REVISION_REQUIRED") {
+    return {
+      icon: RotateCcw,
+      tone: "ORANGE",
+      group: "tasks",
+      labelEn: "Requires Revision",
+      labelRu: "На доработку",
+    };
+  }
+  if (type === "STUDENT_INACTIVITY_REMINDER") {
+    return {
+      icon: UserRoundX,
+      tone: "ORANGE",
+      group: "attention",
+      labelEn: "Inactivity Alert",
+      labelRu: "Нет активности",
+    };
+  }
+  if (type === "MEETING_BOOKED") {
+    return {
+      icon: CalendarPlus,
+      tone: "TEAL",
+      group: "meetings",
+      labelEn: "Meeting Booked",
+      labelRu: "Новая встреча",
+    };
+  }
+  if (type === "MEETING_UPDATED") {
+    return {
+      icon: CalendarClock,
+      tone: "TEAL",
+      group: "meetings",
+      labelEn: "Meeting Updated",
+      labelRu: "Встреча изменена",
+    };
+  }
+  if (type === "MEETING_REMINDER") {
+    return {
+      icon: Clock3,
+      tone: "TEAL",
+      group: "meetings",
+      labelEn: "Meeting Reminder",
+      labelRu: "Напоминание о встрече",
+    };
+  }
+  if (type === "MEETING_CANCELLED") {
+    return {
+      icon: CalendarX,
+      tone: "RED",
+      group: "meetings",
+      labelEn: "Meeting Cancelled",
+      labelRu: "Встреча отменена",
+    };
+  }
+  if (type === "DEADLINE_REMINDER") {
+    return {
+      icon: Clock3,
+      tone: "AMBER",
+      group: "deadlines",
+      labelEn: "Upcoming Deadline",
+      labelRu: "Скоро дедлайн",
+    };
+  }
+  if (type === "DEADLINE_CHANGED") {
+    return {
+      icon: CalendarClock,
+      tone: "AMBER",
+      group: "deadlines",
+      labelEn: "Deadline Updated",
+      labelRu: "Перенос срока",
+    };
+  }
+  if (type === "NEW_ASSIGNMENT") {
+    return {
+      icon: ClipboardList,
+      tone: "BLUE",
+      group: "tasks",
+      labelEn: "New Task",
+      labelRu: "Новое задание",
+    };
+  }
+  if (type === "NEW_GOAL" || type === "NEW_PLAN_VERSION") {
+    return {
+      icon: Target,
+      tone: "PURPLE",
+      group: "goals",
+      labelEn: type === "NEW_GOAL" ? "Goal Update" : "Plan Update",
+      labelRu: type === "NEW_GOAL" ? "Цель" : "План",
+    };
+  }
+
+  // Contextual sub-categories within NEW_FEEDBACK / system notices
+  if (titleLower.includes("requires check") || titleLower.includes("first submission")) {
+    return {
+      icon: ClipboardCheck,
+      tone: "AMBER",
+      group: "tasks",
+      labelEn: "Requires Check",
+      labelRu: "Требует проверки",
+    };
+  }
+  if (titleLower.includes("resubmission") || titleLower.includes("submitted")) {
+    return {
+      icon: ClipboardCheck,
+      tone: "BLUE",
+      group: "tasks",
+      labelEn: "Submission",
+      labelRu: "Сдача работы",
+    };
+  }
+  if (titleLower.includes("activated") || titleLower.includes("profile")) {
+    return {
+      icon: UserCheck,
+      tone: "GREEN",
+      group: "system",
+      labelEn: "Account",
+      labelRu: "Аккаунт",
+    };
+  }
+  if (titleLower.includes("document") || n.relatedEntityType === "document") {
+    return {
+      icon: FileCheck2,
+      tone: "PURPLE",
+      group: "tasks",
+      labelEn: "Document",
+      labelRu: "Документ",
+    };
+  }
+  if (n.broadcastId) {
+    return {
+      icon: Megaphone,
+      tone: "PURPLE",
+      group: "system",
+      labelEn: "Announcement",
+      labelRu: "Объявление",
+    };
+  }
+
+  return {
+    icon: MessageSquareText,
+    tone: "BLUE",
+    group: "tasks",
+    labelEn: "Feedback",
+    labelRu: "Обратная связь",
+  };
+}
+
+function getDateBucket(isoStr, tr) {
+  if (!isoStr) return tr("Earlier", "Ранее");
+  const date = new Date(isoStr);
+  if (Number.isNaN(date.getTime())) return tr("Earlier", "Ранее");
+
+  const now = new Date();
+  const startToday = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+  const startYesterday = startToday - 86_400_000;
+  const startWeek = startToday - 6 * 86_400_000;
+  const ts = date.getTime();
+
+  if (ts >= startToday) return tr("Today", "Сегодня");
+  if (ts >= startYesterday) return tr("Yesterday", "Вчера");
+  if (ts >= startWeek) return tr("This Week", "На этой неделе");
+  return tr("Earlier", "Ранее");
+}
+
+const CATEGORY_FILTERS = [
+  { id: "ALL", en: "All", ru: "Все" },
+  { id: "tasks", en: "Tasks & Reviews", ru: "Задания и проверки" },
+  { id: "meetings", en: "Meetings", ru: "Встречи" },
+  { id: "deadlines", en: "Deadlines", ru: "Дедлайны" },
+  { id: "goals", en: "Goals & Plans", ru: "Цели и планы" },
+  { id: "attention", en: "Attention", ru: "Внимание" },
+];
+
 /**
- * Polished live Notification Center shared by Admin, Curator, and Student portals.
+ * Notification Center shared across Admin, Curator, and Student portals.
  */
 export default function NotificationCenterWorkspace({ role = "ADMIN" }) {
+  const { user } = useAuth();
   const { tr, lang } = useLanguage();
   const isAdmin = role === "ADMIN";
   const canBroadcast = role === "ADMIN" || role === "CURATOR";
+  const userTz = user?.timezone || "UTC";
 
   const [activeTab, setActiveTab] = useState("inbox"); // inbox | broadcasts | preferences
   const [items, setItems] = useState([]);
   const [unreadCount, setUnreadCount] = useState(0);
   const [mailProvider, setMailProvider] = useState("memory");
   const [unreadOnly, setUnreadOnly] = useState(false);
+  const [categoryFilter, setCategoryFilter] = useState("ALL");
 
   const [broadcasts, setBroadcasts] = useState([]);
   const [prefs, setPrefs] = useState(null);
@@ -103,7 +311,7 @@ export default function NotificationCenterWorkspace({ role = "ADMIN" }) {
   useEffect(() => {
     let active = true;
     notificationsApi
-      .list({ limit: 50, unreadOnly })
+      .list({ limit: 60, unreadOnly })
       .then((res) => {
         if (!active) return;
         setItems(res.data || []);
@@ -179,6 +387,25 @@ export default function NotificationCenterWorkspace({ role = "ADMIN" }) {
     };
   }, [canBroadcast, role]);
 
+  const groupedItems = useMemo(() => {
+    const filtered = items.filter((n) => {
+      if (categoryFilter === "ALL") return true;
+      const meta = resolveNotificationMeta(n);
+      if (categoryFilter === "attention") {
+        return meta.tone === "RED" || meta.tone === "ORANGE" || meta.tone === "AMBER";
+      }
+      return meta.group === categoryFilter;
+    });
+
+    const buckets = new Map();
+    for (const item of filtered) {
+      const label = getDateBucket(item.sentAt, tr);
+      if (!buckets.has(label)) buckets.set(label, []);
+      buckets.get(label).push(item);
+    }
+    return Array.from(buckets.entries());
+  }, [items, categoryFilter, tr]);
+
   const handleMarkRead = async (n) => {
     if (n.isRead) return;
     try {
@@ -186,7 +413,7 @@ export default function NotificationCenterWorkspace({ role = "ADMIN" }) {
       const next = Math.max(0, unreadCount - 1);
       setUnreadCount(next);
       emitUnreadCount(next);
-      loadInbox();
+      setItems((prev) => prev.map((it) => (it.id === n.id ? { ...it, isRead: true } : it)));
     } catch (err) {
       setError(
         err instanceof Error
@@ -223,7 +450,7 @@ export default function NotificationCenterWorkspace({ role = "ADMIN" }) {
         setUnreadCount(next);
         emitUnreadCount(next);
       }
-      loadInbox();
+      setItems((prev) => prev.filter((item) => item.id !== id));
     } catch (err) {
       setError(
         err instanceof Error
@@ -250,8 +477,8 @@ export default function NotificationCenterWorkspace({ role = "ADMIN" }) {
       });
       setNotice(
         tr(
-          `Announcement sent to ${res.deliveredCount} recipient(s). They will see it in their Notifications immediately.`,
-          `Объявление отправлено получателям: ${res.deliveredCount}. Оно сразу появится у них в уведомлениях.`,
+          `Announcement sent to ${res.deliveredCount} recipient(s).`,
+          `Объявление отправлено получателям: ${res.deliveredCount}.`,
         ),
       );
       setActiveTab("broadcasts");
@@ -271,8 +498,8 @@ export default function NotificationCenterWorkspace({ role = "ADMIN" }) {
       const res = await notificationsApi.runReminders();
       setNotice(
         tr(
-          `Reminder sweep completed: ${res?.sent3Day ?? 0} (3-day), ${res?.sent24Hour ?? 0} (24h), ${res?.sentOverdue ?? 0} (overdue).`,
-          `Проверка напоминаний завершена: 3 дня — ${res?.sent3Day ?? 0}, 24ч — ${res?.sent24Hour ?? 0}, просрочки — ${res?.sentOverdue ?? 0}.`,
+          `Reminders checked: ${res?.sent3Day ?? 0} (3d), ${res?.sent24Hour ?? 0} (1d), ${res?.sent3Hour ?? 0} (3h), ${res?.sentMeetingReminders ?? 0} (meetings), ${res?.sentOverdue ?? 0} (overdue).`,
+          `Напоминания проверены: 3д — ${res?.sent3Day ?? 0}, 1д — ${res?.sent24Hour ?? 0}, 3ч — ${res?.sent3Hour ?? 0}, встречи — ${res?.sentMeetingReminders ?? 0}, просрочки — ${res?.sentOverdue ?? 0}.`,
         ),
       );
       loadInbox();
@@ -309,23 +536,26 @@ export default function NotificationCenterWorkspace({ role = "ADMIN" }) {
   };
 
   return (
-    <div>
-      <section className={styles.pageHeader}>
-        <div>
-          <div className={styles.eyebrow}>
-            <span className={styles.eyebrowDot} />
-            {tr("NOTIFICATION CENTER", "ЦЕНТР УВЕДОМЛЕНИЙ")}
+    <div className={localStyles.root}>
+      <header className={localStyles.headerBar}>
+        <div className={localStyles.headerTitleGroup}>
+          <div className={localStyles.titleRow}>
+            <h1 className={localStyles.title}>{tr("Notifications", "Уведомления")}</h1>
+            {unreadCount > 0 && (
+              <span className={localStyles.unreadPill}>
+                {unreadCount} {tr("unread", "непрочит.")}
+              </span>
+            )}
           </div>
-          <h1>{tr("Notifications", "Уведомления")}</h1>
-          <p>
+          <p className={localStyles.subtitle}>
             {tr(
-              "Stay up to date with assignment reviews, deadlines, advisor notes, and cohort announcements.",
-              "Все обновления по заданиям, дедлайнам, заметкам куратора и объявлениям в одном месте.",
+              "Tasks, reviews, meetings, deadlines, and activity reminders organized by priority.",
+              "Задания, проверки, встречи, дедлайны и напоминания с разделением по приоритету.",
             )}
           </p>
         </div>
 
-        <div className={styles.headerActions}>
+        <div className={localStyles.headerActions}>
           {isAdmin && (
             <button
               type="button"
@@ -333,7 +563,7 @@ export default function NotificationCenterWorkspace({ role = "ADMIN" }) {
               onClick={handleRunReminders}
               disabled={busy}
             >
-              <Clock3 size={14} /> {tr("Run Reminders Now", "Запустить напоминания")}
+              <Clock3 size={14} /> {tr("Run Reminders", "Проверить напоминания")}
             </button>
           )}
           {canBroadcast && (
@@ -342,80 +572,99 @@ export default function NotificationCenterWorkspace({ role = "ADMIN" }) {
               className={styles.primaryButton}
               onClick={() => setShowCompose(true)}
             >
-              <Megaphone size={14} /> {tr("Send Announcement", "Сделать объявление")}
+              <Megaphone size={14} /> {tr("Announcement", "Объявление")}
             </button>
           )}
-          <button type="button" className={styles.secondaryButton} onClick={loadInbox} disabled={loading}>
+          <button
+            type="button"
+            className={styles.secondaryButton}
+            onClick={loadInbox}
+            disabled={loading}
+          >
             <RefreshCw size={14} /> {tr("Refresh", "Обновить")}
           </button>
         </div>
-      </section>
+      </header>
 
-      {notice && (
-        <div style={{ marginBottom: 14, padding: "12px 16px", borderRadius: 12, background: "var(--wise-success-bg)", border: "1px solid var(--wise-success-border)", color: "var(--wise-success-text)", fontSize: 13.5, fontWeight: 600 }}>
-          {notice}
-        </div>
-      )}
-      {error && (
-        <div style={{ marginBottom: 14, padding: "12px 16px", borderRadius: 12, background: "var(--wise-danger-bg)", border: "1px solid var(--wise-danger-border)", color: "var(--wise-danger-text)", fontSize: 13.5 }}>
-          {error}
-        </div>
-      )}
+      {notice && <div className={localStyles.noticeBanner}>{notice}</div>}
+      {error && <div className={localStyles.errorBanner}>{error}</div>}
 
-      <div className={styles.tabsBar} style={{ marginBottom: 16 }}>
+      <nav className={localStyles.tabsRow} aria-label="Notification sections">
         <button
           type="button"
-          className={`${styles.tabBtn} ${activeTab === "inbox" ? styles.tabBtnActive : ""}`}
+          className={`${localStyles.tabButton} ${activeTab === "inbox" ? localStyles.tabButtonActive : ""}`}
           onClick={() => setActiveTab("inbox")}
         >
           <Bell size={14} />
           {tr("Inbox", "Входящие")}
-          {unreadCount > 0 && <span className={styles.filterCount}>{unreadCount}</span>}
+          {unreadCount > 0 && <span className={localStyles.tabCount}>{unreadCount}</span>}
         </button>
         {canBroadcast && (
           <button
             type="button"
-            className={`${styles.tabBtn} ${activeTab === "broadcasts" ? styles.tabBtnActive : ""}`}
+            className={`${localStyles.tabButton} ${activeTab === "broadcasts" ? localStyles.tabButtonActive : ""}`}
             onClick={() => setActiveTab("broadcasts")}
           >
-            <Megaphone size={14} /> {tr("Announcements", "Рассылки")} ({broadcasts.length})
+            <Megaphone size={14} />
+            {tr("Announcements", "Рассылки")} ({broadcasts.length})
           </button>
         )}
         <button
           type="button"
-          className={`${styles.tabBtn} ${activeTab === "preferences" ? styles.tabBtnActive : ""}`}
+          className={`${localStyles.tabButton} ${activeTab === "preferences" ? localStyles.tabButtonActive : ""}`}
           onClick={() => setActiveTab("preferences")}
         >
-          <Settings size={14} /> {tr("Preferences", "Настройки")}
+          <Settings size={14} />
+          {tr("Preferences", "Настройки")}
         </button>
-      </div>
+      </nav>
 
       {activeTab === "inbox" && (
-        <section className={styles.panelFlush}>
-          <div className={styles.toolbar}>
-            <div className={styles.filterGroup}>
+        <section className={localStyles.surface}>
+          <div className={localStyles.toolbar}>
+            <div className={localStyles.filterRow}>
               <button
                 type="button"
-                className={`${styles.filterPill} ${!unreadOnly ? styles.filterPillActive : ""}`}
+                className={`${localStyles.filterChip} ${!unreadOnly ? localStyles.filterChipActive : ""}`}
                 onClick={() => setUnreadOnly(false)}
               >
-                {tr("All Notifications", "Все уведомления")}
+                {tr("All", "Все")}
               </button>
               <button
                 type="button"
-                className={`${styles.filterPill} ${unreadOnly ? styles.filterPillActive : ""}`}
+                className={`${localStyles.filterChip} ${unreadOnly ? localStyles.filterChipActive : ""}`}
                 onClick={() => setUnreadOnly(true)}
               >
-                {tr("Unread Only", "Только непрочитанные")} ({unreadCount})
+                {tr("Unread", "Непрочитанные")} ({unreadCount})
               </button>
+              {CATEGORY_FILTERS.filter((c) => c.id !== "ALL").map((cat) => (
+                <button
+                  key={cat.id}
+                  type="button"
+                  className={`${localStyles.filterChip} ${
+                    categoryFilter === cat.id ? localStyles.filterChipActive : ""
+                  }`}
+                  onClick={() =>
+                    setCategoryFilter((prev) => (prev === cat.id ? "ALL" : cat.id))
+                  }
+                >
+                  {lang === "ru" ? cat.ru : cat.en}
+                </button>
+              ))}
             </div>
-            <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
-              <span style={{ fontSize: 12, color: "var(--wise-muted)", display: "inline-flex", alignItems: "center", gap: 5 }}>
-                <Mail size={13} /> {tr("Email", "Почта")}: {mailProvider.toUpperCase()}
+
+            <div className={localStyles.toolbarRight}>
+              <span className={localStyles.mailBadge}>
+                <Mail size={13} /> {tr("Delivery", "Канал")}: {mailProvider.toUpperCase()}
               </span>
               {unreadCount > 0 && (
-                <button type="button" className={styles.smallButton} onClick={handleMarkAllRead} disabled={busy}>
-                  <CheckCheck size={14} /> {tr("Mark All Read", "Прочитать все")}
+                <button
+                  type="button"
+                  className={styles.smallButton}
+                  onClick={handleMarkAllRead}
+                  disabled={busy}
+                >
+                  <CheckCheck size={14} /> {tr("Mark all read", "Прочитать все")}
                 </button>
               )}
             </div>
@@ -423,157 +672,140 @@ export default function NotificationCenterWorkspace({ role = "ADMIN" }) {
 
           {loading ? (
             <div className={styles.emptyState}>
-              <Bell size={28} />
+              <Bell size={26} />
               <h3>{tr("Loading notifications...", "Загрузка уведомлений...")}</h3>
             </div>
-          ) : items.length === 0 ? (
+          ) : groupedItems.length === 0 ? (
             <div className={styles.emptyState}>
-              <Bell size={30} />
-              <h3>{tr("You are all caught up!", "Новых уведомлений нет")}</h3>
+              <Bell size={28} />
+              <h3>{tr("You are all caught up", "Новых уведомлений нет")}</h3>
               <p>
-                {unreadOnly
-                  ? tr("No unread notifications remaining.", "Все уведомления уже прочитаны.")
-                  : tr("Notifications about assignments, deadlines, and notes will appear here.", "Уведомления о заданиях, дедлайнах и заметках появятся здесь.")}
+                {unreadOnly || categoryFilter !== "ALL"
+                  ? tr("No notifications match your current filter.", "По выбранному фильтру уведомлений нет.")
+                  : tr(
+                      "Notifications for tasks, meetings, deadlines, and reviews will appear here.",
+                      "Уведомления о заданиях, встречах, дедлайнах и проверках появятся здесь.",
+                    )}
               </p>
             </div>
           ) : (
-            <div style={{ padding: 14, display: "flex", flexDirection: "column", gap: 10 }}>
-              {items.map((n) => {
-                const rawHref = isAdmin ? n.adminHref || n.targetHref : n.targetHref;
-                const href = toSafeAppHref(rawHref, null);
-                const ev = EVENT_STYLES[n.eventType] || EVENT_STYLES.NEW_PLAN_VERSION;
-                const Icon = ev.icon;
-                return (
-                  <div
-                    key={n.id}
-                    style={{
-                      padding: "14px 16px",
-                      borderRadius: 14,
-                      border: n.isRead ? "1px solid var(--wise-border)" : "1.5px solid var(--wise-accent-border)",
-                      background: n.isRead ? "var(--wise-surface)" : "var(--wise-info-bg)",
-                      display: "flex",
-                      justifyContent: "space-between",
-                      alignItems: "flex-start",
-                      gap: 14,
-                      transition: "all 0.15s ease",
-                    }}
-                  >
-                    <div style={{ display: "flex", gap: 12, flex: 1, minWidth: 0 }}>
-                      <div
-                        style={{
-                          width: 38,
-                          height: 38,
-                          borderRadius: 11,
-                          background: ev.bg,
-                          color: ev.color,
-                          display: "flex",
-                          alignItems: "center",
-                          justifyContent: "center",
-                          flexShrink: 0,
-                        }}
-                      >
-                        <Icon size={18} />
-                      </div>
-
-                      <div style={{ flex: 1, minWidth: 0 }}>
-                        <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-                          {!n.isRead && (
-                            <span
-                              style={{
-                                width: 8,
-                                height: 8,
-                                borderRadius: "50%",
-                                background: "var(--wise-accent)",
-                                display: "inline-block",
-                              }}
-                            />
-                          )}
-                          <strong style={{ fontSize: 14.5, color: "var(--wise-navy)" }}>{n.title}</strong>
-                          <span
-                            style={{
-                              fontSize: 11,
-                              fontWeight: 700,
-                              color: ev.color,
-                              background: ev.bg,
-                              padding: "2px 8px",
-                              borderRadius: 999,
-                            }}
-                          >
-                            {lang === "ru" ? ev.labelRu : ev.labelEn}
-                          </span>
-                        </div>
-
-                        <p style={{ margin: "6px 0 0", fontSize: 13.5, color: "var(--wise-text-secondary)", lineHeight: 1.55 }}>
-                          {n.message}
-                        </p>
-
-                        <div style={{ marginTop: 7, fontSize: 11.5, color: "var(--wise-muted)", display: "flex", gap: 10, flexWrap: "wrap" }}>
-                          <span>{n.senderName}</span>
-                          <span>·</span>
-                          <span>{n.sentAt ? new Date(n.sentAt).toLocaleString() : n.sentDate}</span>
-                        </div>
-                      </div>
-                    </div>
-
-                    <div style={{ display: "flex", gap: 6, flexShrink: 0, alignItems: "center" }}>
-                      {href && (
-                        <Link
-                          href={href}
-                          className={styles.smallButton}
-                          onClick={() => void handleMarkRead(n)}
-                        >
-                          {tr("Open", "Открыть")}
-                        </Link>
-                      )}
-                      {!n.isRead && (
-                        <button
-                          type="button"
-                          className={styles.smallButton}
-                          onClick={() => handleMarkRead(n)}
-                        >
-                          {tr("Mark Read", "Прочитано")}
-                        </button>
-                      )}
-                      <button
-                        type="button"
-                        className={styles.iconBtn}
-                        onClick={() => handleArchive(n.id)}
-                        title={tr("Archive", "В архив")}
-                      >
-                        <Archive size={13} />
-                      </button>
-                    </div>
+            <div>
+              {groupedItems.map(([dateLabel, groupList]) => (
+                <div key={dateLabel} className={localStyles.dateGroup}>
+                  <div className={localStyles.dateGroupHeader}>
+                    {dateLabel} · {groupList.length}
                   </div>
-                );
-              })}
+                  <div className={localStyles.feedList}>
+                    {groupList.map((n) => {
+                      const rawHref = isAdmin ? n.adminHref || n.targetHref : n.targetHref;
+                      const href = toSafeAppHref(rawHref, null);
+                      const meta = resolveNotificationMeta(n);
+                      const tone = TONE_CLASS[meta.tone] || TONE_CLASS.BLUE;
+                      const Icon = meta.icon;
+
+                      return (
+                        <article
+                          key={n.id}
+                          className={`${localStyles.item} ${tone.item} ${!n.isRead ? localStyles.itemUnread : ""}`}
+                        >
+                          <div className={localStyles.itemMain}>
+                            <div className={`${localStyles.iconBox} ${tone.icon}`}>
+                              <Icon size={16} />
+                            </div>
+
+                            <div className={localStyles.itemBody}>
+                              <div className={localStyles.itemHead}>
+                                {!n.isRead && (
+                                  <span
+                                    aria-label="Unread"
+                                    className={localStyles.unreadDot}
+                                    style={{ background: tone.dot }}
+                                  />
+                                )}
+                                <span className={localStyles.itemTitle}>{n.title}</span>
+                                <span className={`${localStyles.categoryChip} ${tone.icon}`}>
+                                  {lang === "ru" ? meta.labelRu : meta.labelEn}
+                                </span>
+                              </div>
+
+                              <p className={localStyles.itemMessage}>{n.message}</p>
+
+                              <div className={localStyles.itemMeta}>
+                                {n.senderName && <span>{n.senderName}</span>}
+                                {n.senderName && <span>·</span>}
+                                <span>
+                                  {n.sentAt
+                                    ? formatDateTime(n.sentAt, userTz)
+                                    : n.sentDate}
+                                </span>
+                              </div>
+                            </div>
+                          </div>
+
+                          <div className={localStyles.itemActions}>
+                            {href && (
+                              <Link
+                                href={href}
+                                className={styles.smallButton}
+                                onClick={() => void handleMarkRead(n)}
+                              >
+                                {tr("Open", "Открыть")}
+                              </Link>
+                            )}
+                            {!n.isRead && (
+                              <button
+                                type="button"
+                                className={styles.smallButton}
+                                onClick={() => handleMarkRead(n)}
+                              >
+                                {tr("Read", "Прочитано")}
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              className={styles.iconBtn}
+                              onClick={() => handleArchive(n.id)}
+                              title={tr("Archive", "В архив")}
+                              aria-label={tr("Archive notification", "Архивировать уведомление")}
+                            >
+                              <Archive size={13} />
+                            </button>
+                          </div>
+                        </article>
+                      );
+                    })}
+                  </div>
+                </div>
+              ))}
             </div>
           )}
         </section>
       )}
 
       {activeTab === "broadcasts" && canBroadcast && (
-        <section className={styles.panel}>
-          <div className={styles.panelHeader}>
-            <div>
-              <h2>{tr("Sent Announcements", "История рассылок")}</h2>
-              <p>{tr("Announcements delivered to students, groups, or curators", "Объявления, отправленные студентам, группам или кураторам")}</p>
-            </div>
-          </div>
+        <section className={localStyles.surface}>
           {broadcasts.length === 0 ? (
             <div className={styles.emptyState}>
-              <Megaphone size={28} />
+              <Megaphone size={26} />
               <h3>{tr("No announcements sent yet", "Рассылок пока нет")}</h3>
             </div>
           ) : (
-            <div className={styles.listStack}>
+            <div className={localStyles.broadcastList}>
               {broadcasts.map((b) => (
-                <div key={b.id} className={styles.listRow} style={{ padding: 14, borderRadius: 12, border: "1px solid var(--wise-border)", background: "var(--wise-surface-alt)" }}>
+                <div key={b.id} className={localStyles.broadcastRow}>
                   <div>
-                    <strong style={{ color: "var(--wise-navy)", fontSize: 14.5 }}>{b.title}</strong>
-                    <p style={{ margin: "4px 0 0", fontSize: 13, color: "var(--wise-text-secondary)" }}>{b.message}</p>
-                    <div style={{ fontSize: 11.5, color: "var(--wise-muted)", marginTop: 6 }}>
-                      {b.senderName} · {b.recipientScope} · {b.totalRecipients}{" "}
-                      {tr("recipients", "получ.")} · {b.sentDate}
+                    <strong className={localStyles.itemTitle}>{b.title}</strong>
+                    <p className={localStyles.itemMessage}>{b.message}</p>
+                    <div className={localStyles.itemMeta}>
+                      <span>{b.senderName}</span>
+                      <span>·</span>
+                      <span>{b.recipientScope}</span>
+                      <span>·</span>
+                      <span>
+                        {b.totalRecipients} {tr("recipients", "получ.")}
+                      </span>
+                      <span>·</span>
+                      <span>{b.sentDate}</span>
                     </div>
                   </div>
                   <StatusBadge value="Published" />
@@ -585,41 +817,21 @@ export default function NotificationCenterWorkspace({ role = "ADMIN" }) {
       )}
 
       {activeTab === "preferences" && prefs && (
-        <section className={styles.panel}>
-          <div className={styles.panelHeader}>
-            <div>
-              <h2>{tr("Notification Preferences", "Настройки уведомлений")}</h2>
-              <p>{tr("Control which events trigger in-app and email alerts.", "Выберите, по каким событиям получать уведомления.")}</p>
-            </div>
-          </div>
-          <form onSubmit={handleSavePrefs} style={{ display: "flex", flexDirection: "column", gap: 10, maxWidth: 580 }}>
+        <section className={`${localStyles.surface} ${localStyles.prefsPanel}`}>
+          <form onSubmit={handleSavePrefs} className={localStyles.prefsForm}>
             {[
               { key: "inAppEnabled", label: tr("In-App Notifications", "Уведомления внутри платформы") },
               { key: "emailEnabled", label: tr("Email Notifications", "Уведомления на email") },
               { key: "assignmentUpdates", label: tr("New Assignments & Updates", "Новые задания и обновления") },
-              { key: "deadlineReminders", label: tr("Deadline Reminders (3-day & 24h)", "Напоминания о дедлайнах (3 дня и 24ч)") },
-              { key: "overdueAlerts", label: tr("Overdue Alerts", "Оповещения о просрочках") },
-              { key: "feedbackAlerts", label: tr("Advisor Notes, Reviews & Feedback", "Заметки куратора, проверки и обратная связь") },
+              { key: "deadlineReminders", label: tr("Deadline & Meeting Reminders (3d / 1d / 3h)", "Напоминания о дедлайнах и встречах (3д / 1д / 3ч)") },
+              { key: "overdueAlerts", label: tr("Overdue & Inactivity Alerts", "Просрочки и неактивность студентов") },
+              { key: "feedbackAlerts", label: tr("Meetings, Reviews & Feedback", "Встречи, проверки и обратная связь") },
               { key: "newSubmissions", label: tr("Student Submissions (Staff)", "Новые сдачи студентов") },
               { key: "goalReviewRequests", label: tr("Goal & Plan Updates", "Обновления целей и плана") },
             ].map((row) => {
               const checked = Boolean(prefs[row.key]);
               return (
-                <div
-                  key={row.key}
-                  style={{
-                    display: "flex",
-                    justifyContent: "space-between",
-                    alignItems: "center",
-                    padding: "11px 14px",
-                    borderRadius: 12,
-                    border: "1px solid var(--wise-border)",
-                    background: "var(--wise-surface)",
-                    fontSize: 13.5,
-                    fontWeight: 500,
-                    color: "var(--wise-navy)",
-                  }}
-                >
+                <div key={row.key} className={localStyles.prefRow}>
                   <span>{row.label}</span>
                   <button
                     type="button"
@@ -634,7 +846,7 @@ export default function NotificationCenterWorkspace({ role = "ADMIN" }) {
               );
             })}
 
-            <div className={styles.formGroup} style={{ marginTop: 6 }}>
+            <div className={styles.formGroup}>
               <label>{tr("Digest Frequency", "Частота дайджеста")}</label>
               <WiseSelect
                 value={prefs.digestFrequency || "DAILY"}
@@ -647,7 +859,7 @@ export default function NotificationCenterWorkspace({ role = "ADMIN" }) {
               />
             </div>
 
-            <div style={{ marginTop: 6 }}>
+            <div>
               <button type="submit" className={styles.primaryButton} disabled={busy}>
                 {busy ? tr("Saving...", "Сохранение...") : tr("Save Preferences", "Сохранить настройки")}
               </button>
@@ -660,13 +872,13 @@ export default function NotificationCenterWorkspace({ role = "ADMIN" }) {
         <Modal
           title={tr("Send Announcement", "Новое объявление")}
           subtitle={tr(
-            "Deliver a one-way notification to all students, a group, an individual student, or curators.",
-            "Отправьте объявление всем студентам, группе, конкретному студенту или кураторам.",
+            "Deliver a one-way notification to students, a group, an individual student, or curators.",
+            "Отправьте объявление студентам, группе, конкретному студенту или кураторам.",
           )}
           onClose={() => setShowCompose(false)}
           maxWidth={540}
         >
-          <form onSubmit={handleSendBroadcast} style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+          <form onSubmit={handleSendBroadcast} className={localStyles.composeForm}>
             <div className={styles.formGroup}>
               <label>{tr("Recipients", "Получатели")}</label>
               <WiseSelect
@@ -741,7 +953,11 @@ export default function NotificationCenterWorkspace({ role = "ADMIN" }) {
             </div>
 
             <div className={styles.modalActions}>
-              <button type="button" className={styles.secondaryButton} onClick={() => setShowCompose(false)}>
+              <button
+                type="button"
+                className={styles.secondaryButton}
+                onClick={() => setShowCompose(false)}
+              >
                 {tr("Cancel", "Отмена")}
               </button>
               <button type="submit" className={styles.primaryButton} disabled={busy}>

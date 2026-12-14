@@ -1,0 +1,135 @@
+.root {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.header {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 14px;
+  flex-wrap: wrap;
+  padding-bottom: 14px;
+  border-bottom: 1px solid var(--wise-border);
+}
+
+.titleGroup {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.title {
+  margin: 0;
+  font-size: 22px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  color: var(--wise-navy);
+}
+
+.subtitle {
+  margin: 0;
+  font-size: 13px;
+  color: var(--wise-muted);
+}
+
+.selectorPanel {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 14px;
+  padding: 16px;
+  border-radius: 12px;
+  border: 1px solid var(--wise-border);
+  background: var(--wise-surface-alt);
+}
+
+.modeTabs {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.modeTab {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 7px 13px;
+  border-radius: 8px;
+  border: 1px solid var(--wise-border);
+  background: var(--wise-surface);
+  color: var(--wise-text-secondary);
+  font-size: 13px;
+  font-weight: 600;
+  transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+
+.modeTab:hover {
+  border-color: var(--wise-accent-border);
+  color: var(--wise-navy);
+}
+
+.modeTabActive {
+  background: var(--wise-accent);
+  border-color: var(--wise-accent);
+  color: #ffffff;
+}
+
+.modeTabActive:hover {
+  color: #ffffff;
+}
+
+.errorBanner {
+  padding: 11px 14px;
+  border-radius: 10px;
+  background: var(--wise-danger-bg);
+  border: 1px solid var(--wise-danger-border);
+  color: var(--wise-danger-text);
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.emptyPrompt {
+  padding: 40px 20px;
+  border-radius: 12px;
+  border: 1px dashed var(--wise-border-strong);
+  background: var(--wise-surface);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 8px;
+}
+
+.emptyIcon {
+  color: var(--wise-muted-2);
+}
+
+.emptyTitle {
+  margin: 0;
+  font-size: 15.5px;
+  font-weight: 650;
+  color: var(--wise-navy);
+}
+
+.emptyDesc {
+  margin: 0;
+  max-width: 440px;
+  font-size: 13px;
+  color: var(--wise-muted);
+  line-height: 1.5;
+}
+
+.footerMeta {
+  font-size: 11.5px;
+  color: var(--wise-muted);
+  text-align: right;
+}
+
+@media (max-width: 480px) {
+  .selectorPanel {
+    grid-template-columns: 1fr;
+    padding: 12px;
+  }
+}

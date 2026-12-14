@@ -42,6 +42,12 @@
   --wise-warning-dot: #f59e0b;
   --wise-warning-hover: #fef3c7;
 
+  --wise-orange-bg: #fff7ed;
+  --wise-orange-border: #fed7aa;
+  --wise-orange-text: #c2410c;
+  --wise-orange-dot: #f97316;
+  --wise-orange-hover: #ffedd5;
+
   --wise-danger-bg: #fef2f2;
   --wise-danger-border: #fecaca;
   --wise-danger-text: #dc2626;
@@ -53,6 +59,12 @@
   --wise-info-text: #1d4ed8;
   --wise-info-dot: #3b82f6;
   --wise-info-hover: #dbeafe;
+
+  --wise-teal-bg: #f0fdfa;
+  --wise-teal-border: #99f6e4;
+  --wise-teal-text: #0f766e;
+  --wise-teal-dot: #14b8a6;
+  --wise-teal-hover: #ccfbf1;
 
   --wise-purple-bg: #f5f3ff;
   --wise-purple-border: #ddd6fe;
@@ -138,6 +150,12 @@ html[data-theme="dark"] {
   --wise-warning-dot: #fbbf24;
   --wise-warning-hover: rgba(245, 158, 11, 0.22);
 
+  --wise-orange-bg: rgba(249, 115, 22, 0.15);
+  --wise-orange-border: rgba(251, 146, 60, 0.34);
+  --wise-orange-text: #fdba74;
+  --wise-orange-dot: #fb923c;
+  --wise-orange-hover: rgba(249, 115, 22, 0.24);
+
   --wise-danger-bg: rgba(239, 68, 68, 0.15);
   --wise-danger-border: rgba(248, 113, 113, 0.34);
   --wise-danger-text: #fca5a5;
@@ -149,6 +167,12 @@ html[data-theme="dark"] {
   --wise-info-text: #93c5fd;
   --wise-info-dot: #60a5fa;
   --wise-info-hover: rgba(59, 130, 246, 0.25);
+
+  --wise-teal-bg: rgba(20, 184, 166, 0.15);
+  --wise-teal-border: rgba(45, 212, 191, 0.34);
+  --wise-teal-text: #5eead4;
+  --wise-teal-dot: #2dd4bf;
+  --wise-teal-hover: rgba(20, 184, 166, 0.24);
 
   --wise-purple-bg: rgba(139, 92, 246, 0.16);
   --wise-purple-border: rgba(167, 139, 250, 0.34);

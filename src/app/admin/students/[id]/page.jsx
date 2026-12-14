@@ -811,7 +811,7 @@ export default function AdminStudentProfilePage() {
         </div>
       )}
 
-      {/* TAB: ACADEMIC PROFILE (LIVE PHASE 3) */}
+      {/* TAB: ACADEMIC PROFILE */}
       {activeTab === "academic" && (
         <AcademicProfilePanel
           studentId={student.id}
@@ -821,7 +821,7 @@ export default function AdminStudentProfilePage() {
         />
       )}
 
-      {/* TAB: GOALS (LIVE PHASE 3) */}
+      {/* TAB: GOALS */}
       {activeTab === "goals" && (
         <StudentGoalsPanel
           studentId={student.id}
@@ -833,7 +833,7 @@ export default function AdminStudentProfilePage() {
         />
       )}
 
-      {/* TAB: ASSIGNMENTS (LIVE PHASE 4.1) */}
+      {/* TAB: ASSIGNMENTS */}
       {activeTab === "assignments" && (
         <StudentAssignmentsPanel
           studentId={student.id}
@@ -843,7 +843,7 @@ export default function AdminStudentProfilePage() {
         />
       )}
 
-      {/* TAB: DEADLINES (LIVE PHASE 5) */}
+      {/* TAB: DEADLINES */}
       {activeTab === "deadlines" && (
         <section className={styles.panel}>
           <StudentDeadlinesPanel
@@ -854,7 +854,7 @@ export default function AdminStudentProfilePage() {
         </section>
       )}
 
-      {/* TAB: DOCUMENTS (LIVE PHASE 5) */}
+      {/* TAB: DOCUMENTS */}
       {activeTab === "documents" && (
         <section className={styles.panel}>
           <StudentDocumentsPanel
@@ -866,7 +866,7 @@ export default function AdminStudentProfilePage() {
         </section>
       )}
 
-      {/* TAB: UNIVERSITIES & APPLICATIONS (LIVE PHASE 3) */}
+      {/* TAB: UNIVERSITIES & APPLICATIONS */}
       {activeTab === "universities" && (
         <StudentApplicationsPanel
           studentId={student.id}

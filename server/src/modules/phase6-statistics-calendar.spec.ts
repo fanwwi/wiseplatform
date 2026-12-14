@@ -155,12 +155,91 @@ describe('Phase 6 — Statistics, PDF Exports & Google Calendar (Features 13 & 2
       expect(stats.student?.applications.accepted).toBe(1);
 
       const pdfRes = await service.exportStatisticsPdf(studentActor, {});
-      expect(pdfRes.filename).toMatch(/^wise-student-statistics-.*\.pdf$/);
+      expect(pdfRes.filename).toMatch(/^wise-student-alice-student-.*\.pdf$/);
       const pdfStr = pdfRes.buffer.toString('latin1');
       expect(pdfStr.startsWith('%PDF-1.4')).toBe(true);
       expect(pdfStr).toContain('WISE ADMISSIONS PLATFORM');
       expect(pdfStr).toContain('Student Progress');
       expect(pdfStr).toContain('Alice Student');
+    });
+
+    it('supports individual student/curator reports for Admin and enforces Curator/Student IDOR protection', async () => {
+      const baseService = createStatsService() as any;
+      baseService.prisma.studentProfile.findUnique = jest.fn().mockResolvedValue({
+        id: 'stu-1',
+        status: 'ACTIVE',
+        targetCountry: 'USA',
+        major: 'CS',
+        citizenships: ['Kazakhstan'],
+        programStartDate: new Date('2026-01-15'),
+        programEndDate: new Date('2027-06-01'),
+        cachedProgressPercent: 80,
+        user: { fullName: 'Alice Student', email: 'alice@wise.edu', lastSeenAt: new Date() },
+        admissionCycle: { id: 'cyc-1', name: '2027-2028', status: 'ACTIVE' },
+        academicProfile: { gpa: '3.9', gradingScale: '4.0' },
+        curatorAssignments: [
+          { curator: { id: 'cur-1', user: { fullName: 'Curator One', email: 'c@wise.edu' } } },
+        ],
+      });
+      baseService.prisma.curatorProfile.findUnique = jest.fn().mockResolvedValue({
+        id: 'cur-1',
+        status: 'ACTIVE',
+        capacity: 20,
+        specialization: 'STEM',
+        region: 'US',
+        user: { id: 'u-cur-1', fullName: 'Curator One', email: 'c@wise.edu', lastSeenAt: new Date() },
+      });
+      baseService.prisma.curatorStudentAssignment.findFirst = jest
+        .fn()
+        .mockImplementation(({ where }) =>
+          where.studentId === 'stu-1' ? { id: 'link-1' } : null,
+        );
+
+      const adminActor: any = { id: 'u-admin', role: UserRole.ADMIN, fullName: 'Admin' };
+      const adminStudentStats = await baseService.getStatistics(adminActor, {
+        studentId: 'stu-1',
+      });
+      expect(adminStudentStats.scope).toBe('STUDENT');
+      expect(adminStudentStats.student?.profile?.fullName).toBe('Alice Student');
+
+      const adminStudentPdf = await baseService.exportStatisticsPdf(adminActor, {
+        studentId: 'stu-1',
+      });
+      expect(adminStudentPdf.filename).toMatch(/^wise-student-alice-student-/);
+      expect(adminStudentPdf.buffer.toString('latin1')).toContain('Alice Student');
+
+      const adminCuratorStats = await baseService.getStatistics(adminActor, {
+        curatorId: 'cur-1',
+      });
+      expect(adminCuratorStats.scope).toBe('CURATOR');
+      expect(adminCuratorStats.curator?.profile?.fullName).toBe('Curator One');
+
+      const curatorActor: any = {
+        id: 'u-cur-1',
+        role: UserRole.CURATOR,
+        fullName: 'Curator One',
+        curatorProfileId: 'cur-1',
+      };
+      const curOwnedStudent = await baseService.getStatistics(curatorActor, {
+        studentId: 'stu-1',
+      });
+      expect(curOwnedStudent.scope).toBe('STUDENT');
+      await expect(
+        baseService.getStatistics(curatorActor, { studentId: 'stu-unassigned-999' }),
+      ).rejects.toThrow(/not authorized/i);
+
+      const studentActor: any = {
+        id: 'u-stu-1',
+        role: UserRole.STUDENT,
+        fullName: 'Alice Student',
+        studentProfileId: 'stu-1',
+      };
+      await expect(
+        baseService.getStatistics(studentActor, { studentId: 'stu-other-2' }),
+      ).rejects.toThrow(/only access their own/i);
+      await expect(
+        baseService.getStatistics(studentActor, { curatorId: 'cur-1' }),
+      ).rejects.toThrow(/only access their own/i);
     });
 
     it('computes role-scoped curator & admin statistics and PDF exports', async () => {

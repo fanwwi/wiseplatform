@@ -1,0 +1,114 @@
+.container {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.subjectBanner {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 14px;
+  flex-wrap: wrap;
+  padding: 16px 18px;
+  border-radius: 12px;
+  border: 1px solid var(--wise-border);
+  background: var(--wise-surface);
+}
+
+.subjectMain {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.subjectTitleRow {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.subjectName {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 700;
+  color: var(--wise-navy);
+  letter-spacing: -0.015em;
+}
+
+.metaRow {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  flex-wrap: wrap;
+  font-size: 12.5px;
+  color: var(--wise-muted);
+}
+
+.metaItem {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.kpiRail {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(175px, 1fr));
+  border-radius: 12px;
+  border: 1px solid var(--wise-border);
+  background: var(--wise-surface);
+  overflow: hidden;
+}
+
+.kpiCell {
+  padding: 16px 18px;
+  border-right: 1px solid var(--wise-border-subtle);
+  border-bottom: 1px solid var(--wise-border-subtle);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.kpiLabel {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--wise-muted);
+}
+
+.kpiValue {
+  font-size: 24px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  color: var(--wise-navy);
+  line-height: 1.15;
+  font-variant-numeric: tabular-nums;
+}
+
+.kpiSub {
+  font-size: 11.5px;
+  color: var(--wise-muted);
+}
+
+.toneGreen { color: var(--wise-success-text); }
+.toneAmber { color: var(--wise-warning-text); }
+.toneOrange { color: var(--wise-orange-text); }
+.toneRed { color: var(--wise-danger-text); }
+.toneBlue { color: var(--wise-info-text); }
+.toneTeal { color: var(--wise-teal-text); }
+.tonePurple { color: var(--wise-purple-text); }
+
+@media (max-width: 480px) {
+  .kpiRail {
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .kpiCell {
+    padding: 12px 14px;
+  }
+
+  .kpiValue {
+    font-size: 20px;
+  }
+}

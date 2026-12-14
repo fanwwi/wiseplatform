@@ -12,14 +12,23 @@ export const SEMANTIC_COLOR_TOKENS = {
     dot: "var(--wise-danger-dot)",
     hover: "var(--wise-danger-hover)",
   },
-  ORANGE: {
-    key: "ORANGE",
+  AMBER: {
+    key: "AMBER",
     badgeClass: "badgeWarning",
     bg: "var(--wise-warning-bg)",
     border: "var(--wise-warning-border)",
     text: "var(--wise-warning-text)",
     dot: "var(--wise-warning-dot)",
     hover: "var(--wise-warning-hover)",
+  },
+  ORANGE: {
+    key: "ORANGE",
+    badgeClass: "badgeOrange",
+    bg: "var(--wise-orange-bg)",
+    border: "var(--wise-orange-border)",
+    text: "var(--wise-orange-text)",
+    dot: "var(--wise-orange-dot)",
+    hover: "var(--wise-orange-hover)",
   },
   GREEN: {
     key: "GREEN",
@@ -38,6 +47,15 @@ export const SEMANTIC_COLOR_TOKENS = {
     text: "var(--wise-info-text)",
     dot: "var(--wise-info-dot)",
     hover: "var(--wise-info-hover)",
+  },
+  TEAL: {
+    key: "TEAL",
+    badgeClass: "badgeTeal",
+    bg: "var(--wise-teal-bg)",
+    border: "var(--wise-teal-border)",
+    text: "var(--wise-teal-text)",
+    dot: "var(--wise-teal-dot)",
+    hover: "var(--wise-teal-hover)",
   },
   PURPLE: {
     key: "PURPLE",
@@ -60,7 +78,7 @@ export const SEMANTIC_COLOR_TOKENS = {
 };
 
 export const STATUS_SEMANTIC_GROUP = {
-  // Green: approved, completed, successful
+  // Green: approved, completed, successful, on track
   Active: "GREEN",
   Completed: "GREEN",
   Approved: "GREEN",
@@ -72,51 +90,59 @@ export const STATUS_SEMANTIC_GROUP = {
   Resolved: "GREEN",
   Read: "GREEN",
   Online: "GREEN",
+  "On Track": "GREEN",
 
-  // Blue: informational, scheduled, active workflows
+  // Teal: meetings, communication, collaboration
+  Scheduled: "TEAL",
+  "Upcoming Meeting": "TEAL",
+  "Meeting Booked": "TEAL",
+  "Meeting Updated": "TEAL",
+  "Meeting Reminder": "TEAL",
+  "New Feedback": "TEAL",
+
+  // Blue: informational, active workflows, in progress
   Applying: "BLUE",
   Submitted: "BLUE",
   Resubmitted: "BLUE",
   "Under Review": "BLUE",
   "In Review": "BLUE",
   Assigned: "BLUE",
-  Scheduled: "BLUE",
-  "Meeting Booked": "BLUE",
-  "Meeting Updated": "BLUE",
+  "In Progress": "BLUE",
+  InProgress: "BLUE",
   "New Assignment": "BLUE",
-  "New Goal": "BLUE",
-  "New Feedback": "BLUE",
   "Ready to Submit": "BLUE",
 
-  // Purple: goals, milestones, special categories
-  "In Progress": "PURPLE",
-  InProgress: "PURPLE",
+  // Purple: goals, milestones, learning, special categories
+  "New Goal": "PURPLE",
   "Ready for Review": "PURPLE",
   "New Plan Version": "PURPLE",
   Shortlisted: "PURPLE",
+  "Learning Module": "PURPLE",
 
-  // Orange: due soon, needs attention, pending review
-  "Requires Check": "ORANGE",
-  "Partially Read": "ORANGE",
-  "Pending Review": "ORANGE",
+  // Amber: pending review, requires check, due soon
+  "Requires Check": "AMBER",
+  "Partially Read": "AMBER",
+  "Pending Review": "AMBER",
+  "Deadline Changed": "AMBER",
+  "Deadline Reminder": "AMBER",
+  Pending: "AMBER",
+  "Pending Verification": "AMBER",
+  "On Leave": "AMBER",
+  "On Hold": "AMBER",
+  Waitlisted: "AMBER",
+  Deferred: "AMBER",
+  Paused: "AMBER",
+  Rescheduled: "AMBER",
+  Medium: "AMBER",
+
+  // Orange: revision required, inactivity attention
   "Revision Requested": "ORANGE",
   "Revision Required": "ORANGE",
   "Needs Revision": "ORANGE",
-  "Deadline Changed": "ORANGE",
-  "Deadline Reminder": "ORANGE",
-  "Meeting Reminder": "ORANGE",
   "Inactivity Reminder": "ORANGE",
-  Pending: "ORANGE",
-  "Pending Verification": "ORANGE",
-  "On Leave": "ORANGE",
-  "On Hold": "ORANGE",
-  Waitlisted: "ORANGE",
-  Deferred: "ORANGE",
-  Paused: "ORANGE",
-  Rescheduled: "ORANGE",
-  Medium: "ORANGE",
+  "Falling Behind": "ORANGE",
 
-  // Red: overdue, rejected, critical, cancelled
+  // Red: overdue, rejected, critical, cancelled, failed
   Open: "RED",
   Urgent: "RED",
   Overdue: "RED",

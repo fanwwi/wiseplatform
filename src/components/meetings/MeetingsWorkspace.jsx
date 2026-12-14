@@ -1,27 +1,15 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import {
-  Calendar,
-  CalendarClock,
-  CheckCircle2,
-  ChevronLeft,
-  ChevronRight,
-  Clock,
-  ExternalLink,
-  List,
-  Pencil,
-  Plus,
-  RefreshCw,
-  Settings2,
-  Video,
-  XCircle,
-} from "lucide-react";
+import { Calendar, CalendarClock, List, Plus, RefreshCw, Settings2 } from "lucide-react";
 
 import styles from "../../app/admin/Admin.module.css";
+import localStyles from "./MeetingsWorkspace.module.css";
 import { ConfirmDialog, Modal, StatusBadge } from "../../app/admin/components/AdminUI";
 import WiseSelect from "../common/WiseSelect";
 import GoogleCalendarConnectCard from "./GoogleCalendarConnectCard";
+import MeetingDetailsModal from "./components/MeetingDetailsModal/MeetingDetailsModal";
+import MeetingsCalendar from "./components/MeetingsCalendar/MeetingsCalendar";
 import { useAuth } from "../../app/providers/AuthProvider";
 import { useLanguage } from "../../i18n/LanguageContext";
 import { formatDateTime } from "../../lib/formatters";
@@ -43,29 +31,11 @@ function timeStrToMinute(str) {
   return (Number.isFinite(h) ? h : 9) * 60 + (Number.isFinite(m) ? m : 0);
 }
 
-function formatMeetingChipTime(iso, tz) {
-  if (!iso) return "";
-  try {
-    return new Intl.DateTimeFormat(undefined, {
-      timeZone: tz || undefined,
-      hour: "2-digit",
-      minute: "2-digit",
-      hour12: false,
-    }).format(new Date(iso));
-  } catch {
-    return "";
-  }
-}
-
 function getDateInputDefault(daysAhead = 1) {
   const d = new Date(Date.now() + daysAhead * 86400000);
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 }
 
-/**
- * Shared live Meetings Workspace for ADMIN, CURATOR, and STUDENT.
- * Reuses the Deadlines calendar & list design system.
- */
 export default function MeetingsWorkspace({ role = "STUDENT" }) {
   const { user } = useAuth();
   const { tr, locale } = useLanguage();
@@ -79,6 +49,7 @@ export default function MeetingsWorkspace({ role = "STUDENT" }) {
   const [meetings, setMeetings] = useState([]);
   const [statusFilter, setStatusFilter] = useState("ALL");
   const [curatorFilter, setCuratorFilter] = useState("");
+  const [curatorSearch, setCuratorSearch] = useState("");
   const [curators, setCurators] = useState([]);
   const [students, setStudents] = useState([]);
   const [availabilityInfo, setAvailabilityInfo] = useState(null);
@@ -94,7 +65,6 @@ export default function MeetingsWorkspace({ role = "STUDENT" }) {
   const [notice, setNotice] = useState("");
   const [reloadTick, setReloadTick] = useState(0);
 
-  // Booking / Edit modal
   const [showBookModal, setShowBookModal] = useState(false);
   const [editingMeeting, setEditingMeeting] = useState(null);
   const [modalError, setModalError] = useState("");
@@ -110,13 +80,10 @@ export default function MeetingsWorkspace({ role = "STUDENT" }) {
     notes: "",
   });
 
-  // Meeting Details modal
   const [nowMs, setNowMs] = useState(() => Date.now());
   const [detailMeeting, setDetailMeeting] = useState(null);
   const [cancelTarget, setCancelTarget] = useState(null);
-  const [cancelReason, setCancelReason] = useState("");
 
-  // Curator availability editor
   const [showAvailModal, setShowAvailModal] = useState(false);
   const [availRows, setAvailRows] = useState(() =>
     WEEKDAY_NAMES_EN.map((_, day) => ({
@@ -139,7 +106,6 @@ export default function MeetingsWorkspace({ role = "STUDENT" }) {
     return () => clearTimeout(t);
   }, [notice]);
 
-  // Load reference lists & availability
   useEffect(() => {
     let active = true;
     async function loadRefs() {
@@ -150,8 +116,7 @@ export default function MeetingsWorkspace({ role = "STUDENT" }) {
             studentsApi.list({ limit: 100, status: "ACTIVE" }),
           ]);
           if (!active) return;
-          const activeCurs = (curRes.data || []).filter((c) => c.rawStatus === "ACTIVE");
-          setCurators(activeCurs);
+          setCurators((curRes.data || []).filter((c) => c.rawStatus === "ACTIVE"));
           setStudents(stuRes.data || []);
         } else if (isCurator) {
           const [stuRes, availRes] = await Promise.all([
@@ -159,15 +124,15 @@ export default function MeetingsWorkspace({ role = "STUDENT" }) {
             meetingsApi.getAvailability().catch(() => null),
           ]);
           if (!active) return;
-          const primaries = (stuRes.data || [])
-            .filter((r) => r.assignmentRole === "PRIMARY" && r.student)
-            .map((r) => r.student);
-          setStudents(primaries);
+          setStudents(
+            (stuRes.data || [])
+              .filter((r) => r.assignmentRole === "PRIMARY" && r.student)
+              .map((r) => r.student),
+          );
           if (availRes) setAvailabilityInfo(availRes);
         } else if (isStudent) {
           const availRes = await meetingsApi.getAvailability().catch(() => null);
-          if (!active) return;
-          setAvailabilityInfo(availRes);
+          if (active) setAvailabilityInfo(availRes);
         }
       } catch {
         // non-blocking
@@ -179,7 +144,6 @@ export default function MeetingsWorkspace({ role = "STUDENT" }) {
     };
   }, [isAdmin, isCurator, isStudent, reloadTick]);
 
-  // Admin: also load selected curator's availability when viewing their calendar or booking
   useEffect(() => {
     if (!isAdmin) return;
     const targetCurId = bookForm.curatorId || curatorFilter;
@@ -225,6 +189,14 @@ export default function MeetingsWorkspace({ role = "STUDENT" }) {
     };
   }, [isAdmin, curatorFilter, statusFilter, reloadTick, tr]);
 
+  const filteredCurators = useMemo(() => {
+    const q = curatorSearch.trim().toLowerCase();
+    if (!q) return curators;
+    return curators.filter((c) =>
+      `${c.name || ""} ${c.email || ""}`.toLowerCase().includes(q),
+    );
+  }, [curators, curatorSearch]);
+
   const calendarDays = useMemo(() => {
     const year = monthCursor.getFullYear();
     const month = monthCursor.getMonth();
@@ -257,7 +229,6 @@ export default function MeetingsWorkspace({ role = "STUDENT" }) {
     return { total: meetings.length, active, completed, cancelled };
   }, [meetings]);
 
-  // Compute selectable open time slots for the selected date from curator's availability + busy intervals
   const suggestedSlots = useMemo(() => {
     if (!bookForm.date || !availabilityInfo?.windows) return [];
     const selectedDay = new Date(`${bookForm.date}T12:00:00`).getDay();
@@ -420,9 +391,8 @@ export default function MeetingsWorkspace({ role = "STUDENT" }) {
     if (!cancelTarget) return;
     setBusy(true);
     try {
-      await meetingsApi.cancel(cancelTarget.id, cancelReason);
+      await meetingsApi.cancel(cancelTarget.id, "");
       setCancelTarget(null);
-      setCancelReason("");
       setDetailMeeting(null);
       setNotice(tr("Meeting cancelled.", "Встреча отменена."));
       reload();
@@ -447,161 +417,118 @@ export default function MeetingsWorkspace({ role = "STUDENT" }) {
     }
   };
 
+  const canBook = !isStudent || Boolean(availabilityInfo?.curator);
+
   return (
-    <div>
-      <section className={styles.pageHeader}>
-        <div>
-          <div className={styles.eyebrow}>
-            <span className={styles.eyebrowDot} />
-            {tr("MEETINGS & CALENDAR", "ВСТРЕЧИ И КАЛЕНДАРЬ")}
-          </div>
-          <h1>{tr("Meetings", "Встречи")}</h1>
-          <p>
+    <div className={localStyles.root}>
+      <header className={localStyles.header}>
+        <div className={localStyles.titleGroup}>
+          <h1 className={localStyles.title}>{tr("Meetings", "Встречи")}</h1>
+          <p className={localStyles.subtitle}>
             {isStudent
               ? tr(
-                  "View your assigned curator's availability, book 1:1 sessions, and manage upcoming meetings.",
-                  "Просматривайте свободные слоты куратора, бронируйте консультации и управляйте встречами.",
+                  "View your curator's availability, book consultations, and sync to Google Calendar.",
+                  "Просматривайте свободные слоты куратора, бронируйте встречи и синхронизируйте с Google Календарём.",
                 )
               : isCurator
                 ? tr(
-                    "Manage your meeting calendar with assigned students and configure your booking hours.",
-                    "Управляйте календарём встреч со студентами и настраивайте часы доступности.",
+                    "Manage 1:1 mentoring meetings, weekly availability, and Google Calendar sync.",
+                    "Управляйте встречами со студентами, графиком доступности и синхронизацией с Google Календарём.",
                   )
                 : tr(
-                    "Inspect curator schedules platform-wide, book consultations, and oversee mentoring activity.",
-                    "Просматривайте расписание кураторов и управляйте встречами на платформе.",
+                    "Inspect curator calendars across the platform, schedule consultations, and monitor activity.",
+                    "Просматривайте календари кураторов, назначайте встречи и отслеживайте активность.",
                   )}
           </p>
         </div>
 
-        <div className={styles.headerActions}>
-          <div style={{ display: "inline-flex", border: "1px solid var(--wise-border)", borderRadius: 10, overflow: "hidden" }}>
+        <div className={localStyles.headerActions}>
+          <div className={localStyles.viewSwitch}>
             <button
               type="button"
               onClick={() => setViewMode("calendar")}
-              style={{
-                padding: "8px 12px",
-                border: 0,
-                cursor: "pointer",
-                background: viewMode === "calendar" ? "var(--wise-accent)" : "var(--wise-surface)",
-                color: viewMode === "calendar" ? "#ffffff" : "var(--wise-text-secondary)",
-                display: "inline-flex",
-                alignItems: "center",
-                gap: 6,
-                fontSize: 13,
-                fontWeight: 600,
-              }}
+              className={`${localStyles.viewSwitchBtn} ${
+                viewMode === "calendar" ? localStyles.viewSwitchBtnActive : ""
+              }`}
             >
               <Calendar size={14} /> {tr("Calendar", "Календарь")}
             </button>
             <button
               type="button"
               onClick={() => setViewMode("list")}
-              style={{
-                padding: "8px 12px",
-                border: 0,
-                cursor: "pointer",
-                background: viewMode === "list" ? "var(--wise-accent)" : "var(--wise-surface)",
-                color: viewMode === "list" ? "#ffffff" : "var(--wise-text-secondary)",
-                display: "inline-flex",
-                alignItems: "center",
-                gap: 6,
-                fontSize: 13,
-                fontWeight: 600,
-              }}
+              className={`${localStyles.viewSwitchBtn} ${
+                viewMode === "list" ? localStyles.viewSwitchBtnActive : ""
+              }`}
             >
               <List size={14} /> {tr("List", "Список")}
             </button>
           </div>
 
           {isCurator && (
-            <button type="button" className={styles.secondaryButton} onClick={openAvailabilityModal}>
+            <button
+              type="button"
+              className={styles.secondaryButton}
+              onClick={openAvailabilityModal}
+            >
               <Settings2 size={14} /> {tr("Availability", "График")}
             </button>
           )}
           <button type="button" className={styles.secondaryButton} onClick={reload}>
             <RefreshCw size={14} /> {tr("Refresh", "Обновить")}
           </button>
-          {(!isStudent || Boolean(availabilityInfo?.curator)) && (
-            <button type="button" className={styles.primaryButton} onClick={() => openNewBooking()}>
-              <Plus size={15} /> {tr("Book Meeting", "Запланировать встречу")}
+          {canBook && (
+            <button
+              type="button"
+              className={styles.primaryButton}
+              onClick={() => openNewBooking()}
+            >
+              <Plus size={15} /> {tr("Book Meeting", "Запланировать")}
             </button>
           )}
         </div>
-      </section>
+      </header>
 
       <GoogleCalendarConnectCard />
 
       {notice && (
-        <div
-          role="status"
-          style={{
-            marginBottom: 14,
-            padding: "10px 14px",
-            borderRadius: 12,
-            background: "var(--wise-success-bg)",
-            border: "1px solid var(--wise-success-border)",
-            color: "var(--wise-success-text)",
-            fontSize: 13.5,
-            fontWeight: 500,
-          }}
-        >
+        <div role="status" className={localStyles.noticeBanner}>
           {notice}
         </div>
       )}
-
       {error && (
-        <div
-          role="alert"
-          style={{
-            marginBottom: 14,
-            padding: "10px 14px",
-            borderRadius: 12,
-            background: "var(--wise-danger-bg)",
-            border: "1px solid var(--wise-danger-border)",
-            color: "var(--wise-danger-text)",
-            fontSize: 13.5,
-          }}
-        >
+        <div role="alert" className={localStyles.errorBanner}>
           {error}
         </div>
       )}
 
-      {/* Summary Metrics */}
-      <section className={styles.statsGrid4}>
-        <div className={styles.statCard}>
-          <div className={`${styles.statIcon} ${styles.primary}`}><CalendarClock size={20} /></div>
-          <div className={styles.statInfo}>
-            <span>{tr("Total Meetings", "Всего встреч")}</span>
-            <strong>{summary.total}</strong>
-          </div>
+      <div className={localStyles.kpiRail}>
+        <div className={localStyles.kpiCell}>
+          <span className={localStyles.kpiLabel}>{tr("Total Meetings", "Всего встреч")}</span>
+          <span className={localStyles.kpiValue}>{summary.total}</span>
         </div>
-        <div className={styles.statCard}>
-          <div className={`${styles.statIcon} ${styles.info}`}><Clock size={20} /></div>
-          <div className={styles.statInfo}>
-            <span>{tr("Upcoming / Active", "Предстоящие")}</span>
-            <strong>{summary.active}</strong>
-          </div>
+        <div className={localStyles.kpiCell}>
+          <span className={localStyles.kpiLabel}>{tr("Upcoming / Active", "Предстоящие")}</span>
+          <span className={localStyles.kpiValue} style={{ color: "var(--wise-teal-text)" }}>
+            {summary.active}
+          </span>
         </div>
-        <div className={styles.statCard}>
-          <div className={`${styles.statIcon} ${styles.success}`}><CheckCircle2 size={20} /></div>
-          <div className={styles.statInfo}>
-            <span>{tr("Completed", "Проведено")}</span>
-            <strong>{summary.completed}</strong>
-          </div>
+        <div className={localStyles.kpiCell}>
+          <span className={localStyles.kpiLabel}>{tr("Completed", "Проведено")}</span>
+          <span className={localStyles.kpiValue} style={{ color: "var(--wise-success-text)" }}>
+            {summary.completed}
+          </span>
         </div>
-        <div className={styles.statCard}>
-          <div className={`${styles.statIcon} ${styles.danger}`}><XCircle size={20} /></div>
-          <div className={styles.statInfo}>
-            <span>{tr("Cancelled", "Отменено")}</span>
-            <strong>{summary.cancelled}</strong>
-          </div>
+        <div className={localStyles.kpiCell}>
+          <span className={localStyles.kpiLabel}>{tr("Cancelled", "Отменено")}</span>
+          <span className={localStyles.kpiValue} style={{ color: "var(--wise-danger-text)" }}>
+            {summary.cancelled}
+          </span>
         </div>
-      </section>
+      </div>
 
-      <section className={styles.panelFlush}>
-        <div className={styles.toolbar} style={{ flexWrap: "wrap", gap: 10 }}>
-          <div className={styles.filterGroup}>
+      <section className={localStyles.surface}>
+        <div className={localStyles.toolbar}>
+          <div className={localStyles.filterGroup}>
             {[
               { key: "ALL", en: "All", ru: "Все" },
               { key: "SCHEDULED", en: "Scheduled", ru: "Запланированы" },
@@ -612,7 +539,9 @@ export default function MeetingsWorkspace({ role = "STUDENT" }) {
               <button
                 key={f.key}
                 type="button"
-                className={`${styles.filterPill} ${statusFilter === f.key ? styles.filterPillActive : ""}`}
+                className={`${localStyles.filterChip} ${
+                  statusFilter === f.key ? localStyles.filterChipActive : ""
+                }`}
                 onClick={() => setStatusFilter(f.key)}
               >
                 {tr(f.en, f.ru)}
@@ -620,22 +549,32 @@ export default function MeetingsWorkspace({ role = "STUDENT" }) {
             ))}
           </div>
 
-          <div className={styles.controlsRight}>
+          <div className={localStyles.controlsRight}>
             {isAdmin && (
-              <WiseSelect
-                ariaLabel={tr("Select curator calendar", "Календарь куратора")}
-                value={curatorFilter}
-                onChange={setCuratorFilter}
-                options={[
-                  { value: "", label: tr("All Curators", "Все кураторы") },
-                  ...curators.map((c) => ({ value: c.id, label: c.name })),
-                ]}
-                style={{ minWidth: 190 }}
-              />
+              <>
+                <input
+                  type="text"
+                  className={localStyles.curatorSearch}
+                  placeholder={tr("Search curator...", "Поиск куратора...")}
+                  value={curatorSearch}
+                  onChange={(e) => setCuratorSearch(e.target.value)}
+                />
+                <WiseSelect
+                  ariaLabel={tr("Select curator calendar", "Календарь куратора")}
+                  value={curatorFilter}
+                  onChange={setCuratorFilter}
+                  options={[
+                    { value: "", label: tr("All Curators", "Все кураторы") },
+                    ...filteredCurators.map((c) => ({ value: c.id, label: c.name })),
+                  ]}
+                  style={{ minWidth: 185 }}
+                />
+              </>
             )}
             {isStudent && availabilityInfo?.curator && (
-              <span style={{ fontSize: 12.5, color: "var(--wise-muted)" }}>
-                {tr("Assigned Curator:", "Ваш куратор:")} <strong>{availabilityInfo.curator.fullName}</strong>
+              <span className={localStyles.curatorMeta}>
+                {tr("Assigned Curator:", "Ваш куратор:")}{" "}
+                <strong>{availabilityInfo.curator.fullName}</strong>
               </span>
             )}
           </div>
@@ -643,134 +582,27 @@ export default function MeetingsWorkspace({ role = "STUDENT" }) {
 
         {loading && meetings.length === 0 ? (
           <div className={styles.emptyState}>
-            <CalendarClock size={28} />
+            <CalendarClock size={26} />
             <h3>{tr("Loading meetings...", "Загрузка встреч...")}</h3>
           </div>
         ) : viewMode === "calendar" ? (
-          <div style={{ padding: 18 }}>
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 14 }}>
-              <button
-                type="button"
-                className={styles.smallButton}
-                onClick={() => setMonthCursor(new Date(monthCursor.getFullYear(), monthCursor.getMonth() - 1, 1))}
-              >
-                <ChevronLeft size={14} /> {tr("Prev", "Пред.")}
-              </button>
-              <strong style={{ fontSize: 16, textTransform: "capitalize" }}>{monthTitle}</strong>
-              <button
-                type="button"
-                className={styles.smallButton}
-                onClick={() => setMonthCursor(new Date(monthCursor.getFullYear(), monthCursor.getMonth() + 1, 1))}
-              >
-                {tr("Next", "След.")} <ChevronRight size={14} />
-              </button>
-            </div>
-            <div style={{ overflowX: "auto", width: "100%" }}>
-              <div
-                style={{
-                  display: "grid",
-                  gridTemplateColumns: "repeat(7, minmax(84px, 1fr))",
-                  gap: 6,
-                  minWidth: 590,
-                }}
-              >
-                {(locale === "ru" ? WEEKDAY_NAMES_RU : WEEKDAY_NAMES_EN).map((d) => (
-                  <div
-                    key={d}
-                    style={{ fontSize: 11.5, fontWeight: 700, color: "var(--wise-muted)", textAlign: "center", padding: 4 }}
-                  >
-                    {d}
-                  </div>
-                ))}
-                {calendarDays.map((cell, idx) =>
-                  !cell ? (
-                    <div key={`empty-${idx}`} style={{ minHeight: 92, background: "var(--wise-surface-alt)", borderRadius: 8, opacity: 0.55 }} />
-                  ) : (
-                    <div
-                      key={cell.iso}
-                      style={{
-                        minHeight: 92,
-                        padding: 6,
-                        borderRadius: 8,
-                        border: "1px solid var(--wise-border)",
-                        background: "var(--wise-surface)",
-                        display: "flex",
-                        flexDirection: "column",
-                        gap: 4,
-                      }}
-                    >
-                      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                        <span style={{ fontSize: 11.5, fontWeight: 700, color: "var(--wise-text-secondary)" }}>
-                          {cell.day}
-                        </span>
-                        {(!isStudent || Boolean(availabilityInfo?.curator)) && (
-                          <button
-                            type="button"
-                            onClick={() => openNewBooking(cell.iso)}
-                            title={tr("Book on this day", "Забронировать на этот день")}
-                            style={{
-                              background: "transparent",
-                              border: 0,
-                              cursor: "pointer",
-                              color: "var(--wise-muted)",
-                              fontSize: 12,
-                              padding: 0,
-                            }}
-                          >
-                            +
-                          </button>
-                        )}
-                      </div>
-                      {cell.meetings.slice(0, 3).map((m) => {
-                        const isCancelled = m.rawStatus === "CANCELLED";
-                        const isDone = m.rawStatus === "COMPLETED";
-                        return (
-                          <button
-                            key={m.id}
-                            type="button"
-                            onClick={() => setDetailMeeting(m)}
-                            title={`${m.title} — ${formatDateTime(m.scheduledStartAt, userTz)}`}
-                            style={{
-                              textAlign: "left",
-                              border: 0,
-                              cursor: "pointer",
-                              fontSize: 10.5,
-                              padding: "3px 6px",
-                              borderRadius: 5,
-                              background: isCancelled
-                                ? "var(--wise-danger-bg)"
-                                : isDone
-                                  ? "var(--wise-success-bg)"
-                                  : "var(--wise-info-bg)",
-                              color: isCancelled
-                                ? "var(--wise-danger-text)"
-                                : isDone
-                                  ? "var(--wise-success-text)"
-                                  : "var(--wise-info-text)",
-                              overflow: "hidden",
-                              textOverflow: "ellipsis",
-                              whiteSpace: "nowrap",
-                              textDecoration: isCancelled ? "line-through" : "none",
-                            }}
-                          >
-                            {formatMeetingChipTime(m.scheduledStartAt, userTz)} {m.title}
-                          </button>
-                        );
-                      })}
-                      {cell.meetings.length > 3 && (
-                        <span style={{ fontSize: 10, color: "var(--wise-muted)" }}>
-                          +{cell.meetings.length - 3} {tr("more", "ещё")}
-                        </span>
-                      )}
-                    </div>
-                  ),
-                )}
-              </div>
-            </div>
-          </div>
+          <MeetingsCalendar
+            monthTitle={monthTitle}
+            calendarDays={calendarDays}
+            userTz={userTz}
+            canBook={canBook}
+            onPrevMonth={() =>
+              setMonthCursor(new Date(monthCursor.getFullYear(), monthCursor.getMonth() - 1, 1))
+            }
+            onNextMonth={() =>
+              setMonthCursor(new Date(monthCursor.getFullYear(), monthCursor.getMonth() + 1, 1))
+            }
+            onBookDate={openNewBooking}
+            onSelectMeeting={setDetailMeeting}
+          />
         ) : meetings.length === 0 ? (
           <div className={styles.emptyState}>
-            <CalendarClock size={28} />
+            <CalendarClock size={26} />
             <h3>{tr("No meetings found", "Встреч пока нет")}</h3>
           </div>
         ) : (
@@ -792,17 +624,15 @@ export default function MeetingsWorkspace({ role = "STUDENT" }) {
                   <tr key={m.id}>
                     <td>
                       <strong>{m.title}</strong>
-                      {m.topic && (
-                        <div style={{ fontSize: 12, color: "var(--wise-muted)", marginTop: 2 }}>
-                          {m.topic}
-                        </div>
-                      )}
+                      {m.topic && <div className={localStyles.curatorMeta}>{m.topic}</div>}
                     </td>
                     {!isStudent && <td>{m.studentName || "—"}</td>}
                     {!isCurator && <td>{m.curatorName || "—"}</td>}
                     <td>{formatDateTime(m.scheduledStartAt, userTz)}</td>
                     <td>{m.durationMinutes} min</td>
-                    <td><StatusBadge value={m.status} /></td>
+                    <td>
+                      <StatusBadge value={m.status} />
+                    </td>
                     <td style={{ textAlign: "right" }}>
                       <button
                         type="button"
@@ -820,7 +650,6 @@ export default function MeetingsWorkspace({ role = "STUDENT" }) {
         )}
       </section>
 
-      {/* Book / Edit Meeting Modal */}
       {showBookModal && (
         <Modal
           title={
@@ -832,11 +661,7 @@ export default function MeetingsWorkspace({ role = "STUDENT" }) {
           maxWidth={600}
         >
           <form className={styles.formStack} onSubmit={handleSaveBooking}>
-            {modalError && (
-              <div style={{ padding: "10px 12px", borderRadius: 10, background: "var(--wise-danger-bg)", color: "var(--wise-danger-text)", fontSize: 13 }}>
-                {modalError}
-              </div>
-            )}
+            {modalError && <div className={localStyles.errorBanner}>{modalError}</div>}
 
             {isAdmin && !editingMeeting && (
               <div className={styles.formGrid}>
@@ -876,7 +701,10 @@ export default function MeetingsWorkspace({ role = "STUDENT" }) {
                 required
                 value={bookForm.title}
                 onChange={(e) => setBookForm((p) => ({ ...p, title: e.target.value }))}
-                placeholder={tr("e.g., Personal Statement Review", "Напр., Разбор мотивационного письма")}
+                placeholder={tr(
+                  "e.g., Personal Statement Review",
+                  "Напр., Разбор мотивационного письма",
+                )}
               />
             </div>
 
@@ -917,15 +745,17 @@ export default function MeetingsWorkspace({ role = "STUDENT" }) {
 
             {suggestedSlots.length > 0 && (
               <div>
-                <div style={{ fontSize: 12, fontWeight: 600, color: "var(--wise-muted)", marginBottom: 6 }}>
+                <div className={localStyles.slotsLabel}>
                   {tr("Available curator time slots:", "Свободные слоты куратора:")}
                 </div>
-                <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                <div className={localStyles.slotsWrap}>
                   {suggestedSlots.map((slot) => (
                     <button
                       key={slot}
                       type="button"
-                      className={bookForm.startTime === slot ? styles.primaryButton : styles.smallButton}
+                      className={
+                        bookForm.startTime === slot ? styles.primaryButton : styles.smallButton
+                      }
                       onClick={() => setBookForm((p) => ({ ...p, startTime: slot }))}
                     >
                       {slot}
@@ -964,7 +794,11 @@ export default function MeetingsWorkspace({ role = "STUDENT" }) {
             </div>
 
             <div className={styles.modalActions}>
-              <button type="button" className={styles.secondaryButton} onClick={() => setShowBookModal(false)}>
+              <button
+                type="button"
+                className={styles.secondaryButton}
+                onClick={() => setShowBookModal(false)}
+              >
                 {tr("Cancel", "Отмена")}
               </button>
               <button type="submit" className={styles.primaryButton} disabled={busy}>
@@ -979,104 +813,17 @@ export default function MeetingsWorkspace({ role = "STUDENT" }) {
         </Modal>
       )}
 
-      {/* Meeting Details Modal */}
-      {detailMeeting && (
-        <Modal
-          title={detailMeeting.title}
-          subtitle={`${tr("Scheduled with", "Участники:")} ${detailMeeting.studentName} · ${detailMeeting.curatorName}`}
-          onClose={() => setDetailMeeting(null)}
-          maxWidth={560}
-        >
-          <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
-            <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-              <StatusBadge value={detailMeeting.status} />
-              <span style={{ fontSize: 13, color: "var(--wise-muted)" }}>
-                {detailMeeting.durationMinutes} {tr("minutes", "минут")}
-              </span>
-            </div>
+      <MeetingDetailsModal
+        meeting={detailMeeting}
+        userTz={userTz}
+        isStudent={isStudent}
+        busy={busy}
+        onClose={() => setDetailMeeting(null)}
+        onEdit={openEditMeetingModal}
+        onCancel={(mtg) => setCancelTarget(mtg)}
+        onMarkCompleted={handleMarkCompleted}
+      />
 
-            <div className={styles.listStack}>
-              <div className={styles.listRow}>
-                <span style={{ color: "var(--wise-muted)", fontSize: 13 }}>{tr("Date & Time", "Дата и время")}</span>
-                <strong style={{ fontSize: 13 }}>{formatDateTime(detailMeeting.scheduledStartAt, userTz)}</strong>
-              </div>
-              <div className={styles.listRow}>
-                <span style={{ color: "var(--wise-muted)", fontSize: 13 }}>{tr("Student", "Студент")}</span>
-                <strong style={{ fontSize: 13 }}>{detailMeeting.studentName}</strong>
-              </div>
-              <div className={styles.listRow}>
-                <span style={{ color: "var(--wise-muted)", fontSize: 13 }}>{tr("Curator", "Куратор")}</span>
-                <strong style={{ fontSize: 13 }}>{detailMeeting.curatorName}</strong>
-              </div>
-              {detailMeeting.topic && (
-                <div className={styles.listRow}>
-                  <span style={{ color: "var(--wise-muted)", fontSize: 13 }}>{tr("Topic", "Повестка")}</span>
-                  <strong style={{ fontSize: 13, textAlign: "right" }}>{detailMeeting.topic}</strong>
-                </div>
-              )}
-              {detailMeeting.notes && (
-                <div className={styles.listRow}>
-                  <span style={{ color: "var(--wise-muted)", fontSize: 13 }}>{tr("Notes", "Заметки")}</span>
-                  <span style={{ fontSize: 13, textAlign: "right" }}>{detailMeeting.notes}</span>
-                </div>
-              )}
-              {detailMeeting.meetingUrl && (
-                <div className={styles.listRow}>
-                  <span style={{ color: "var(--wise-muted)", fontSize: 13 }}>{tr("Link", "Ссылка")}</span>
-                  <a
-                    href={detailMeeting.meetingUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    style={{ color: "var(--wise-accent-text)", fontSize: 13, fontWeight: 600, display: "inline-flex", alignItems: "center", gap: 5 }}
-                  >
-                    <Video size={14} /> {tr("Join Video Call", "Подключиться")} <ExternalLink size={12} />
-                  </a>
-                </div>
-              )}
-              {detailMeeting.cancelledReason && (
-                <div className={styles.listRow}>
-                  <span style={{ color: "var(--wise-danger-text)", fontSize: 13 }}>{tr("Cancel Reason", "Причина отмены")}</span>
-                  <span style={{ color: "var(--wise-danger-text)", fontSize: 13 }}>{detailMeeting.cancelledReason}</span>
-                </div>
-              )}
-            </div>
-
-            {detailMeeting.rawStatus !== "CANCELLED" && detailMeeting.rawStatus !== "COMPLETED" && (
-              <div className={styles.modalActions} style={{ justifyContent: "space-between", flexWrap: "wrap" }}>
-                <button
-                  type="button"
-                  className={styles.secondaryButton}
-                  style={{ color: "var(--wise-danger-text)" }}
-                  onClick={() => setCancelTarget(detailMeeting)}
-                >
-                  <XCircle size={14} /> {tr("Cancel Meeting", "Отменить встречу")}
-                </button>
-                <div style={{ display: "flex", gap: 8 }}>
-                  {!isStudent && (
-                    <button
-                      type="button"
-                      className={styles.secondaryButton}
-                      disabled={busy}
-                      onClick={() => handleMarkCompleted(detailMeeting)}
-                    >
-                      <CheckCircle2 size={14} /> {tr("Mark Completed", "Проведена")}
-                    </button>
-                  )}
-                  <button
-                    type="button"
-                    className={styles.primaryButton}
-                    onClick={() => openEditMeetingModal(detailMeeting)}
-                  >
-                    <Pencil size={14} /> {tr("Edit / Reschedule", "Изменить / Перенести")}
-                  </button>
-                </div>
-              </div>
-            )}
-          </div>
-        </Modal>
-      )}
-
-      {/* Cancel Confirm */}
       {cancelTarget && (
         <ConfirmDialog
           title={tr("Cancel Meeting?", "Отменить встречу?")}
@@ -1091,42 +838,36 @@ export default function MeetingsWorkspace({ role = "STUDENT" }) {
         />
       )}
 
-      {/* Curator Availability Modal */}
       {showAvailModal && (
         <Modal
           title={tr("Weekly Availability Hours", "Еженедельная доступность")}
-          subtitle={tr("Configure the days and hours when assigned students can book meetings.", "Укажите дни и часы, в которые студенты могут бронировать встречи.")}
+          subtitle={tr(
+            "Configure the days and hours when assigned students can book meetings.",
+            "Укажите дни и часы, в которые студенты могут бронировать встречи.",
+          )}
           onClose={() => setShowAvailModal(false)}
-          maxWidth={600}
+          maxWidth={560}
         >
           <form className={styles.formStack} onSubmit={handleSaveAvailability}>
-            {modalError && <div style={{ color: "var(--wise-danger-text)", fontSize: 13 }}>{modalError}</div>}
-            <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+            {modalError && <div className={localStyles.errorBanner}>{modalError}</div>}
+            <div className={localStyles.availList}>
               {availRows.map((row, idx) => (
-                <div
-                  key={row.dayOfWeek}
-                  style={{
-                    display: "grid",
-                    gridTemplateColumns: "110px 1fr 1fr",
-                    gap: 10,
-                    alignItems: "center",
-                    padding: "8px 10px",
-                    borderRadius: 10,
-                    border: "1px solid var(--wise-border)",
-                    background: "var(--wise-surface-alt)",
-                  }}
-                >
-                  <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 13, fontWeight: 600 }}>
+                <div key={row.dayOfWeek} className={localStyles.availRow}>
+                  <label className={localStyles.availDayLabel}>
                     <input
                       type="checkbox"
                       checked={row.isActive}
                       onChange={(e) =>
                         setAvailRows((prev) =>
-                          prev.map((r, i) => (i === idx ? { ...r, isActive: e.target.checked } : r)),
+                          prev.map((r, i) =>
+                            i === idx ? { ...r, isActive: e.target.checked } : r,
+                          ),
                         )
                       }
                     />
-                    {locale === "ru" ? WEEKDAY_NAMES_RU[row.dayOfWeek] : WEEKDAY_NAMES_EN[row.dayOfWeek]}
+                    {locale === "ru"
+                      ? WEEKDAY_NAMES_RU[row.dayOfWeek]
+                      : WEEKDAY_NAMES_EN[row.dayOfWeek]}
                   </label>
                   <input
                     type="time"
@@ -1134,7 +875,9 @@ export default function MeetingsWorkspace({ role = "STUDENT" }) {
                     value={row.startTime}
                     onChange={(e) =>
                       setAvailRows((prev) =>
-                        prev.map((r, i) => (i === idx ? { ...r, startTime: e.target.value } : r)),
+                        prev.map((r, i) =>
+                          i === idx ? { ...r, startTime: e.target.value } : r,
+                        ),
                       )
                     }
                   />
@@ -1152,7 +895,11 @@ export default function MeetingsWorkspace({ role = "STUDENT" }) {
               ))}
             </div>
             <div className={styles.modalActions}>
-              <button type="button" className={styles.secondaryButton} onClick={() => setShowAvailModal(false)}>
+              <button
+                type="button"
+                className={styles.secondaryButton}
+                onClick={() => setShowAvailModal(false)}
+              >
                 {tr("Cancel", "Отмена")}
               </button>
               <button type="submit" className={styles.primaryButton} disabled={busy}>

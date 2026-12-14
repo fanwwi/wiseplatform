@@ -1,12 +1,13 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { Calendar, CheckCircle2, Link2Off, RefreshCw, AlertTriangle } from "lucide-react";
-import styles from "../../app/admin/Admin.module.css";
-import { useLanguage } from "../../i18n/LanguageContext";
-import { googleCalendarApi } from "../../lib/services/googleCalendarApi";
-import { formatDateTime } from "../../lib/formatters";
+import { AlertTriangle, Calendar, CheckCircle2, Link2Off, RefreshCw } from "lucide-react";
+import adminStyles from "../../app/admin/Admin.module.css";
 import { useAuth } from "../../app/providers/AuthProvider";
+import { useLanguage } from "../../i18n/LanguageContext";
+import { formatDateTime } from "../../lib/formatters";
+import { googleCalendarApi } from "../../lib/services/googleCalendarApi";
+import styles from "./GoogleCalendarConnectCard.module.css";
 
 export default function GoogleCalendarConnectCard() {
   const { tr } = useLanguage();
@@ -81,7 +82,7 @@ export default function GoogleCalendarConnectCard() {
 
       await fetchStatus();
     }
-    init();
+    void init();
     return () => {
       active = false;
     };
@@ -157,72 +158,31 @@ export default function GoogleCalendarConnectCard() {
   };
 
   return (
-    <div
-      className={styles.card}
-      style={{
-        padding: 16,
-        marginBottom: 16,
-        display: "flex",
-        flexDirection: "column",
-        gap: 10,
-      }}
-    >
-      <div
-        style={{
-          display: "flex",
-          flexWrap: "wrap",
-          justifyContent: "space-between",
-          alignItems: "center",
-          gap: 12,
-        }}
-      >
-        <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-          <Calendar size={20} color="var(--wise-info-dot)" />
+    <div className={styles.bar}>
+      <div className={styles.row}>
+        <div className={styles.left}>
+          <div className={styles.iconBox}>
+            <Calendar size={16} />
+          </div>
           <div>
-            <div style={{ fontWeight: 700, fontSize: 14, display: "flex", alignItems: "center", gap: 8 }}>
-              <span>{tr("Google Calendar Sync", "Синхронизация с Google Календарём")}</span>
+            <div className={styles.titleRow}>
+              <span>{tr("Google Calendar", "Google Календарь")}</span>
               {status?.connected && (
-                <span
-                  style={{
-                    fontSize: 11,
-                    fontWeight: 600,
-                    padding: "2px 8px",
-                    borderRadius: 999,
-                    background: "var(--wise-success-bg)",
-                    color: "var(--wise-success-text)",
-                    border: "1px solid var(--wise-success-border)",
-                    display: "inline-flex",
-                    alignItems: "center",
-                    gap: 4,
-                  }}
-                >
+                <span className={styles.statusPillConnected}>
                   <CheckCircle2 size={11} /> {status.googleEmail}
                 </span>
               )}
               {status?.revoked && (
-                <span
-                  style={{
-                    fontSize: 11,
-                    fontWeight: 600,
-                    padding: "2px 8px",
-                    borderRadius: 999,
-                    background: "var(--wise-danger-bg)",
-                    color: "var(--wise-danger-text)",
-                    border: "1px solid var(--wise-danger-border)",
-                    display: "inline-flex",
-                    alignItems: "center",
-                    gap: 4,
-                  }}
-                >
+                <span className={styles.statusPillRevoked}>
                   <AlertTriangle size={11} /> {tr("Reconnect Required", "Требуется переподключение")}
                 </span>
               )}
             </div>
-            <div className={styles.mutedText} style={{ fontSize: 12, marginTop: 2 }}>
+            <div className={styles.sub}>
               {status?.connected
                 ? `${tr("Synced events:", "Событий:")} ${status.syncedEventsCount}${
                     status.lastSyncAt
-                      ? ` • ${tr("Last sync:", "Последняя:")} ${formatDateTime(status.lastSyncAt, timezone)}`
+                      ? ` · ${tr("Last sync:", "Последняя:")} ${formatDateTime(status.lastSyncAt, timezone)}`
                       : ""
                   }`
                 : status?.configured === false
@@ -231,28 +191,28 @@ export default function GoogleCalendarConnectCard() {
                       "OAuth-учётные данные (GOOGLE_CLIENT_ID / GOOGLE_CLIENT_SECRET) ещё не заданы на сервере.",
                     )
                   : tr(
-                      "Connect any Google account via OAuth 2.0 to automatically sync meetings & deadlines.",
-                      "Подключите Google аккаунт через OAuth 2.0 для синхронизации встреч и дедлайнов.",
+                      "Connect any Google account via OAuth 2.0 to automatically sync WISE meetings and deadlines.",
+                      "Подключите любой Google аккаунт через OAuth 2.0 для автосинхронизации встреч и дедлайнов.",
                     )}
             </div>
           </div>
         </div>
 
-        <div style={{ display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center" }}>
+        <div className={styles.actions}>
           {status?.connected ? (
             <>
-              <label style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 12, cursor: "pointer" }}>
+              <label className={styles.toggleLabel}>
                 <input
                   type="checkbox"
                   checked={!!status.syncEnabled}
                   disabled={busy}
                   onChange={(e) => handleToggleAutoSync(e.target.checked)}
                 />
-                {tr("Auto-sync", "Авто-синхронизация")}
+                {tr("Auto-sync", "Автосинхронизация")}
               </label>
               <button
                 type="button"
-                className={styles.secondaryBtn}
+                className={adminStyles.secondaryBtn}
                 disabled={busy}
                 onClick={handleSync}
               >
@@ -260,7 +220,7 @@ export default function GoogleCalendarConnectCard() {
               </button>
               <button
                 type="button"
-                className={styles.secondaryBtn}
+                className={adminStyles.secondaryBtn}
                 disabled={busy}
                 onClick={handleDisconnect}
               >
@@ -270,7 +230,7 @@ export default function GoogleCalendarConnectCard() {
           ) : (
             <button
               type="button"
-              className={styles.primaryBtn}
+              className={adminStyles.primaryBtn}
               disabled={busy}
               onClick={handleConnect}
             >
@@ -280,21 +240,9 @@ export default function GoogleCalendarConnectCard() {
         </div>
       </div>
 
-      {status?.lastSyncError && (
-        <div className={styles.mutedText} style={{ fontSize: 12, color: "var(--wise-danger-text)" }}>
-          {status.lastSyncError}
-        </div>
-      )}
-      {error && (
-        <div className={styles.errorBanner} style={{ margin: 0 }}>
-          {error}
-        </div>
-      )}
-      {feedback && (
-        <div style={{ fontSize: 12, fontWeight: 600, color: "var(--wise-success-text)" }}>
-          {feedback}
-        </div>
-      )}
+      {status?.lastSyncError && <div className={styles.syncError}>{status.lastSyncError}</div>}
+      {error && <div className={adminStyles.errorBanner}>{error}</div>}
+      {feedback && <div className={styles.feedback}>{feedback}</div>}
     </div>
   );
 }

@@ -1255,7 +1255,9 @@ export class LearningService {
 
     for (const m of filteredModules) {
       for (const s of m.stages) {
+        if (query.stageId && s.id !== query.stageId) continue;
         for (const l of s.lessons) {
+          if (query.lessonId && l.id !== query.lessonId) continue;
           lessonsFlat.push({
             id: l.id,
             title: l.title,
@@ -1301,6 +1303,10 @@ export class LearningService {
       studentWhere.curatorAssignments = {
         some: { curatorId: query.curatorId, isActive: true },
       };
+    }
+
+    if (query.studentId) {
+      studentWhere.id = query.studentId;
     }
 
     const students = await this.prisma.studentProfile.findMany({
