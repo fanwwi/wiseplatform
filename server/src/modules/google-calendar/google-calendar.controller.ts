@@ -6,7 +6,10 @@ import {
   Patch,
   Post,
   Query,
+  Req,
   Res,
+  UsePipes,
+  ValidationPipe,
 } from '@nestjs/common';
 import {
   ApiBearerAuth,
@@ -16,7 +19,7 @@ import {
   ApiTags,
 } from '@nestjs/swagger';
 import { UserRole } from '@prisma/client';
-import type { Response } from 'express';
+import type { Request, Response } from 'express';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { Public } from '../../common/decorators/public.decorator';
 import { Roles } from '../../common/decorators/roles.decorator';
@@ -47,12 +50,23 @@ export class GoogleCalendarController {
   @ApiBearerAuth()
   @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.STUDENT)
   @ApiOperation({ summary: 'Get Google OAuth 2.0 consent URL with signed CSRF state' })
-  connect(@CurrentUser() user: AuthenticatedUser) {
-    return this.calendarService.buildConnectUrl(user);
+  connect(@CurrentUser() user: AuthenticatedUser, @Req() req?: Request) {
+    const rawOrigin =
+      (typeof req?.headers?.origin === 'string' && req.headers.origin) ||
+      (typeof req?.headers?.referer === 'string' && req.headers.referer) ||
+      undefined;
+    return this.calendarService.buildConnectUrl(user, rawOrigin);
   }
 
   @Get('callback')
   @Public()
+  @UsePipes(
+    new ValidationPipe({
+      whitelist: true,
+      forbidNonWhitelisted: false,
+      transform: true,
+    }),
+  )
   @ApiOperation({ summary: 'Google OAuth 2.0 callback handler' })
   @ApiResponse({ status: 302, description: 'Redirects back to WISE Meetings page' })
   async callback(

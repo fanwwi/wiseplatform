@@ -315,7 +315,15 @@ export class CuratorsService {
                       archivedAt: true,
                       milestones: {
                         where: { archivedAt: null },
-                        select: { id: true, status: true, archivedAt: true },
+                        select: {
+                          id: true,
+                          status: true,
+                          archivedAt: true,
+                          assignments: {
+                            where: { archivedAt: null },
+                            select: { id: true, status: true, archivedAt: true },
+                          },
+                        },
                       },
                     },
                   },
@@ -395,7 +403,15 @@ export class CuratorsService {
                     archivedAt: true,
                     milestones: {
                       where: { archivedAt: null },
-                      select: { id: true, status: true, archivedAt: true },
+                      select: {
+                        id: true,
+                        status: true,
+                        archivedAt: true,
+                        assignments: {
+                          where: { archivedAt: null },
+                          select: { id: true, status: true, archivedAt: true },
+                        },
+                      },
                     },
                   },
                 },
@@ -907,7 +923,24 @@ export class CuratorsService {
               admissionCycle: true,
               goals: {
                 where: { archivedAt: null },
-                select: { weight: true, status: true, archivedAt: true },
+                select: {
+                  id: true,
+                  weight: true,
+                  status: true,
+                  archivedAt: true,
+                  milestones: {
+                    where: { archivedAt: null },
+                    select: {
+                      id: true,
+                      status: true,
+                      archivedAt: true,
+                      assignments: {
+                        where: { archivedAt: null },
+                        select: { id: true, status: true, archivedAt: true },
+                      },
+                    },
+                  },
+                },
               },
             },
           },
@@ -965,7 +998,15 @@ export class CuratorsService {
                     archivedAt: true,
                     milestones: {
                       where: { archivedAt: null },
-                      select: { id: true, status: true, archivedAt: true },
+                      select: {
+                        id: true,
+                        status: true,
+                        archivedAt: true,
+                        assignments: {
+                          where: { archivedAt: null },
+                          select: { id: true, status: true, archivedAt: true },
+                        },
+                      },
                     },
                   },
                 },
@@ -993,6 +1034,7 @@ export class CuratorsService {
                 archivedAt: null,
                 status: {
                   in: [
+                    AssignmentStatus.REQUIRES_CHECK,
                     AssignmentStatus.SUBMITTED,
                     AssignmentStatus.UNDER_REVIEW,
                     AssignmentStatus.REVISION_REQUIRED,

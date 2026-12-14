@@ -79,6 +79,7 @@ export function decryptGoogleToken(payload: string | null | undefined): string |
 export interface SignedOAuthStatePayload {
   userId: string;
   role: UserRole;
+  returnOrigin?: string;
   nonce: string;
   exp: number;
 }
@@ -89,10 +90,15 @@ function deriveStateHmacKey(): Buffer {
     .digest();
 }
 
-export function signOAuthState(userId: string, role: UserRole): string {
+export function signOAuthState(
+  userId: string,
+  role: UserRole,
+  returnOrigin?: string,
+): string {
   const payload: SignedOAuthStatePayload = {
     userId,
     role,
+    ...(returnOrigin ? { returnOrigin } : {}),
     nonce: randomBytes(12).toString('hex'),
     exp: Date.now() + 15 * 60_000, // 15 minutes
   };

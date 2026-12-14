@@ -38,7 +38,15 @@ export class ArchiveService {
         archivedAt: true,
         milestones: {
           where: { archivedAt: null },
-          select: { id: true, status: true, archivedAt: true },
+          select: {
+            id: true,
+            status: true,
+            archivedAt: true,
+            assignments: {
+              where: { archivedAt: null },
+              select: { id: true, status: true, archivedAt: true },
+            },
+          },
         },
       },
     });

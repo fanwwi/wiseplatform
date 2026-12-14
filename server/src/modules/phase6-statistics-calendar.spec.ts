@@ -1,9 +1,14 @@
 import { ConfigService } from '@nestjs/config';
+import { plainToInstance } from 'class-transformer';
+import { validateSync } from 'class-validator';
 import {
+  AssignmentStatus,
   CalendarSyncStatus,
   MeetingStatus,
   UserRole,
 } from '@prisma/client';
+import { isAssignmentOverdue } from '../common/utils/overdue.util';
+import { GoogleOAuthCallbackQueryDto } from './google-calendar/dto/google-calendar.dto';
 import {
   decryptGoogleToken,
   encryptGoogleToken,
@@ -385,6 +390,177 @@ describe('Phase 6 — Statistics, PDF Exports & Google Calendar (Features 13 & 2
       const disc = await service.disconnect(actor, mockFetch);
       expect(disc.disconnected).toBe(true);
       expect(connectionRow).toBeNull();
+    });
+
+    it('handles multi-origin FRONTEND_ORIGIN, rejects open redirects, and accepts real Google callback params (scope/authuser/prompt/hd/iss)', async () => {
+      const dto = plainToInstance(GoogleOAuthCallbackQueryDto, {
+        code: '4/0AcvDMr-real-code',
+        state: 'signed.state',
+        scope:
+          'email https://www.googleapis.com/auth/calendar.events https://www.googleapis.com/auth/userinfo.email openid',
+        authuser: '0',
+        prompt: 'consent',
+        hd: 'wise.edu',
+        iss: 'https://accounts.google.com',
+      });
+      const dtoErrors = validateSync(dto, {
+        whitelist: true,
+        forbidNonWhitelisted: true,
+      });
+      expect(dtoErrors).toHaveLength(0);
+
+      const prisma: any = {
+        googleCalendarConnection: {
+          findUnique: jest.fn().mockResolvedValue(null),
+          upsert: jest.fn().mockResolvedValue({ id: 'conn-multi' }),
+          update: jest.fn().mockResolvedValue({ id: 'conn-multi' }),
+        },
+        calendarEventSync: { findMany: jest.fn().mockResolvedValue([]) },
+        user: { findUnique: jest.fn().mockResolvedValue(null) },
+        activityLog: { create: jest.fn().mockResolvedValue({ id: 'log-multi' }) },
+        $transaction: jest.fn().mockImplementation(async (fn) => fn(prisma)),
+      };
+      const configMap: Record<string, string> = {
+        GOOGLE_CLIENT_ID: 'client-id-multi',
+        GOOGLE_CLIENT_SECRET: 'client-secret-multi',
+        GOOGLE_REDIRECT_URI:
+          'https://api.wise.edu/api/v1/integrations/google-calendar/callback',
+        FRONTEND_ORIGIN: 'https://app.wise.edu, http://localhost:3000',
+      };
+      const config = {
+        get: (k: string) => configMap[k],
+      } as unknown as ConfigService;
+
+      const service = new GoogleCalendarService(prisma, config);
+      const actor: any = {
+        id: 'u-cur-1',
+        role: UserRole.CURATOR,
+        fullName: 'Curator Multi',
+      };
+
+      // Allowed secondary origin preserved cleanly (never comma-concatenated)
+      const { authUrl: localAuthUrl } = service.buildConnectUrl(
+        actor,
+        'http://localhost:3000/curator/meetings',
+      );
+      const localState = new URL(localAuthUrl).searchParams.get('state')!;
+      const mockFetch: any = jest.fn().mockImplementation(async (url: string) => {
+        if (url.includes('oauth2.googleapis.com/token')) {
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({
+              access_token: 'acc-1',
+              refresh_token: 'ref-1',
+              expires_in: 3600,
+            }),
+          };
+        }
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({ email: 'curator@gmail.com' }),
+        };
+      });
+
+      const localCb = await service.handleOAuthCallback(
+        { code: 'code-ok', state: localState },
+        mockFetch,
+      );
+      expect(localCb.redirectUrl).toBe(
+        'http://localhost:3000/curator/meetings?calendar=connected',
+      );
+
+      // Disallowed attacker origin falls back to first allowed origin
+      const { authUrl: evilAuthUrl } = service.buildConnectUrl(
+        actor,
+        'https://evil.attacker.example/phish',
+      );
+      const evilState = new URL(evilAuthUrl).searchParams.get('state')!;
+      const evilCb = await service.handleOAuthCallback(
+        { error: 'access_denied', state: evilState },
+        mockFetch,
+      );
+      expect(evilCb.redirectUrl).toBe(
+        'https://app.wise.edu/curator/meetings?calendar_error=access_denied',
+      );
+    });
+
+    it('marks connection revoked when Google Calendar API returns 401 during sync and treats REQUIRES_CHECK as not overdue', async () => {
+      const past = new Date(Date.now() - 86_400_000);
+      expect(isAssignmentOverdue(AssignmentStatus.REQUIRES_CHECK, past)).toBe(false);
+      expect(isAssignmentOverdue(AssignmentStatus.UNDER_REVIEW, past)).toBe(false);
+      expect(isAssignmentOverdue(AssignmentStatus.ASSIGNED, past)).toBe(true);
+
+      let connectionRow: any = {
+        id: 'conn-401',
+        userId: 'u-stu-401',
+        googleEmail: 'student@gmail.com',
+        encryptedAccessToken: encryptGoogleToken('stale-access-token'),
+        encryptedRefreshToken: encryptGoogleToken('refresh-token'),
+        tokenExpiresAt: new Date(Date.now() + 3600_000),
+        syncEnabled: true,
+        revokedAt: null,
+        lastSyncError: null,
+      };
+      const prisma: any = {
+        googleCalendarConnection: {
+          findUnique: jest.fn().mockImplementation(() => connectionRow),
+          update: jest.fn().mockImplementation(({ data }) => {
+            connectionRow = { ...connectionRow, ...data };
+            return connectionRow;
+          }),
+        },
+        calendarEventSync: { findMany: jest.fn().mockResolvedValue([]) },
+        user: {
+          findUnique: jest.fn().mockResolvedValue({
+            id: 'u-stu-401',
+            role: UserRole.STUDENT,
+            timezone: 'UTC',
+            studentProfile: { id: 'stu-401' },
+            curatorProfile: null,
+          }),
+        },
+        meeting: {
+          findMany: jest.fn().mockResolvedValue([
+            {
+              id: 'mtg-401',
+              title: 'Check-in',
+              topic: null,
+              notes: null,
+              meetingUrl: null,
+              scheduledStartAt: new Date(Date.now() + 86_400_000),
+              scheduledEndAt: new Date(Date.now() + 86_400_000 + 1800_000),
+              status: MeetingStatus.SCHEDULED,
+              archivedAt: null,
+              curator: { user: { fullName: 'Curator' } },
+              student: { user: { fullName: 'Student' } },
+            },
+          ]),
+        },
+        deadline: { findMany: jest.fn().mockResolvedValue([]) },
+        studentAssignment: { findMany: jest.fn().mockResolvedValue([]) },
+      };
+      const config = {
+        get: (k: string) =>
+          ({
+            GOOGLE_CLIENT_ID: 'cid',
+            GOOGLE_CLIENT_SECRET: 'csec',
+            FRONTEND_ORIGIN: 'http://localhost:3000',
+          })[k],
+      } as unknown as ConfigService;
+
+      const service = new GoogleCalendarService(prisma, config);
+      const unauthorizedFetch: any = jest.fn().mockResolvedValue({
+        ok: false,
+        status: 401,
+        json: async () => ({ error: { code: 401, message: 'Invalid Credentials' } }),
+      });
+
+      const res = await service.syncUserEventsByUserId('u-stu-401', unauthorizedFetch);
+      expect(res.lastError).toContain('reconnect');
+      expect(connectionRow.syncEnabled).toBe(false);
+      expect(connectionRow.revokedAt).toBeInstanceOf(Date);
     });
   });
 });

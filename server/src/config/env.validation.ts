@@ -370,6 +370,17 @@ export function validateEnvironment(config: Record<string, unknown>): Environmen
         '  - REDIS_PASSWORD: password authentication (or REDIS_URL with credentials) is required when REDIS_ENABLED=true in production',
       );
     }
+    if (
+      (validated.GOOGLE_CLIENT_ID?.trim() || validated.GOOGLE_CLIENT_SECRET?.trim()) &&
+      (!validated.GOOGLE_TOKEN_ENCRYPTION_KEY?.trim() ||
+        validated.GOOGLE_TOKEN_ENCRYPTION_KEY.trim().length < 32 ||
+        validated.GOOGLE_TOKEN_ENCRYPTION_KEY.trim() === validated.JWT_ACCESS_SECRET ||
+        validated.GOOGLE_TOKEN_ENCRYPTION_KEY.trim() === validated.JWT_REFRESH_SECRET)
+    ) {
+      prodErrors.push(
+        '  - GOOGLE_TOKEN_ENCRYPTION_KEY: dedicated key of at least 32 characters (distinct from JWT secrets) is required in production when Google Calendar OAuth is configured',
+      );
+    }
     const origins = (validated.FRONTEND_ORIGIN || '')
       .split(',')
       .map((o) => o.trim())

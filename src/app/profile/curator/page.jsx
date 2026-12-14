@@ -33,6 +33,7 @@ import { useAuth } from "../../providers/AuthProvider";
 import { useLanguage } from "../../../i18n/LanguageContext";
 import { curatorsApi } from "../../../lib/services/curatorsApi";
 import { reportsApi } from "../../../lib/services/reportsApi";
+import { toSafeExternalUrl } from "../../../lib/urlSafety";
 
 const curatorTabs = [
   { id: "overview", en: "Profile & Workload", ru: "Профиль и нагрузка", icon: UserRound },
@@ -253,12 +254,32 @@ export default function CuratorProfilePage() {
           }}
         >
           <div style={{ display: "flex", alignItems: "center", gap: 16 }}>
-            <div
-              className={adminStyles.avatarSm}
-              style={{ width: 60, height: 60, fontSize: 20 }}
-            >
-              {curator.initials}
-            </div>
+            {(() => {
+              const safePhoto =
+                curator.photoUrl &&
+                (curator.photoUrl.startsWith("/") || toSafeExternalUrl(curator.photoUrl));
+              return (
+                <div
+                  className={adminStyles.avatarSm}
+                  style={{
+                    width: 60,
+                    height: 60,
+                    fontSize: 20,
+                    ...(safePhoto
+                      ? {
+                          backgroundImage: `url("${String(safePhoto).replace(/"/g, "%22")}")`,
+                          backgroundSize: "cover",
+                          backgroundPosition: "center",
+                          color: "transparent",
+                        }
+                      : {}),
+                  }}
+                  aria-label={curator.name}
+                >
+                  {curator.initials}
+                </div>
+              );
+            })()}
             <div>
               <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
                 <h1 style={{ margin: 0, fontSize: 23, color: "var(--wise-navy)" }}>

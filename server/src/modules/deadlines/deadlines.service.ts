@@ -82,6 +82,7 @@ export class DeadlinesService {
       : computeDaysLateUtc(dl.currentDueAt, reference);
     const assignmentStatus = (dl as { assignment?: { status?: string } | null }).assignment?.status;
     const isSubmittedAwaitingReview =
+      assignmentStatus === 'REQUIRES_CHECK' ||
       assignmentStatus === 'SUBMITTED' ||
       assignmentStatus === 'UNDER_REVIEW' ||
       assignmentStatus === 'APPROVED';

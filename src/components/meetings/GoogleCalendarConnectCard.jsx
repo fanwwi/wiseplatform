@@ -32,13 +32,60 @@ export default function GoogleCalendarConnectCard() {
     async function init() {
       await Promise.resolve();
       if (!active) return;
+
+      if (typeof window !== "undefined") {
+        const searchParams = new URLSearchParams(window.location.search);
+        const calStatus = searchParams.get("calendar");
+        const calError = searchParams.get("calendar_error");
+        if (calStatus === "connected") {
+          setFeedback(
+            tr(
+              "Google Calendar connected! Initial event synchronization has started.",
+              "Google Календарь подключён! Начальная синхронизация событий запущена.",
+            ),
+          );
+          searchParams.delete("calendar");
+          const nextQs = searchParams.toString();
+          window.history.replaceState(
+            {},
+            "",
+            `${window.location.pathname}${nextQs ? `?${nextQs}` : ""}${window.location.hash}`,
+          );
+        } else if (calError) {
+          const errorMessages = {
+            access_denied: tr(
+              "Google Calendar connection was cancelled.",
+              "Подключение Google Календаря было отменено.",
+            ),
+            token_exchange_failed: tr(
+              "Could not complete Google OAuth token exchange. Check your Google redirect URI and client credentials.",
+              "Не удалось завершить обмен OAuth-токенов Google. Проверьте Redirect URI и настройки клиента.",
+            ),
+          };
+          setError(
+            errorMessages[calError] ||
+              tr(
+                `Google Calendar connection failed (${calError}).`,
+                `Ошибка подключения Google Календаря (${calError}).`,
+              ),
+          );
+          searchParams.delete("calendar_error");
+          const nextQs = searchParams.toString();
+          window.history.replaceState(
+            {},
+            "",
+            `${window.location.pathname}${nextQs ? `?${nextQs}` : ""}${window.location.hash}`,
+          );
+        }
+      }
+
       await fetchStatus();
     }
     init();
     return () => {
       active = false;
     };
-  }, [fetchStatus]);
+  }, [fetchStatus, tr]);
 
   const handleConnect = async () => {
     setBusy(true);

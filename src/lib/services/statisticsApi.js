@@ -1,8 +1,8 @@
-import { API_BASE_URL, apiClient } from '../apiClient';
+import { API_BASE_URL, apiClient, refreshAuthSessionSingleFlight } from '../apiClient.js';
 
 export const statisticsApi = {
   get(params = {}) {
-    return apiClient.get('/statistics', { params });
+    return apiClient.get('/statistics', { query: params });
   },
 
   async downloadPdf(params = {}) {
@@ -15,10 +15,19 @@ export const statisticsApi = {
     const qs = query.toString();
     const url = `${API_BASE_URL}/statistics/export/pdf${qs ? `?${qs}` : ''}`;
 
-    const res = await fetch(url, {
+    let res = await fetch(url, {
       method: 'GET',
       credentials: 'include',
     });
+    if (res.status === 401) {
+      const refreshed = await refreshAuthSessionSingleFlight();
+      if (refreshed.ok) {
+        res = await fetch(url, {
+          method: 'GET',
+          credentials: 'include',
+        });
+      }
+    }
     if (!res.ok) {
       const errText = await res.text().catch(() => 'Export failed');
       throw new Error(errText || `PDF export failed (${res.status})`);

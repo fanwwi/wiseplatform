@@ -62,6 +62,7 @@ export default function StudentAssignmentsPage() {
     total: 0,
     assigned: 0,
     inProgress: 0,
+    requiresCheck: 0,
     submitted: 0,
     underReview: 0,
     revisionRequired: 0,
@@ -586,6 +587,7 @@ export default function StudentAssignmentsPage() {
                   const countByStatus = {
                     ASSIGNED: summary.assigned,
                     IN_PROGRESS: summary.inProgress,
+                    REQUIRES_CHECK: summary.requiresCheck,
                     SUBMITTED: summary.submitted,
                     UNDER_REVIEW: summary.underReview,
                     REVISION_REQUIRED: summary.revisionRequired,
@@ -595,6 +597,7 @@ export default function StudentAssignmentsPage() {
                   const labelByStatus = {
                     ASSIGNED: tr("Not Started", "Не начато"),
                     IN_PROGRESS: tr("In Progress", "В работе"),
+                    REQUIRES_CHECK: tr("Requires Check", "Требует проверки"),
                     SUBMITTED: tr("Submitted", "Сдано"),
                     UNDER_REVIEW: tr("Under Review", "На проверке"),
                     REVISION_REQUIRED: tr("Needs Revision", "На доработку"),

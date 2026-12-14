@@ -11,7 +11,9 @@ export function isAssignmentOverdue(
 ): boolean {
   if (
     status === AssignmentStatus.APPROVED ||
-    status === AssignmentStatus.SUBMITTED
+    status === AssignmentStatus.REQUIRES_CHECK ||
+    status === AssignmentStatus.SUBMITTED ||
+    status === AssignmentStatus.UNDER_REVIEW
   ) {
     return false;
   }

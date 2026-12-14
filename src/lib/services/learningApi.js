@@ -1,9 +1,9 @@
-import { apiClient } from '../apiClient';
+import { apiClient } from '../apiClient.js';
 
 export const learningApi = {
   getModules(params = {}) {
     return apiClient.get('/learning/modules', {
-      params: params.includeArchived ? { includeArchived: true } : {},
+      query: params.includeArchived ? { includeArchived: true } : undefined,
     });
   },
   getLesson(lessonId) {
@@ -13,7 +13,7 @@ export const learningApi = {
     return apiClient.get('/learning/my-progress');
   },
   getReports(params = {}) {
-    return apiClient.get('/learning/reports', { params });
+    return apiClient.get('/learning/reports', { query: params });
   },
   createModule(payload) {
     return apiClient.post('/learning/modules', payload);

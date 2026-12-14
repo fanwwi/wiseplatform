@@ -27,6 +27,7 @@ import {
 } from '../../common/utils/goal-progress.util';
 import { buildPaginatedResponse } from '../../common/utils/pagination.util';
 import { PrismaService } from '../../prisma/prisma.service';
+import { GoogleCalendarService } from '../google-calendar/google-calendar.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { AssignmentTemplatesService } from './assignment-templates.service';
 import {
@@ -145,6 +146,8 @@ export class AssignmentsService {
     private readonly templatesService?: AssignmentTemplatesService,
     @Optional()
     private readonly workTracker?: StudentWorkTrackerService,
+    @Optional()
+    private readonly googleCalendar?: GoogleCalendarService,
   ) {}
 
   findTemplates(
@@ -542,7 +545,7 @@ export class AssignmentsService {
     const curatorId =
       student.curatorAssignments[0]?.curatorId ?? actor.curatorProfileId ?? null;
 
-    return this.prisma.$transaction(async (tx) => {
+    const createdAssignment = await this.prisma.$transaction(async (tx) => {
       const created = await tx.studentAssignment.create({
         data: {
           templateId: dto.templateId ?? null,
@@ -628,6 +631,9 @@ export class AssignmentsService {
         include: ASSIGNMENT_DETAIL_INCLUDE,
       });
     });
+
+    this.googleCalendar?.triggerNonBlockingSyncForUsers([student.userId]);
+    return createdAssignment;
   }
 
   // ===========================================================================
@@ -1019,7 +1025,7 @@ export class AssignmentsService {
 
     const templateVersionId = template?.versions[0]?.id ?? null;
 
-    return this.prisma.$transaction(async (tx) => {
+    const distributedResult = await this.prisma.$transaction(async (tx) => {
       const batch = await tx.assignmentDistributionBatch.create({
         data: {
           templateId: template?.id ?? null,
@@ -1185,6 +1191,12 @@ export class AssignmentsService {
         assignments,
       };
     });
+
+    const distributedUserIds = distributedResult.assignments
+      .map((a) => a.student?.userId)
+      .filter((id): id is string => Boolean(id));
+    this.googleCalendar?.triggerNonBlockingSyncForUsers(distributedUserIds);
+    return distributedResult;
   }
 
   async findDistributions(
@@ -1318,7 +1330,7 @@ export class AssignmentsService {
             .filter((l): l is { title: string; url: string } => Boolean(l))
         : undefined;
 
-    return this.prisma.$transaction(async (tx) => {
+    const updatedAssignment = await this.prisma.$transaction(async (tx) => {
       if (dto.checklist !== undefined) {
         const cleaned = dto.checklist
           .map((item) => String(item || '').trim())
@@ -1440,6 +1452,11 @@ export class AssignmentsService {
         include: ASSIGNMENT_DETAIL_INCLUDE,
       });
     });
+
+    this.googleCalendar?.triggerNonBlockingSyncForUsers([
+      updatedAssignment.student?.userId,
+    ]);
+    return updatedAssignment;
   }
 
   async startAssignment(actor: AuthenticatedUser, assignmentId: string) {
@@ -1554,7 +1571,7 @@ export class AssignmentsService {
       throw new ConflictException('Assignment is already archived.');
     }
 
-    return this.prisma.$transaction(async (tx) => {
+    const archivedAssignment = await this.prisma.$transaction(async (tx) => {
       const archived = await tx.studentAssignment.update({
         where: { id: access.id },
         data: { archivedAt: new Date() },
@@ -1581,6 +1598,11 @@ export class AssignmentsService {
 
       return archived;
     });
+
+    this.googleCalendar?.triggerNonBlockingSyncForUsers([
+      archivedAssignment.student?.userId,
+    ]);
+    return archivedAssignment;
   }
 
   async restoreAssignment(actor: AuthenticatedUser, assignmentId: string) {
@@ -1591,7 +1613,7 @@ export class AssignmentsService {
       { allowArchived: true },
     );
 
-    return this.prisma.$transaction(async (tx) => {
+    const restoredAssignment = await this.prisma.$transaction(async (tx) => {
       const restored = await tx.studentAssignment.update({
         where: { id: access.id },
         data: { archivedAt: null },
@@ -1618,6 +1640,11 @@ export class AssignmentsService {
 
       return restored;
     });
+
+    this.googleCalendar?.triggerNonBlockingSyncForUsers([
+      restoredAssignment.student?.userId,
+    ]);
+    return restoredAssignment;
   }
 
   async getAssignmentHistory(actor: AuthenticatedUser, assignmentId: string) {
@@ -1919,6 +1946,10 @@ export class AssignmentsService {
       adminHref: '/admin/assignments',
       sendEmail: true,
     });
+
+    this.googleCalendar?.triggerNonBlockingSyncForUsers([
+      assignment.student.userId,
+    ]);
 
     return result;
   }

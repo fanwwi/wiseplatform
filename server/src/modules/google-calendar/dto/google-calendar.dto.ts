@@ -16,6 +16,41 @@ export class GoogleOAuthCallbackQueryDto {
   @IsOptional()
   @IsString()
   error?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  error_description?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  error_uri?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  scope?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  authuser?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  prompt?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  hd?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  iss?: string;
 }
 
 export class UpdateCalendarSyncSettingsDto {

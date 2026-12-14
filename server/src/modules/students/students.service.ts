@@ -593,7 +593,15 @@ export class StudentsService {
               archivedAt: true,
               milestones: {
                 where: { archivedAt: null },
-                select: { id: true, status: true, archivedAt: true },
+                select: {
+                  id: true,
+                  status: true,
+                  archivedAt: true,
+                  assignments: {
+                    where: { archivedAt: null },
+                    select: { id: true, status: true, archivedAt: true },
+                  },
+                },
               },
             },
           },
@@ -693,6 +701,12 @@ export class StudentsService {
           include: {
             milestones: {
               where: { archivedAt: null },
+              include: {
+                assignments: {
+                  where: { archivedAt: null },
+                  select: { id: true, status: true, archivedAt: true },
+                },
+              },
               orderBy: { sortOrder: 'asc' },
             },
           },

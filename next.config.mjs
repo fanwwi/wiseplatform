@@ -41,6 +41,7 @@ function buildContentSecurityPolicy() {
     "img-src 'self' data: blob: https:",
     "font-src 'self' data: https:",
     `connect-src ${buildConnectSrc()}`,
+    "frame-src 'self' https://www.youtube-nocookie.com https://www.youtube.com https://player.vimeo.com https://www.loom.com",
     "frame-ancestors 'none'",
     "object-src 'none'",
     "base-uri 'self'",

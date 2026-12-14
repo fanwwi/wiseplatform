@@ -238,6 +238,7 @@ export class ReportsService {
       if (
         a.status === AssignmentStatus.OVERDUE ||
         (a.status !== AssignmentStatus.APPROVED &&
+          a.status !== AssignmentStatus.REQUIRES_CHECK &&
           a.status !== AssignmentStatus.SUBMITTED &&
           a.status !== AssignmentStatus.UNDER_REVIEW &&
           a.currentDeadlineAt < now)
@@ -245,6 +246,7 @@ export class ReportsService {
         overdueAssignments += 1;
       }
       if (
+        a.status === AssignmentStatus.REQUIRES_CHECK ||
         a.status === AssignmentStatus.SUBMITTED ||
         a.status === AssignmentStatus.UNDER_REVIEW
       ) {
@@ -367,6 +369,7 @@ export class ReportsService {
       cur.total += 1;
       if (a.status === AssignmentStatus.APPROVED) cur.approved += 1;
       if (
+        a.status === AssignmentStatus.REQUIRES_CHECK ||
         a.status === AssignmentStatus.SUBMITTED ||
         a.status === AssignmentStatus.UNDER_REVIEW
       ) {
@@ -375,6 +378,7 @@ export class ReportsService {
       if (
         a.status === AssignmentStatus.OVERDUE ||
         (a.status !== AssignmentStatus.APPROVED &&
+          a.status !== AssignmentStatus.REQUIRES_CHECK &&
           a.status !== AssignmentStatus.SUBMITTED &&
           a.status !== AssignmentStatus.UNDER_REVIEW &&
           a.currentDeadlineAt < now)

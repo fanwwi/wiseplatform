@@ -6,7 +6,7 @@ import styles from "../../app/admin/Admin.module.css";
 import { StatusBadge } from "../../app/admin/components/AdminUI";
 import { useLanguage } from "../../i18n/LanguageContext";
 import { statisticsApi } from "../../lib/services/statisticsApi";
-import { settingsApi } from "../../lib/services/settingsApi";
+import { universitiesApi } from "../../lib/services/universitiesApi";
 import { formatDateTime } from "../../lib/formatters";
 import { useAuth } from "../../app/providers/AuthProvider";
 
@@ -22,7 +22,7 @@ function MetricBar({ label, value, max, color = "var(--wise-info-dot)" }) {
         style={{
           height: 8,
           borderRadius: 999,
-          background: "var(--surface-muted)",
+          background: "var(--wise-surface-alt)",
           overflow: "hidden",
         }}
       >
@@ -67,7 +67,7 @@ export default function StatisticsWorkspace({ role = "STUDENT" }) {
       const [statsData, cyclesRes] = await Promise.all([
         statisticsApi.get(params),
         isAdmin && cycles.length === 0
-          ? settingsApi.listAdmissionCycles().catch(() => [])
+          ? universitiesApi.listCycles({ includeArchived: true }).catch(() => [])
           : Promise.resolve(null),
       ]);
       setError("");

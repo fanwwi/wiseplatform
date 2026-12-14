@@ -69,6 +69,29 @@
   --wise-skeleton-start: #eef2f6;
   --wise-skeleton-mid: #f7f9fb;
   --wise-skeleton-end: #eef2f6;
+
+  /* Shared aliases so Admin.module.css workspaces render identically inside Student/Curator/Admin shells */
+  --blue: var(--wise-accent);
+  --blue-dark: var(--wise-accent-hover);
+  --blue-light: var(--wise-accent-light);
+  --blue-soft: var(--wise-accent-soft);
+  --blue-border: var(--wise-accent-border);
+  --blue-text: var(--wise-accent-text);
+  --navy: var(--wise-navy);
+  --text: var(--wise-text);
+  --text-secondary: var(--wise-text-secondary);
+  --muted: var(--wise-muted);
+  --muted-2: var(--wise-muted-2);
+  --border: var(--wise-border);
+  --border-subtle: var(--wise-border-subtle);
+  --border-strong: var(--wise-border-strong);
+  --surface: var(--wise-surface);
+  --surface-alt: var(--wise-surface-alt);
+  --surface-muted: var(--wise-surface-alt);
+  --surface-hover: var(--wise-surface-hover);
+  --sidebar-bg: var(--wise-sidebar-bg);
+  --input-bg: var(--wise-input-bg);
+  --background: var(--wise-bg);
   color-scheme: light;
 }
 

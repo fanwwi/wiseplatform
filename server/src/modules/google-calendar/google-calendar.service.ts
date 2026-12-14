@@ -63,21 +63,46 @@ export class GoogleCalendarService {
     const redirectUri =
       this.config.get<string>('GOOGLE_REDIRECT_URI')?.trim() ||
       `http://localhost:${this.config.get<number>('PORT') || 4000}/${this.config.get<string>('API_PREFIX') || 'api/v1'}/integrations/google-calendar/callback`;
-    const frontendOrigin =
+    const rawFrontendOrigins =
       this.config.get<string>('FRONTEND_ORIGIN')?.trim() ||
       'http://localhost:3000';
+    const allowedOrigins = rawFrontendOrigins
+      .split(',')
+      .map((origin) => origin.trim().replace(/\/+$/, ''))
+      .filter((origin) => Boolean(origin) && origin !== '*');
+    const frontendOrigin = allowedOrigins[0] || 'http://localhost:3000';
     return {
       clientId,
       clientSecret,
       redirectUri,
       frontendOrigin,
+      allowedOrigins,
       configured: Boolean(clientId && clientSecret),
     };
   }
 
-  getFrontendMeetingsRedirect(role: UserRole, queryParam: string): string {
+  private resolveAllowedReturnOrigin(candidate?: string): string | undefined {
+    if (!candidate) return undefined;
+    try {
+      const normalized = new URL(candidate).origin.replace(/\/+$/, '');
+      const { allowedOrigins } = this.getOAuthConfig();
+      if (allowedOrigins.includes(normalized)) {
+        return normalized;
+      }
+    } catch {
+      // Ignore malformed origin/referer
+    }
+    return undefined;
+  }
+
+  getFrontendMeetingsRedirect(
+    role: UserRole,
+    queryParam: string,
+    returnOrigin?: string,
+  ): string {
     const { frontendOrigin } = this.getOAuthConfig();
-    const base = frontendOrigin.replace(/\/+$/, '');
+    const safeOrigin = this.resolveAllowedReturnOrigin(returnOrigin) || frontendOrigin;
+    const base = safeOrigin.replace(/\/+$/, '');
     const path =
       role === UserRole.ADMIN
         ? '/admin/meetings'
@@ -123,7 +148,10 @@ export class GoogleCalendarService {
     };
   }
 
-  buildConnectUrl(actor: AuthenticatedUser): { authUrl: string } {
+  buildConnectUrl(
+    actor: AuthenticatedUser,
+    callerOriginOrReferer?: string,
+  ): { authUrl: string } {
     const cfg = this.getOAuthConfig();
     if (!cfg.configured) {
       throw new ServiceUnavailableException(
@@ -131,7 +159,9 @@ export class GoogleCalendarService {
       );
     }
 
-    const state = signOAuthState(actor.id, actor.role);
+    const validatedReturnOrigin =
+      this.resolveAllowedReturnOrigin(callerOriginOrReferer);
+    const state = signOAuthState(actor.id, actor.role, validatedReturnOrigin);
     const params = new URLSearchParams({
       client_id: cfg.clientId,
       redirect_uri: cfg.redirectUri,
@@ -162,6 +192,7 @@ export class GoogleCalendarService {
         redirectUrl: this.getFrontendMeetingsRedirect(
           parsedState.role,
           `calendar_error=${encodeURIComponent(params.error || 'access_denied')}`,
+          parsedState.returnOrigin,
         ),
       };
     }
@@ -194,6 +225,7 @@ export class GoogleCalendarService {
         redirectUrl: this.getFrontendMeetingsRedirect(
           parsedState.role,
           'calendar_error=token_exchange_failed',
+          parsedState.returnOrigin,
         ),
       };
     }
@@ -268,6 +300,7 @@ export class GoogleCalendarService {
       redirectUrl: this.getFrontendMeetingsRedirect(
         parsedState.role,
         'calendar=connected',
+        parsedState.returnOrigin,
       ),
     };
   }
@@ -525,7 +558,8 @@ export class GoogleCalendarService {
             !a.archivedAt &&
             a.status !== AssignmentStatus.APPROVED &&
             a.status !== AssignmentStatus.REQUIRES_CHECK &&
-            a.status !== AssignmentStatus.SUBMITTED,
+            a.status !== AssignmentStatus.SUBMITTED &&
+            a.status !== AssignmentStatus.UNDER_REVIEW,
           summary: `WISE Task Due: ${a.title}`,
           description: a.instructions || a.description || 'WISE Platform Assignment',
           startIso: start.toISOString(),
@@ -591,8 +625,10 @@ export class GoogleCalendarService {
     let updated = 0;
     let cancelled = 0;
     let lastError: string | null = null;
+    let authRevoked = false;
 
     for (const ev of candidates) {
+      if (authRevoked) break;
       const key = `${ev.entityType}:${ev.entityId}`;
       const existing = syncMap.get(key);
       const payloadHash = createHash('sha256')
@@ -627,6 +663,10 @@ export class GoogleCalendarService {
                 },
               });
               cancelled += 1;
+            } else if (delRes.status === 401) {
+              authRevoked = true;
+              lastError =
+                'Google Calendar authorization expired or was revoked. Please reconnect.';
             }
           }
           continue;
@@ -668,6 +708,10 @@ export class GoogleCalendarService {
               },
             });
             created += 1;
+          } else if (createRes.status === 401) {
+            authRevoked = true;
+            lastError =
+              'Google Calendar authorization expired or was revoked. Please reconnect.';
           } else {
             lastError = `Google Calendar create error (${createRes.status})`;
           }
@@ -720,7 +764,15 @@ export class GoogleCalendarService {
                 },
               });
               created += 1;
+            } else if (recreateRes.status === 401) {
+              authRevoked = true;
+              lastError =
+                'Google Calendar authorization expired or was revoked. Please reconnect.';
             }
+          } else if (patchRes.status === 401) {
+            authRevoked = true;
+            lastError =
+              'Google Calendar authorization expired or was revoked. Please reconnect.';
           } else {
             lastError = `Google Calendar update error (${patchRes.status})`;
           }
@@ -735,6 +787,7 @@ export class GoogleCalendarService {
       data: {
         lastSyncAt: new Date(),
         lastSyncError: lastError,
+        ...(authRevoked ? { revokedAt: new Date(), syncEnabled: false } : {}),
       },
     });
 

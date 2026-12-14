@@ -27,6 +27,7 @@ import {
   ALLOWED_DOCUMENT_MIME_TYPES,
   MAX_ASSIGNMENT_SUBMISSION_FILE_SIZE_BYTES,
 } from '../documents/dto/documents.dto';
+import { GoogleCalendarService } from '../google-calendar/google-calendar.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { CreateSubmissionDto } from './dto/submissions.dto';
 
@@ -69,6 +70,7 @@ export class SubmissionsService {
     private readonly ownershipService: OwnershipService,
     private readonly notificationsService: NotificationsService,
     @Optional() private readonly storageService?: StorageService,
+    @Optional() private readonly googleCalendar?: GoogleCalendarService,
   ) {}
 
   async findByStudent(actor: AuthenticatedUser, studentId: string) {
@@ -443,6 +445,8 @@ export class SubmissionsService {
         ),
       );
     }
+
+    this.googleCalendar?.triggerNonBlockingSyncForUsers([actor.id]);
 
     return {
       submission: txResult.submission,
