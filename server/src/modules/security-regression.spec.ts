@@ -494,25 +494,21 @@ describe('Service-Layer Security Regression Suite (Mocked DB / No PostgreSQL Mut
         sentOverdue: 0,
       });
 
-      // BackgroundEventService skips completed duplicate (P2002) and retries failed job
-      const processedCreate = jest.fn();
+      // BackgroundEventService skips completed duplicate via createMany({ skipDuplicates: true })
+      // without triggering P2002, and atomically retries failed jobs
+      const processedCreateMany = jest.fn();
       const processedUpdateMany = jest.fn();
       const processedUpdate = jest.fn().mockResolvedValue({});
       const bgService = new BackgroundEventService({
         processedBackgroundEvent: {
-          create: processedCreate,
+          createMany: processedCreateMany,
           updateMany: processedUpdateMany,
           update: processedUpdate,
         },
       } as any);
 
-      const dupErr = new Prisma.PrismaClientKnownRequestError('Unique constraint failed', {
-        code: 'P2002',
-        clientVersion: '6.19.3',
-      });
-
-      // Case 1: already COMPLETED/PROCESSING -> skip duplicate cleanly
-      processedCreate.mockRejectedValueOnce(dupErr);
+      // Case 1: already COMPLETED/PROCESSING -> skip duplicate cleanly (no P2002)
+      processedCreateMany.mockResolvedValueOnce({ count: 0 });
       processedUpdateMany.mockResolvedValueOnce({ count: 0 });
       const handler = jest.fn().mockResolvedValue('sent');
       const skippedRes = await bgService.runOnce(
@@ -521,9 +517,12 @@ describe('Service-Layer Security Regression Suite (Mocked DB / No PostgreSQL Mut
       );
       expect(skippedRes).toEqual({ skipped: true });
       expect(handler).not.toHaveBeenCalled();
+      expect(processedCreateMany).toHaveBeenCalledWith(
+        expect.objectContaining({ skipDuplicates: true }),
+      );
 
       // Case 2: previously FAILED -> reclaims row and retries handler
-      processedCreate.mockRejectedValueOnce(dupErr);
+      processedCreateMany.mockResolvedValueOnce({ count: 0 });
       processedUpdateMany.mockResolvedValueOnce({ count: 1 });
       const retriedRes = await bgService.runOnce(
         { idempotencyKey: 'dl:1:24h', queueName: 'notifications', jobName: 'REMINDER' },
