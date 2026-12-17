@@ -6,6 +6,12 @@ export const learningApi = {
       query: params.includeArchived ? { includeArchived: true } : undefined,
     });
   },
+  getModule(moduleId) {
+    return apiClient.get(`/learning/modules/${moduleId}`);
+  },
+  getModuleStages(moduleId) {
+    return apiClient.get(`/learning/modules/${moduleId}/stages`);
+  },
   getLesson(lessonId) {
     return apiClient.get(`/learning/lessons/${lessonId}`);
   },

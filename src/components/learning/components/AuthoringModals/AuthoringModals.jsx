@@ -1,10 +1,24 @@
 "use client";
 
-import { Plus, Trash2 } from "lucide-react";
+import { useState } from "react";
+import { ArrowDown, ArrowUp, GripVertical, Plus, Trash2 } from "lucide-react";
 import adminStyles from "../../../../app/admin/Admin.module.css";
 import { Modal } from "../../../../app/admin/components/AdminUI";
 import { useLanguage } from "../../../../i18n/LanguageContext";
+import { parseVideoUrl } from "../../../../lib/videoEmbed";
+import ModuleAccessSelector from "../ModuleAccessSelector/ModuleAccessSelector";
 import styles from "./AuthoringModals.module.css";
+
+function createEmptyVideoItem() {
+  return {
+    localKey: `vid-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+    id: undefined,
+    title: "",
+    externalVideoUrl: "",
+    description: "",
+    durationMinutes: "",
+  };
+}
 
 export default function AuthoringModals({
   moduleModal,
@@ -22,6 +36,48 @@ export default function AuthoringModals({
   busy,
 }) {
   const { tr } = useLanguage();
+  const [dragIndex, setDragIndex] = useState(null);
+  const [dragOverIndex, setDragOverIndex] = useState(null);
+
+  const updateLessonVideo = (index, patch) => {
+    setLessonModal((prev) => {
+      if (!prev) return prev;
+      const next = [...(prev.videos || [])];
+      next[index] = { ...next[index], ...patch };
+      return { ...prev, videos: next };
+    });
+  };
+
+  const moveLessonVideo = (fromIdx, toIdx) => {
+    setLessonModal((prev) => {
+      if (!prev) return prev;
+      const list = [...(prev.videos || [])];
+      if (toIdx < 0 || toIdx >= list.length || fromIdx === toIdx) return prev;
+      const [moved] = list.splice(fromIdx, 1);
+      list.splice(toIdx, 0, moved);
+      return { ...prev, videos: list };
+    });
+  };
+
+  const removeLessonVideo = (index) => {
+    setLessonModal((prev) => {
+      if (!prev || (prev.videos || []).length <= 1) return prev;
+      return {
+        ...prev,
+        videos: prev.videos.filter((_, idx) => idx !== index),
+      };
+    });
+  };
+
+  const addLessonVideo = () => {
+    setLessonModal((prev) => {
+      if (!prev) return prev;
+      return {
+        ...prev,
+        videos: [...(prev.videos || []), createEmptyVideoItem()],
+      };
+    });
+  };
 
   return (
     <>
@@ -33,7 +89,7 @@ export default function AuthoringModals({
               : tr("Edit Learning Module", "Редактировать модуль")
           }
           onClose={() => setModuleModal(null)}
-          maxWidth={480}
+          maxWidth={620}
         >
           <form onSubmit={onSaveModule} className={styles.form}>
             <div className={styles.field}>
@@ -46,6 +102,7 @@ export default function AuthoringModals({
                 placeholder={tr("e.g., University Research", "например, Выбор университетов")}
               />
             </div>
+
             <div className={styles.field}>
               <label className={styles.label}>{tr("Description", "Описание")}</label>
               <textarea
@@ -56,6 +113,7 @@ export default function AuthoringModals({
                 }
               />
             </div>
+
             <label className={styles.checkboxRow}>
               <input
                 type="checkbox"
@@ -64,8 +122,32 @@ export default function AuthoringModals({
                   setModuleModal({ ...moduleModal, isActive: e.target.checked })
                 }
               />
-              {tr("Visible to students", "Доступно студентам")}
+              {tr("Module active (published)", "Модуль активен (опубликован)")}
             </label>
+
+            <ModuleAccessSelector
+              mode={moduleModal.mode}
+              accessMode={moduleModal.accessMode}
+              groupIds={moduleModal.groupIds || []}
+              subgroupIds={moduleModal.subgroupIds || []}
+              studentIds={moduleModal.studentIds || []}
+              initialSelectedStudents={moduleModal.initialSelectedStudents || []}
+              hiddenStudentsCount={moduleModal.hiddenStudentsCount || 0}
+              onChange={(nextAccess) =>
+                setModuleModal((prev) =>
+                  prev
+                    ? {
+                        ...prev,
+                        accessMode: nextAccess.accessMode,
+                        groupIds: nextAccess.groupIds,
+                        subgroupIds: nextAccess.subgroupIds,
+                        studentIds: nextAccess.studentIds,
+                      }
+                    : prev,
+                )
+              }
+            />
+
             <div className={styles.actions}>
               <button
                 type="button"
@@ -137,11 +219,11 @@ export default function AuthoringModals({
               : tr("Edit Video Lesson", "Редактировать видеоурок")
           }
           subtitle={tr(
-            "Store an external video link (YouTube, Vimeo, Loom, or HTTPS URL). Video files are not uploaded.",
-            "Укажите внешнюю ссылку на видео (YouTube, Vimeo, Loom или HTTPS).",
+            "Add one or more sequential external video links (YouTube, Vimeo, Loom, or HTTPS). Existing quiz and student progress records are preserved on edit.",
+            "Добавьте одну или несколько последовательных ссылок на видео (YouTube, Vimeo, Loom или HTTPS). При редактировании квиз и прогресс студентов сохраняются.",
           )}
           onClose={() => setLessonModal(null)}
-          maxWidth={540}
+          maxWidth={640}
         >
           <form onSubmit={onSaveLesson} className={styles.form}>
             <div className={styles.field}>
@@ -151,27 +233,25 @@ export default function AuthoringModals({
                 className={styles.input}
                 value={lessonModal.title}
                 onChange={(e) => setLessonModal({ ...lessonModal, title: e.target.value })}
+                placeholder={tr("e.g., Introduction to React", "например, Введение в React")}
               />
             </div>
+
             <div className={styles.field}>
-              <label className={styles.label}>
-                {tr("External Video URL *", "Внешняя ссылка на видео *")}
-              </label>
-              <input
-                type="url"
-                required
-                className={styles.input}
-                value={lessonModal.externalVideoUrl}
+              <label className={styles.label}>{tr("Lesson Description", "Описание урока")}</label>
+              <textarea
+                className={`${styles.textarea} ${styles.compactTextarea}`}
+                value={lessonModal.description}
                 onChange={(e) =>
-                  setLessonModal({ ...lessonModal, externalVideoUrl: e.target.value })
+                  setLessonModal({ ...lessonModal, description: e.target.value })
                 }
-                placeholder="https://www.youtube.com/watch?v=..."
               />
             </div>
+
             <div className={styles.row2}>
               <div className={styles.field}>
                 <label className={styles.label}>
-                  {tr("Duration (minutes)", "Длительность (мин)")}
+                  {tr("Total Duration (minutes, optional)", "Общая длительность (мин)")}
                 </label>
                 <input
                   type="number"
@@ -197,16 +277,190 @@ export default function AuthoringModals({
                 </label>
               </div>
             </div>
-            <div className={styles.field}>
-              <label className={styles.label}>{tr("Description", "Описание")}</label>
-              <textarea
-                className={styles.textarea}
-                value={lessonModal.description}
-                onChange={(e) =>
-                  setLessonModal({ ...lessonModal, description: e.target.value })
-                }
-              />
+
+            {/* Repeatable multi-video list */}
+            <div className={styles.videosSection}>
+              <div className={styles.videosSectionHead}>
+                <span className={styles.label}>
+                  {tr("Videos", "Видео части")} ({(lessonModal.videos || []).length}) *
+                </span>
+                <span className={styles.videosHint}>
+                  {tr(
+                    "Students watch parts in order before unlocking the lesson quiz.",
+                    "Студенты смотрят части по порядку до открытия квиза.",
+                  )}
+                </span>
+              </div>
+
+              {(lessonModal.videos || []).map((vid, idx) => {
+                const rawUrl = (vid.externalVideoUrl || "").trim();
+                const parsed = rawUrl ? parseVideoUrl(rawUrl) : null;
+                const isDragging = dragIndex === idx;
+                const isOver = dragOverIndex === idx && dragIndex !== null && dragIndex !== idx;
+
+                return (
+                  <div
+                    key={vid.id || vid.localKey || idx}
+                    className={`${styles.videoCard} ${isDragging ? styles.videoCardDragging : ""} ${isOver ? styles.videoCardOver : ""}`}
+                    draggable={(lessonModal.videos || []).length > 1}
+                    onDragStart={() => setDragIndex(idx)}
+                    onDragOver={(e) => {
+                      e.preventDefault();
+                      if (dragOverIndex !== idx) setDragOverIndex(idx);
+                    }}
+                    onDrop={(e) => {
+                      e.preventDefault();
+                      if (dragIndex !== null && dragIndex !== idx) {
+                        moveLessonVideo(dragIndex, idx);
+                      }
+                      setDragIndex(null);
+                      setDragOverIndex(null);
+                    }}
+                    onDragEnd={() => {
+                      setDragIndex(null);
+                      setDragOverIndex(null);
+                    }}
+                  >
+                    <div className={styles.videoCardHead}>
+                      <div className={styles.videoCardTitle}>
+                        {(lessonModal.videos || []).length > 1 && (
+                          <span
+                            className={styles.dragHandle}
+                            title={tr("Drag to reorder", "Перетащите для сортировки")}
+                          >
+                            <GripVertical size={14} />
+                          </span>
+                        )}
+                        <span>
+                          {tr("Video", "Видео")} {idx + 1}
+                        </span>
+                        {rawUrl && (
+                          <span
+                            className={`${styles.providerBadge} ${
+                              !parsed
+                                ? styles.providerInvalid
+                                : !parsed.isEmbeddable
+                                  ? styles.providerExternal
+                                  : ""
+                            }`}
+                          >
+                            {parsed ? parsed.providerLabel : tr("Invalid URL", "Неверная ссылка")}
+                          </span>
+                        )}
+                      </div>
+
+                      <div className={styles.videoControls}>
+                        <button
+                          type="button"
+                          className={styles.microBtn}
+                          disabled={idx === 0}
+                          onClick={() => moveLessonVideo(idx, idx - 1)}
+                          title={tr("Move up", "Вверх")}
+                          aria-label={tr("Move video up", "Переместить видео вверх")}
+                        >
+                          <ArrowUp size={13} />
+                        </button>
+                        <button
+                          type="button"
+                          className={styles.microBtn}
+                          disabled={idx === (lessonModal.videos || []).length - 1}
+                          onClick={() => moveLessonVideo(idx, idx + 1)}
+                          title={tr("Move down", "Вниз")}
+                          aria-label={tr("Move video down", "Переместить видео вниз")}
+                        >
+                          <ArrowDown size={13} />
+                        </button>
+                        <button
+                          type="button"
+                          className={styles.removeBtn}
+                          disabled={(lessonModal.videos || []).length <= 1}
+                          onClick={() => removeLessonVideo(idx)}
+                          title={tr("Remove video", "Удалить видео")}
+                          aria-label={tr("Remove video", "Удалить видео")}
+                        >
+                          <Trash2 size={13} />
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className={styles.field}>
+                      <label className={styles.label}>
+                        {tr("Video URL *", "Ссылка на видео *")}
+                      </label>
+                      <input
+                        type="url"
+                        required
+                        className={styles.input}
+                        value={vid.externalVideoUrl}
+                        onChange={(e) =>
+                          updateLessonVideo(idx, { externalVideoUrl: e.target.value })
+                        }
+                        placeholder="https://www.youtube.com/watch?v=..."
+                      />
+                    </div>
+
+                    <div className={styles.row2}>
+                      <div className={styles.field}>
+                        <label className={styles.label}>
+                          {tr("Part Title (optional)", "Название части (опционально)")}
+                        </label>
+                        <input
+                          className={styles.input}
+                          value={vid.title || ""}
+                          onChange={(e) => updateLessonVideo(idx, { title: e.target.value })}
+                          placeholder={tr(
+                            `e.g., Part ${idx + 1} Overview`,
+                            `например, Часть ${idx + 1}: Введение`,
+                          )}
+                        />
+                      </div>
+                      <div className={styles.field}>
+                        <label className={styles.label}>
+                          {tr("Duration (min, optional)", "Длительность (мин)")}
+                        </label>
+                        <input
+                          type="number"
+                          min={1}
+                          max={600}
+                          className={styles.input}
+                          value={vid.durationMinutes ?? ""}
+                          onChange={(e) =>
+                            updateLessonVideo(idx, { durationMinutes: e.target.value })
+                          }
+                        />
+                      </div>
+                    </div>
+
+                    <div className={styles.field}>
+                      <label className={styles.label}>
+                        {tr("Description (optional)", "Описание (опционально)")}
+                      </label>
+                      <textarea
+                        className={`${styles.textarea} ${styles.compactTextarea}`}
+                        value={vid.description || ""}
+                        onChange={(e) =>
+                          updateLessonVideo(idx, { description: e.target.value })
+                        }
+                        placeholder={tr(
+                          "Brief summary of what this video part covers...",
+                          "Краткое описание этой части видео...",
+                        )}
+                      />
+                    </div>
+                  </div>
+                );
+              })}
+
+              <button
+                type="button"
+                className={styles.addVideoBtn}
+                onClick={addLessonVideo}
+                disabled={(lessonModal.videos || []).length >= 30}
+              >
+                <Plus size={14} /> {tr("Add another video", "Добавить ещё видео")}
+              </button>
             </div>
+
             <div className={styles.actions}>
               <button
                 type="button"

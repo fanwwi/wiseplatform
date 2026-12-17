@@ -1,4 +1,5 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { LearningModuleAccessMode } from '@prisma/client';
 import { Type } from 'class-transformer';
 import {
   ArrayMaxSize,
@@ -17,6 +18,11 @@ import {
   ValidateNested,
 } from 'class-validator';
 import { IsSafeHttpUrl } from '../../../common/validators/safe-url.validator';
+
+export enum VideoCompletionSource {
+  PLAYER_ENDED = 'PLAYER_ENDED',
+  STUDENT_CONFIRMED = 'STUDENT_CONFIRMED',
+}
 
 export class CreateLearningModuleDto {
   @ApiProperty({ example: 'Phase 1: Admissions Foundations' })
@@ -42,6 +48,44 @@ export class CreateLearningModuleDto {
   @IsOptional()
   @IsBoolean()
   isActive?: boolean;
+
+  @ApiProperty({
+    enum: LearningModuleAccessMode,
+    description:
+      'Explicit access mode required on creation: ALL_STUDENTS or RESTRICTED.',
+  })
+  @IsEnum(LearningModuleAccessMode)
+  accessMode!: LearningModuleAccessMode;
+
+  @ApiPropertyOptional({
+    type: [String],
+    description: 'Allowed main group IDs (when accessMode is RESTRICTED)',
+  })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(200)
+  @IsUUID('4', { each: true })
+  groupIds?: string[];
+
+  @ApiPropertyOptional({
+    type: [String],
+    description: 'Allowed subgroup IDs (when accessMode is RESTRICTED)',
+  })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(500)
+  @IsUUID('4', { each: true })
+  subgroupIds?: string[];
+
+  @ApiPropertyOptional({
+    type: [String],
+    description: 'Allowed individual student profile IDs (when accessMode is RESTRICTED)',
+  })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(1000)
+  @IsUUID('4', { each: true })
+  studentIds?: string[];
 }
 
 export class UpdateLearningModuleDto {
@@ -74,6 +118,32 @@ export class UpdateLearningModuleDto {
   @IsOptional()
   @IsBoolean()
   archived?: boolean;
+
+  @ApiPropertyOptional({ enum: LearningModuleAccessMode })
+  @IsOptional()
+  @IsEnum(LearningModuleAccessMode)
+  accessMode?: LearningModuleAccessMode;
+
+  @ApiPropertyOptional({ type: [String] })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(200)
+  @IsUUID('4', { each: true })
+  groupIds?: string[];
+
+  @ApiPropertyOptional({ type: [String] })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(500)
+  @IsUUID('4', { each: true })
+  subgroupIds?: string[];
+
+  @ApiPropertyOptional({ type: [String] })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(1000)
+  @IsUUID('4', { each: true })
+  studentIds?: string[];
 }
 
 export class CreateLearningStageDto {
@@ -128,6 +198,51 @@ export class UpdateLearningStageDto {
   archived?: boolean;
 }
 
+export class LessonVideoInputDto {
+  @ApiPropertyOptional({
+    description: 'Existing LessonVideo ID to preserve stable IDs and student progress on edit',
+  })
+  @IsOptional()
+  @IsUUID()
+  id?: string;
+
+  @ApiPropertyOptional({ example: 'Part 1: Introduction' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(200)
+  title?: string | null;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  @MaxLength(2000)
+  description?: string | null;
+
+  @ApiProperty({ example: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ' })
+  @IsString()
+  @MinLength(8)
+  @MaxLength(1000)
+  @IsSafeHttpUrl({
+    message: 'externalVideoUrl must be a valid http:// or https:// external video link',
+  })
+  externalVideoUrl!: string;
+
+  @ApiPropertyOptional({ example: 15 })
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  @Max(600)
+  durationMinutes?: number | null;
+
+  @ApiPropertyOptional({ default: 0 })
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(0)
+  sortOrder?: number;
+}
+
 export class CreateVideoLessonDto {
   @ApiProperty()
   @IsUUID()
@@ -145,14 +260,30 @@ export class CreateVideoLessonDto {
   @MaxLength(4000)
   description?: string;
 
-  @ApiProperty({ example: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ' })
+  @ApiPropertyOptional({
+    example: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ',
+    description: 'Legacy single-video URL (optional when videos[] is provided)',
+  })
+  @IsOptional()
   @IsString()
   @MinLength(8)
   @MaxLength(1000)
   @IsSafeHttpUrl({
     message: 'externalVideoUrl must be a valid http:// or https:// external video link',
   })
-  externalVideoUrl!: string;
+  externalVideoUrl?: string;
+
+  @ApiPropertyOptional({
+    type: [LessonVideoInputDto],
+    description: 'Ordered list of sequential video parts inside this lesson',
+  })
+  @IsOptional()
+  @IsArray()
+  @ArrayMinSize(1)
+  @ArrayMaxSize(30)
+  @ValidateNested({ each: true })
+  @Type(() => LessonVideoInputDto)
+  videos?: LessonVideoInputDto[];
 
   @ApiPropertyOptional({ example: 15 })
   @IsOptional()
@@ -198,6 +329,18 @@ export class UpdateVideoLessonDto {
     message: 'externalVideoUrl must be a valid http:// or https:// external video link',
   })
   externalVideoUrl?: string;
+
+  @ApiPropertyOptional({
+    type: [LessonVideoInputDto],
+    description: 'Ordered video parts (preserves existing IDs and progress records)',
+  })
+  @IsOptional()
+  @IsArray()
+  @ArrayMinSize(1)
+  @ArrayMaxSize(30)
+  @ValidateNested({ each: true })
+  @Type(() => LessonVideoInputDto)
+  videos?: LessonVideoInputDto[];
 
   @ApiPropertyOptional()
   @IsOptional()
@@ -320,6 +463,13 @@ export class UpsertLessonQuizDto {
 }
 
 export class WatchLessonProgressDto {
+  @ApiPropertyOptional({
+    description: 'Specific LessonVideo ID being watched/completed',
+  })
+  @IsOptional()
+  @IsUUID()
+  videoId?: string;
+
   @ApiPropertyOptional({ example: 120 })
   @IsOptional()
   @Type(() => Number)
@@ -332,6 +482,11 @@ export class WatchLessonProgressDto {
   @IsOptional()
   @IsBoolean()
   markCompleted?: boolean;
+
+  @ApiPropertyOptional({ enum: VideoCompletionSource })
+  @IsOptional()
+  @IsEnum(VideoCompletionSource)
+  completionSource?: VideoCompletionSource;
 }
 
 export class SubmitQuizAttemptDto {
@@ -349,6 +504,7 @@ export enum LearningReportStatusFilter {
   IN_PROGRESS = 'IN_PROGRESS',
   COMPLETED = 'COMPLETED',
   FALLING_BEHIND = 'FALLING_BEHIND',
+  NO_ACCESS = 'NO_ACCESS',
 }
 
 export class LearningReportsQueryDto {

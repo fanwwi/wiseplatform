@@ -12,6 +12,7 @@ const STATUS_BADGE_MAP = {
   IN_PROGRESS: "In Progress",
   FALLING_BEHIND: "Falling Behind",
   NOT_STARTED: "Not Started",
+  NO_ACCESS: "No Access",
 };
 
 export default function LearningReports({
@@ -76,23 +77,35 @@ export default function LearningReports({
       (s) =>
         s.studentName.toLowerCase().includes(q) ||
         s.studentEmail.toLowerCase().includes(q) ||
-        (s.primaryCuratorName || "").toLowerCase().includes(q),
+        (s.primaryCuratorName || "").toLowerCase().includes(q) ||
+        (s.groupLabels || []).some((g) => g.toLowerCase().includes(q)),
     );
   }, [reports, filter.search]);
 
   const summary = reports?.summary;
+  const colSpanCount = isAdmin ? 9 : 8;
 
   return (
     <div className={styles.root}>
       {summary && (
         <div className={styles.kpiRail}>
           <div className={styles.kpiCell}>
-            <span className={styles.kpiLabel}>{tr("Tracked Students", "Студентов")}</span>
-            <span className={styles.kpiValue}>{summary.totalStudents}</span>
+            <span className={styles.kpiLabel}>{tr("With Access", "С доступом")}</span>
+            <span className={styles.kpiValue}>
+              {summary.studentsWithAccess ?? summary.totalStudents}
+            </span>
           </div>
           <div className={styles.kpiCell}>
-            <span className={styles.kpiLabel}>{tr("Avg Completion", "Средний прогресс")}</span>
-            <span className={styles.kpiValue}>{summary.averageCompletionPercent}%</span>
+            <span className={styles.kpiLabel}>{tr("No Access", "Нет доступа")}</span>
+            <span className={styles.kpiValue} style={{ color: "var(--wise-neutral-text)" }}>
+              {summary.studentsWithoutAccess ?? 0}
+            </span>
+          </div>
+          <div className={styles.kpiCell}>
+            <span className={styles.kpiLabel}>{tr("Started", "Начали")}</span>
+            <span className={styles.kpiValue} style={{ color: "var(--wise-info-text)" }}>
+              {summary.startedStudents ?? 0}
+            </span>
           </div>
           <div className={styles.kpiCell}>
             <span className={styles.kpiLabel}>{tr("Completed", "Завершили")}</span>
@@ -101,16 +114,14 @@ export default function LearningReports({
             </span>
           </div>
           <div className={styles.kpiCell}>
-            <span className={styles.kpiLabel}>{tr("Not Started", "Не начали")}</span>
-            <span className={styles.kpiValue} style={{ color: "var(--wise-neutral-text)" }}>
-              {summary.notStartedStudents}
-            </span>
-          </div>
-          <div className={styles.kpiCell}>
             <span className={styles.kpiLabel}>{tr("Falling Behind", "Отстают")}</span>
             <span className={styles.kpiValue} style={{ color: "var(--wise-orange-text)" }}>
               {summary.fallingBehindStudents}
             </span>
+          </div>
+          <div className={styles.kpiCell}>
+            <span className={styles.kpiLabel}>{tr("Avg Completion", "Средний прогресс")}</span>
+            <span className={styles.kpiValue}>{summary.averageCompletionPercent}%</span>
           </div>
         </div>
       )}
@@ -120,7 +131,7 @@ export default function LearningReports({
           <input
             type="text"
             className={styles.control}
-            placeholder={tr("Search student or curator...", "Поиск студента или куратора...")}
+            placeholder={tr("Search student, group, or curator...", "Поиск студента, группы или куратора...")}
             value={filter.search}
             onChange={(e) => onChangeFilter({ ...filter, search: e.target.value })}
           />
@@ -203,6 +214,7 @@ export default function LearningReports({
             <option value="IN_PROGRESS">{tr("In Progress", "В процессе")}</option>
             <option value="FALLING_BEHIND">{tr("Falling Behind", "Отстаёт")}</option>
             <option value="NOT_STARTED">{tr("Not Started", "Не начато")}</option>
+            <option value="NO_ACCESS">{tr("No Access", "Нет доступа")}</option>
           </select>
         </div>
 
@@ -217,6 +229,7 @@ export default function LearningReports({
                 <tr>
                   <th>{tr("Student", "Студент")}</th>
                   {isAdmin && <th>{tr("Curator", "Куратор")}</th>}
+                  <th>{tr("Access", "Доступ")}</th>
                   <th>{tr("Lessons", "Уроки")}</th>
                   <th>{tr("Quizzes", "Квизы")}</th>
                   <th>{tr("Avg Score", "Ср. балл")}</th>
@@ -233,15 +246,30 @@ export default function LearningReports({
                       <tr>
                         <td>
                           <strong>{st.studentName}</strong>
-                          <div className={styles.subText}>{st.studentEmail}</div>
+                          <div className={styles.subText}>
+                            {st.studentEmail}
+                            {st.groupLabels?.length > 0 ? ` · ${st.groupLabels.join(", ")}` : ""}
+                          </div>
                         </td>
                         {isAdmin && <td>{st.primaryCuratorName || "—"}</td>}
                         <td>
-                          {st.completedLessons}/{st.totalLessons} ({st.completionPercent}%)
+                          <StatusBadge value={st.hasAccess ? "Has Access" : "No Access"} />
+                          {!filter.moduleId && st.totalModulesCount > 0 && (
+                            <div className={styles.subText}>
+                              {st.accessibleModulesCount}/{st.totalModulesCount}{" "}
+                              {tr("modules", "мод.")}
+                            </div>
+                          )}
                         </td>
                         <td>
-                          {st.passedQuizzes}/{st.totalQuizzes} ({st.totalQuizAttempts}{" "}
-                          {tr("att.", "поп.")})
+                          {st.hasAccess
+                            ? `${st.completedLessons}/${st.totalLessons} (${st.completionPercent}%)`
+                            : "—"}
+                        </td>
+                        <td>
+                          {st.hasAccess
+                            ? `${st.passedQuizzes}/${st.totalQuizzes} (${st.totalQuizAttempts} ${tr("att.", "поп.")})`
+                            : "—"}
                         </td>
                         <td>
                           {st.averageQuizScorePercent != null
@@ -271,10 +299,12 @@ export default function LearningReports({
                       </tr>
                       {isOpen && (
                         <tr>
-                          <td colSpan={isAdmin ? 8 : 7} className={styles.detailCell}>
+                          <td colSpan={colSpanCount} className={styles.detailCell}>
                             <div className={styles.detailList}>
                               {(st.lessonBreakdown || []).map((lb) => {
                                 const quizId = quizByLessonId.get(lb.lessonId);
+                                const totalParts = lb.totalVideoParts ?? 1;
+                                const completedParts = lb.completedVideoParts ?? 0;
                                 return (
                                   <div key={lb.lessonId} className={styles.detailRow}>
                                     <div>
@@ -282,8 +312,15 @@ export default function LearningReports({
                                       <div className={styles.subText}>
                                         {lb.moduleTitle} · {lb.stageTitle}
                                       </div>
+                                      <div className={styles.subText}>
+                                        {tr("Videos:", "Видео:")} {completedParts}/{totalParts}
+                                        {totalParts > 0 && lb.currentVideoPartNumber
+                                          ? ` · ${tr("Current:", "Текущая:")} ${tr("Part", "Ч.")} ${lb.currentVideoPartNumber}/${totalParts}${lb.currentVideoPartTitle ? ` (${lb.currentVideoPartTitle})` : ""}`
+                                          : ""}
+                                      </div>
                                     </div>
                                     <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                                      {!lb.hasAccess && <StatusBadge value="No Access" />}
                                       <StatusBadge
                                         value={
                                           lb.status === "COMPLETED"
@@ -293,15 +330,29 @@ export default function LearningReports({
                                               : "Not Started"
                                         }
                                       />
+                                      {lb.hasQuiz && (
+                                        <StatusBadge
+                                          value={
+                                            lb.passed
+                                              ? "Passed"
+                                              : lb.attemptsCount > 0
+                                                ? "Failed"
+                                                : "Not Started"
+                                          }
+                                        />
+                                      )}
                                       {lb.attemptsCount > 0 && (
                                         <span className={styles.subText}>
-                                          {tr("Best:", "Лучш.:")} {lb.bestScorePercent ?? 0}% ({lb.attemptsCount}{" "}
+                                          {tr("Highest:", "Лучш.:")} {lb.bestScorePercent ?? 0}% ({lb.attemptsCount}{" "}
                                           {tr("att.", "поп.")})
                                         </span>
                                       )}
-                                      {lb.completedAt && (
+                                      {(lb.lastActivityAt || lb.completedAt) && (
                                         <span className={styles.subText}>
-                                          {formatDateTime(lb.completedAt, timezone)}
+                                          {formatDateTime(
+                                            lb.lastActivityAt || lb.completedAt,
+                                            timezone,
+                                          )}
                                         </span>
                                       )}
                                       {quizId && lb.attemptsCount > 0 && (

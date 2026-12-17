@@ -49,13 +49,39 @@ export class LearningController {
   @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.STUDENT)
   @ApiOperation({
     summary:
-      'List curriculum modules, stages, lessons, and sequential unlock state',
+      'List curriculum modules, stages, lessons, access config, and sequential unlock state',
   })
   getModules(
     @CurrentUser() user: AuthenticatedUser,
     @Query() query: ListModulesQueryDto,
   ) {
     return this.learningService.getCurriculum(user, query);
+  }
+
+  @Get('modules/:moduleId')
+  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.STUDENT)
+  @ApiOperation({
+    summary:
+      'Get single module details (enforces module access control for students)',
+  })
+  getModule(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('moduleId', ParseUUIDPipe) moduleId: string,
+  ) {
+    return this.learningService.getModuleById(user, moduleId);
+  }
+
+  @Get('modules/:moduleId/stages')
+  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.STUDENT)
+  @ApiOperation({
+    summary:
+      'List stages inside a module (enforces module access control for students)',
+  })
+  getModuleStages(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('moduleId', ParseUUIDPipe) moduleId: string,
+  ) {
+    return this.learningService.getModuleStages(user, moduleId);
   }
 
   @Get('my-progress')

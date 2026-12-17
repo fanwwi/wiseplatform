@@ -170,6 +170,10 @@ export const STATUS_SEMANTIC_GROUP = {
   Planned: "GRAY",
   Low: "GRAY",
   Locked: "GRAY",
+  "No Access": "GRAY",
+  "Has Access": "GREEN",
+  "All Students": "GREEN",
+  Restricted: "PURPLE",
 };
 
 export function getSemanticColorForStatus(statusLabel) {

@@ -6,7 +6,7 @@
 
 .row2 {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
   gap: 12px;
 }
 
@@ -34,7 +34,12 @@
 }
 
 .textarea {
-  min-height: 76px;
+  min-height: 68px;
+  resize: vertical;
+}
+
+.compactTextarea {
+  min-height: 52px;
   resize: vertical;
 }
 
@@ -45,6 +50,140 @@
   font-size: 13px;
   color: var(--wise-text);
   cursor: pointer;
+}
+
+.videosSection {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.videosSectionHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.videosHint {
+  font-size: 11.5px;
+  color: var(--wise-muted);
+}
+
+.videoCard {
+  padding: 12px;
+  border-radius: 10px;
+  border: 1px solid var(--wise-border);
+  background: var(--wise-surface-alt);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  transition: border-color 0.14s ease, opacity 0.14s ease;
+}
+
+.videoCardDragging {
+  opacity: 0.55;
+  border-color: var(--wise-accent);
+}
+
+.videoCardOver {
+  border-color: var(--wise-accent);
+  box-shadow: 0 0 0 1px var(--wise-accent-border);
+}
+
+.videoCardHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.videoCardTitle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--wise-navy);
+}
+
+.dragHandle {
+  color: var(--wise-muted);
+  cursor: grab;
+  display: inline-flex;
+  align-items: center;
+}
+
+.providerBadge {
+  font-size: 10.5px;
+  font-weight: 650;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--wise-info-bg);
+  border: 1px solid var(--wise-info-border);
+  color: var(--wise-info-text);
+}
+
+.providerExternal {
+  background: var(--wise-neutral-bg);
+  border-color: var(--wise-neutral-border);
+  color: var(--wise-neutral-text);
+}
+
+.providerInvalid {
+  background: var(--wise-danger-bg);
+  border-color: var(--wise-danger-border);
+  color: var(--wise-danger-text);
+}
+
+.videoControls {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.microBtn {
+  border: 1px solid var(--wise-border);
+  background: var(--wise-surface);
+  color: var(--wise-muted);
+  border-radius: 7px;
+  width: 28px;
+  height: 28px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+.microBtn:hover:not(:disabled) {
+  border-color: var(--wise-accent-border);
+  color: var(--wise-navy);
+}
+
+.microBtn:disabled {
+  opacity: 0.38;
+  cursor: not-allowed;
+}
+
+.addVideoBtn {
+  align-self: flex-start;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 12px;
+  border-radius: 8px;
+  border: 1px dashed var(--wise-accent-border);
+  background: var(--wise-accent-soft);
+  color: var(--wise-accent-text);
+  font-size: 12.5px;
+  font-weight: 650;
+  cursor: pointer;
+}
+
+.addVideoBtn:hover {
+  border-style: solid;
 }
 
 .questionCard {
@@ -77,18 +216,24 @@
   background: var(--wise-surface);
   color: var(--wise-muted);
   border-radius: 7px;
-  width: 30px;
-  height: 30px;
+  width: 28px;
+  height: 28px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
+  cursor: pointer;
 }
 
-.removeBtn:hover {
+.removeBtn:hover:not(:disabled) {
   border-color: var(--wise-danger-border);
   color: var(--wise-danger-text);
   background: var(--wise-danger-bg);
+}
+
+.removeBtn:disabled {
+  opacity: 0.38;
+  cursor: not-allowed;
 }
 
 .actions {
@@ -97,4 +242,5 @@
   gap: 8px;
   padding-top: 8px;
   border-top: 1px solid var(--wise-border-subtle);
+  flex-wrap: wrap;
 }

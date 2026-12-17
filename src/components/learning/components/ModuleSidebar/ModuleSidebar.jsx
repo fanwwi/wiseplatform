@@ -62,6 +62,42 @@ export default function ModuleSidebar({
                   >
                     {isExpanded ? <ChevronDown size={15} /> : <ChevronRight size={15} />}
                     <span className={styles.moduleName}>{mod.title}</span>
+                    {isStaff && (() => {
+                      const accessMode = mod.access?.mode || mod.accessMode;
+                      const targetCount =
+                        (mod.access?.groupIds?.length || 0) +
+                        (mod.access?.subgroupIds?.length || 0) +
+                        (mod.access?.studentIds?.length || 0) +
+                        (mod.access?.hiddenStudentsCount || 0);
+                      if (accessMode === "ALL_STUDENTS") {
+                        return (
+                          <span
+                            className={styles.accessTagAll}
+                            title={tr("Accessible to all students", "Доступно всем студентам")}
+                          >
+                            {tr("All", "Все")}
+                          </span>
+                        );
+                      }
+                      if (targetCount === 0) {
+                        return (
+                          <span
+                            className={styles.accessTagEmpty}
+                            title={tr("No students have access", "Никто не имеет доступа")}
+                          >
+                            {tr("No access", "Нет доступа")}
+                          </span>
+                        );
+                      }
+                      return (
+                        <span
+                          className={styles.accessTagRestricted}
+                          title={tr("Restricted access", "Ограниченный доступ")}
+                        >
+                          {tr("Restricted", "Огранич.")}
+                        </span>
+                      );
+                    })()}
                     {mod.archivedAt && (
                       <span className={styles.archivedTag}>{tr("Archived", "Архив")}</span>
                     )}
@@ -210,6 +246,22 @@ export default function ModuleSidebar({
                                         <PlayCircle size={14} color="var(--wise-info-dot)" />
                                       )}
                                       <span className={styles.lessonText}>{lesson.title}</span>
+                                      {(() => {
+                                        const totalParts =
+                                          lesson.videoProgress?.totalParts ??
+                                          lesson.videoCount ??
+                                          lesson.videos?.length ??
+                                          0;
+                                        if (totalParts <= 1) return null;
+                                        return (
+                                          <span className={styles.partsTag}>
+                                            {!isStaff &&
+                                            lesson.videoProgress?.completedParts !== undefined
+                                              ? `${lesson.videoProgress.completedParts}/${totalParts}`
+                                              : `${totalParts} ${tr("vid", "вид")}`}
+                                          </span>
+                                        );
+                                      })()}
                                       {lesson.quiz && (
                                         <span className={styles.quizTag}>
                                           {tr("Quiz", "Квиз")}

@@ -205,6 +205,51 @@
   border-radius: 4px;
   background: var(--wise-neutral-bg);
   color: var(--wise-neutral-text);
+  flex-shrink: 0;
+}
+
+.accessTagAll {
+  font-size: 10px;
+  font-weight: 650;
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: var(--wise-success-bg);
+  color: var(--wise-success-text);
+  border: 1px solid var(--wise-success-border);
+  flex-shrink: 0;
+}
+
+.accessTagRestricted {
+  font-size: 10px;
+  font-weight: 650;
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: var(--wise-purple-bg);
+  color: var(--wise-purple-text);
+  border: 1px solid var(--wise-purple-border);
+  flex-shrink: 0;
+}
+
+.accessTagEmpty {
+  font-size: 10px;
+  font-weight: 650;
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: var(--wise-warning-bg);
+  color: var(--wise-warning-text);
+  border: 1px solid var(--wise-warning-border);
+  flex-shrink: 0;
+}
+
+.partsTag {
+  font-size: 10px;
+  font-weight: 650;
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: var(--wise-info-bg);
+  color: var(--wise-info-text);
+  border: 1px solid var(--wise-info-border);
+  flex-shrink: 0;
 }
 
 .emptyState {

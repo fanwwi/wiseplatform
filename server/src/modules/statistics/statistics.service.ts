@@ -24,6 +24,11 @@ import { OwnershipService } from '../../common/services/ownership.service';
 import { WisePdfBuilder } from '../../common/utils/pdf-builder.util';
 import { PrismaService } from '../../prisma/prisma.service';
 import { PresenceService } from '../presence/presence.service';
+import {
+  ModuleAccessRuleSource,
+  buildStudentMembershipContext,
+  evaluateModuleAccessForStudent,
+} from '../learning/learning-access.util';
 import { StatisticsQueryDto } from './dto/statistics.dto';
 
 function parseDateWindow(query: StatisticsQueryDto) {
@@ -229,6 +234,58 @@ export class StatisticsService {
     };
   }
 
+  private async getAccessibleLearningModuleIds(
+    studentId: string,
+  ): Promise<string[] | null> {
+    if (
+      !this.prisma.learningModule?.findMany ||
+      !this.prisma.studentGroupMembership?.findMany
+    ) {
+      return null;
+    }
+    const [modules, memberships] = await Promise.all([
+      this.prisma.learningModule.findMany({
+        where: { archivedAt: null, isActive: true },
+        select: {
+          id: true,
+          accessMode: true,
+          groupAccess: {
+            select: {
+              groupId: true,
+              group: { select: { id: true, parentGroupId: true, archivedAt: true } },
+            },
+          },
+          studentAccess: { select: { studentId: true } },
+        },
+      }),
+      this.prisma.studentGroupMembership.findMany({
+        where: { studentId, leftAt: null, group: { archivedAt: null } },
+        select: {
+          groupId: true,
+          leftAt: true,
+          group: {
+            select: {
+              archivedAt: true,
+              parentGroupId: true,
+              parentGroup: { select: { archivedAt: true } },
+            },
+          },
+        },
+      }),
+    ]);
+
+    const ctx = buildStudentMembershipContext(studentId, memberships);
+    return modules
+      .filter(
+        (m) =>
+          evaluateModuleAccessForStudent(
+            ctx,
+            m as unknown as ModuleAccessRuleSource,
+          ).hasAccess,
+      )
+      .map((m) => m.id);
+  }
+
   private async buildStudentStats(
     studentId: string,
     createdRange?: Prisma.DateTimeFilter,
@@ -236,6 +293,11 @@ export class StatisticsService {
     const now = new Date();
     const dateFilter = createdRange ? { createdAt: createdRange } : {};
     const meetingDateFilter = createdRange ? { scheduledStartAt: createdRange } : {};
+    const accessibleModuleIds = await this.getAccessibleLearningModuleIds(studentId);
+    const accessibleModuleWhere =
+      accessibleModuleIds !== null
+        ? { id: { in: accessibleModuleIds }, archivedAt: null, isActive: true }
+        : { archivedAt: null, isActive: true };
 
     const [
       assignmentGroups,
@@ -322,17 +384,41 @@ export class StatisticsService {
         _count: { _all: true },
       }),
       this.prisma.videoLessonProgress.count({
-        where: { studentId, status: LessonProgressStatus.COMPLETED },
+        where: {
+          studentId,
+          status: LessonProgressStatus.COMPLETED,
+          ...(accessibleModuleIds !== null
+            ? {
+                lesson: {
+                  archivedAt: null,
+                  isActive: true,
+                  stage: { archivedAt: null, module: accessibleModuleWhere },
+                },
+              }
+            : {}),
+        },
       }),
       this.prisma.videoLesson.count({
         where: {
           archivedAt: null,
           isActive: true,
-          stage: { archivedAt: null, module: { archivedAt: null, isActive: true } },
+          stage: { archivedAt: null, module: accessibleModuleWhere },
         },
       }),
       this.prisma.videoLessonProgress.count({
-        where: { studentId, passedQuizAt: { not: null } },
+        where: {
+          studentId,
+          passedQuizAt: { not: null },
+          ...(accessibleModuleIds !== null
+            ? {
+                lesson: {
+                  archivedAt: null,
+                  isActive: true,
+                  stage: { archivedAt: null, module: accessibleModuleWhere },
+                },
+              }
+            : {}),
+        },
       }),
       this.prisma.studentProfile?.findUnique
         ? this.prisma.studentProfile.findUnique({

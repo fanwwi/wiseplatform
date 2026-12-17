@@ -213,30 +213,60 @@ export default function LessonsWorkspace({ role = "STUDENT" }) {
     : "";
 
   // Student actions
-  const handleMarkWatched = async (markCompleted = true) => {
-    if (!activeLesson?.id) return;
-    setBusy(true);
-    setError("");
-    try {
-      await learningApi.recordProgress(activeLesson.id, {
-        watchedSeconds: (activeLesson.durationMinutes || 10) * 60,
-        markCompleted,
-      });
-      setNotice(
-        activeLesson.quiz?.isRequired
-          ? tr(
-              "Watch progress saved. Pass the quiz below to unlock the next lesson.",
-              "Прогресс сохранён. Пройдите квиз ниже, чтобы открыть следующий урок.",
-            )
-          : tr("Lesson marked completed!", "Урок отмечен как завершённый!"),
-      );
-      await fetchCurriculum();
-    } catch (err) {
-      setError(err?.message || tr("Could not save progress.", "Ошибка сохранения прогресса."));
-    } finally {
-      setBusy(false);
-    }
-  };
+  const handleRecordVideoProgress = useCallback(
+    async (videoPart, opts = {}) => {
+      if (!activeLesson?.id || !videoPart?.id) return false;
+      const isSilent = Boolean(opts.silent);
+      if (!isSilent) {
+        setBusy(true);
+        setError("");
+      }
+      try {
+        const res = await learningApi.recordProgress(activeLesson.id, {
+          videoId: videoPart.id,
+          watchedSeconds:
+            opts.watchedSeconds ?? (videoPart.durationMinutes || activeLesson.durationMinutes || 5) * 60,
+          markCompleted: Boolean(opts.markCompleted),
+          ...(opts.completionSource ? { completionSource: opts.completionSource } : {}),
+        });
+        if (!isSilent && opts.markCompleted) {
+          const vp = res?.videoProgress;
+          if (vp?.allVideosCompleted && activeLesson.quiz?.isRequired) {
+            setNotice(
+              tr(
+                "All video parts watched! The lesson quiz below is now unlocked.",
+                "Все части видео просмотрены! Квиз ниже теперь открыт.",
+              ),
+            );
+          } else if (vp?.allVideosCompleted) {
+            setNotice(tr("All video parts watched. Lesson completed!", "Все видео просмотрены. Урок завершён!"));
+          } else {
+            setNotice(
+              tr(
+                `Video part watched (${vp?.completedParts ?? 1}/${vp?.totalParts ?? 1}). Next part unlocked.`,
+                `Часть видео просмотрена (${vp?.completedParts ?? 1}/${vp?.totalParts ?? 1}). Следующая часть открыта.`,
+              ),
+            );
+          }
+        }
+        // Reload both active lesson detail (for newly unlocked video URLs & quiz questions) and curriculum
+        const [detail] = await Promise.all([
+          learningApi.getLesson(activeLesson.id).catch(() => null),
+          fetchCurriculum(),
+        ]);
+        if (detail) setActiveLessonDetail(detail);
+        return true;
+      } catch (err) {
+        if (!isSilent) {
+          setError(err?.message || tr("Could not save progress.", "Ошибка сохранения прогресса."));
+        }
+        return false;
+      } finally {
+        if (!isSilent) setBusy(false);
+      }
+    },
+    [activeLesson?.durationMinutes, activeLesson?.id, activeLesson?.quiz?.isRequired, fetchCurriculum, tr],
+  );
 
   const handleSubmitQuiz = async (e) => {
     e.preventDefault();
@@ -279,6 +309,27 @@ export default function LessonsWorkspace({ role = "STUDENT" }) {
   // Staff authoring handlers
   const handleSaveModule = async (e) => {
     e.preventDefault();
+    const isAllStudents = moduleModal.accessMode === "ALL_STUDENTS";
+    const groupIds = moduleModal.groupIds || [];
+    const subgroupIds = moduleModal.subgroupIds || [];
+    const studentIds = moduleModal.studentIds || [];
+
+    if (
+      moduleModal.mode === "create" &&
+      !isAllStudents &&
+      groupIds.length === 0 &&
+      subgroupIds.length === 0 &&
+      studentIds.length === 0
+    ) {
+      setError(
+        tr(
+          'Please configure access: select "All students" or at least one group, subgroup, or student.',
+          'Настройте доступ: выберите «Все студенты» или хотя бы одну группу, подгруппу или студента.',
+        ),
+      );
+      return;
+    }
+
     setBusy(true);
     setError("");
     try {
@@ -286,6 +337,10 @@ export default function LessonsWorkspace({ role = "STUDENT" }) {
         title: moduleModal.title,
         description: moduleModal.description,
         isActive: moduleModal.isActive,
+        accessMode: isAllStudents ? "ALL_STUDENTS" : "RESTRICTED",
+        groupIds: isAllStudents ? [] : groupIds,
+        subgroupIds: isAllStudents ? [] : subgroupIds,
+        studentIds: isAllStudents ? [] : studentIds,
       };
       if (moduleModal.mode === "create") {
         await learningApi.createModule(payload);
@@ -359,26 +414,59 @@ export default function LessonsWorkspace({ role = "STUDENT" }) {
 
   const handleSaveLesson = async (e) => {
     e.preventDefault();
-    const safeUrl = toSafeExternalUrl(lessonModal.externalVideoUrl);
-    if (!safeUrl) {
+    const rawVideos = Array.isArray(lessonModal.videos) ? lessonModal.videos : [];
+    if (rawVideos.length === 0) {
       setError(
         tr(
-          "Please enter a valid external http:// or https:// video URL.",
-          "Укажите корректную внешнюю http:// или https:// ссылку на видео.",
+          "Please add at least one external video link.",
+          "Добавьте хотя бы одну внешнюю ссылку на видео.",
         ),
       );
       return;
     }
+
+    const sanitizedVideos = [];
+    for (let i = 0; i < rawVideos.length; i++) {
+      const item = rawVideos[i];
+      const safeUrl = toSafeExternalUrl(item.externalVideoUrl);
+      if (!safeUrl) {
+        setError(
+          tr(
+            `Video #${i + 1}: Please enter a valid external http:// or https:// video URL.`,
+            `Видео #${i + 1}: укажите корректную внешнюю http:// или https:// ссылку.`,
+          ),
+        );
+        return;
+      }
+      sanitizedVideos.push({
+        ...(item.id ? { id: item.id } : {}),
+        title: item.title?.trim() || null,
+        description: item.description?.trim() || null,
+        externalVideoUrl: safeUrl,
+        durationMinutes:
+          item.durationMinutes !== "" &&
+          item.durationMinutes !== null &&
+          item.durationMinutes !== undefined
+            ? Number(item.durationMinutes)
+            : null,
+        sortOrder: i,
+      });
+    }
+
     setBusy(true);
     setError("");
     try {
       const payload = {
         title: lessonModal.title,
         description: lessonModal.description,
-        externalVideoUrl: safeUrl,
-        durationMinutes: lessonModal.durationMinutes
-          ? Number(lessonModal.durationMinutes)
-          : undefined,
+        externalVideoUrl: sanitizedVideos[0].externalVideoUrl,
+        videos: sanitizedVideos,
+        durationMinutes:
+          lessonModal.durationMinutes !== "" &&
+          lessonModal.durationMinutes !== null &&
+          lessonModal.durationMinutes !== undefined
+            ? Number(lessonModal.durationMinutes)
+            : undefined,
         isActive: lessonModal.isActive,
       };
       if (lessonModal.mode === "create") {
@@ -391,6 +479,8 @@ export default function LessonsWorkspace({ role = "STUDENT" }) {
       } else {
         await learningApi.updateLesson(lessonModal.id, payload);
         setNotice(tr("Video lesson updated.", "Видеоурок обновлён."));
+        const refreshed = await learningApi.getLesson(lessonModal.id).catch(() => null);
+        if (refreshed) setActiveLessonDetail(refreshed);
       }
       setLessonModal(null);
       await fetchCurriculum();
@@ -553,7 +643,18 @@ export default function LessonsWorkspace({ role = "STUDENT" }) {
               className={adminStyles.primaryButton}
               disabled={busy}
               onClick={() =>
-                setModuleModal({ mode: "create", title: "", description: "", isActive: true })
+                setModuleModal({
+                  mode: "create",
+                  title: "",
+                  description: "",
+                  isActive: true,
+                  accessMode: "RESTRICTED",
+                  groupIds: [],
+                  subgroupIds: [],
+                  studentIds: [],
+                  initialSelectedStudents: [],
+                  hiddenStudentsCount: 0,
+                })
               }
             >
               <Plus size={14} /> {tr("New Module", "Новый модуль")}
@@ -644,6 +745,12 @@ export default function LessonsWorkspace({ role = "STUDENT" }) {
                 title: mod.title,
                 description: mod.description || "",
                 isActive: mod.isActive,
+                accessMode: mod.access?.mode || mod.accessMode || "RESTRICTED",
+                groupIds: mod.access?.groupIds || [],
+                subgroupIds: mod.access?.subgroupIds || [],
+                studentIds: mod.access?.studentIds || [],
+                initialSelectedStudents: mod.access?.students || [],
+                hiddenStudentsCount: mod.access?.hiddenStudentsCount || 0,
               })
             }
             onArchiveModule={handleArchiveModule}
@@ -654,9 +761,18 @@ export default function LessonsWorkspace({ role = "STUDENT" }) {
                 stageId,
                 title: "",
                 description: "",
-                externalVideoUrl: "",
                 durationMinutes: "",
                 isActive: true,
+                videos: [
+                  {
+                    localKey: `vid-${Date.now()}`,
+                    id: undefined,
+                    title: "",
+                    externalVideoUrl: "",
+                    description: "",
+                    durationMinutes: "",
+                  },
+                ],
               })
             }
             onEditStage={(moduleId, stage) =>
@@ -684,20 +800,40 @@ export default function LessonsWorkspace({ role = "STUDENT" }) {
               setQuizAnswers((prev) => ({ ...prev, [qId]: optIdx }))
             }
             lastQuizResult={lastQuizResult}
-            onMarkWatched={handleMarkWatched}
+            onRecordVideoProgress={handleRecordVideoProgress}
             onSubmitQuiz={handleSubmitQuiz}
-            onEditLesson={(l) =>
+            onEditLesson={(l) => {
+              const existingVideos =
+                Array.isArray(l.videos) && l.videos.length > 0
+                  ? l.videos.map((v, idx) => ({
+                      localKey: v.id || `vid-${idx}`,
+                      id: v.id,
+                      title: v.title || "",
+                      externalVideoUrl: v.externalVideoUrl || "",
+                      description: v.description || "",
+                      durationMinutes: v.durationMinutes ?? "",
+                    }))
+                  : [
+                      {
+                        localKey: `vid-fallback`,
+                        id: undefined,
+                        title: "",
+                        externalVideoUrl: l.externalVideoUrl || "",
+                        description: "",
+                        durationMinutes: l.durationMinutes ?? "",
+                      },
+                    ];
               setLessonModal({
                 mode: "edit",
                 id: l.id,
                 stageId: l.stageId,
                 title: l.title,
                 description: l.description || "",
-                externalVideoUrl: l.externalVideoUrl || "",
                 durationMinutes: l.durationMinutes ?? "",
                 isActive: l.isActive,
-              })
-            }
+                videos: existingVideos,
+              });
+            }}
             onToggleArchiveLesson={handleToggleArchiveLesson}
             onOpenQuizBuilder={openQuizBuilder}
           />

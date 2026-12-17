@@ -1,0 +1,297 @@
+import {
+  LearningModuleAccessMode,
+  LessonProgressStatus,
+} from '@prisma/client';
+
+export type ModuleAccessMatchReason =
+  | 'ALL_STUDENTS'
+  | 'GROUP'
+  | 'SUBGROUP'
+  | 'INDIVIDUAL'
+  | 'NONE';
+
+export interface StudentMembershipContext {
+  studentId: string;
+  directGroupIds: Set<string>;
+  parentGroupIds: Set<string>;
+}
+
+export interface ModuleAccessRuleSource {
+  accessMode?: LearningModuleAccessMode | null;
+  groupAccess?: Array<{
+    groupId: string;
+    group?: {
+      id?: string;
+      parentGroupId?: string | null;
+      archivedAt?: Date | null;
+    } | null;
+  }>;
+  studentAccess?: Array<{
+    studentId: string;
+  }>;
+}
+
+export interface NormalizedLessonVideo {
+  id: string;
+  lessonId: string;
+  title: string | null;
+  description: string | null;
+  externalVideoUrl: string;
+  durationMinutes: number | null;
+  sortOrder: number;
+  isVirtual?: boolean;
+}
+
+export function buildStudentMembershipContext(
+  studentId: string,
+  memberships: Array<{
+    groupId: string;
+    leftAt?: Date | null;
+    group?: {
+      archivedAt?: Date | null;
+      parentGroupId?: string | null;
+      parentGroup?: { archivedAt?: Date | null } | null;
+    } | null;
+  }>,
+): StudentMembershipContext {
+  const directGroupIds = new Set<string>();
+  const parentGroupIds = new Set<string>();
+
+  for (const m of memberships) {
+    if (m.leftAt) continue;
+    if (m.group?.archivedAt) continue;
+    directGroupIds.add(m.groupId);
+    if (m.group?.parentGroupId && !m.group?.parentGroup?.archivedAt) {
+      parentGroupIds.add(m.group.parentGroupId);
+    }
+  }
+
+  return { studentId, directGroupIds, parentGroupIds };
+}
+
+export function evaluateModuleAccessForStudent(
+  studentCtx: StudentMembershipContext,
+  mod: ModuleAccessRuleSource,
+): { hasAccess: boolean; matchedVia: ModuleAccessMatchReason } {
+  if (mod.accessMode === LearningModuleAccessMode.ALL_STUDENTS) {
+    return { hasAccess: true, matchedVia: 'ALL_STUDENTS' };
+  }
+
+  // Fail closed: anything other than explicit ALL_STUDENTS requires a matching rule.
+  if (mod.accessMode !== LearningModuleAccessMode.RESTRICTED) {
+    return { hasAccess: false, matchedVia: 'NONE' };
+  }
+
+  // Individual student access (always valid regardless of group/subgroup membership)
+  if (
+    Array.isArray(mod.studentAccess) &&
+    mod.studentAccess.some((sa) => sa.studentId === studentCtx.studentId)
+  ) {
+    return { hasAccess: true, matchedVia: 'INDIVIDUAL' };
+  }
+
+  // Group and subgroup access rules (OR semantics)
+  const groupRules = Array.isArray(mod.groupAccess) ? mod.groupAccess : [];
+
+  for (const ga of groupRules) {
+    if (ga.group?.archivedAt) continue;
+    const isSubgroup = Boolean(ga.group?.parentGroupId);
+    if (!isSubgroup) {
+      // Main group access grants access to direct members AND members of its subgroups
+      if (
+        studentCtx.directGroupIds.has(ga.groupId) ||
+        studentCtx.parentGroupIds.has(ga.groupId)
+      ) {
+        return { hasAccess: true, matchedVia: 'GROUP' };
+      }
+    }
+  }
+
+  for (const ga of groupRules) {
+    if (ga.group?.archivedAt) continue;
+    const isSubgroup = Boolean(ga.group?.parentGroupId);
+    if (isSubgroup && studentCtx.directGroupIds.has(ga.groupId)) {
+      return { hasAccess: true, matchedVia: 'SUBGROUP' };
+    }
+  }
+
+  return { hasAccess: false, matchedVia: 'NONE' };
+}
+
+export function normalizeLessonVideos(lesson: {
+  id: string;
+  externalVideoUrl?: string | null;
+  durationMinutes?: number | null;
+  videos?: Array<{
+    id: string;
+    lessonId?: string;
+    title?: string | null;
+    description?: string | null;
+    externalVideoUrl: string;
+    durationMinutes?: number | null;
+    sortOrder?: number;
+  }> | null;
+}): NormalizedLessonVideo[] {
+  if (Array.isArray(lesson.videos) && lesson.videos.length > 0) {
+    return [...lesson.videos]
+      .sort((a, b) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0))
+      .map((v, idx) => ({
+        id: v.id,
+        lessonId: v.lessonId ?? lesson.id,
+        title: v.title ?? null,
+        description: v.description ?? null,
+        externalVideoUrl: v.externalVideoUrl,
+        durationMinutes: v.durationMinutes ?? null,
+        sortOrder: v.sortOrder ?? idx,
+      }));
+  }
+
+  if (lesson.externalVideoUrl) {
+    return [
+      {
+        id: lesson.id,
+        lessonId: lesson.id,
+        title: null,
+        description: null,
+        externalVideoUrl: lesson.externalVideoUrl,
+        durationMinutes: lesson.durationMinutes ?? null,
+        sortOrder: 0,
+        isVirtual: true,
+      },
+    ];
+  }
+
+  return [];
+}
+
+export function computeLessonVideoProgressState(
+  lesson: {
+    id: string;
+    externalVideoUrl?: string | null;
+    durationMinutes?: number | null;
+    videos?: Array<{
+      id: string;
+      lessonId?: string;
+      title?: string | null;
+      description?: string | null;
+      externalVideoUrl: string;
+      durationMinutes?: number | null;
+      sortOrder?: number;
+    }> | null;
+  },
+  videoProgressByVideoId: Map<
+    string,
+    {
+      status: LessonProgressStatus;
+      watchedSeconds: number;
+      startedAt: Date | null;
+      completedAt: Date | null;
+      completionSource?: string | null;
+    }
+  >,
+  lessonProg: {
+    status?: LessonProgressStatus;
+    watchedSeconds?: number;
+    startedAt?: Date | null;
+    completedAt?: Date | null;
+    passedQuizAt?: Date | null;
+  } | null,
+  lessonIsLocked: boolean,
+) {
+  const parts = normalizeLessonVideos(lesson);
+  const totalParts = parts.length;
+  let completedParts = 0;
+  let allPriorCompleted = true;
+  let firstIncompleteIdx = -1;
+
+  const partStates = parts.map((part, idx) => {
+    const vp = videoProgressByVideoId.get(part.id);
+    const legacySingleCompleted =
+      !vp &&
+      totalParts === 1 &&
+      Boolean(
+        lessonProg?.status === LessonProgressStatus.COMPLETED ||
+          lessonProg?.completedAt ||
+          lessonProg?.passedQuizAt,
+      );
+
+    const status: LessonProgressStatus = vp
+      ? vp.status
+      : legacySingleCompleted
+        ? LessonProgressStatus.COMPLETED
+        : LessonProgressStatus.NOT_STARTED;
+
+    const isPartCompleted =
+      status === LessonProgressStatus.COMPLETED || Boolean(vp?.completedAt);
+
+    if (isPartCompleted) {
+      completedParts += 1;
+    } else if (firstIncompleteIdx === -1) {
+      firstIncompleteIdx = idx;
+    }
+
+    const isPartLocked =
+      lessonIsLocked || (!allPriorCompleted && !isPartCompleted && idx > 0);
+
+    if (!isPartCompleted) {
+      allPriorCompleted = false;
+    }
+
+    return {
+      id: part.id,
+      lessonId: part.lessonId,
+      title: part.title,
+      description: part.description,
+      externalVideoUrl: isPartLocked ? null : part.externalVideoUrl,
+      durationMinutes: part.durationMinutes,
+      sortOrder: idx,
+      isLocked: isPartLocked,
+      lockReason: isPartLocked
+        ? lessonIsLocked
+          ? 'Lesson is locked.'
+          : `Complete Video Part ${idx} to unlock this video.`
+        : null,
+      progress: {
+        status,
+        watchedSeconds: vp?.watchedSeconds ?? 0,
+        startedAt: vp?.startedAt ?? null,
+        completedAt:
+          vp?.completedAt ??
+          (legacySingleCompleted
+            ? lessonProg?.completedAt ?? lessonProg?.passedQuizAt ?? null
+            : null),
+        completionSource:
+          vp?.completionSource ??
+          (legacySingleCompleted ? 'MIGRATED_LEGACY_PROGRESS' : null),
+      },
+    };
+  });
+
+  const allVideosCompleted = totalParts === 0 || completedParts >= totalParts;
+  const currentPartIndex =
+    totalParts === 0
+      ? 0
+      : firstIncompleteIdx >= 0
+        ? firstIncompleteIdx
+        : totalParts - 1;
+  const currentPart = parts[currentPartIndex] ?? null;
+  const quizUnlocked =
+    !lessonIsLocked &&
+    (allVideosCompleted || Boolean(lessonProg?.passedQuizAt));
+
+  return {
+    videos: partStates,
+    videoProgress: {
+      totalParts,
+      completedParts,
+      currentPartIndex,
+      currentPartNumber: totalParts > 0 ? currentPartIndex + 1 : 0,
+      currentVideoId: currentPart?.id ?? null,
+      currentVideoTitle:
+        currentPart?.title ||
+        (totalParts > 0 ? `Video ${currentPartIndex + 1}` : null),
+      allVideosCompleted,
+      quizUnlocked,
+    },
+  };
+}

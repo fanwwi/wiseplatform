@@ -7,6 +7,7 @@ import {
 import {
   CuratorAssignmentRole,
   CuratorStatus,
+  LearningModuleAccessMode,
   LessonProgressStatus,
   Prisma,
   StudentStatus,
@@ -23,6 +24,7 @@ import {
   CreateVideoLessonDto,
   LearningReportStatusFilter,
   LearningReportsQueryDto,
+  LessonVideoInputDto,
   ListModulesQueryDto,
   ReorderLearningItemsDto,
   SubmitQuizAttemptDto,
@@ -30,8 +32,62 @@ import {
   UpdateLearningStageDto,
   UpdateVideoLessonDto,
   UpsertLessonQuizDto,
+  VideoCompletionSource,
   WatchLessonProgressDto,
 } from './dto/learning.dto';
+import {
+  ModuleAccessRuleSource,
+  StudentMembershipContext,
+  buildStudentMembershipContext,
+  computeLessonVideoProgressState,
+  evaluateModuleAccessForStudent,
+  normalizeLessonVideos,
+} from './learning-access.util';
+
+const MODULE_ACCESS_INCLUDE = {
+  groupAccess: {
+    include: {
+      group: {
+        select: {
+          id: true,
+          name: true,
+          color: true,
+          category: true,
+          parentGroupId: true,
+          archivedAt: true,
+          parentGroup: {
+            select: { id: true, name: true, archivedAt: true },
+          },
+        },
+      },
+    },
+  },
+  studentAccess: {
+    include: {
+      student: {
+        select: {
+          id: true,
+          archivedAt: true,
+          user: { select: SAFE_USER_SELECT },
+          groupMemberships: {
+            where: { leftAt: null },
+            select: {
+              group: {
+                select: {
+                  id: true,
+                  name: true,
+                  parentGroupId: true,
+                  archivedAt: true,
+                  parentGroup: { select: { id: true, name: true } },
+                },
+              },
+            },
+          },
+        },
+      },
+    },
+  },
+} as const;
 
 @Injectable()
 export class LearningService {
@@ -67,7 +123,7 @@ export class LearningService {
   }
 
   private assertValidExternalVideoUrl(url: string) {
-    const trimmed = url.trim();
+    const trimmed = String(url ?? '').trim();
     if (!isSafeHttpUrl(trimmed)) {
       throw new BadRequestException(
         'externalVideoUrl must be a valid http:// or https:// link.',
@@ -76,12 +132,341 @@ export class LearningService {
     return trimmed;
   }
 
+  private normalizeInputVideos(
+    videos?: LessonVideoInputDto[],
+    fallbackUrl?: string,
+    fallbackDurationMinutes?: number | null,
+  ) {
+    if (Array.isArray(videos) && videos.length > 0) {
+      return videos.map((v, idx) => ({
+        id: v.id,
+        title: v.title?.trim() || null,
+        description: v.description?.trim() || null,
+        externalVideoUrl: this.assertValidExternalVideoUrl(v.externalVideoUrl),
+        durationMinutes:
+          v.durationMinutes !== undefined ? v.durationMinutes : null,
+        sortOrder: idx,
+      }));
+    }
+
+    if (fallbackUrl) {
+      return [
+        {
+          id: undefined,
+          title: null,
+          description: null,
+          externalVideoUrl: this.assertValidExternalVideoUrl(fallbackUrl),
+          durationMinutes: fallbackDurationMinutes ?? null,
+          sortOrder: 0,
+        },
+      ];
+    }
+
+    throw new BadRequestException(
+      'At least one valid external video URL is required for a lesson.',
+    );
+  }
+
+  private async getStudentMembershipContext(
+    studentId: string,
+  ): Promise<StudentMembershipContext> {
+    if (!this.prisma.studentGroupMembership?.findMany) {
+      return buildStudentMembershipContext(studentId, []);
+    }
+    const memberships = await this.prisma.studentGroupMembership.findMany({
+      where: {
+        studentId,
+        leftAt: null,
+        group: { archivedAt: null },
+      },
+      select: {
+        groupId: true,
+        leftAt: true,
+        group: {
+          select: {
+            archivedAt: true,
+            parentGroupId: true,
+            parentGroup: { select: { archivedAt: true } },
+          },
+        },
+      },
+    });
+    return buildStudentMembershipContext(studentId, memberships);
+  }
+
+  private async getCuratorAccessibleScope(actor: AuthenticatedUser) {
+    if (actor.role !== UserRole.CURATOR || !actor.curatorProfileId) {
+      return {
+        assignedStudentIds: null as Set<string> | null,
+        accessibleGroupIds: null as Set<string> | null,
+      };
+    }
+
+    const assignedList = this.ownership?.getAssignedStudentIds
+      ? await this.ownership.getAssignedStudentIds(actor.curatorProfileId, false)
+      : [];
+    const assignedStudentIds = new Set(assignedList);
+
+    const [memberGroups, createdLogs] = await Promise.all([
+      assignedList.length > 0 && this.prisma.studentGroupMembership?.findMany
+        ? this.prisma.studentGroupMembership.findMany({
+            where: {
+              studentId: { in: assignedList },
+              leftAt: null,
+              group: { archivedAt: null },
+            },
+            select: {
+              groupId: true,
+              group: { select: { parentGroupId: true } },
+            },
+          })
+        : Promise.resolve([]),
+      this.prisma.activityLog?.findMany
+        ? this.prisma.activityLog.findMany({
+            where: {
+              actorUserId: actor.id,
+              category: 'group',
+              actionType: 'STUDENT_GROUP_CREATED',
+              entityType: 'student_group',
+              entityId: { not: null },
+            },
+            select: { entityId: true },
+          })
+        : Promise.resolve([]),
+    ]);
+
+    const groupIds = new Set<string>();
+    for (const m of memberGroups) {
+      groupIds.add(m.groupId);
+      if (m.group?.parentGroupId) groupIds.add(m.group.parentGroupId);
+    }
+    for (const log of createdLogs) {
+      if (log.entityId) groupIds.add(log.entityId);
+    }
+
+    if (groupIds.size > 0 && this.prisma.studentGroup?.findMany) {
+      const childSubgroups = await this.prisma.studentGroup.findMany({
+        where: { archivedAt: null, parentGroupId: { in: Array.from(groupIds) } },
+        select: { id: true },
+      });
+      for (const sub of childSubgroups) groupIds.add(sub.id);
+    }
+
+    return { assignedStudentIds, accessibleGroupIds: groupIds };
+  }
+
+  private formatModuleAccessForStaff(
+    mod: any,
+    curatorAssignedStudentIds: Set<string> | null,
+  ) {
+    const groupAccessList = Array.isArray(mod.groupAccess)
+      ? mod.groupAccess.filter((ga: any) => !ga.group?.archivedAt)
+      : [];
+    const studentAccessList = Array.isArray(mod.studentAccess)
+      ? mod.studentAccess.filter((sa: any) => !sa.student?.archivedAt)
+      : [];
+
+    const groups = groupAccessList
+      .filter((ga: any) => !ga.group?.parentGroupId)
+      .map((ga: any) => ({
+        id: ga.groupId,
+        name: ga.group?.name ?? '',
+        color: ga.group?.color ?? 'BLUE',
+        category: ga.group?.category ?? 'General',
+      }));
+
+    const subgroups = groupAccessList
+      .filter((ga: any) => Boolean(ga.group?.parentGroupId))
+      .map((ga: any) => ({
+        id: ga.groupId,
+        name: ga.group?.name ?? '',
+        color: ga.group?.color ?? 'BLUE',
+        category: ga.group?.category ?? 'General',
+        parentGroupId: ga.group?.parentGroupId ?? null,
+        parentGroupName: ga.group?.parentGroup?.name ?? '',
+      }));
+
+    let hiddenStudentsCount = 0;
+    const visibleStudents: Array<{
+      id: string;
+      fullName: string;
+      email: string;
+      groupNames: string[];
+    }> = [];
+
+    for (const sa of studentAccessList) {
+      if (
+        curatorAssignedStudentIds !== null &&
+        !curatorAssignedStudentIds.has(sa.studentId)
+      ) {
+        hiddenStudentsCount += 1;
+        continue;
+      }
+      const groupNames = Array.isArray(sa.student?.groupMemberships)
+        ? sa.student.groupMemberships
+            .filter((m: any) => m.group && !m.group.archivedAt)
+            .map((m: any) =>
+              m.group.parentGroup?.name
+                ? `${m.group.parentGroup.name} — ${m.group.name}`
+                : m.group.name,
+            )
+        : [];
+      visibleStudents.push({
+        id: sa.studentId,
+        fullName: sa.student?.user?.fullName ?? '',
+        email: sa.student?.user?.email ?? '',
+        groupNames,
+      });
+    }
+
+    return {
+      mode: mod.accessMode ?? LearningModuleAccessMode.RESTRICTED,
+      groupIds: groups.map((g: any) => g.id),
+      subgroupIds: subgroups.map((s: any) => s.id),
+      studentIds: visibleStudents.map((s) => s.id),
+      groups,
+      subgroups,
+      students: visibleStudents,
+      hiddenStudentsCount,
+    };
+  }
+
+  private async validateAndResolveAccessTargets(
+    actor: AuthenticatedUser,
+    input: {
+      accessMode: LearningModuleAccessMode;
+      groupIds?: string[];
+      subgroupIds?: string[];
+      studentIds?: string[];
+    },
+    existing?: {
+      groupIds: string[];
+      subgroupIds: string[];
+      studentIds: string[];
+    },
+  ) {
+    if (input.accessMode === LearningModuleAccessMode.ALL_STUDENTS) {
+      return {
+        allGroupIds: [] as string[],
+        studentIds: [] as string[],
+      };
+    }
+
+    const rawGroupIds = Array.from(
+      new Set(input.groupIds ?? existing?.groupIds ?? []),
+    );
+    const rawSubgroupIds = Array.from(
+      new Set(input.subgroupIds ?? existing?.subgroupIds ?? []),
+    );
+    let rawStudentIds = Array.from(
+      new Set(input.studentIds ?? existing?.studentIds ?? []),
+    );
+
+    const existingGroupSet = new Set([
+      ...(existing?.groupIds ?? []),
+      ...(existing?.subgroupIds ?? []),
+    ]);
+    const existingStudentSet = new Set(existing?.studentIds ?? []);
+
+    if (actor.role === UserRole.CURATOR) {
+      const { assignedStudentIds, accessibleGroupIds } =
+        await this.getCuratorAccessibleScope(actor);
+
+      // Validate that curator only adds students assigned to them
+      for (const sid of rawStudentIds) {
+        if (
+          !existingStudentSet.has(sid) &&
+          (!assignedStudentIds || !assignedStudentIds.has(sid))
+        ) {
+          throw new ForbiddenException(
+            'Curators can only grant individual module access to their assigned students.',
+          );
+        }
+      }
+
+      // Preserve pre-existing unassigned students that were hidden from curator UI
+      if (existing && assignedStudentIds) {
+        for (const prevSid of existing.studentIds) {
+          if (!assignedStudentIds.has(prevSid) && !rawStudentIds.includes(prevSid)) {
+            rawStudentIds.push(prevSid);
+          }
+        }
+      }
+
+      // Validate that curator only adds groups/subgroups within their scope
+      for (const gid of [...rawGroupIds, ...rawSubgroupIds]) {
+        if (
+          !existingGroupSet.has(gid) &&
+          (!accessibleGroupIds || !accessibleGroupIds.has(gid))
+        ) {
+          throw new ForbiddenException(
+            'Curators can only grant module access to groups or subgroups within their scope.',
+          );
+        }
+      }
+    }
+
+    const combinedGroupIds = Array.from(
+      new Set([...rawGroupIds, ...rawSubgroupIds]),
+    );
+    if (combinedGroupIds.length > 0 && this.prisma.studentGroup?.findMany) {
+      const foundGroups = await this.prisma.studentGroup.findMany({
+        where: { id: { in: combinedGroupIds }, archivedAt: null },
+        select: { id: true, parentGroupId: true },
+      });
+      const foundById = new Map(foundGroups.map((g) => [g.id, g]));
+
+      for (const gid of rawGroupIds) {
+        const g = foundById.get(gid);
+        if (!g) {
+          throw new BadRequestException(`Student group "${gid}" not found or archived.`);
+        }
+        if (g.parentGroupId) {
+          throw new BadRequestException(
+            `Group "${gid}" is a subgroup; pass it in subgroupIds instead.`,
+          );
+        }
+      }
+
+      for (const sgid of rawSubgroupIds) {
+        const sg = foundById.get(sgid);
+        if (!sg) {
+          throw new BadRequestException(`Subgroup "${sgid}" not found or archived.`);
+        }
+        if (!sg.parentGroupId) {
+          throw new BadRequestException(
+            `Group "${sgid}" is a main group; pass it in groupIds instead.`,
+          );
+        }
+      }
+    }
+
+    if (rawStudentIds.length > 0 && this.prisma.studentProfile?.findMany) {
+      const foundStudents = await this.prisma.studentProfile.findMany({
+        where: { id: { in: rawStudentIds }, archivedAt: null },
+        select: { id: true },
+      });
+      const foundSet = new Set(foundStudents.map((s) => s.id));
+      for (const sid of rawStudentIds) {
+        if (!foundSet.has(sid)) {
+          throw new BadRequestException(`Student "${sid}" not found or archived.`);
+        }
+      }
+    }
+
+    return {
+      allGroupIds: combinedGroupIds,
+      studentIds: rawStudentIds,
+    };
+  }
+
   private async loadFullTree(includeArchived: boolean) {
     const modules = await this.prisma.learningModule.findMany({
       where: includeArchived ? {} : { archivedAt: null, isActive: true },
       orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }],
       include: {
         createdBy: { select: SAFE_USER_SELECT },
+        ...MODULE_ACCESS_INCLUDE,
         stages: {
           where: includeArchived ? {} : { archivedAt: null },
           orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }],
@@ -90,6 +475,9 @@ export class LearningService {
               where: includeArchived ? {} : { archivedAt: null, isActive: true },
               orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }],
               include: {
+                videos: {
+                  orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }],
+                },
                 quiz: {
                   include: {
                     questions: {
@@ -107,17 +495,33 @@ export class LearningService {
   }
 
   /**
-   * Computes flattened active lesson sequence & sequential unlock states for a student.
-   * Archived or inactive modules/stages/lessons are skipped so archiving a lesson never
-   * deadlocks students on subsequent lessons.
+   * Computes flattened active lesson sequence, accessible modules, video-part progress,
+   * and sequential unlock states for a student.
+   * Restricted modules are excluded BEFORE computing sequential unlocking so restricted
+   * modules never leak or block accessible modules.
    */
   private async getStudentLessonStateMap(studentId: string) {
-    const activeTree = await this.loadFullTree(false);
+    const [activeTree, studentCtx] = await Promise.all([
+      this.loadFullTree(false),
+      this.getStudentMembershipContext(studentId),
+    ]);
+
+    const accessibleModules = activeTree.filter(
+      (mod) =>
+        evaluateModuleAccessForStudent(
+          studentCtx,
+          mod as unknown as ModuleAccessRuleSource,
+        ).hasAccess,
+    );
+
     const activeLessons: Array<{
       id: string;
       stageId: string;
       moduleId: string;
       title: string;
+      externalVideoUrl: string | null;
+      durationMinutes: number | null;
+      videos: any[];
       quiz: {
         id: string;
         isRequired: boolean;
@@ -125,7 +529,7 @@ export class LearningService {
       } | null;
     }> = [];
 
-    for (const mod of activeTree) {
+    for (const mod of accessibleModules) {
       for (const stage of mod.stages) {
         for (const lesson of stage.lessons) {
           activeLessons.push({
@@ -133,6 +537,9 @@ export class LearningService {
             stageId: stage.id,
             moduleId: mod.id,
             title: lesson.title,
+            externalVideoUrl: lesson.externalVideoUrl,
+            durationMinutes: lesson.durationMinutes,
+            videos: normalizeLessonVideos(lesson),
             quiz: lesson.quiz
               ? {
                   id: lesson.quiz.id,
@@ -145,10 +552,15 @@ export class LearningService {
       }
     }
 
-    const [progresses, attempts] = await Promise.all([
+    const [progresses, videoProgresses, attempts] = await Promise.all([
       this.prisma.videoLessonProgress.findMany({
         where: { studentId },
       }),
+      this.prisma.lessonVideoProgress?.findMany
+        ? this.prisma.lessonVideoProgress.findMany({
+            where: { studentId },
+          })
+        : Promise.resolve([]),
       this.prisma.quizAttempt.findMany({
         where: { studentId },
         orderBy: [{ submittedAt: 'desc' }],
@@ -156,6 +568,7 @@ export class LearningService {
     ]);
 
     const progressMap = new Map(progresses.map((p) => [p.lessonId, p]));
+    const videoProgressMap = new Map(videoProgresses.map((vp) => [vp.videoId, vp]));
     const attemptsByQuiz = new Map<string, typeof attempts>();
     for (const a of attempts) {
       const list = attemptsByQuiz.get(a.quizId) ?? [];
@@ -200,8 +613,11 @@ export class LearningService {
     }
 
     return {
+      studentCtx,
+      accessibleModules,
       activeLessons,
       progressMap,
+      videoProgressMap,
       attemptsByQuiz,
       lockMap,
     };
@@ -211,6 +627,7 @@ export class LearningService {
     quiz: any,
     attemptsForQuiz: any[],
     isLocked: boolean,
+    quizUnlocked = true,
   ) {
     if (!quiz) return null;
     const latestAttempt = attemptsForQuiz[0] ?? null;
@@ -235,6 +652,8 @@ export class LearningService {
         ? Math.max(0, quiz.maxAttempts - attemptsForQuiz.length)
         : null;
 
+    const canAccessQuestions = !isLocked && quizUnlocked;
+
     return {
       id: quiz.id,
       lessonId: quiz.lessonId,
@@ -244,15 +663,21 @@ export class LearningService {
       maxAttempts: quiz.maxAttempts,
       retryCooldownMinutes: quiz.retryCooldownMinutes,
       isRequired: quiz.isRequired,
+      isUnlocked: canAccessQuestions,
+      unlockReason: canAccessQuestions
+        ? null
+        : isLocked
+          ? 'Lesson is locked.'
+          : 'Complete all video parts in this lesson to unlock the quiz.',
       questionCount: quiz.questions.length,
-      questions: isLocked
-        ? []
-        : quiz.questions.map((q: any) => ({
+      questions: canAccessQuestions
+        ? quiz.questions.map((q: any) => ({
             id: q.id,
             prompt: q.prompt,
             options: Array.isArray(q.options) ? q.options : [],
             sortOrder: q.sortOrder,
-          })),
+          }))
+        : [],
       studentStats: {
         attemptsCount: attemptsForQuiz.length,
         attemptsRemaining,
@@ -274,67 +699,97 @@ export class LearningService {
     };
   }
 
-  async getCurriculum(actor: AuthenticatedUser, query: ListModulesQueryDto) {
-    const includeArchived =
-      actor.role !== UserRole.STUDENT && Boolean(query.includeArchived);
-    const modules = await this.loadFullTree(includeArchived);
-
-    if (actor.role !== UserRole.STUDENT) {
-      return {
-        modules: modules.map((mod) => ({
-          ...mod,
-          stages: mod.stages.map((st) => ({
-            ...st,
-            lessons: st.lessons.map((l) => ({
-              ...l,
-              isLocked: false,
-              lockReason: null,
-            })),
-          })),
-        })),
-      };
-    }
-
-    if (!actor.studentProfileId) {
-      throw new ForbiddenException('Student profile is not linked.');
-    }
-
-    const { progressMap, attemptsByQuiz, lockMap } =
-      await this.getStudentLessonStateMap(actor.studentProfileId);
-
-    const mappedModules = modules.map((mod) => ({
+  private mapModuleForStaff(
+    mod: any,
+    curatorAssignedStudentIds: Set<string> | null,
+  ) {
+    return {
       id: mod.id,
       title: mod.title,
       description: mod.description,
       sortOrder: mod.sortOrder,
       isActive: mod.isActive,
-      stages: mod.stages.map((st) => ({
+      accessMode: mod.accessMode ?? LearningModuleAccessMode.RESTRICTED,
+      access: this.formatModuleAccessForStaff(mod, curatorAssignedStudentIds),
+      archivedAt: mod.archivedAt,
+      createdById: mod.createdById,
+      createdBy: mod.createdBy,
+      createdAt: mod.createdAt,
+      updatedAt: mod.updatedAt,
+      stages: (mod.stages ?? []).map((st: any) => ({
+        ...st,
+        lessons: (st.lessons ?? []).map((l: any) => {
+          const videos = normalizeLessonVideos(l);
+          return {
+            ...l,
+            videos,
+            videoCount: videos.length,
+            isLocked: false,
+            lockReason: null,
+          };
+        }),
+      })),
+    };
+  }
+
+  private mapModuleForStudent(
+    mod: any,
+    state: {
+      progressMap: Map<string, any>;
+      videoProgressMap: Map<string, any>;
+      attemptsByQuiz: Map<string, any[]>;
+      lockMap: Map<
+        string,
+        { isLocked: boolean; lockReason: string | null; sequenceIndex: number }
+      >;
+    },
+  ) {
+    return {
+      id: mod.id,
+      title: mod.title,
+      description: mod.description,
+      sortOrder: mod.sortOrder,
+      isActive: mod.isActive,
+      stages: (mod.stages ?? []).map((st: any) => ({
         id: st.id,
         moduleId: st.moduleId,
         title: st.title,
         description: st.description,
         sortOrder: st.sortOrder,
-        lessons: st.lessons.map((lesson) => {
-          const lockState = lockMap.get(lesson.id) ?? {
+        lessons: (st.lessons ?? []).map((lesson: any) => {
+          const lockState = state.lockMap.get(lesson.id) ?? {
             isLocked: true,
             lockReason: 'Lesson is currently unavailable.',
             sequenceIndex: -1,
           };
-          const prog = progressMap.get(lesson.id);
+          const prog = state.progressMap.get(lesson.id) ?? null;
           const quizAttempts = lesson.quiz
-            ? attemptsByQuiz.get(lesson.quiz.id) ?? []
+            ? state.attemptsByQuiz.get(lesson.quiz.id) ?? []
             : [];
+          const { videos, videoProgress } = computeLessonVideoProgressState(
+            lesson,
+            state.videoProgressMap,
+            prog,
+            lockState.isLocked,
+          );
+          const firstUnlockedVideo = videos.find((v) => !v.isLocked) ?? null;
+
           return {
             id: lesson.id,
             stageId: lesson.stageId,
             title: lesson.title,
             description: lesson.description,
-            externalVideoUrl: lockState.isLocked ? null : lesson.externalVideoUrl,
+            externalVideoUrl: lockState.isLocked
+              ? null
+              : firstUnlockedVideo?.externalVideoUrl ?? lesson.externalVideoUrl,
             durationMinutes: lesson.durationMinutes,
             sortOrder: lesson.sortOrder,
             isLocked: lockState.isLocked,
             lockReason: lockState.lockReason,
             sequenceIndex: lockState.sequenceIndex,
+            videos,
+            videoCount: videos.length,
+            videoProgress,
             progress: prog
               ? {
                   status: prog.status,
@@ -356,22 +811,134 @@ export class LearningService {
               lesson.quiz,
               quizAttempts,
               lockState.isLocked,
+              videoProgress.quizUnlocked,
             ),
           };
         }),
       })),
-    }));
+    };
+  }
 
-    return { modules: mappedModules };
+  async getCurriculum(actor: AuthenticatedUser, query: ListModulesQueryDto) {
+    const includeArchived =
+      actor.role !== UserRole.STUDENT && Boolean(query.includeArchived);
+
+    if (actor.role !== UserRole.STUDENT) {
+      const [modules, scope] = await Promise.all([
+        this.loadFullTree(includeArchived),
+        this.getCuratorAccessibleScope(actor),
+      ]);
+      return {
+        modules: modules.map((mod) =>
+          this.mapModuleForStaff(mod, scope.assignedStudentIds),
+        ),
+      };
+    }
+
+    if (!actor.studentProfileId) {
+      throw new ForbiddenException('Student profile is not linked.');
+    }
+
+    const state = await this.getStudentLessonStateMap(actor.studentProfileId);
+
+    return {
+      modules: state.accessibleModules.map((mod) =>
+        this.mapModuleForStudent(mod, state),
+      ),
+    };
+  }
+
+  async getModuleById(actor: AuthenticatedUser, moduleId: string) {
+    const mod = await this.prisma.learningModule.findUnique({
+      where: { id: moduleId },
+      include: {
+        createdBy: { select: SAFE_USER_SELECT },
+        ...MODULE_ACCESS_INCLUDE,
+        stages: {
+          where: actor.role === UserRole.STUDENT ? { archivedAt: null } : {},
+          orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }],
+          include: {
+            lessons: {
+              where:
+                actor.role === UserRole.STUDENT
+                  ? { archivedAt: null, isActive: true }
+                  : {},
+              orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }],
+              include: {
+                videos: {
+                  orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }],
+                },
+                quiz: {
+                  include: {
+                    questions: {
+                      orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }],
+                    },
+                  },
+                },
+              },
+            },
+          },
+        },
+      },
+    });
+
+    if (!mod) {
+      throw new NotFoundException('Learning module not found.');
+    }
+
+    if (actor.role !== UserRole.STUDENT) {
+      const scope = await this.getCuratorAccessibleScope(actor);
+      return this.mapModuleForStaff(mod, scope.assignedStudentIds);
+    }
+
+    if (!actor.studentProfileId) {
+      throw new ForbiddenException('Student profile is not linked.');
+    }
+
+    if (mod.archivedAt || !mod.isActive) {
+      throw new NotFoundException('Learning module is not available.');
+    }
+
+    const studentCtx = await this.getStudentMembershipContext(
+      actor.studentProfileId,
+    );
+    const accessCheck = evaluateModuleAccessForStudent(
+      studentCtx,
+      mod as unknown as ModuleAccessRuleSource,
+    );
+    if (!accessCheck.hasAccess) {
+      throw new ForbiddenException(
+        'You do not have access to this learning module.',
+      );
+    }
+
+    const state = await this.getStudentLessonStateMap(actor.studentProfileId);
+    return this.mapModuleForStudent(mod, state);
+  }
+
+  async getModuleStages(actor: AuthenticatedUser, moduleId: string) {
+    const mod = await this.getModuleById(actor, moduleId);
+    return {
+      moduleId: mod.id,
+      moduleTitle: mod.title,
+      stages: mod.stages,
+    };
   }
 
   async getLessonById(actor: AuthenticatedUser, lessonId: string) {
     const lesson = await this.prisma.videoLesson.findUnique({
       where: { id: lessonId },
       include: {
+        videos: {
+          orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }],
+        },
         stage: {
           include: {
-            module: true,
+            module: {
+              include: {
+                ...MODULE_ACCESS_INCLUDE,
+              },
+            },
           },
         },
         quiz: {
@@ -389,8 +956,11 @@ export class LearningService {
     }
 
     if (actor.role !== UserRole.STUDENT) {
+      const videos = normalizeLessonVideos(lesson);
       return {
         ...lesson,
+        videos,
+        videoCount: videos.length,
         isLocked: false,
         lockReason: null,
       };
@@ -410,10 +980,18 @@ export class LearningService {
       throw new NotFoundException('Video lesson is not available.');
     }
 
-    const { progressMap, attemptsByQuiz, lockMap } =
-      await this.getStudentLessonStateMap(actor.studentProfileId);
-    const lockState = lockMap.get(lesson.id);
+    const state = await this.getStudentLessonStateMap(actor.studentProfileId);
+    const accessCheck = evaluateModuleAccessForStudent(
+      state.studentCtx,
+      lesson.stage.module as unknown as ModuleAccessRuleSource,
+    );
+    if (!accessCheck.hasAccess) {
+      throw new ForbiddenException(
+        'You do not have access to this learning module.',
+      );
+    }
 
+    const lockState = state.lockMap.get(lesson.id);
     if (!lockState || lockState.isLocked) {
       throw new ForbiddenException(
         lockState?.lockReason ||
@@ -421,17 +999,25 @@ export class LearningService {
       );
     }
 
-    const prog = progressMap.get(lesson.id);
+    const prog = state.progressMap.get(lesson.id) ?? null;
     const quizAttempts = lesson.quiz
-      ? attemptsByQuiz.get(lesson.quiz.id) ?? []
+      ? state.attemptsByQuiz.get(lesson.quiz.id) ?? []
       : [];
+    const { videos, videoProgress } = computeLessonVideoProgressState(
+      lesson,
+      state.videoProgressMap,
+      prog,
+      false,
+    );
+    const firstUnlockedVideo = videos.find((v) => !v.isLocked) ?? null;
 
     return {
       id: lesson.id,
       stageId: lesson.stageId,
       title: lesson.title,
       description: lesson.description,
-      externalVideoUrl: lesson.externalVideoUrl,
+      externalVideoUrl:
+        firstUnlockedVideo?.externalVideoUrl ?? lesson.externalVideoUrl,
       durationMinutes: lesson.durationMinutes,
       sortOrder: lesson.sortOrder,
       stage: {
@@ -444,6 +1030,9 @@ export class LearningService {
       },
       isLocked: false,
       lockReason: null,
+      videos,
+      videoCount: videos.length,
+      videoProgress,
       progress: prog ?? {
         status: LessonProgressStatus.NOT_STARTED,
         watchedSeconds: 0,
@@ -452,7 +1041,12 @@ export class LearningService {
         passedQuizAt: null,
         lastQuizScorePercent: null,
       },
-      quiz: this.sanitizeQuizForStudent(lesson.quiz, quizAttempts, false),
+      quiz: this.sanitizeQuizForStudent(
+        lesson.quiz,
+        quizAttempts,
+        false,
+        videoProgress.quizUnlocked,
+      ),
     };
   }
 
@@ -463,32 +1057,96 @@ export class LearningService {
   async createModule(actor: AuthenticatedUser, dto: CreateLearningModuleDto) {
     await this.assertCanManageCurriculum(actor);
 
+    if (!dto.accessMode) {
+      throw new BadRequestException(
+        'Explicit access configuration (accessMode) is required when creating a module.',
+      );
+    }
+
+    const resolvedAccess = await this.validateAndResolveAccessTargets(actor, {
+      accessMode: dto.accessMode,
+      groupIds: dto.groupIds ?? [],
+      subgroupIds: dto.subgroupIds ?? [],
+      studentIds: dto.studentIds ?? [],
+    });
+
     const mod = await this.prisma.$transaction(async (tx) => {
       const sortOrder =
-        dto.sortOrder ??
-        ((await tx.learningModule.count()) + 1);
+        dto.sortOrder ?? (await tx.learningModule.count()) + 1;
       const created = await tx.learningModule.create({
         data: {
           title: dto.title.trim(),
           description: dto.description?.trim() || null,
           sortOrder,
           isActive: dto.isActive ?? true,
+          accessMode: dto.accessMode,
           createdById: actor.id,
         },
       });
+
+      if (
+        dto.accessMode === LearningModuleAccessMode.RESTRICTED &&
+        resolvedAccess.allGroupIds.length > 0 &&
+        tx.learningModuleGroupAccess?.createMany
+      ) {
+        await tx.learningModuleGroupAccess.createMany({
+          data: resolvedAccess.allGroupIds.map((groupId) => ({
+            moduleId: created.id,
+            groupId,
+          })),
+          skipDuplicates: true,
+        });
+      }
+
+      if (
+        dto.accessMode === LearningModuleAccessMode.RESTRICTED &&
+        resolvedAccess.studentIds.length > 0 &&
+        tx.learningModuleStudentAccess?.createMany
+      ) {
+        await tx.learningModuleStudentAccess.createMany({
+          data: resolvedAccess.studentIds.map((studentId) => ({
+            moduleId: created.id,
+            studentId,
+          })),
+          skipDuplicates: true,
+        });
+      }
+
       await tx.activityLog.create({
         data: {
           actorUserId: actor.id,
           category: 'learning',
           actionType: 'LEARNING_MODULE_CREATED',
-          actionDescription: `${actor.fullName} created learning module "${created.title}"`,
+          actionDescription: `${actor.fullName} created learning module "${created.title}" (${dto.accessMode})`,
           entityType: 'learning_module',
           entityId: created.id,
+          metadata: {
+            accessMode: dto.accessMode,
+            groupAccessCount: resolvedAccess.allGroupIds.length,
+            studentAccessCount: resolvedAccess.studentIds.length,
+          },
         },
       });
+
+      if (tx.learningModule.findUnique) {
+        const reloaded = await tx.learningModule.findUnique({
+          where: { id: created.id },
+          include: {
+            createdBy: { select: SAFE_USER_SELECT },
+            ...MODULE_ACCESS_INCLUDE,
+          },
+        });
+        if (reloaded) return reloaded;
+      }
+
       return created;
     });
-    return mod;
+
+    const scope = await this.getCuratorAccessibleScope(actor);
+    return {
+      ...mod,
+      access: this.formatModuleAccessForStaff(mod, scope.assignedStudentIds),
+    };
   }
 
   async updateModule(
@@ -499,11 +1157,52 @@ export class LearningService {
     await this.assertCanManageCurriculum(actor);
     const existing = await this.prisma.learningModule.findUnique({
       where: { id: moduleId },
+      include: {
+        ...MODULE_ACCESS_INCLUDE,
+      },
     });
     if (!existing) throw new NotFoundException('Learning module not found.');
 
-    return this.prisma.$transaction(async (tx) => {
-      const updated = await tx.learningModule.update({
+    const accessFieldsProvided =
+      dto.accessMode !== undefined ||
+      dto.groupIds !== undefined ||
+      dto.subgroupIds !== undefined ||
+      dto.studentIds !== undefined;
+
+    let nextAccessMode = existing.accessMode;
+    let resolvedAccess: { allGroupIds: string[]; studentIds: string[] } | null =
+      null;
+
+    if (accessFieldsProvided) {
+      nextAccessMode = dto.accessMode ?? existing.accessMode;
+      const existingMainGroupIds = (existing.groupAccess ?? [])
+        .filter((ga: any) => !ga.group?.parentGroupId)
+        .map((ga: any) => ga.groupId);
+      const existingSubgroupIds = (existing.groupAccess ?? [])
+        .filter((ga: any) => Boolean(ga.group?.parentGroupId))
+        .map((ga: any) => ga.groupId);
+      const existingStudentIds = (existing.studentAccess ?? []).map(
+        (sa: any) => sa.studentId,
+      );
+
+      resolvedAccess = await this.validateAndResolveAccessTargets(
+        actor,
+        {
+          accessMode: nextAccessMode,
+          groupIds: dto.groupIds,
+          subgroupIds: dto.subgroupIds,
+          studentIds: dto.studentIds,
+        },
+        {
+          groupIds: existingMainGroupIds,
+          subgroupIds: existingSubgroupIds,
+          studentIds: existingStudentIds,
+        },
+      );
+    }
+
+    const updated = await this.prisma.$transaction(async (tx) => {
+      const saved = await tx.learningModule.update({
         where: { id: moduleId },
         data: {
           title: dto.title !== undefined ? dto.title.trim() : undefined,
@@ -513,6 +1212,7 @@ export class LearningService {
               : undefined,
           sortOrder: dto.sortOrder,
           isActive: dto.isActive,
+          accessMode: accessFieldsProvided ? nextAccessMode : undefined,
           archivedAt:
             dto.archived === true
               ? new Date()
@@ -521,18 +1221,87 @@ export class LearningService {
                 : undefined,
         },
       });
+
+      if (accessFieldsProvided && resolvedAccess) {
+        if (tx.learningModuleGroupAccess?.deleteMany) {
+          await tx.learningModuleGroupAccess.deleteMany({
+            where: { moduleId },
+          });
+        }
+        if (tx.learningModuleStudentAccess?.deleteMany) {
+          await tx.learningModuleStudentAccess.deleteMany({
+            where: { moduleId },
+          });
+        }
+
+        if (
+          nextAccessMode === LearningModuleAccessMode.RESTRICTED &&
+          resolvedAccess.allGroupIds.length > 0 &&
+          tx.learningModuleGroupAccess?.createMany
+        ) {
+          await tx.learningModuleGroupAccess.createMany({
+            data: resolvedAccess.allGroupIds.map((groupId) => ({
+              moduleId,
+              groupId,
+            })),
+            skipDuplicates: true,
+          });
+        }
+
+        if (
+          nextAccessMode === LearningModuleAccessMode.RESTRICTED &&
+          resolvedAccess.studentIds.length > 0 &&
+          tx.learningModuleStudentAccess?.createMany
+        ) {
+          await tx.learningModuleStudentAccess.createMany({
+            data: resolvedAccess.studentIds.map((studentId) => ({
+              moduleId,
+              studentId,
+            })),
+            skipDuplicates: true,
+          });
+        }
+      }
+
       await tx.activityLog.create({
         data: {
           actorUserId: actor.id,
           category: 'learning',
-          actionType: 'LEARNING_MODULE_UPDATED',
-          actionDescription: `${actor.fullName} updated learning module "${updated.title}"`,
+          actionType: accessFieldsProvided
+            ? 'LEARNING_MODULE_ACCESS_UPDATED'
+            : 'LEARNING_MODULE_UPDATED',
+          actionDescription: `${actor.fullName} updated learning module "${saved.title}"`,
           entityType: 'learning_module',
-          entityId: updated.id,
+          entityId: saved.id,
+          metadata: accessFieldsProvided
+            ? {
+                accessMode: nextAccessMode,
+                groupAccessCount: resolvedAccess?.allGroupIds.length ?? 0,
+                studentAccessCount: resolvedAccess?.studentIds.length ?? 0,
+              }
+            : undefined,
         },
       });
-      return updated;
+
+      if (tx.learningModule.findUnique) {
+        const reloaded = await tx.learningModule.findUnique({
+          where: { id: moduleId },
+          include: {
+            createdBy: { select: SAFE_USER_SELECT },
+            ...MODULE_ACCESS_INCLUDE,
+          },
+        });
+        if (reloaded) return reloaded;
+      }
+
+      return saved;
     });
+
+    const scope = await this.getCuratorAccessibleScope(actor);
+    return {
+      ...updated,
+      access: this.formatModuleAccessForStaff(updated, scope.assignedStudentIds),
+    };
   }
 
   async reorderModules(actor: AuthenticatedUser, dto: ReorderLearningItemsDto) {
@@ -667,7 +1436,16 @@ export class LearningService {
     });
     if (!stage) throw new NotFoundException('Learning stage not found.');
 
-    const safeUrl = this.assertValidExternalVideoUrl(dto.externalVideoUrl);
+    const normalizedVideos = this.normalizeInputVideos(
+      dto.videos,
+      dto.externalVideoUrl,
+      dto.durationMinutes,
+    );
+    const totalDuration =
+      dto.durationMinutes ??
+      (normalizedVideos.some((v) => v.durationMinutes != null)
+        ? normalizedVideos.reduce((acc, v) => acc + (v.durationMinutes ?? 0), 0)
+        : null);
 
     return this.prisma.$transaction(async (tx) => {
       const sortOrder =
@@ -679,23 +1457,53 @@ export class LearningService {
           createdById: actor.id,
           title: dto.title.trim(),
           description: dto.description?.trim() || null,
-          externalVideoUrl: safeUrl,
-          durationMinutes: dto.durationMinutes ?? null,
+          externalVideoUrl: normalizedVideos[0].externalVideoUrl,
+          durationMinutes: totalDuration,
           sortOrder,
           isActive: dto.isActive ?? true,
         },
       });
+
+      const createdVideos: any[] = [];
+      if (tx.lessonVideo?.create) {
+        for (let i = 0; i < normalizedVideos.length; i++) {
+          const item = normalizedVideos[i];
+          const v = await tx.lessonVideo.create({
+            data: {
+              lessonId: created.id,
+              title: item.title,
+              description: item.description,
+              externalVideoUrl: item.externalVideoUrl,
+              durationMinutes: item.durationMinutes,
+              sortOrder: i,
+            },
+          });
+          createdVideos.push(v);
+        }
+      }
+
       await tx.activityLog.create({
         data: {
           actorUserId: actor.id,
           category: 'learning',
           actionType: 'VIDEO_LESSON_CREATED',
-          actionDescription: `${actor.fullName} added video lesson "${created.title}"`,
+          actionDescription: `${actor.fullName} added video lesson "${created.title}" (${normalizedVideos.length} video part(s))`,
           entityType: 'video_lesson',
           entityId: created.id,
         },
       });
-      return created;
+
+      return {
+        ...created,
+        videos:
+          createdVideos.length > 0
+            ? createdVideos
+            : normalizedVideos.map((v, idx) => ({
+                ...v,
+                id: v.id ?? `${created.id}-v-${idx}`,
+                lessonId: created.id,
+              })),
+      };
     });
   }
 
@@ -707,13 +1515,36 @@ export class LearningService {
     await this.assertCanManageCurriculum(actor);
     const existing = await this.prisma.videoLesson.findUnique({
       where: { id: lessonId },
+      include: {
+        videos: {
+          orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }],
+        },
+      },
     });
     if (!existing) throw new NotFoundException('Video lesson not found.');
 
-    const safeUrl =
-      dto.externalVideoUrl !== undefined
-        ? this.assertValidExternalVideoUrl(dto.externalVideoUrl)
-        : undefined;
+    const hasVideosArray = Array.isArray(dto.videos);
+    let normalizedVideos: ReturnType<LearningService['normalizeInputVideos']> | null =
+      null;
+    let primaryVideoUrl: string | undefined;
+
+    if (hasVideosArray) {
+      normalizedVideos = this.normalizeInputVideos(dto.videos);
+      primaryVideoUrl = normalizedVideos[0].externalVideoUrl;
+    } else if (dto.externalVideoUrl !== undefined) {
+      primaryVideoUrl = this.assertValidExternalVideoUrl(dto.externalVideoUrl);
+    }
+
+    const totalDuration =
+      dto.durationMinutes !== undefined
+        ? dto.durationMinutes
+        : normalizedVideos &&
+            normalizedVideos.some((v) => v.durationMinutes != null)
+          ? normalizedVideos.reduce(
+              (acc, v) => acc + (v.durationMinutes ?? 0),
+              0,
+            )
+          : undefined;
 
     return this.prisma.$transaction(async (tx) => {
       const updated = await tx.videoLesson.update({
@@ -724,8 +1555,8 @@ export class LearningService {
             dto.description !== undefined
               ? dto.description?.trim() || null
               : undefined,
-          externalVideoUrl: safeUrl,
-          durationMinutes: dto.durationMinutes,
+          externalVideoUrl: primaryVideoUrl,
+          durationMinutes: totalDuration,
           sortOrder: dto.sortOrder,
           isActive: dto.isActive,
           archivedAt:
@@ -736,17 +1567,94 @@ export class LearningService {
                 : undefined,
         },
       });
+
+      const existingVideos = Array.isArray(existing.videos) ? existing.videos : [];
+      const existingById = new Map(existingVideos.map((v) => [v.id, v]));
+
+      if (normalizedVideos && tx.lessonVideo) {
+        const keptIds = new Set<string>();
+        for (let i = 0; i < normalizedVideos.length; i++) {
+          const item = normalizedVideos[i];
+          if (item.id && existingById.has(item.id)) {
+            keptIds.add(item.id);
+            await tx.lessonVideo.update({
+              where: { id: item.id },
+              data: {
+                title: item.title,
+                description: item.description,
+                externalVideoUrl: item.externalVideoUrl,
+                durationMinutes: item.durationMinutes,
+                sortOrder: i,
+              },
+            });
+          } else {
+            const createdPart = await tx.lessonVideo.create({
+              data: {
+                lessonId,
+                title: item.title,
+                description: item.description,
+                externalVideoUrl: item.externalVideoUrl,
+                durationMinutes: item.durationMinutes,
+                sortOrder: i,
+              },
+            });
+            keptIds.add(createdPart.id);
+          }
+        }
+
+        const removedIds = existingVideos
+          .filter((v) => !keptIds.has(v.id))
+          .map((v) => v.id);
+        if (removedIds.length > 0 && tx.lessonVideo.deleteMany) {
+          await tx.lessonVideo.deleteMany({
+            where: { lessonId, id: { in: removedIds } },
+          });
+        }
+      } else if (primaryVideoUrl && tx.lessonVideo) {
+        // Legacy single-URL edit: update first video part in place (or create if missing)
+        if (existingVideos.length > 0 && tx.lessonVideo.update) {
+          await tx.lessonVideo.update({
+            where: { id: existingVideos[0].id },
+            data: { externalVideoUrl: primaryVideoUrl },
+          });
+        } else if (tx.lessonVideo.create) {
+          await tx.lessonVideo.create({
+            data: {
+              lessonId,
+              title: null,
+              description: null,
+              externalVideoUrl: primaryVideoUrl,
+              durationMinutes: updated.durationMinutes,
+              sortOrder: 0,
+            },
+          });
+        }
+      }
+
       await tx.activityLog.create({
         data: {
           actorUserId: actor.id,
           category: 'learning',
-          actionType: dto.archived ? 'VIDEO_LESSON_ARCHIVED' : 'VIDEO_LESSON_UPDATED',
+          actionType: dto.archived
+            ? 'VIDEO_LESSON_ARCHIVED'
+            : 'VIDEO_LESSON_UPDATED',
           actionDescription: `${actor.fullName} updated video lesson "${updated.title}"`,
           entityType: 'video_lesson',
           entityId: updated.id,
         },
       });
-      return updated;
+
+      const finalVideos = tx.lessonVideo?.findMany
+        ? await tx.lessonVideo.findMany({
+            where: { lessonId },
+            orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }],
+          })
+        : existingVideos;
+
+      return {
+        ...updated,
+        videos: finalVideos,
+      };
     });
   }
 
@@ -880,7 +1788,18 @@ export class LearningService {
     const lesson = await this.prisma.videoLesson.findUnique({
       where: { id: lessonId },
       include: {
-        stage: { include: { module: true } },
+        videos: {
+          orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }],
+        },
+        stage: {
+          include: {
+            module: {
+              include: {
+                ...MODULE_ACCESS_INCLUDE,
+              },
+            },
+          },
+        },
         quiz: { include: { questions: true } },
       },
     });
@@ -896,8 +1815,18 @@ export class LearningService {
     }
 
     const studentId = actor.studentProfileId;
-    const { lockMap } = await this.getStudentLessonStateMap(studentId);
-    const lockState = lockMap.get(lessonId);
+    const state = await this.getStudentLessonStateMap(studentId);
+    const accessCheck = evaluateModuleAccessForStudent(
+      state.studentCtx,
+      lesson.stage.module as unknown as ModuleAccessRuleSource,
+    );
+    if (!accessCheck.hasAccess) {
+      throw new ForbiddenException(
+        'You do not have access to this learning module.',
+      );
+    }
+
+    const lockState = state.lockMap.get(lessonId);
     if (!lockState || lockState.isLocked) {
       throw new ForbiddenException(
         lockState?.lockReason ||
@@ -905,52 +1834,191 @@ export class LearningService {
       );
     }
 
-    const now = new Date();
-    const existing = await this.prisma.videoLessonProgress.findUnique({
+    const parts = normalizeLessonVideos(lesson);
+    const existingLessonProg = await this.prisma.videoLessonProgress.findUnique({
       where: {
         lessonId_studentId: { lessonId, studentId },
       },
     });
+
+    const existingVideoProgs =
+      parts.length > 0 && this.prisma.lessonVideoProgress?.findMany
+        ? await this.prisma.lessonVideoProgress.findMany({
+            where: { lessonId, studentId },
+          })
+        : [];
+    const vpById = new Map(existingVideoProgs.map((vp) => [vp.videoId, vp]));
+
+    let targetPart = parts[0] ?? null;
+    if (parts.length > 0) {
+      if (dto.videoId) {
+        const found = parts.find((p) => p.id === dto.videoId);
+        if (!found) {
+          throw new BadRequestException(
+            'The specified videoId does not belong to this lesson.',
+          );
+        }
+        targetPart = found;
+      } else if (parts.length > 1 && dto.markCompleted) {
+        throw new BadRequestException(
+          'videoId is required when completing a part of a multi-video lesson.',
+        );
+      } else if (parts.length > 1) {
+        // Record watch progress against the current (first incomplete) video part
+        const firstIncomplete = parts.find(
+          (p) => vpById.get(p.id)?.status !== LessonProgressStatus.COMPLETED,
+        );
+        targetPart = firstIncomplete ?? parts[parts.length - 1];
+      }
+    }
+
+    const now = new Date();
+    let updatedPartProgress: any = null;
+
+    if (targetPart) {
+      const targetIndex = parts.findIndex((p) => p.id === targetPart!.id);
+      const existingPartProg = vpById.get(targetPart.id);
+      const alreadyCompletedTarget =
+        existingPartProg?.status === LessonProgressStatus.COMPLETED ||
+        Boolean(existingPartProg?.completedAt);
+
+      // Enforce sequential video progression: cannot start or complete Part N before Part 1..N-1 are completed
+      if (targetIndex > 0 && !alreadyCompletedTarget) {
+        for (let i = 0; i < targetIndex; i++) {
+          const prevPart = parts[i];
+          const prevProg = vpById.get(prevPart.id);
+          const prevCompleted =
+            prevProg?.status === LessonProgressStatus.COMPLETED ||
+            Boolean(prevProg?.completedAt);
+          if (!prevCompleted) {
+            throw new ForbiddenException(
+              `Complete Video Part ${i + 1} before proceeding to Video Part ${targetIndex + 1}.`,
+            );
+          }
+        }
+      }
+
+      const nextPartStatus = alreadyCompletedTarget
+        ? LessonProgressStatus.COMPLETED
+        : dto.markCompleted
+          ? LessonProgressStatus.COMPLETED
+          : LessonProgressStatus.IN_PROGRESS;
+      const nextPartCompletedAt =
+        existingPartProg?.completedAt ??
+        (nextPartStatus === LessonProgressStatus.COMPLETED ? now : null);
+      const nextPartWatched = Math.max(
+        existingPartProg?.watchedSeconds ?? 0,
+        dto.watchedSeconds ?? 0,
+      );
+      const nextCompletionSource =
+        existingPartProg?.completionSource ??
+        (nextPartStatus === LessonProgressStatus.COMPLETED
+          ? dto.completionSource ?? VideoCompletionSource.STUDENT_CONFIRMED
+          : null);
+
+      if (!targetPart.isVirtual && this.prisma.lessonVideoProgress?.upsert) {
+        updatedPartProgress = await this.prisma.lessonVideoProgress.upsert({
+          where: {
+            videoId_studentId: { videoId: targetPart.id, studentId },
+          },
+          create: {
+            videoId: targetPart.id,
+            lessonId,
+            studentId,
+            status: nextPartStatus,
+            watchedSeconds: nextPartWatched,
+            startedAt: now,
+            completedAt: nextPartCompletedAt,
+            completionSource: nextCompletionSource,
+          },
+          update: {
+            status: nextPartStatus,
+            watchedSeconds: nextPartWatched,
+            startedAt: existingPartProg?.startedAt ?? now,
+            completedAt: nextPartCompletedAt,
+            completionSource: nextCompletionSource,
+          },
+        });
+        vpById.set(targetPart.id, updatedPartProgress);
+      } else {
+        vpById.set(targetPart.id, {
+          id: `virtual-${targetPart.id}`,
+          videoId: targetPart.id,
+          lessonId,
+          studentId,
+          status: nextPartStatus,
+          watchedSeconds: nextPartWatched,
+          startedAt: existingPartProg?.startedAt ?? now,
+          completedAt: nextPartCompletedAt,
+          completionSource: nextCompletionSource,
+          createdAt: now,
+          updatedAt: now,
+        });
+      }
+    }
+
+    const videoState = computeLessonVideoProgressState(
+      lesson,
+      vpById,
+      existingLessonProg,
+      false,
+    );
 
     const requiresQuiz =
       Boolean(lesson.quiz) &&
       Boolean(lesson.quiz?.isRequired) &&
       (lesson.quiz?.questions.length ?? 0) > 0;
 
-    let nextStatus = existing?.status ?? LessonProgressStatus.NOT_STARTED;
-    let completedAt = existing?.completedAt ?? null;
-    if (nextStatus === LessonProgressStatus.NOT_STARTED) {
-      nextStatus = LessonProgressStatus.IN_PROGRESS;
-    }
-    if (dto.markCompleted && !requiresQuiz) {
-      nextStatus = LessonProgressStatus.COMPLETED;
-      completedAt ??= now;
+    let nextLessonStatus =
+      existingLessonProg?.status ?? LessonProgressStatus.NOT_STARTED;
+    let lessonCompletedAt = existingLessonProg?.completedAt ?? null;
+
+    if (nextLessonStatus === LessonProgressStatus.NOT_STARTED) {
+      nextLessonStatus = LessonProgressStatus.IN_PROGRESS;
     }
 
+    // Lesson is only COMPLETED without a required quiz when ALL video parts are completed
+    if (videoState.videoProgress.allVideosCompleted && !requiresQuiz) {
+      nextLessonStatus = LessonProgressStatus.COMPLETED;
+      lessonCompletedAt ??= now;
+    }
+
+    const summedPartSeconds = Array.from(vpById.values()).reduce(
+      (sum, vp) => sum + (vp.watchedSeconds ?? 0),
+      0,
+    );
     const watchedSeconds = Math.max(
-      existing?.watchedSeconds ?? 0,
+      existingLessonProg?.watchedSeconds ?? 0,
       dto.watchedSeconds ?? 0,
+      summedPartSeconds,
     );
 
-    return this.prisma.videoLessonProgress.upsert({
+    const savedLessonProg = await this.prisma.videoLessonProgress.upsert({
       where: {
         lessonId_studentId: { lessonId, studentId },
       },
       create: {
         lessonId,
         studentId,
-        status: nextStatus,
+        status: nextLessonStatus,
         watchedSeconds,
         startedAt: now,
-        completedAt,
+        completedAt: lessonCompletedAt,
       },
       update: {
-        status: nextStatus,
+        status: nextLessonStatus,
         watchedSeconds,
-        startedAt: existing?.startedAt ?? now,
-        completedAt,
+        startedAt: existingLessonProg?.startedAt ?? now,
+        completedAt: lessonCompletedAt,
       },
     });
+
+    return {
+      ...savedLessonProg,
+      partProgress: updatedPartProgress,
+      videoProgress: videoState.videoProgress,
+      videos: videoState.videos,
+    };
   }
 
   async submitQuizAttempt(
@@ -968,7 +2036,18 @@ export class LearningService {
       include: {
         lesson: {
           include: {
-            stage: { include: { module: true } },
+            videos: {
+              orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }],
+            },
+            stage: {
+              include: {
+                module: {
+                  include: {
+                    ...MODULE_ACCESS_INCLUDE,
+                  },
+                },
+              },
+            },
           },
         },
         questions: {
@@ -992,13 +2071,36 @@ export class LearningService {
       throw new BadRequestException('This quiz does not have any questions yet.');
     }
 
-    const { lockMap, activeLessons } =
-      await this.getStudentLessonStateMap(studentId);
-    const lockState = lockMap.get(quiz.lessonId);
+    const state = await this.getStudentLessonStateMap(studentId);
+    const accessCheck = evaluateModuleAccessForStudent(
+      state.studentCtx,
+      quiz.lesson.stage.module as unknown as ModuleAccessRuleSource,
+    );
+    if (!accessCheck.hasAccess) {
+      throw new ForbiddenException(
+        'You do not have access to this learning module.',
+      );
+    }
+
+    const lockState = state.lockMap.get(quiz.lessonId);
     if (!lockState || lockState.isLocked) {
       throw new ForbiddenException(
         lockState?.lockReason ||
           'Cannot attempt a locked lesson quiz before completing earlier required quizzes.',
+      );
+    }
+
+    // Enforce backend video completion requirement before quiz submission
+    const existingLessonProg = state.progressMap.get(quiz.lessonId) ?? null;
+    const { videoProgress } = computeLessonVideoProgressState(
+      quiz.lesson,
+      state.videoProgressMap,
+      existingLessonProg,
+      false,
+    );
+    if (!videoProgress.quizUnlocked) {
+      throw new ForbiddenException(
+        `Complete all ${videoProgress.totalParts} video part(s) in this lesson before attempting the quiz (${videoProgress.completedParts}/${videoProgress.totalParts} completed).`,
       );
     }
 
@@ -1121,16 +2223,20 @@ export class LearningService {
       return created;
     });
 
-    const currentIdx = activeLessons.findIndex((l) => l.id === quiz.lessonId);
+    const currentIdx = state.activeLessons.findIndex(
+      (l) => l.id === quiz.lessonId,
+    );
     const nextLesson =
-      passed && currentIdx >= 0 && currentIdx + 1 < activeLessons.length
-        ? activeLessons[currentIdx + 1]
+      passed && currentIdx >= 0 && currentIdx + 1 < state.activeLessons.length
+        ? state.activeLessons[currentIdx + 1]
         : null;
 
     return {
       attempt,
       passed,
       scorePercent,
+      correctCount,
+      totalQuestions,
       passingScorePercent: quiz.passingScorePercent,
       questionFeedback,
       attemptsRemaining:
@@ -1180,7 +2286,7 @@ export class LearningService {
       throw new ForbiddenException('Only students have personal lesson progress.');
     }
 
-    const { activeLessons, progressMap, attemptsByQuiz, lockMap } =
+    const { activeLessons, progressMap, videoProgressMap, attemptsByQuiz, lockMap } =
       await this.getStudentLessonStateMap(actor.studentProfileId);
 
     const totalLessons = activeLessons.length;
@@ -1188,7 +2294,15 @@ export class LearningService {
       (l) => progressMap.get(l.id)?.status === LessonProgressStatus.COMPLETED,
     ).length;
 
-    const attempts = Array.from(attemptsByQuiz.values()).flat();
+    const accessibleQuizIds = new Set(
+      activeLessons
+        .filter((l) => l.quiz && l.quiz.questionsCount > 0)
+        .map((l) => l.quiz!.id),
+    );
+    const attempts = Array.from(attemptsByQuiz.entries())
+      .filter(([qId]) => accessibleQuizIds.has(qId))
+      .flatMap(([, list]) => list);
+
     const quizLessons = activeLessons.filter(
       (l) => l.quiz && l.quiz.questionsCount > 0,
     );
@@ -1196,22 +2310,35 @@ export class LearningService {
       Boolean(progressMap.get(l.id)?.passedQuizAt),
     ).length;
 
+    const completionPercent =
+      totalLessons > 0 ? Math.round((completedLessons / totalLessons) * 100) : 0;
+
     return {
+      // Keep top-level fields compatible with existing frontend progress strip & nested summary
+      totalLessons,
+      completedLessons,
+      completionPercent,
+      totalQuizzes: quizLessons.length,
+      passedQuizzes,
+      totalQuizAttempts: attempts.length,
       summary: {
         totalLessons,
         completedLessons,
-        completionPercent:
-          totalLessons > 0
-            ? Math.round((completedLessons / totalLessons) * 100)
-            : 0,
+        completionPercent,
         totalQuizzes: quizLessons.length,
         passedQuizzes,
         totalQuizAttempts: attempts.length,
       },
       lessons: activeLessons.map((l) => {
-        const prog = progressMap.get(l.id);
+        const prog = progressMap.get(l.id) ?? null;
         const lock = lockMap.get(l.id);
         const qAttempts = l.quiz ? attemptsByQuiz.get(l.quiz.id) ?? [] : [];
+        const { videoProgress } = computeLessonVideoProgressState(
+          l,
+          videoProgressMap,
+          prog,
+          Boolean(lock?.isLocked),
+        );
         return {
           lessonId: l.id,
           title: l.title,
@@ -1222,13 +2349,17 @@ export class LearningService {
           passedQuizAt: prog?.passedQuizAt ?? null,
           lastQuizScorePercent: prog?.lastQuizScorePercent ?? null,
           attemptsCount: qAttempts.length,
+          totalVideoParts: videoProgress.totalParts,
+          completedVideoParts: videoProgress.completedParts,
+          allVideosCompleted: videoProgress.allVideosCompleted,
+          quizUnlocked: videoProgress.quizUnlocked,
         };
       }),
     };
   }
 
   // -------------------------------------------------------------------------
-  // ADMIN / CURATOR PROGRESS & QUIZ REPORTS
+  // ADMIN / CURATOR PROGRESS, ACCESS & MULTI-VIDEO REPORTS
   // -------------------------------------------------------------------------
 
   async getReports(actor: AuthenticatedUser, query: LearningReportsQueryDto) {
@@ -1236,17 +2367,25 @@ export class LearningService {
       throw new ForbiddenException('Students cannot access cohort reports.');
     }
 
+    if (actor.role === UserRole.CURATOR && query.studentId) {
+      await this.ownership.assertCanReadStudent(actor, query.studentId);
+    }
+
     const tree = await this.loadFullTree(false);
     const filteredModules = query.moduleId
       ? tree.filter((m) => m.id === query.moduleId)
       : tree;
+
+    const moduleById = new Map(filteredModules.map((m) => [m.id, m]));
 
     const lessonsFlat: Array<{
       id: string;
       title: string;
       moduleId: string;
       moduleTitle: string;
+      stageId: string;
       stageTitle: string;
+      videos: ReturnType<typeof normalizeLessonVideos>;
       quizId: string | null;
       quizTitle: string | null;
       passingScorePercent: number | null;
@@ -1263,7 +2402,9 @@ export class LearningService {
             title: l.title,
             moduleId: m.id,
             moduleTitle: m.title,
+            stageId: s.id,
             stageTitle: s.title,
+            videos: normalizeLessonVideos(l),
             quizId: l.quiz && l.quiz.questions.length > 0 ? l.quiz.id : null,
             quizTitle: l.quiz?.title ?? null,
             passingScorePercent: l.quiz?.passingScorePercent ?? null,
@@ -1286,6 +2427,9 @@ export class LearningService {
         return {
           summary: {
             totalStudents: 0,
+            studentsWithAccess: 0,
+            studentsWithoutAccess: 0,
+            startedStudents: 0,
             totalLessons: lessonsFlat.length,
             notStartedStudents: 0,
             fallingBehindStudents: 0,
@@ -1314,6 +2458,22 @@ export class LearningService {
       orderBy: [{ createdAt: 'desc' }],
       include: {
         user: { select: SAFE_USER_SELECT },
+        groupMemberships: {
+          where: { leftAt: null },
+          select: {
+            groupId: true,
+            leftAt: true,
+            group: {
+              select: {
+                id: true,
+                name: true,
+                parentGroupId: true,
+                archivedAt: true,
+                parentGroup: { select: { id: true, name: true, archivedAt: true } },
+              },
+            },
+          },
+        },
         curatorAssignments: {
           where: { isActive: true, assignmentRole: CuratorAssignmentRole.PRIMARY },
           take: 1,
@@ -1330,7 +2490,7 @@ export class LearningService {
       .map((l) => l.quizId)
       .filter((x): x is string => Boolean(x));
 
-    const [progressRows, attemptRows] =
+    const [progressRows, videoProgressRows, attemptRows] =
       studentIds.length > 0 && lessonIds.length > 0
         ? await Promise.all([
             this.prisma.videoLessonProgress.findMany({
@@ -1339,6 +2499,14 @@ export class LearningService {
                 lessonId: { in: lessonIds },
               },
             }),
+            this.prisma.lessonVideoProgress?.findMany
+              ? this.prisma.lessonVideoProgress.findMany({
+                  where: {
+                    studentId: { in: studentIds },
+                    lessonId: { in: lessonIds },
+                  },
+                })
+              : Promise.resolve([]),
             quizIds.length > 0
               ? this.prisma.quizAttempt.findMany({
                   where: {
@@ -1349,11 +2517,21 @@ export class LearningService {
                 })
               : Promise.resolve([]),
           ])
-        : [[], []];
+        : [[], [], []];
 
     const progByKey = new Map<string, (typeof progressRows)[number]>();
     for (const p of progressRows) {
       progByKey.set(`${p.studentId}:${p.lessonId}`, p);
+    }
+
+    const videoProgByStudent = new Map<string, Map<string, any>>();
+    for (const vp of videoProgressRows) {
+      let map = videoProgByStudent.get(vp.studentId);
+      if (!map) {
+        map = new Map();
+        videoProgByStudent.set(vp.studentId, map);
+      }
+      map.set(vp.videoId, vp);
     }
 
     const attemptsByKey = new Map<string, (typeof attemptRows)>();
@@ -1365,10 +2543,41 @@ export class LearningService {
     }
 
     const sevenDaysAgoMs = Date.now() - 7 * 86_400_000;
-    const totalLessons = lessonsFlat.length;
-    const totalQuizzes = lessonsFlat.filter((l) => Boolean(l.quizId)).length;
+    const totalFilteredModules = filteredModules.length;
 
-    let studentRows = students.map((st) => {
+    const studentAccessMap = new Map<string, Map<string, { hasAccess: boolean; matchedVia: string }>>();
+
+    let studentRows = students.map((st: any) => {
+      const studentCtx = buildStudentMembershipContext(
+        st.id,
+        Array.isArray(st.groupMemberships) ? st.groupMemberships : [],
+      );
+      const perModAccess = new Map<string, { hasAccess: boolean; matchedVia: string }>();
+      const moduleAccessSummary = filteredModules.map((m) => {
+        const res = evaluateModuleAccessForStudent(
+          studentCtx,
+          m as unknown as ModuleAccessRuleSource,
+        );
+        perModAccess.set(m.id, res);
+        return {
+          moduleId: m.id,
+          moduleTitle: m.title,
+          hasAccess: res.hasAccess,
+          matchedVia: res.matchedVia,
+        };
+      });
+      studentAccessMap.set(st.id, perModAccess);
+
+      const accessibleModulesCount = moduleAccessSummary.filter(
+        (m) => m.hasAccess,
+      ).length;
+      const hasAccess =
+        totalFilteredModules === 0 ? true : accessibleModulesCount > 0;
+
+      const studentVpMap = videoProgByStudent.get(st.id) ?? new Map();
+
+      let accessibleLessonsCount = 0;
+      let accessibleQuizzesCount = 0;
       let completedCount = 0;
       let inProgressCount = 0;
       let passedQuizzesCount = 0;
@@ -1377,106 +2586,171 @@ export class LearningService {
       let latestActivityMs: number | null = null;
 
       const lessonBreakdown = lessonsFlat.map((lesson) => {
-        const prog = progByKey.get(`${st.id}:${lesson.id}`);
+        const modAccess = perModAccess.get(lesson.moduleId) ?? {
+          hasAccess: false,
+          matchedVia: 'NONE',
+        };
+        const prog = progByKey.get(`${st.id}:${lesson.id}`) ?? null;
         const qAttempts = lesson.quizId
           ? attemptsByKey.get(`${st.id}:${lesson.quizId}`) ?? []
           : [];
-        totalQuizAttempts += qAttempts.length;
+        const { videoProgress } = computeLessonVideoProgressState(
+          { id: lesson.id, videos: lesson.videos },
+          studentVpMap,
+          prog,
+          false,
+        );
+
+        let lessonLastActivityMs: number | null = null;
+        const considerTs = (ts: Date | string | null | undefined) => {
+          if (!ts) return;
+          const ms = new Date(ts).getTime();
+          if (Number.isNaN(ms)) return;
+          if (lessonLastActivityMs === null || ms > lessonLastActivityMs) {
+            lessonLastActivityMs = ms;
+          }
+          if (latestActivityMs === null || ms > latestActivityMs) {
+            latestActivityMs = ms;
+          }
+        };
+
+        considerTs(prog?.updatedAt);
+        considerTs(qAttempts[0]?.submittedAt);
+        for (const v of lesson.videos) {
+          const vp = studentVpMap.get(v.id);
+          considerTs(vp?.updatedAt ?? vp?.completedAt ?? vp?.startedAt);
+        }
 
         const bestScore = qAttempts.reduce<number | null>(
           (max, a) =>
             max === null || a.scorePercent > max ? a.scorePercent : max,
           null,
         );
-        if (bestScore !== null) bestScores.push(bestScore);
-
         const passedQuiz =
           Boolean(prog?.passedQuizAt) || qAttempts.some((a) => a.passed);
 
-        if (prog?.status === LessonProgressStatus.COMPLETED) {
-          completedCount += 1;
-        } else if (prog?.status === LessonProgressStatus.IN_PROGRESS) {
-          inProgressCount += 1;
-        }
-        if (passedQuiz) passedQuizzesCount += 1;
+        if (modAccess.hasAccess) {
+          accessibleLessonsCount += 1;
+          if (lesson.quizId) accessibleQuizzesCount += 1;
+          totalQuizAttempts += qAttempts.length;
+          if (bestScore !== null) bestScores.push(bestScore);
 
-        const candidateTs = prog?.updatedAt ?? qAttempts[0]?.submittedAt ?? null;
-        if (candidateTs) {
-          const ms = new Date(candidateTs).getTime();
-          if (latestActivityMs === null || ms > latestActivityMs) {
-            latestActivityMs = ms;
+          if (prog?.status === LessonProgressStatus.COMPLETED) {
+            completedCount += 1;
+          } else if (
+            prog?.status === LessonProgressStatus.IN_PROGRESS ||
+            videoProgress.completedParts > 0
+          ) {
+            inProgressCount += 1;
           }
+          if (passedQuiz) passedQuizzesCount += 1;
         }
 
         return {
           lessonId: lesson.id,
           lessonTitle: lesson.title,
+          moduleId: lesson.moduleId,
           moduleTitle: lesson.moduleTitle,
+          stageId: lesson.stageId,
           stageTitle: lesson.stageTitle,
+          hasAccess: modAccess.hasAccess,
+          accessMatchedVia: modAccess.matchedVia,
+          totalVideoParts: videoProgress.totalParts,
+          completedVideoParts: videoProgress.completedParts,
+          currentVideoPartNumber: videoProgress.currentPartNumber,
+          currentVideoPartTitle: videoProgress.currentVideoTitle,
           status: prog?.status ?? LessonProgressStatus.NOT_STARTED,
           watchedSeconds: prog?.watchedSeconds ?? 0,
           completedAt: prog?.completedAt ?? null,
           passedQuizAt: prog?.passedQuizAt ?? null,
+          hasQuiz: Boolean(lesson.quizId),
           attemptsCount: qAttempts.length,
           bestScorePercent: bestScore,
           latestScorePercent: qAttempts[0]?.scorePercent ?? null,
           passed: passedQuiz,
+          lastActivityAt:
+            lessonLastActivityMs !== null ? new Date(lessonLastActivityMs) : null,
         };
       });
 
+      const effectiveTotalLessons = hasAccess ? accessibleLessonsCount : 0;
       const completionPercent =
-        totalLessons > 0 ? Math.round((completedCount / totalLessons) * 100) : 0;
+        effectiveTotalLessons > 0
+          ? Math.round((completedCount / effectiveTotalLessons) * 100)
+          : 0;
+
+      const hasStarted =
+        hasAccess &&
+        (completedCount > 0 || inProgressCount > 0 || totalQuizAttempts > 0);
 
       const hasNotStarted =
-        totalLessons > 0 &&
-        completedCount === 0 &&
-        inProgressCount === 0 &&
-        totalQuizAttempts === 0;
+        hasAccess && effectiveTotalLessons > 0 && !hasStarted;
 
       const isCompleted =
-        totalLessons > 0 && completedCount >= totalLessons;
+        hasAccess &&
+        effectiveTotalLessons > 0 &&
+        completedCount >= effectiveTotalLessons;
 
       const latestActivityAt =
         latestActivityMs !== null ? new Date(latestActivityMs) : null;
       const isFallingBehind =
+        hasAccess &&
         !isCompleted &&
-        totalLessons > 0 &&
+        effectiveTotalLessons > 0 &&
         (hasNotStarted ||
           (completionPercent < 50 &&
             (latestActivityMs === null || latestActivityMs < sevenDaysAgoMs)));
 
-      const statusCategory = isCompleted
-        ? LearningReportStatusFilter.COMPLETED
-        : hasNotStarted
-          ? LearningReportStatusFilter.NOT_STARTED
-          : isFallingBehind
-            ? LearningReportStatusFilter.FALLING_BEHIND
-            : LearningReportStatusFilter.IN_PROGRESS;
+      const statusCategory = !hasAccess
+        ? LearningReportStatusFilter.NO_ACCESS
+        : isCompleted
+          ? LearningReportStatusFilter.COMPLETED
+          : hasNotStarted
+            ? LearningReportStatusFilter.NOT_STARTED
+            : isFallingBehind
+              ? LearningReportStatusFilter.FALLING_BEHIND
+              : LearningReportStatusFilter.IN_PROGRESS;
 
       const avgQuizScorePercent =
         bestScores.length > 0
           ? Math.round(bestScores.reduce((a, b) => a + b, 0) / bestScores.length)
           : null;
 
+      const groupLabels = Array.isArray(st.groupMemberships)
+        ? st.groupMemberships
+            .filter((m: any) => m.group && !m.group.archivedAt)
+            .map((m: any) =>
+              m.group.parentGroup?.name
+                ? `${m.group.parentGroup.name} — ${m.group.name}`
+                : m.group.name,
+            )
+        : [];
+
       return {
         studentId: st.id,
         studentName: st.user.fullName,
         studentEmail: st.user.email,
+        groupLabels,
         primaryCuratorName:
           st.curatorAssignments[0]?.curator?.user?.fullName ?? null,
-        totalLessons,
+        hasAccess,
+        accessibleModulesCount,
+        totalModulesCount: totalFilteredModules,
+        moduleAccessSummary,
+        totalLessons: effectiveTotalLessons,
         completedLessons: completedCount,
         inProgressLessons: inProgressCount,
         notStartedLessons: Math.max(
           0,
-          totalLessons - completedCount - inProgressCount,
+          effectiveTotalLessons - completedCount - inProgressCount,
         ),
         completionPercent,
-        totalQuizzes,
+        totalQuizzes: accessibleQuizzesCount,
         passedQuizzes: passedQuizzesCount,
         totalQuizAttempts,
         averageQuizScorePercent: avgQuizScorePercent,
         latestActivityAt,
+        hasStarted,
         hasNotStarted,
         isFallingBehind,
         statusCategory,
@@ -1489,6 +2763,7 @@ export class LearningService {
     }
 
     const lessonStats = lessonsFlat.map((lesson) => {
+      let studentsWithAccessCount = 0;
       let startedCount = 0;
       let completedCount = 0;
       let attemptsCount = 0;
@@ -1496,6 +2771,10 @@ export class LearningService {
       const scores: number[] = [];
 
       for (const st of students) {
+        const modAccess = studentAccessMap.get(st.id)?.get(lesson.moduleId);
+        if (!modAccess?.hasAccess) continue;
+        studentsWithAccessCount += 1;
+
         const prog = progByKey.get(`${st.id}:${lesson.id}`);
         if (prog && prog.status !== LessonProgressStatus.NOT_STARTED) {
           startedCount += 1;
@@ -1520,8 +2799,11 @@ export class LearningService {
       return {
         lessonId: lesson.id,
         title: lesson.title,
+        moduleId: lesson.moduleId,
         moduleTitle: lesson.moduleTitle,
         stageTitle: lesson.stageTitle,
+        totalVideoParts: lesson.videos.length,
+        studentsWithAccessCount,
         hasQuiz: Boolean(lesson.quizId),
         quizTitle: lesson.quizTitle,
         startedCount,
@@ -1529,8 +2811,8 @@ export class LearningService {
         attemptsCount,
         passedCount,
         passRatePercent:
-          students.length > 0 && lesson.quizId
-            ? Math.round((passedCount / students.length) * 100)
+          studentsWithAccessCount > 0 && lesson.quizId
+            ? Math.round((passedCount / studentsWithAccessCount) * 100)
             : null,
         averageScorePercent:
           scores.length > 0
@@ -1540,28 +2822,37 @@ export class LearningService {
     });
 
     const totalStudents = studentRows.length;
+    const accessibleRows = studentRows.filter((s) => s.hasAccess);
     const avgCompletion =
-      totalStudents > 0
+      accessibleRows.length > 0
         ? Math.round(
-            studentRows.reduce((acc, s) => acc + s.completionPercent, 0) /
-              totalStudents,
+            accessibleRows.reduce((acc, s) => acc + s.completionPercent, 0) /
+              accessibleRows.length,
           )
         : 0;
 
     return {
       summary: {
         totalStudents,
-        totalLessons,
-        notStartedStudents: studentRows.filter((s) => s.hasNotStarted).length,
-        fallingBehindStudents: studentRows.filter((s) => s.isFallingBehind)
+        studentsWithAccess: accessibleRows.length,
+        studentsWithoutAccess: studentRows.filter((s) => !s.hasAccess).length,
+        startedStudents: accessibleRows.filter((s) => s.hasStarted).length,
+        totalLessons: lessonsFlat.length,
+        notStartedStudents: accessibleRows.filter((s) => s.hasNotStarted).length,
+        fallingBehindStudents: accessibleRows.filter((s) => s.isFallingBehind)
           .length,
-        completedStudents: studentRows.filter(
+        completedStudents: accessibleRows.filter(
           (s) => s.statusCategory === LearningReportStatusFilter.COMPLETED,
         ).length,
         averageCompletionPercent: avgCompletion,
       },
       students: studentRows,
       lessons: lessonStats,
+      modules: Array.from(moduleById.values()).map((m) => ({
+        id: m.id,
+        title: m.title,
+        accessMode: m.accessMode,
+      })),
     };
   }
 }

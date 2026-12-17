@@ -2,7 +2,11 @@ import {
   BadRequestException,
   ForbiddenException,
 } from '@nestjs/common';
-import { LessonProgressStatus, UserRole } from '@prisma/client';
+import {
+  LearningModuleAccessMode,
+  LessonProgressStatus,
+  UserRole,
+} from '@prisma/client';
 import { LearningService } from './learning/learning.service';
 
 describe('Phase 5 — Video Lessons LMS & Quizzes (Feature 14)', () => {
@@ -47,6 +51,9 @@ describe('Phase 5 — Video Lessons LMS & Quizzes (Feature 14)', () => {
         description: null,
         sortOrder: 0,
         isActive: true,
+        accessMode: LearningModuleAccessMode.ALL_STUDENTS,
+        groupAccess: [],
+        studentAccess: [],
         archivedAt: null,
         createdBy: null,
         stages: [
@@ -71,6 +78,17 @@ describe('Phase 5 — Video Lessons LMS & Quizzes (Feature 14)', () => {
                       sortOrder: 0,
                       isActive: true,
                       archivedAt: null,
+                      videos: [
+                        {
+                          id: 'vid-1',
+                          lessonId: 'lesson-1',
+                          title: 'Part 1',
+                          description: null,
+                          externalVideoUrl: 'https://www.youtube.com/watch?v=abc123',
+                          durationMinutes: 10,
+                          sortOrder: 0,
+                        },
+                      ],
                       quiz: {
                         id: 'quiz-1',
                         lessonId: 'lesson-1',
@@ -113,6 +131,17 @@ describe('Phase 5 — Video Lessons LMS & Quizzes (Feature 14)', () => {
                 sortOrder: 1,
                 isActive: true,
                 archivedAt: null,
+                videos: [
+                  {
+                    id: 'vid-2',
+                    lessonId: 'lesson-2',
+                    title: 'Lesson 2 Part 1',
+                    description: null,
+                    externalVideoUrl: 'https://vimeo.com/123456',
+                    durationMinutes: 12,
+                    sortOrder: 0,
+                  },
+                ],
                 quiz: null,
               },
             ],
@@ -125,16 +154,21 @@ describe('Phase 5 — Video Lessons LMS & Quizzes (Feature 14)', () => {
   function createService(overrides?: {
     tree?: any[];
     progresses?: any[];
+    videoProgresses?: any[];
     attempts?: any[];
     lessonLookup?: any;
     quizLookup?: any;
     studentsForReport?: any[];
   }) {
     const progressStore = [...(overrides?.progresses ?? [])];
+    const videoProgressStore = [...(overrides?.videoProgresses ?? [])];
     const attemptStore = [...(overrides?.attempts ?? [])];
     const tree = overrides?.tree ?? buildCurriculumTree();
 
     const prisma: any = {
+      studentGroupMembership: {
+        findMany: jest.fn().mockResolvedValue([]),
+      },
       learningModule: {
         findMany: jest.fn().mockResolvedValue(tree),
         count: jest.fn().mockResolvedValue(1),
@@ -159,6 +193,9 @@ describe('Phase 5 — Video Lessons LMS & Quizzes (Feature 14)', () => {
                     module: {
                       id: m.id,
                       title: m.title,
+                      accessMode: m.accessMode,
+                      groupAccess: m.groupAccess ?? [],
+                      studentAccess: m.studentAccess ?? [],
                       archivedAt: null,
                       isActive: true,
                     },
@@ -172,25 +209,63 @@ describe('Phase 5 — Video Lessons LMS & Quizzes (Feature 14)', () => {
         count: jest.fn().mockResolvedValue(0),
         create: jest.fn().mockImplementation(({ data }) => ({ id: 'les-new', ...data })),
       },
+      lessonVideo: {
+        create: jest.fn().mockImplementation(({ data }) => ({ id: 'vid-new', ...data })),
+        findMany: jest.fn().mockResolvedValue([]),
+      },
       lessonQuiz: {
         findUnique: jest.fn().mockImplementation(({ where }) => {
           if (overrides?.quizLookup) return overrides.quizLookup;
-          const q = tree[0]?.stages[0]?.lessons[0]?.quiz;
+          const mod = tree[0];
+          const lesson = mod?.stages[0]?.lessons[0];
+          const q = lesson?.quiz;
           if (q && q.id === where.id) {
             return {
               ...q,
               lesson: {
-                id: 'lesson-1',
+                id: lesson.id,
+                externalVideoUrl: lesson.externalVideoUrl,
+                videos: lesson.videos,
                 archivedAt: null,
                 isActive: true,
                 stage: {
                   archivedAt: null,
-                  module: { archivedAt: null, isActive: true },
+                  module: {
+                    id: mod.id,
+                    accessMode: mod.accessMode,
+                    groupAccess: mod.groupAccess ?? [],
+                    studentAccess: mod.studentAccess ?? [],
+                    archivedAt: null,
+                    isActive: true,
+                  },
                 },
               },
             };
           }
           return null;
+        }),
+      },
+      lessonVideoProgress: {
+        findMany: jest.fn().mockImplementation(({ where } = {}) =>
+          videoProgressStore.filter(
+            (vp) =>
+              (!where?.studentId || vp.studentId === where.studentId) &&
+              (!where?.lessonId || vp.lessonId === where.lessonId),
+          ),
+        ),
+        upsert: jest.fn().mockImplementation(({ create, update, where }) => {
+          const idx = videoProgressStore.findIndex(
+            (vp) =>
+              vp.videoId === where.videoId_studentId.videoId &&
+              vp.studentId === where.videoId_studentId.studentId,
+          );
+          if (idx >= 0) {
+            videoProgressStore[idx] = { ...videoProgressStore[idx], ...update };
+            return videoProgressStore[idx];
+          }
+          const created = { id: `vp-${videoProgressStore.length + 1}`, ...create };
+          videoProgressStore.push(created);
+          return created;
         }),
       },
       videoLessonProgress: {
@@ -241,6 +316,8 @@ describe('Phase 5 — Video Lessons LMS & Quizzes (Feature 14)', () => {
 
     const ownership: any = {
       assertCanWriteStudent: jest.fn().mockResolvedValue(undefined),
+      assertCanReadStudent: jest.fn().mockResolvedValue(undefined),
+      getAssignedStudentIds: jest.fn().mockResolvedValue(['stu-1', 'stu-2']),
     };
 
     return {
@@ -252,7 +329,18 @@ describe('Phase 5 — Video Lessons LMS & Quizzes (Feature 14)', () => {
   }
 
   it('allows unlocked Lesson 1 while stripping correctOptionIndex and blocks direct API access to locked Lesson 2', async () => {
-    const { service } = createService();
+    const { service } = createService({
+      videoProgresses: [
+        {
+          videoId: 'vid-1',
+          lessonId: 'lesson-1',
+          studentId: 'stu-1',
+          status: LessonProgressStatus.COMPLETED,
+          watchedSeconds: 600,
+          completedAt: new Date(),
+        },
+      ],
+    });
 
     const treeRes = await service.getCurriculum(studentActor, {});
     const lessons = treeRes.modules[0].stages[0].lessons;
@@ -279,6 +367,18 @@ describe('Phase 5 — Video Lessons LMS & Quizzes (Feature 14)', () => {
 
   it('failed quiz does not unlock next lesson; passing quiz unlocks next lesson immediately', async () => {
     const { service } = createService();
+
+    // Quiz is blocked until lesson video is watched
+    await expect(
+      service.submitQuizAttempt(studentActor, 'quiz-1', { answers: [1, 0] }),
+    ).rejects.toThrow(ForbiddenException);
+
+    // Complete video part 1
+    await service.recordLessonProgress(studentActor, 'lesson-1', {
+      videoId: 'vid-1',
+      watchedSeconds: 600,
+      markCompleted: true,
+    });
 
     // Fail attempt (0/2 = 0% < 70%)
     const failResult = await service.submitQuizAttempt(studentActor, 'quiz-1', {
@@ -309,6 +409,16 @@ describe('Phase 5 — Video Lessons LMS & Quizzes (Feature 14)', () => {
 
   it('enforces maxAttempts limit on retries and rejects unsafe video URLs', async () => {
     const { service } = createService({
+      videoProgresses: [
+        {
+          videoId: 'vid-1',
+          lessonId: 'lesson-1',
+          studentId: 'stu-1',
+          status: LessonProgressStatus.COMPLETED,
+          watchedSeconds: 600,
+          completedAt: new Date(),
+        },
+      ],
       attempts: [
         { id: 'a1', quizId: 'quiz-1', scorePercent: 0, submittedAt: new Date() },
         { id: 'a2', quizId: 'quiz-1', scorePercent: 50, submittedAt: new Date() },

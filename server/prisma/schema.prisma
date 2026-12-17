@@ -221,6 +221,11 @@ enum LessonProgressStatus {
   COMPLETED
 }
 
+enum LearningModuleAccessMode {
+  ALL_STUDENTS
+  RESTRICTED
+}
+
 enum NotificationEventType {
   NEW_ASSIGNMENT
   NEW_GOAL
@@ -466,6 +471,7 @@ model StudentGroup {
   memberships            StudentGroupMembership[]
   targetedResources      Resource[]
   notificationBroadcasts NotificationBroadcast[]
+  learningModuleAccess   LearningModuleGroupAccess[]
 
   @@index([archivedAt])
   @@index([parentGroupId, archivedAt])
@@ -558,6 +564,8 @@ model StudentProfile {
   activityLogs           ActivityLog[]
   meetings               Meeting[]
   videoLessonProgress    VideoLessonProgress[]
+  lessonVideoProgress    LessonVideoProgress[]
+  learningModuleAccess   LearningModuleStudentAccess[]
   quizAttempts           QuizAttempt[]
 
   @@index([status, archivedAt])
@@ -1776,21 +1784,53 @@ model Meeting {
 // =============================================================================
 
 model LearningModule {
-  id          String    @id @default(uuid()) @db.Uuid
+  id          String                   @id @default(uuid()) @db.Uuid
   title       String
   description String?
-  sortOrder   Int       @default(0) @map("sort_order")
-  isActive    Boolean   @default(true) @map("is_active")
-  archivedAt  DateTime? @map("archived_at") @db.Timestamptz(3)
-  createdById String?   @map("created_by_id") @db.Uuid
-  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt   DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+  sortOrder   Int                      @default(0) @map("sort_order")
+  isActive    Boolean                  @default(true) @map("is_active")
+  accessMode  LearningModuleAccessMode @default(RESTRICTED) @map("access_mode")
+  archivedAt  DateTime?                @map("archived_at") @db.Timestamptz(3)
+  createdById String?                  @map("created_by_id") @db.Uuid
+  createdAt   DateTime                 @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt   DateTime                 @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  createdBy User?           @relation("LearningModuleCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
-  stages    LearningStage[]
+  createdBy     User?                         @relation("LearningModuleCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  stages        LearningStage[]
+  groupAccess   LearningModuleGroupAccess[]
+  studentAccess LearningModuleStudentAccess[]
 
   @@index([sortOrder, isActive, archivedAt])
+  @@index([accessMode, isActive, archivedAt])
   @@map("learning_modules")
+}
+
+model LearningModuleGroupAccess {
+  id        String   @id @default(uuid()) @db.Uuid
+  moduleId  String   @map("module_id") @db.Uuid
+  groupId   String   @map("group_id") @db.Uuid
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  module LearningModule @relation(fields: [moduleId], references: [id], onDelete: Cascade)
+  group  StudentGroup   @relation(fields: [groupId], references: [id], onDelete: Cascade)
+
+  @@unique([moduleId, groupId])
+  @@index([groupId])
+  @@map("learning_module_group_access")
+}
+
+model LearningModuleStudentAccess {
+  id        String   @id @default(uuid()) @db.Uuid
+  moduleId  String   @map("module_id") @db.Uuid
+  studentId String   @map("student_id") @db.Uuid
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  module  LearningModule @relation(fields: [moduleId], references: [id], onDelete: Cascade)
+  student StudentProfile @relation(fields: [studentId], references: [id], onDelete: Cascade)
+
+  @@unique([moduleId, studentId])
+  @@index([studentId])
+  @@map("learning_module_student_access")
 }
 
 model LearningStage {
@@ -1824,13 +1864,56 @@ model VideoLesson {
   createdAt        DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt        DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  stage      LearningStage         @relation(fields: [stageId], references: [id], onDelete: Cascade)
-  createdBy  User?                 @relation("VideoLessonCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
-  quiz       LessonQuiz?
-  progresses VideoLessonProgress[]
+  stage          LearningStage         @relation(fields: [stageId], references: [id], onDelete: Cascade)
+  createdBy      User?                 @relation("VideoLessonCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  videos         LessonVideo[]
+  quiz           LessonQuiz?
+  progresses     VideoLessonProgress[]
+  videoProgress  LessonVideoProgress[]
 
   @@index([stageId, sortOrder, isActive])
   @@map("video_lessons")
+}
+
+model LessonVideo {
+  id               String   @id @default(uuid()) @db.Uuid
+  lessonId         String   @map("lesson_id") @db.Uuid
+  title            String?
+  description      String?
+  externalVideoUrl String   @map("external_video_url")
+  durationMinutes  Int?     @map("duration_minutes")
+  sortOrder        Int      @default(0) @map("sort_order")
+  createdAt        DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt        DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  lesson     VideoLesson           @relation(fields: [lessonId], references: [id], onDelete: Cascade)
+  progresses LessonVideoProgress[]
+
+  @@index([lessonId, sortOrder])
+  @@map("lesson_videos")
+}
+
+model LessonVideoProgress {
+  id               String               @id @default(uuid()) @db.Uuid
+  videoId          String               @map("video_id") @db.Uuid
+  lessonId         String               @map("lesson_id") @db.Uuid
+  studentId        String               @map("student_id") @db.Uuid
+  status           LessonProgressStatus @default(NOT_STARTED)
+  watchedSeconds   Int                  @default(0) @map("watched_seconds")
+  startedAt        DateTime?            @map("started_at") @db.Timestamptz(3)
+  completedAt      DateTime?            @map("completed_at") @db.Timestamptz(3)
+  completionSource String?              @map("completion_source")
+  createdAt        DateTime             @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt        DateTime             @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  video   LessonVideo    @relation(fields: [videoId], references: [id], onDelete: Cascade)
+  lesson  VideoLesson    @relation(fields: [lessonId], references: [id], onDelete: Cascade)
+  student StudentProfile @relation(fields: [studentId], references: [id], onDelete: Cascade)
+
+  @@unique([videoId, studentId])
+  @@index([studentId, lessonId])
+  @@index([lessonId, status])
+  @@map("lesson_video_progress")
 }
 
 model LessonQuiz {
