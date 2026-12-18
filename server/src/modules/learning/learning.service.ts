@@ -7,7 +7,9 @@ import {
 import {
   CuratorAssignmentRole,
   CuratorStatus,
+  LearningAccessOverrideType,
   LearningModuleAccessMode,
+  LessonAccessMode,
   LessonProgressStatus,
   Prisma,
   StudentStatus,
@@ -27,7 +29,10 @@ import {
   LessonVideoInputDto,
   ListModulesQueryDto,
   ReorderLearningItemsDto,
+  SetStudentLearningAccessDto,
+  StudentLearningAccessAction,
   SubmitQuizAttemptDto,
+  UpdateGroupLearningAccessDto,
   UpdateLearningModuleDto,
   UpdateLearningStageDto,
   UpdateVideoLessonDto,
@@ -36,11 +41,14 @@ import {
   WatchLessonProgressDto,
 } from './dto/learning.dto';
 import {
+  LessonAccessRuleSource,
   ModuleAccessRuleSource,
   StudentMembershipContext,
   buildStudentMembershipContext,
   computeLessonVideoProgressState,
+  evaluateLessonAccessForStudent,
   evaluateModuleAccessForStudent,
+  getMatchedGroupAccessRules,
   normalizeLessonVideos,
 } from './learning-access.util';
 
@@ -88,6 +96,8 @@ const MODULE_ACCESS_INCLUDE = {
     },
   },
 } as const;
+
+const LESSON_ACCESS_INCLUDE = MODULE_ACCESS_INCLUDE;
 
 @Injectable()
 export class LearningService {
@@ -287,7 +297,14 @@ export class LearningService {
       }));
 
     let hiddenStudentsCount = 0;
+    let hiddenDeniedStudentsCount = 0;
     const visibleStudents: Array<{
+      id: string;
+      fullName: string;
+      email: string;
+      groupNames: string[];
+    }> = [];
+    const visibleDeniedStudents: Array<{
       id: string;
       fullName: string;
       email: string;
@@ -295,11 +312,16 @@ export class LearningService {
     }> = [];
 
     for (const sa of studentAccessList) {
+      const isDeny = sa.accessType === LearningAccessOverrideType.DENY;
       if (
         curatorAssignedStudentIds !== null &&
         !curatorAssignedStudentIds.has(sa.studentId)
       ) {
-        hiddenStudentsCount += 1;
+        if (isDeny) {
+          hiddenDeniedStudentsCount += 1;
+        } else {
+          hiddenStudentsCount += 1;
+        }
         continue;
       }
       const groupNames = Array.isArray(sa.student?.groupMemberships)
@@ -311,12 +333,17 @@ export class LearningService {
                 : m.group.name,
             )
         : [];
-      visibleStudents.push({
+      const mapped = {
         id: sa.studentId,
         fullName: sa.student?.user?.fullName ?? '',
         email: sa.student?.user?.email ?? '',
         groupNames,
-      });
+      };
+      if (isDeny) {
+        visibleDeniedStudents.push(mapped);
+      } else {
+        visibleStudents.push(mapped);
+      }
     }
 
     return {
@@ -324,43 +351,74 @@ export class LearningService {
       groupIds: groups.map((g: any) => g.id),
       subgroupIds: subgroups.map((s: any) => s.id),
       studentIds: visibleStudents.map((s) => s.id),
+      deniedStudentIds: visibleDeniedStudents.map((s) => s.id),
       groups,
       subgroups,
       students: visibleStudents,
+      deniedStudents: visibleDeniedStudents,
       hiddenStudentsCount,
+      hiddenDeniedStudentsCount,
+    };
+  }
+
+  private formatLessonAccessForStaff(
+    lesson: any,
+    curatorAssignedStudentIds: Set<string> | null,
+  ) {
+    const formatted = this.formatModuleAccessForStaff(
+      {
+        ...lesson,
+        accessMode: lesson.accessMode ?? LessonAccessMode.INHERIT_MODULE,
+      },
+      curatorAssignedStudentIds,
+    );
+    return {
+      ...formatted,
+      mode: lesson.accessMode ?? LessonAccessMode.INHERIT_MODULE,
     };
   }
 
   private async validateAndResolveAccessTargets(
     actor: AuthenticatedUser,
     input: {
-      accessMode: LearningModuleAccessMode;
+      accessMode: LearningModuleAccessMode | LessonAccessMode;
       groupIds?: string[];
       subgroupIds?: string[];
       studentIds?: string[];
+      deniedStudentIds?: string[];
     },
     existing?: {
       groupIds: string[];
       subgroupIds: string[];
       studentIds: string[];
+      deniedStudentIds?: string[];
     },
   ) {
-    if (input.accessMode === LearningModuleAccessMode.ALL_STUDENTS) {
-      return {
-        allGroupIds: [] as string[],
-        studentIds: [] as string[],
-      };
-    }
+    const isAllStudents = String(input.accessMode) === 'ALL_STUDENTS';
 
-    const rawGroupIds = Array.from(
-      new Set(input.groupIds ?? existing?.groupIds ?? []),
+    let rawDeniedStudentIds = Array.from(
+      new Set(input.deniedStudentIds ?? existing?.deniedStudentIds ?? []),
     );
-    const rawSubgroupIds = Array.from(
-      new Set(input.subgroupIds ?? existing?.subgroupIds ?? []),
-    );
-    let rawStudentIds = Array.from(
-      new Set(input.studentIds ?? existing?.studentIds ?? []),
-    );
+    const existingDeniedSet = new Set(existing?.deniedStudentIds ?? []);
+
+    let rawGroupIds = isAllStudents
+      ? []
+      : Array.from(new Set(input.groupIds ?? existing?.groupIds ?? []));
+    let rawSubgroupIds = isAllStudents
+      ? []
+      : Array.from(new Set(input.subgroupIds ?? existing?.subgroupIds ?? []));
+    let rawStudentIds = isAllStudents
+      ? []
+      : Array.from(new Set(input.studentIds ?? existing?.studentIds ?? []));
+
+    // Ensure no student is simultaneously in allow and deny lists (deny removed if explicitly allowed, or allow removed if denied)
+    if (input.deniedStudentIds !== undefined) {
+      const denySet = new Set(rawDeniedStudentIds);
+      rawStudentIds = rawStudentIds.filter((id) => !denySet.has(id));
+    } else if (input.studentIds !== undefined) {
+      const allowSet = new Set(rawStudentIds);
+      rawDeniedStudentIds = rawDeniedStudentIds.filter((id) => !allowSet.has(id));
+    }
 
     const existingGroupSet = new Set([
       ...(existing?.groupIds ?? []),
@@ -384,11 +442,32 @@ export class LearningService {
         }
       }
 
+      for (const sid of rawDeniedStudentIds) {
+        if (
+          !existingDeniedSet.has(sid) &&
+          (!assignedStudentIds || !assignedStudentIds.has(sid))
+        ) {
+          throw new ForbiddenException(
+            'Curators can only manage individual access overrides for their assigned students.',
+          );
+        }
+      }
+
       // Preserve pre-existing unassigned students that were hidden from curator UI
       if (existing && assignedStudentIds) {
-        for (const prevSid of existing.studentIds) {
-          if (!assignedStudentIds.has(prevSid) && !rawStudentIds.includes(prevSid)) {
-            rawStudentIds.push(prevSid);
+        if (!isAllStudents) {
+          for (const prevSid of existing.studentIds) {
+            if (!assignedStudentIds.has(prevSid) && !rawStudentIds.includes(prevSid)) {
+              rawStudentIds.push(prevSid);
+            }
+          }
+        }
+        for (const prevDeniedSid of existing.deniedStudentIds ?? []) {
+          if (
+            !assignedStudentIds.has(prevDeniedSid) &&
+            !rawDeniedStudentIds.includes(prevDeniedSid)
+          ) {
+            rawDeniedStudentIds.push(prevDeniedSid);
           }
         }
       }
@@ -441,13 +520,16 @@ export class LearningService {
       }
     }
 
-    if (rawStudentIds.length > 0 && this.prisma.studentProfile?.findMany) {
+    const allReferencedStudents = Array.from(
+      new Set([...rawStudentIds, ...rawDeniedStudentIds]),
+    );
+    if (allReferencedStudents.length > 0 && this.prisma.studentProfile?.findMany) {
       const foundStudents = await this.prisma.studentProfile.findMany({
-        where: { id: { in: rawStudentIds }, archivedAt: null },
+        where: { id: { in: allReferencedStudents }, archivedAt: null },
         select: { id: true },
       });
       const foundSet = new Set(foundStudents.map((s) => s.id));
-      for (const sid of rawStudentIds) {
+      for (const sid of allReferencedStudents) {
         if (!foundSet.has(sid)) {
           throw new BadRequestException(`Student "${sid}" not found or archived.`);
         }
@@ -457,24 +539,50 @@ export class LearningService {
     return {
       allGroupIds: combinedGroupIds,
       studentIds: rawStudentIds,
+      deniedStudentIds: rawDeniedStudentIds,
     };
   }
 
-  private async loadFullTree(includeArchived: boolean) {
+  private async loadFullTree(
+    includeArchived: boolean,
+    options?: { archivedOnly?: boolean; forStaff?: boolean },
+  ) {
+    const archivedOnly = Boolean(options?.archivedOnly);
+    const forStaff = Boolean(options?.forStaff);
+
+    const moduleWhere: Prisma.LearningModuleWhereInput = archivedOnly
+      ? { archivedAt: { not: null } }
+      : includeArchived
+        ? {}
+        : forStaff
+          ? { archivedAt: null }
+          : { archivedAt: null, isActive: true };
+
+    const stageWhere: Prisma.LearningStageWhereInput =
+      archivedOnly || includeArchived ? {} : { archivedAt: null };
+
+    const lessonWhere: Prisma.VideoLessonWhereInput =
+      archivedOnly || includeArchived
+        ? {}
+        : forStaff
+          ? { archivedAt: null }
+          : { archivedAt: null, isActive: true };
+
     const modules = await this.prisma.learningModule.findMany({
-      where: includeArchived ? {} : { archivedAt: null, isActive: true },
+      where: moduleWhere,
       orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }],
       include: {
         createdBy: { select: SAFE_USER_SELECT },
         ...MODULE_ACCESS_INCLUDE,
         stages: {
-          where: includeArchived ? {} : { archivedAt: null },
+          where: stageWhere,
           orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }],
           include: {
             lessons: {
-              where: includeArchived ? {} : { archivedAt: null, isActive: true },
+              where: lessonWhere,
               orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }],
               include: {
+                ...LESSON_ACCESS_INCLUDE,
                 videos: {
                   orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }],
                 },
@@ -497,22 +605,54 @@ export class LearningService {
   /**
    * Computes flattened active lesson sequence, accessible modules, video-part progress,
    * and sequential unlock states for a student.
-   * Restricted modules are excluded BEFORE computing sequential unlocking so restricted
-   * modules never leak or block accessible modules.
+   * Restricted modules and closed lessons are excluded BEFORE computing sequential unlocking
+   * so restricted/closed items never leak or block accessible lessons.
    */
   private async getStudentLessonStateMap(studentId: string) {
     const [activeTree, studentCtx] = await Promise.all([
-      this.loadFullTree(false),
+      this.loadFullTree(false, { forStaff: false }),
       this.getStudentMembershipContext(studentId),
     ]);
 
-    const accessibleModules = activeTree.filter(
-      (mod) =>
-        evaluateModuleAccessForStudent(
-          studentCtx,
-          mod as unknown as ModuleAccessRuleSource,
-        ).hasAccess,
-    );
+    const accessibleModules: any[] = [];
+    for (const mod of activeTree) {
+      const modAccess = evaluateModuleAccessForStudent(
+        studentCtx,
+        mod as unknown as ModuleAccessRuleSource,
+      );
+
+      const filteredStages: any[] = [];
+      let hasAnyAccessibleLesson = false;
+
+      for (const stage of mod.stages ?? []) {
+        const accessibleStageLessons = (stage.lessons ?? []).filter((lesson: any) =>
+          evaluateLessonAccessForStudent(
+            studentCtx,
+            lesson as unknown as LessonAccessRuleSource,
+            mod as unknown as ModuleAccessRuleSource,
+          ).hasAccess,
+        );
+        if (accessibleStageLessons.length > 0) {
+          hasAnyAccessibleLesson = true;
+          filteredStages.push({
+            ...stage,
+            lessons: accessibleStageLessons,
+          });
+        } else if (modAccess.hasAccess) {
+          filteredStages.push({
+            ...stage,
+            lessons: [],
+          });
+        }
+      }
+
+      if (modAccess.hasAccess || hasAnyAccessibleLesson) {
+        accessibleModules.push({
+          ...mod,
+          stages: filteredStages,
+        });
+      }
+    }
 
     const activeLessons: Array<{
       id: string;
@@ -722,6 +862,8 @@ export class LearningService {
           const videos = normalizeLessonVideos(l);
           return {
             ...l,
+            accessMode: l.accessMode ?? LessonAccessMode.INHERIT_MODULE,
+            access: this.formatLessonAccessForStaff(l, curatorAssignedStudentIds),
             videos,
             videoCount: videos.length,
             isLocked: false,
@@ -822,13 +964,21 @@ export class LearningService {
   async getCurriculum(actor: AuthenticatedUser, query: ListModulesQueryDto) {
     const includeArchived =
       actor.role !== UserRole.STUDENT && Boolean(query.includeArchived);
+    const archivedOnly =
+      actor.role !== UserRole.STUDENT && Boolean(query.archivedOnly);
 
     if (actor.role !== UserRole.STUDENT) {
-      const [modules, scope] = await Promise.all([
-        this.loadFullTree(includeArchived),
+      const [modules, scope, archivedModulesCount] = await Promise.all([
+        this.loadFullTree(includeArchived, { archivedOnly, forStaff: true }),
         this.getCuratorAccessibleScope(actor),
+        this.prisma.learningModule?.count
+          ? this.prisma.learningModule.count({
+              where: { archivedAt: { not: null } },
+            })
+          : Promise.resolve(0),
       ]);
       return {
+        archivedModulesCount,
         modules: modules.map((mod) =>
           this.mapModuleForStaff(mod, scope.assignedStudentIds),
         ),
@@ -865,6 +1015,7 @@ export class LearningService {
                   : {},
               orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }],
               include: {
+                ...LESSON_ACCESS_INCLUDE,
                 videos: {
                   orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }],
                 },
@@ -906,14 +1057,32 @@ export class LearningService {
       studentCtx,
       mod as unknown as ModuleAccessRuleSource,
     );
-    if (!accessCheck.hasAccess) {
+    const filteredStages: any[] = [];
+    let hasAnyAccessibleLesson = false;
+    for (const stage of mod.stages ?? []) {
+      const accessibleLessons = (stage.lessons ?? []).filter((lesson: any) =>
+        evaluateLessonAccessForStudent(
+          studentCtx,
+          lesson as unknown as LessonAccessRuleSource,
+          mod as unknown as ModuleAccessRuleSource,
+        ).hasAccess,
+      );
+      if (accessibleLessons.length > 0) {
+        hasAnyAccessibleLesson = true;
+        filteredStages.push({ ...stage, lessons: accessibleLessons });
+      } else if (accessCheck.hasAccess) {
+        filteredStages.push({ ...stage, lessons: [] });
+      }
+    }
+
+    if (!accessCheck.hasAccess && !hasAnyAccessibleLesson) {
       throw new ForbiddenException(
         'You do not have access to this learning module.',
       );
     }
 
     const state = await this.getStudentLessonStateMap(actor.studentProfileId);
-    return this.mapModuleForStudent(mod, state);
+    return this.mapModuleForStudent({ ...mod, stages: filteredStages }, state);
   }
 
   async getModuleStages(actor: AuthenticatedUser, moduleId: string) {
@@ -929,6 +1098,7 @@ export class LearningService {
     const lesson = await this.prisma.videoLesson.findUnique({
       where: { id: lessonId },
       include: {
+        ...LESSON_ACCESS_INCLUDE,
         videos: {
           orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }],
         },
@@ -956,9 +1126,12 @@ export class LearningService {
     }
 
     if (actor.role !== UserRole.STUDENT) {
+      const scope = await this.getCuratorAccessibleScope(actor);
       const videos = normalizeLessonVideos(lesson);
       return {
         ...lesson,
+        accessMode: (lesson as any).accessMode ?? LessonAccessMode.INHERIT_MODULE,
+        access: this.formatLessonAccessForStaff(lesson, scope.assignedStudentIds),
         videos,
         videoCount: videos.length,
         isLocked: false,
@@ -981,13 +1154,14 @@ export class LearningService {
     }
 
     const state = await this.getStudentLessonStateMap(actor.studentProfileId);
-    const accessCheck = evaluateModuleAccessForStudent(
+    const accessCheck = evaluateLessonAccessForStudent(
       state.studentCtx,
+      lesson as unknown as LessonAccessRuleSource,
       lesson.stage.module as unknown as ModuleAccessRuleSource,
     );
     if (!accessCheck.hasAccess) {
       throw new ForbiddenException(
-        'You do not have access to this learning module.',
+        'You do not have access to this learning module or video lesson.',
       );
     }
 
@@ -1068,6 +1242,7 @@ export class LearningService {
       groupIds: dto.groupIds ?? [],
       subgroupIds: dto.subgroupIds ?? [],
       studentIds: dto.studentIds ?? [],
+      deniedStudentIds: dto.deniedStudentIds ?? [],
     });
 
     const mod = await this.prisma.$transaction(async (tx) => {
@@ -1098,16 +1273,27 @@ export class LearningService {
         });
       }
 
+      const studentRowsToCreate = [
+        ...(dto.accessMode === LearningModuleAccessMode.RESTRICTED
+          ? resolvedAccess.studentIds.map((studentId) => ({
+              moduleId: created.id,
+              studentId,
+              accessType: LearningAccessOverrideType.ALLOW,
+            }))
+          : []),
+        ...resolvedAccess.deniedStudentIds.map((studentId) => ({
+          moduleId: created.id,
+          studentId,
+          accessType: LearningAccessOverrideType.DENY,
+        })),
+      ];
+
       if (
-        dto.accessMode === LearningModuleAccessMode.RESTRICTED &&
-        resolvedAccess.studentIds.length > 0 &&
+        studentRowsToCreate.length > 0 &&
         tx.learningModuleStudentAccess?.createMany
       ) {
         await tx.learningModuleStudentAccess.createMany({
-          data: resolvedAccess.studentIds.map((studentId) => ({
-            moduleId: created.id,
-            studentId,
-          })),
+          data: studentRowsToCreate,
           skipDuplicates: true,
         });
       }
@@ -1167,11 +1353,15 @@ export class LearningService {
       dto.accessMode !== undefined ||
       dto.groupIds !== undefined ||
       dto.subgroupIds !== undefined ||
-      dto.studentIds !== undefined;
+      dto.studentIds !== undefined ||
+      dto.deniedStudentIds !== undefined;
 
     let nextAccessMode = existing.accessMode;
-    let resolvedAccess: { allGroupIds: string[]; studentIds: string[] } | null =
-      null;
+    let resolvedAccess: {
+      allGroupIds: string[];
+      studentIds: string[];
+      deniedStudentIds: string[];
+    } | null = null;
 
     if (accessFieldsProvided) {
       nextAccessMode = dto.accessMode ?? existing.accessMode;
@@ -1181,9 +1371,12 @@ export class LearningService {
       const existingSubgroupIds = (existing.groupAccess ?? [])
         .filter((ga: any) => Boolean(ga.group?.parentGroupId))
         .map((ga: any) => ga.groupId);
-      const existingStudentIds = (existing.studentAccess ?? []).map(
-        (sa: any) => sa.studentId,
-      );
+      const existingStudentIds = (existing.studentAccess ?? [])
+        .filter((sa: any) => sa.accessType !== LearningAccessOverrideType.DENY)
+        .map((sa: any) => sa.studentId);
+      const existingDeniedStudentIds = (existing.studentAccess ?? [])
+        .filter((sa: any) => sa.accessType === LearningAccessOverrideType.DENY)
+        .map((sa: any) => sa.studentId);
 
       resolvedAccess = await this.validateAndResolveAccessTargets(
         actor,
@@ -1192,11 +1385,13 @@ export class LearningService {
           groupIds: dto.groupIds,
           subgroupIds: dto.subgroupIds,
           studentIds: dto.studentIds,
+          deniedStudentIds: dto.deniedStudentIds,
         },
         {
           groupIds: existingMainGroupIds,
           subgroupIds: existingSubgroupIds,
           studentIds: existingStudentIds,
+          deniedStudentIds: existingDeniedStudentIds,
         },
       );
     }
@@ -1248,16 +1443,27 @@ export class LearningService {
           });
         }
 
+        const studentRowsToCreate = [
+          ...(nextAccessMode === LearningModuleAccessMode.RESTRICTED
+            ? resolvedAccess.studentIds.map((studentId) => ({
+                moduleId,
+                studentId,
+                accessType: LearningAccessOverrideType.ALLOW,
+              }))
+            : []),
+          ...resolvedAccess.deniedStudentIds.map((studentId) => ({
+            moduleId,
+            studentId,
+            accessType: LearningAccessOverrideType.DENY,
+          })),
+        ];
+
         if (
-          nextAccessMode === LearningModuleAccessMode.RESTRICTED &&
-          resolvedAccess.studentIds.length > 0 &&
+          studentRowsToCreate.length > 0 &&
           tx.learningModuleStudentAccess?.createMany
         ) {
           await tx.learningModuleStudentAccess.createMany({
-            data: resolvedAccess.studentIds.map((studentId) => ({
-              moduleId,
-              studentId,
-            })),
+            data: studentRowsToCreate,
             skipDuplicates: true,
           });
         }
@@ -1301,6 +1507,165 @@ export class LearningService {
     return {
       ...updated,
       access: this.formatModuleAccessForStaff(updated, scope.assignedStudentIds),
+    };
+  }
+
+  async restoreModule(actor: AuthenticatedUser, moduleId: string) {
+    await this.assertCanManageCurriculum(actor);
+    const existing = await this.prisma.learningModule.findUnique({
+      where: { id: moduleId },
+      include: { ...MODULE_ACCESS_INCLUDE },
+    });
+    if (!existing) throw new NotFoundException('Learning module not found.');
+
+    const restored = await this.prisma.$transaction(async (tx) => {
+      const saved = await tx.learningModule.update({
+        where: { id: moduleId },
+        data: { archivedAt: null },
+      });
+
+      await tx.activityLog.create({
+        data: {
+          actorUserId: actor.id,
+          category: 'learning',
+          actionType: 'LEARNING_MODULE_RESTORED',
+          actionDescription: `${actor.fullName} restored archived learning module "${saved.title}"`,
+          entityType: 'learning_module',
+          entityId: saved.id,
+        },
+      });
+
+      if (tx.learningModule.findUnique) {
+        const reloaded = await tx.learningModule.findUnique({
+          where: { id: moduleId },
+          include: {
+            createdBy: { select: SAFE_USER_SELECT },
+            ...MODULE_ACCESS_INCLUDE,
+          },
+        });
+        if (reloaded) return reloaded;
+      }
+
+      return saved;
+    });
+
+    const scope = await this.getCuratorAccessibleScope(actor);
+    return {
+      ...restored,
+      access: this.formatModuleAccessForStaff(restored, scope.assignedStudentIds),
+    };
+  }
+
+  async getModuleDeleteImpact(actor: AuthenticatedUser, moduleId: string) {
+    await this.assertCanManageCurriculum(actor);
+    const mod = await this.prisma.learningModule.findUnique({
+      where: { id: moduleId },
+      include: {
+        groupAccess: { select: { id: true } },
+        studentAccess: { select: { id: true } },
+        stages: {
+          include: {
+            lessons: {
+              include: {
+                videos: { select: { id: true } },
+                quiz: { select: { id: true } },
+                groupAccess: { select: { id: true } },
+                studentAccess: { select: { id: true } },
+              },
+            },
+          },
+        },
+      },
+    });
+    if (!mod) throw new NotFoundException('Learning module not found.');
+
+    const stages = mod.stages ?? [];
+    const lessons = stages.flatMap((st: any) => st.lessons ?? []);
+    const lessonIds = lessons.map((l: any) => l.id);
+    const quizIds = lessons
+      .map((l: any) => l.quiz?.id)
+      .filter((id: any): id is string => Boolean(id));
+    const videosCount = lessons.reduce(
+      (acc: number, l: any) => acc + normalizeLessonVideos(l).length,
+      0,
+    );
+
+    const [lessonProgressCount, videoProgressCount, quizAttemptsCount] =
+      await Promise.all([
+        lessonIds.length > 0 && this.prisma.videoLessonProgress?.count
+          ? this.prisma.videoLessonProgress.count({
+              where: { lessonId: { in: lessonIds } },
+            })
+          : Promise.resolve(0),
+        lessonIds.length > 0 && this.prisma.lessonVideoProgress?.count
+          ? this.prisma.lessonVideoProgress.count({
+              where: { lessonId: { in: lessonIds } },
+            })
+          : Promise.resolve(0),
+        quizIds.length > 0 && this.prisma.quizAttempt?.count
+          ? this.prisma.quizAttempt.count({
+              where: { quizId: { in: quizIds } },
+            })
+          : Promise.resolve(0),
+      ]);
+
+    const lessonGroupAccessCount = lessons.reduce(
+      (acc: number, l: any) => acc + (l.groupAccess?.length ?? 0),
+      0,
+    );
+    const lessonStudentAccessCount = lessons.reduce(
+      (acc: number, l: any) => acc + (l.studentAccess?.length ?? 0),
+      0,
+    );
+
+    return {
+      moduleId: mod.id,
+      title: mod.title,
+      isArchived: Boolean(mod.archivedAt),
+      stagesCount: stages.length,
+      lessonsCount: lessons.length,
+      videosCount,
+      quizzesCount: quizIds.length,
+      quizAttemptsCount,
+      studentProgressCount: lessonProgressCount + videoProgressCount,
+      groupAccessCount: (mod.groupAccess?.length ?? 0) + lessonGroupAccessCount,
+      studentAccessCount:
+        (mod.studentAccess?.length ?? 0) + lessonStudentAccessCount,
+    };
+  }
+
+  async deleteModule(actor: AuthenticatedUser, moduleId: string) {
+    if (actor.role !== UserRole.ADMIN) {
+      throw new ForbiddenException(
+        'Only administrators can permanently delete learning modules.',
+      );
+    }
+
+    const impact = await this.getModuleDeleteImpact(actor, moduleId);
+
+    await this.prisma.$transaction(async (tx) => {
+      // Schema cascades LearningStage -> VideoLesson -> LessonVideo / LessonQuiz / QuizQuestion / QuizAttempt / Progress / Access
+      await tx.learningModule.delete({
+        where: { id: moduleId },
+      });
+
+      await tx.activityLog.create({
+        data: {
+          actorUserId: actor.id,
+          category: 'learning',
+          actionType: 'LEARNING_MODULE_DELETED',
+          actionDescription: `${actor.fullName} permanently deleted learning module "${impact.title}"`,
+          entityType: 'learning_module',
+          entityId: moduleId,
+          metadata: impact as unknown as Prisma.InputJsonValue,
+        },
+      });
+    });
+
+    return {
+      deleted: true,
+      id: moduleId,
+      impact,
     };
   }
 
@@ -1447,6 +1812,24 @@ export class LearningService {
         ? normalizedVideos.reduce((acc, v) => acc + (v.durationMinutes ?? 0), 0)
         : null);
 
+    const lessonAccessMode = dto.accessMode ?? LessonAccessMode.INHERIT_MODULE;
+    const lessonAccessProvided =
+      dto.accessMode !== undefined ||
+      dto.groupIds !== undefined ||
+      dto.subgroupIds !== undefined ||
+      dto.studentIds !== undefined ||
+      dto.deniedStudentIds !== undefined;
+
+    const resolvedLessonAccess = lessonAccessProvided
+      ? await this.validateAndResolveAccessTargets(actor, {
+          accessMode: lessonAccessMode,
+          groupIds: dto.groupIds ?? [],
+          subgroupIds: dto.subgroupIds ?? [],
+          studentIds: dto.studentIds ?? [],
+          deniedStudentIds: dto.deniedStudentIds ?? [],
+        })
+      : null;
+
     return this.prisma.$transaction(async (tx) => {
       const sortOrder =
         dto.sortOrder ??
@@ -1461,8 +1844,42 @@ export class LearningService {
           durationMinutes: totalDuration,
           sortOrder,
           isActive: dto.isActive ?? true,
+          ...(dto.accessMode !== undefined ? { accessMode: dto.accessMode } : {}),
         },
       });
+
+      if (resolvedLessonAccess) {
+        if (
+          resolvedLessonAccess.allGroupIds.length > 0 &&
+          tx.videoLessonGroupAccess?.createMany
+        ) {
+          await tx.videoLessonGroupAccess.createMany({
+            data: resolvedLessonAccess.allGroupIds.map((groupId) => ({
+              lessonId: created.id,
+              groupId,
+            })),
+            skipDuplicates: true,
+          });
+        }
+        const studentRows = [
+          ...resolvedLessonAccess.studentIds.map((studentId) => ({
+            lessonId: created.id,
+            studentId,
+            accessType: LearningAccessOverrideType.ALLOW,
+          })),
+          ...resolvedLessonAccess.deniedStudentIds.map((studentId) => ({
+            lessonId: created.id,
+            studentId,
+            accessType: LearningAccessOverrideType.DENY,
+          })),
+        ];
+        if (studentRows.length > 0 && tx.videoLessonStudentAccess?.createMany) {
+          await tx.videoLessonStudentAccess.createMany({
+            data: studentRows,
+            skipDuplicates: true,
+          });
+        }
+      }
 
       const createdVideos: any[] = [];
       if (tx.lessonVideo?.create) {
@@ -1516,12 +1933,63 @@ export class LearningService {
     const existing = await this.prisma.videoLesson.findUnique({
       where: { id: lessonId },
       include: {
+        ...LESSON_ACCESS_INCLUDE,
         videos: {
           orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }],
         },
       },
     });
     if (!existing) throw new NotFoundException('Video lesson not found.');
+
+    const lessonAccessProvided =
+      dto.accessMode !== undefined ||
+      dto.groupIds !== undefined ||
+      dto.subgroupIds !== undefined ||
+      dto.studentIds !== undefined ||
+      dto.deniedStudentIds !== undefined;
+
+    const nextLessonAccessMode =
+      dto.accessMode ??
+      ((existing as any).accessMode as LessonAccessMode | undefined) ??
+      LessonAccessMode.INHERIT_MODULE;
+
+    let resolvedLessonAccess: {
+      allGroupIds: string[];
+      studentIds: string[];
+      deniedStudentIds: string[];
+    } | null = null;
+
+    if (lessonAccessProvided) {
+      const existingMainGroupIds = ((existing as any).groupAccess ?? [])
+        .filter((ga: any) => !ga.group?.parentGroupId)
+        .map((ga: any) => ga.groupId);
+      const existingSubgroupIds = ((existing as any).groupAccess ?? [])
+        .filter((ga: any) => Boolean(ga.group?.parentGroupId))
+        .map((ga: any) => ga.groupId);
+      const existingStudentIds = ((existing as any).studentAccess ?? [])
+        .filter((sa: any) => sa.accessType !== LearningAccessOverrideType.DENY)
+        .map((sa: any) => sa.studentId);
+      const existingDeniedStudentIds = ((existing as any).studentAccess ?? [])
+        .filter((sa: any) => sa.accessType === LearningAccessOverrideType.DENY)
+        .map((sa: any) => sa.studentId);
+
+      resolvedLessonAccess = await this.validateAndResolveAccessTargets(
+        actor,
+        {
+          accessMode: nextLessonAccessMode,
+          groupIds: dto.groupIds,
+          subgroupIds: dto.subgroupIds,
+          studentIds: dto.studentIds,
+          deniedStudentIds: dto.deniedStudentIds,
+        },
+        {
+          groupIds: existingMainGroupIds,
+          subgroupIds: existingSubgroupIds,
+          studentIds: existingStudentIds,
+          deniedStudentIds: existingDeniedStudentIds,
+        },
+      );
+    }
 
     const hasVideosArray = Array.isArray(dto.videos);
     let normalizedVideos: ReturnType<LearningService['normalizeInputVideos']> | null =
@@ -1559,6 +2027,7 @@ export class LearningService {
           durationMinutes: totalDuration,
           sortOrder: dto.sortOrder,
           isActive: dto.isActive,
+          ...(lessonAccessProvided ? { accessMode: nextLessonAccessMode } : {}),
           archivedAt:
             dto.archived === true
               ? new Date()
@@ -1567,6 +2036,51 @@ export class LearningService {
                 : undefined,
         },
       });
+
+      if (lessonAccessProvided && resolvedLessonAccess) {
+        if (tx.videoLessonGroupAccess?.deleteMany) {
+          await tx.videoLessonGroupAccess.deleteMany({ where: { lessonId } });
+        }
+        if (tx.videoLessonStudentAccess?.deleteMany) {
+          await tx.videoLessonStudentAccess.deleteMany({ where: { lessonId } });
+        }
+
+        if (
+          nextLessonAccessMode !== LessonAccessMode.ALL_STUDENTS &&
+          resolvedLessonAccess.allGroupIds.length > 0 &&
+          tx.videoLessonGroupAccess?.createMany
+        ) {
+          await tx.videoLessonGroupAccess.createMany({
+            data: resolvedLessonAccess.allGroupIds.map((groupId) => ({
+              lessonId,
+              groupId,
+            })),
+            skipDuplicates: true,
+          });
+        }
+
+        const studentRows = [
+          ...(nextLessonAccessMode !== LessonAccessMode.ALL_STUDENTS
+            ? resolvedLessonAccess.studentIds.map((studentId) => ({
+                lessonId,
+                studentId,
+                accessType: LearningAccessOverrideType.ALLOW,
+              }))
+            : []),
+          ...resolvedLessonAccess.deniedStudentIds.map((studentId) => ({
+            lessonId,
+            studentId,
+            accessType: LearningAccessOverrideType.DENY,
+          })),
+        ];
+
+        if (studentRows.length > 0 && tx.videoLessonStudentAccess?.createMany) {
+          await tx.videoLessonStudentAccess.createMany({
+            data: studentRows,
+            skipDuplicates: true,
+          });
+        }
+      }
 
       const existingVideos = Array.isArray(existing.videos) ? existing.videos : [];
       const existingById = new Map(existingVideos.map((v) => [v.id, v]));
@@ -1788,6 +2302,7 @@ export class LearningService {
     const lesson = await this.prisma.videoLesson.findUnique({
       where: { id: lessonId },
       include: {
+        ...LESSON_ACCESS_INCLUDE,
         videos: {
           orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }],
         },
@@ -1816,13 +2331,14 @@ export class LearningService {
 
     const studentId = actor.studentProfileId;
     const state = await this.getStudentLessonStateMap(studentId);
-    const accessCheck = evaluateModuleAccessForStudent(
+    const accessCheck = evaluateLessonAccessForStudent(
       state.studentCtx,
+      lesson as unknown as LessonAccessRuleSource,
       lesson.stage.module as unknown as ModuleAccessRuleSource,
     );
     if (!accessCheck.hasAccess) {
       throw new ForbiddenException(
-        'You do not have access to this learning module.',
+        'You do not have access to this learning module or video lesson.',
       );
     }
 
@@ -2036,6 +2552,7 @@ export class LearningService {
       include: {
         lesson: {
           include: {
+            ...LESSON_ACCESS_INCLUDE,
             videos: {
               orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }],
             },
@@ -2072,13 +2589,14 @@ export class LearningService {
     }
 
     const state = await this.getStudentLessonStateMap(studentId);
-    const accessCheck = evaluateModuleAccessForStudent(
+    const accessCheck = evaluateLessonAccessForStudent(
       state.studentCtx,
+      quiz.lesson as unknown as LessonAccessRuleSource,
       quiz.lesson.stage.module as unknown as ModuleAccessRuleSource,
     );
     if (!accessCheck.hasAccess) {
       throw new ForbiddenException(
-        'You do not have access to this learning module.',
+        'You do not have access to this learning module or video lesson.',
       );
     }
 
@@ -2385,6 +2903,8 @@ export class LearningService {
       moduleTitle: string;
       stageId: string;
       stageTitle: string;
+      lessonRaw: any;
+      moduleRaw: any;
       videos: ReturnType<typeof normalizeLessonVideos>;
       quizId: string | null;
       quizTitle: string | null;
@@ -2404,6 +2924,8 @@ export class LearningService {
             moduleTitle: m.title,
             stageId: s.id,
             stageTitle: s.title,
+            lessonRaw: l,
+            moduleRaw: m,
             videos: normalizeLessonVideos(l),
             quizId: l.quiz && l.quiz.questions.length > 0 ? l.quiz.id : null,
             quizTitle: l.quiz?.title ?? null,
@@ -2546,6 +3068,7 @@ export class LearningService {
     const totalFilteredModules = filteredModules.length;
 
     const studentAccessMap = new Map<string, Map<string, { hasAccess: boolean; matchedVia: string }>>();
+    const studentLessonAccessMap = new Map<string, Map<string, { hasAccess: boolean; matchedVia: string }>>();
 
     let studentRows = students.map((st: any) => {
       const studentCtx = buildStudentMembershipContext(
@@ -2553,6 +3076,7 @@ export class LearningService {
         Array.isArray(st.groupMemberships) ? st.groupMemberships : [],
       );
       const perModAccess = new Map<string, { hasAccess: boolean; matchedVia: string }>();
+      const perLessonAccess = new Map<string, { hasAccess: boolean; matchedVia: string }>();
       const moduleAccessSummary = filteredModules.map((m) => {
         const res = evaluateModuleAccessForStudent(
           studentCtx,
@@ -2567,12 +3091,11 @@ export class LearningService {
         };
       });
       studentAccessMap.set(st.id, perModAccess);
+      studentLessonAccessMap.set(st.id, perLessonAccess);
 
       const accessibleModulesCount = moduleAccessSummary.filter(
         (m) => m.hasAccess,
       ).length;
-      const hasAccess =
-        totalFilteredModules === 0 ? true : accessibleModulesCount > 0;
 
       const studentVpMap = videoProgByStudent.get(st.id) ?? new Map();
 
@@ -2586,10 +3109,12 @@ export class LearningService {
       let latestActivityMs: number | null = null;
 
       const lessonBreakdown = lessonsFlat.map((lesson) => {
-        const modAccess = perModAccess.get(lesson.moduleId) ?? {
-          hasAccess: false,
-          matchedVia: 'NONE',
-        };
+        const lessonAccess = evaluateLessonAccessForStudent(
+          studentCtx,
+          lesson.lessonRaw as unknown as LessonAccessRuleSource,
+          lesson.moduleRaw as unknown as ModuleAccessRuleSource,
+        );
+        perLessonAccess.set(lesson.id, lessonAccess);
         const prog = progByKey.get(`${st.id}:${lesson.id}`) ?? null;
         const qAttempts = lesson.quizId
           ? attemptsByKey.get(`${st.id}:${lesson.quizId}`) ?? []
@@ -2629,7 +3154,7 @@ export class LearningService {
         const passedQuiz =
           Boolean(prog?.passedQuizAt) || qAttempts.some((a) => a.passed);
 
-        if (modAccess.hasAccess) {
+        if (lessonAccess.hasAccess) {
           accessibleLessonsCount += 1;
           if (lesson.quizId) accessibleQuizzesCount += 1;
           totalQuizAttempts += qAttempts.length;
@@ -2653,8 +3178,8 @@ export class LearningService {
           moduleTitle: lesson.moduleTitle,
           stageId: lesson.stageId,
           stageTitle: lesson.stageTitle,
-          hasAccess: modAccess.hasAccess,
-          accessMatchedVia: modAccess.matchedVia,
+          hasAccess: lessonAccess.hasAccess,
+          accessMatchedVia: lessonAccess.matchedVia,
           totalVideoParts: videoProgress.totalParts,
           completedVideoParts: videoProgress.completedParts,
           currentVideoPartNumber: videoProgress.currentPartNumber,
@@ -2672,6 +3197,11 @@ export class LearningService {
             lessonLastActivityMs !== null ? new Date(lessonLastActivityMs) : null,
         };
       });
+
+      const hasAccess =
+        totalFilteredModules === 0
+          ? true
+          : accessibleModulesCount > 0 || accessibleLessonsCount > 0;
 
       const effectiveTotalLessons = hasAccess ? accessibleLessonsCount : 0;
       const completionPercent =
@@ -2771,8 +3301,10 @@ export class LearningService {
       const scores: number[] = [];
 
       for (const st of students) {
-        const modAccess = studentAccessMap.get(st.id)?.get(lesson.moduleId);
-        if (!modAccess?.hasAccess) continue;
+        const lessonAccess =
+          studentLessonAccessMap.get(st.id)?.get(lesson.id) ??
+          studentAccessMap.get(st.id)?.get(lesson.moduleId);
+        if (!lessonAccess?.hasAccess) continue;
         studentsWithAccessCount += 1;
 
         const prog = progByKey.get(`${st.id}:${lesson.id}`);
@@ -2854,5 +3386,505 @@ export class LearningService {
         accessMode: m.accessMode,
       })),
     };
+  }
+
+  // -------------------------------------------------------------------------
+  // SYNCHRONIZED STUDENT PROFILE & CURRICULUM GROUP ACCESS MANAGEMENT
+  // -------------------------------------------------------------------------
+
+  async getStudentLearningAccess(
+    actor: AuthenticatedUser,
+    studentId: string,
+  ) {
+    if (actor.role === UserRole.STUDENT) {
+      throw new ForbiddenException(
+        'Only administrators and curators can view student learning access settings.',
+      );
+    }
+
+    await this.ownership.assertCanReadStudent(actor, studentId);
+    const curatorAssignmentRole =
+      actor.role === UserRole.CURATOR &&
+      actor.curatorProfileId &&
+      this.ownership?.getActiveCuratorAssignmentRole
+        ? await this.ownership.getActiveCuratorAssignmentRole(
+            actor.curatorProfileId,
+            studentId,
+          )
+        : null;
+    const canManage =
+      actor.role === UserRole.ADMIN ||
+      (actor.role === UserRole.CURATOR &&
+        curatorAssignmentRole === CuratorAssignmentRole.PRIMARY);
+
+    const [student, activeTree] = await Promise.all([
+      this.prisma.studentProfile.findUnique({
+        where: { id: studentId },
+        include: {
+          user: { select: SAFE_USER_SELECT },
+          groupMemberships: {
+            where: { leftAt: null, group: { archivedAt: null } },
+            include: {
+              group: {
+                include: {
+                  parentGroup: {
+                    select: { id: true, name: true, color: true, archivedAt: true },
+                  },
+                },
+              },
+            },
+            orderBy: [{ isPrimary: 'desc' }, { joinedAt: 'asc' }],
+          },
+        },
+      }),
+      this.loadFullTree(false, { forStaff: true }),
+    ]);
+
+    if (!student || student.archivedAt) {
+      throw new NotFoundException('Student profile not found.');
+    }
+
+    const studentCtx = buildStudentMembershipContext(
+      student.id,
+      student.groupMemberships ?? [],
+    );
+
+    const groups = (student.groupMemberships ?? [])
+      .filter((m: any) => m.group && !m.group.archivedAt)
+      .map((m: any) => ({
+        id: m.group.id,
+        name: m.group.name,
+        category: m.group.category,
+        color: m.group.color,
+        isPrimary: m.isPrimary,
+        isSubgroup: Boolean(m.group.parentGroupId),
+        parentGroupId: m.group.parentGroupId,
+        parentGroupName: m.group.parentGroup?.name ?? null,
+      }));
+
+    let openModulesCount = 0;
+    let closedModulesCount = 0;
+    let openLessonsCount = 0;
+    let closedLessonsCount = 0;
+    let groupGrantedModulesCount = 0;
+    let individualGrantedModulesCount = 0;
+
+    const modules = activeTree.map((mod: any) => {
+      const modEval = evaluateModuleAccessForStudent(
+        studentCtx,
+        mod as unknown as ModuleAccessRuleSource,
+      );
+      const matchedModuleGroups = getMatchedGroupAccessRules(
+        studentCtx,
+        mod.groupAccess,
+      );
+      const modStudentRule = (mod.studentAccess ?? []).find(
+        (sa: any) => sa.studentId === student.id,
+      );
+      const moduleIndividualOverride = modStudentRule
+        ? modStudentRule.accessType === LearningAccessOverrideType.DENY
+          ? StudentLearningAccessAction.DENY
+          : StudentLearningAccessAction.ALLOW
+        : null;
+
+      if (modEval.hasAccess) {
+        openModulesCount += 1;
+        if (modEval.matchedVia === 'GROUP' || modEval.matchedVia === 'SUBGROUP') {
+          groupGrantedModulesCount += 1;
+        } else if (modEval.matchedVia === 'INDIVIDUAL') {
+          individualGrantedModulesCount += 1;
+        }
+      } else {
+        closedModulesCount += 1;
+      }
+
+      const stages = (mod.stages ?? []).map((st: any) => ({
+        id: st.id,
+        title: st.title,
+        sortOrder: st.sortOrder,
+        lessons: (st.lessons ?? []).map((lesson: any) => {
+          const lessonEval = evaluateLessonAccessForStudent(
+            studentCtx,
+            lesson as unknown as LessonAccessRuleSource,
+            mod as unknown as ModuleAccessRuleSource,
+          );
+          const lessonStudentRule = (lesson.studentAccess ?? []).find(
+            (sa: any) => sa.studentId === student.id,
+          );
+          const lessonIndividualOverride = lessonStudentRule
+            ? lessonStudentRule.accessType === LearningAccessOverrideType.DENY
+              ? StudentLearningAccessAction.DENY
+              : StudentLearningAccessAction.ALLOW
+            : null;
+          const matchedLessonGroups = lessonEval.inheritedFromModule
+            ? matchedModuleGroups
+            : getMatchedGroupAccessRules(studentCtx, lesson.groupAccess);
+
+          if (lessonEval.hasAccess) {
+            openLessonsCount += 1;
+          } else {
+            closedLessonsCount += 1;
+          }
+
+          return {
+            id: lesson.id,
+            stageId: st.id,
+            moduleId: mod.id,
+            title: lesson.title,
+            isActive: lesson.isActive,
+            lessonAccessMode:
+              lesson.accessMode ?? LessonAccessMode.INHERIT_MODULE,
+            videoCount: normalizeLessonVideos(lesson).length,
+            hasAccess: lessonEval.hasAccess,
+            matchedVia: lessonEval.matchedVia,
+            inheritedFromModule: lessonEval.inheritedFromModule,
+            individualOverride: lessonIndividualOverride,
+            grantedGroups: matchedLessonGroups,
+          };
+        }),
+      }));
+
+      return {
+        id: mod.id,
+        title: mod.title,
+        description: mod.description,
+        isActive: mod.isActive,
+        accessMode: mod.accessMode,
+        hasAccess: modEval.hasAccess,
+        matchedVia: modEval.matchedVia,
+        individualOverride: moduleIndividualOverride,
+        grantedGroups: matchedModuleGroups,
+        stages,
+      };
+    });
+
+    return {
+      student: {
+        id: student.id,
+        fullName: student.user.fullName,
+        email: student.user.email,
+      },
+      canManage,
+      groups,
+      summary: {
+        totalModules: modules.length,
+        openModules: openModulesCount,
+        closedModules: closedModulesCount,
+        openLessons: openLessonsCount,
+        closedLessons: closedLessonsCount,
+        groupGrantedModules: groupGrantedModulesCount,
+        individualGrantedModules: individualGrantedModulesCount,
+      },
+      modules,
+    };
+  }
+
+  async setStudentModuleAccess(
+    actor: AuthenticatedUser,
+    studentId: string,
+    moduleId: string,
+    dto: SetStudentLearningAccessDto,
+  ) {
+    await this.assertCanManageCurriculum(actor);
+    await this.ownership.assertCanWriteStudent(actor, studentId);
+
+    const mod = await this.prisma.learningModule.findUnique({
+      where: { id: moduleId },
+      select: { id: true, title: true, archivedAt: true },
+    });
+    if (!mod || mod.archivedAt) {
+      throw new NotFoundException('Learning module not found.');
+    }
+
+    await this.prisma.$transaction(async (tx) => {
+      if (dto.action === StudentLearningAccessAction.INHERIT) {
+        if (tx.learningModuleStudentAccess?.deleteMany) {
+          await tx.learningModuleStudentAccess.deleteMany({
+            where: { moduleId, studentId },
+          });
+        }
+      } else {
+        const accessType =
+          dto.action === StudentLearningAccessAction.DENY
+            ? LearningAccessOverrideType.DENY
+            : LearningAccessOverrideType.ALLOW;
+        if (tx.learningModuleStudentAccess?.upsert) {
+          await tx.learningModuleStudentAccess.upsert({
+            where: { moduleId_studentId: { moduleId, studentId } },
+            create: { moduleId, studentId, accessType },
+            update: { accessType },
+          });
+        } else if (
+          tx.learningModuleStudentAccess?.deleteMany &&
+          tx.learningModuleStudentAccess?.createMany
+        ) {
+          await tx.learningModuleStudentAccess.deleteMany({
+            where: { moduleId, studentId },
+          });
+          await tx.learningModuleStudentAccess.createMany({
+            data: [{ moduleId, studentId, accessType }],
+            skipDuplicates: true,
+          });
+        }
+      }
+
+      await tx.activityLog.create({
+        data: {
+          actorUserId: actor.id,
+          studentId,
+          curatorId: actor.curatorProfileId,
+          category: 'learning',
+          actionType: 'STUDENT_MODULE_ACCESS_UPDATED',
+          actionDescription: `${actor.fullName} set module "${mod.title}" access to ${dto.action} for student`,
+          entityType: 'learning_module',
+          entityId: moduleId,
+          metadata: { studentId, action: dto.action },
+        },
+      });
+    });
+
+    return this.getStudentLearningAccess(actor, studentId);
+  }
+
+  async setStudentLessonAccess(
+    actor: AuthenticatedUser,
+    studentId: string,
+    lessonId: string,
+    dto: SetStudentLearningAccessDto,
+  ) {
+    await this.assertCanManageCurriculum(actor);
+    await this.ownership.assertCanWriteStudent(actor, studentId);
+
+    const lesson = await this.prisma.videoLesson.findUnique({
+      where: { id: lessonId },
+      select: { id: true, title: true, archivedAt: true },
+    });
+    if (!lesson || lesson.archivedAt) {
+      throw new NotFoundException('Video lesson not found.');
+    }
+
+    await this.prisma.$transaction(async (tx) => {
+      if (dto.action === StudentLearningAccessAction.INHERIT) {
+        if (tx.videoLessonStudentAccess?.deleteMany) {
+          await tx.videoLessonStudentAccess.deleteMany({
+            where: { lessonId, studentId },
+          });
+        }
+      } else {
+        const accessType =
+          dto.action === StudentLearningAccessAction.DENY
+            ? LearningAccessOverrideType.DENY
+            : LearningAccessOverrideType.ALLOW;
+        if (tx.videoLessonStudentAccess?.upsert) {
+          await tx.videoLessonStudentAccess.upsert({
+            where: { lessonId_studentId: { lessonId, studentId } },
+            create: { lessonId, studentId, accessType },
+            update: { accessType },
+          });
+        } else if (
+          tx.videoLessonStudentAccess?.deleteMany &&
+          tx.videoLessonStudentAccess?.createMany
+        ) {
+          await tx.videoLessonStudentAccess.deleteMany({
+            where: { lessonId, studentId },
+          });
+          await tx.videoLessonStudentAccess.createMany({
+            data: [{ lessonId, studentId, accessType }],
+            skipDuplicates: true,
+          });
+        }
+      }
+
+      await tx.activityLog.create({
+        data: {
+          actorUserId: actor.id,
+          studentId,
+          curatorId: actor.curatorProfileId,
+          category: 'learning',
+          actionType: 'STUDENT_LESSON_ACCESS_UPDATED',
+          actionDescription: `${actor.fullName} set video lesson "${lesson.title}" access to ${dto.action} for student`,
+          entityType: 'video_lesson',
+          entityId: lessonId,
+          metadata: { studentId, action: dto.action },
+        },
+      });
+    });
+
+    return this.getStudentLearningAccess(actor, studentId);
+  }
+
+  private async assertCanManageGroupLearningAccess(
+    actor: AuthenticatedUser,
+    groupId: string,
+  ) {
+    await this.assertCanManageCurriculum(actor);
+    const group = await this.prisma.studentGroup.findFirst({
+      where: { id: groupId, archivedAt: null },
+      include: {
+        parentGroup: { select: { id: true, name: true } },
+      },
+    });
+    if (!group) {
+      throw new NotFoundException('Student group not found.');
+    }
+    if (actor.role === UserRole.CURATOR) {
+      const { accessibleGroupIds } = await this.getCuratorAccessibleScope(actor);
+      if (!accessibleGroupIds || !accessibleGroupIds.has(groupId)) {
+        throw new ForbiddenException(
+          'Curators can only manage curriculum access for groups within their scope.',
+        );
+      }
+    }
+    return group;
+  }
+
+  async getGroupLearningAccess(actor: AuthenticatedUser, groupId: string) {
+    const group = await this.assertCanManageGroupLearningAccess(actor, groupId);
+    const activeTree = await this.loadFullTree(false, { forStaff: true });
+
+    const moduleIds: string[] = [];
+    const lessonIds: string[] = [];
+
+    const modules = activeTree.map((mod: any) => {
+      const hasDirectGroupAccess = (mod.groupAccess ?? []).some(
+        (ga: any) => ga.groupId === groupId,
+      );
+      const hasParentGroupAccess = Boolean(
+        group.parentGroupId &&
+          (mod.groupAccess ?? []).some(
+            (ga: any) => ga.groupId === group.parentGroupId,
+          ),
+      );
+      if (hasDirectGroupAccess) moduleIds.push(mod.id);
+
+      return {
+        id: mod.id,
+        title: mod.title,
+        accessMode: mod.accessMode,
+        hasGroupAccess: hasDirectGroupAccess,
+        inheritedFromParentGroup: hasParentGroupAccess,
+        stages: (mod.stages ?? []).map((st: any) => ({
+          id: st.id,
+          title: st.title,
+          lessons: (st.lessons ?? []).map((lesson: any) => {
+            const hasDirectLessonGroupAccess = (lesson.groupAccess ?? []).some(
+              (ga: any) => ga.groupId === groupId,
+            );
+            if (hasDirectLessonGroupAccess) lessonIds.push(lesson.id);
+            return {
+              id: lesson.id,
+              title: lesson.title,
+              accessMode:
+                lesson.accessMode ?? LessonAccessMode.INHERIT_MODULE,
+              hasGroupAccess: hasDirectLessonGroupAccess,
+            };
+          }),
+        })),
+      };
+    });
+
+    return {
+      group: {
+        id: group.id,
+        name: group.name,
+        category: group.category,
+        color: group.color,
+        parentGroupId: group.parentGroupId,
+        parentGroupName: group.parentGroup?.name ?? null,
+      },
+      moduleIds,
+      lessonIds,
+      modules,
+    };
+  }
+
+  async updateGroupLearningAccess(
+    actor: AuthenticatedUser,
+    groupId: string,
+    dto: UpdateGroupLearningAccessDto,
+  ) {
+    const group = await this.assertCanManageGroupLearningAccess(actor, groupId);
+
+    const uniqueModuleIds =
+      dto.moduleIds !== undefined ? Array.from(new Set(dto.moduleIds)) : null;
+    const uniqueLessonIds =
+      dto.lessonIds !== undefined ? Array.from(new Set(dto.lessonIds)) : null;
+
+    if (uniqueModuleIds && uniqueModuleIds.length > 0) {
+      const foundMods = await this.prisma.learningModule.findMany({
+        where: { id: { in: uniqueModuleIds }, archivedAt: null },
+        select: { id: true },
+      });
+      if (foundMods.length !== uniqueModuleIds.length) {
+        throw new BadRequestException(
+          'One or more specified learning modules were not found or are archived.',
+        );
+      }
+    }
+
+    if (uniqueLessonIds && uniqueLessonIds.length > 0) {
+      const foundLessons = await this.prisma.videoLesson.findMany({
+        where: { id: { in: uniqueLessonIds }, archivedAt: null },
+        select: { id: true },
+      });
+      if (foundLessons.length !== uniqueLessonIds.length) {
+        throw new BadRequestException(
+          'One or more specified video lessons were not found or are archived.',
+        );
+      }
+    }
+
+    await this.prisma.$transaction(async (tx) => {
+      if (uniqueModuleIds !== null) {
+        if (tx.learningModuleGroupAccess?.deleteMany) {
+          await tx.learningModuleGroupAccess.deleteMany({
+            where: { groupId },
+          });
+        }
+        if (
+          uniqueModuleIds.length > 0 &&
+          tx.learningModuleGroupAccess?.createMany
+        ) {
+          await tx.learningModuleGroupAccess.createMany({
+            data: uniqueModuleIds.map((moduleId) => ({ moduleId, groupId })),
+            skipDuplicates: true,
+          });
+        }
+      }
+
+      if (uniqueLessonIds !== null) {
+        if (tx.videoLessonGroupAccess?.deleteMany) {
+          await tx.videoLessonGroupAccess.deleteMany({
+            where: { groupId },
+          });
+        }
+        if (
+          uniqueLessonIds.length > 0 &&
+          tx.videoLessonGroupAccess?.createMany
+        ) {
+          await tx.videoLessonGroupAccess.createMany({
+            data: uniqueLessonIds.map((lessonId) => ({ lessonId, groupId })),
+            skipDuplicates: true,
+          });
+        }
+      }
+
+      await tx.activityLog.create({
+        data: {
+          actorUserId: actor.id,
+          category: 'learning',
+          actionType: 'GROUP_LEARNING_ACCESS_UPDATED',
+          actionDescription: `${actor.fullName} updated curriculum access for group "${group.name}"`,
+          entityType: 'student_group',
+          entityId: groupId,
+          metadata: {
+            moduleCount: uniqueModuleIds?.length ?? null,
+            lessonCount: uniqueLessonIds?.length ?? null,
+          },
+        },
+      });
+    });
+
+    return this.getGroupLearningAccess(actor, groupId);
   }
 }

@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import {
   AlertTriangle,
+  BookOpen,
   CheckCircle2,
   ClipboardList,
   Clock,
@@ -27,6 +28,7 @@ import {
 import adminStyles from "../../app/admin/Admin.module.css";
 import { Modal, StatusBadge } from "../../app/admin/components/AdminUI";
 import WiseSelect from "../common/WiseSelect";
+import TaskBankPicker from "../assignments/TaskBankPicker";
 import { MILESTONE_STATUS_TO_UI, PRIORITY_OPTIONS } from "../../lib/apiMappers";
 import { formatDateTime } from "../../lib/formatters";
 import { assignmentsApi } from "../../lib/services/assignmentsApi";
@@ -116,18 +118,19 @@ export default function MilestoneDetailModal({
   const [reviewFeedback, setReviewFeedback] = useState("");
   const [confirmDecision, setConfirmDecision] = useState(null); // "APPROVED" | "NEEDS_REVISION" | "UNDER_REVIEW" | null
 
-  // Option A / Option B assignment management state (Admin & Primary Curator)
+  // Option A / Option B / Task Bank assignment management state (Admin & Primary Curator)
   const [showAssignPanel, setShowAssignPanel] = useState(false);
-  const [assignTab, setAssignTab] = useState("existing"); // "existing" | "new"
+  const [assignTab, setAssignTab] = useState("bank"); // "bank" | "existing" | "new"
   const [existingAssignments, setExistingAssignments] = useState([]);
-  const [templates, setTemplates] = useState([]);
   const [selectedExistingId, setSelectedExistingId] = useState("");
-  const [selectedTemplateId, setSelectedTemplateId] = useState("");
   const [newTaskForm, setNewTaskForm] = useState({
+    templateId: "",
+    sourceTemplateTitle: "",
     title: "",
     description: "",
     instructions: "",
     submissionRequirements: "",
+    categoryId: "",
     deadlineAt: "",
     priority: "MEDIUM",
     checklistText: "",
@@ -196,21 +199,17 @@ export default function MilestoneDetailModal({
   useEffect(() => {
     if (!canManage || !showAssignPanel || !resolvedStudentId) return;
     let active = true;
-    Promise.all([
-      assignmentsApi.list({ studentId: resolvedStudentId, limit: 100 }),
-      assignmentsApi.listTemplates({ limit: 100 }),
-    ])
-      .then(([assignRes, tplRes]) => {
+    assignmentsApi
+      .list({ studentId: resolvedStudentId, limit: 100 })
+      .then((assignRes) => {
         if (!active) return;
         setExistingAssignments(
           (assignRes?.data || []).filter((a) => a.milestoneId !== milestoneId),
         );
-        setTemplates(tplRes?.data || []);
       })
       .catch(() => {
         if (active) {
           setExistingAssignments([]);
-          setTemplates([]);
         }
       });
     return () => {
@@ -445,11 +444,11 @@ export default function MilestoneDetailModal({
   }
 
   async function handleAttachExistingOrTemplate() {
-    if (!selectedExistingId && !selectedTemplateId) {
+    if (!selectedExistingId) {
       setError(
         tr(
-          "Select an existing assignment or template first.",
-          "Выберите существующее задание или шаблон.",
+          "Select an existing assignment first.",
+          "Сначала выберите существующее задание.",
         ),
       );
       return;
@@ -458,11 +457,9 @@ export default function MilestoneDetailModal({
     setError("");
     try {
       await goalsApi.attachMilestoneAssignments(goalId, milestoneId, {
-        ...(selectedExistingId ? { existingAssignmentIds: [selectedExistingId] } : {}),
-        ...(selectedTemplateId ? { templateIds: [selectedTemplateId] } : {}),
+        existingAssignmentIds: [selectedExistingId],
       });
       setSelectedExistingId("");
-      setSelectedTemplateId("");
       setShowAssignPanel(false);
       setNotice(
         tr(
@@ -483,6 +480,24 @@ export default function MilestoneDetailModal({
     }
   }
 
+  function handleSelectTemplateFromBank(tpl) {
+    setNewTaskForm({
+      templateId: tpl.id,
+      sourceTemplateTitle: tpl.title || "",
+      title: tpl.title || "",
+      description: tpl.description || "",
+      instructions: tpl.instructions || "",
+      submissionRequirements: tpl.submissionFormat || "",
+      categoryId: tpl.categoryId || "",
+      deadlineAt: activeMs?.dueDate || "",
+      priority: tpl.rawPriority || "MEDIUM",
+      checklistText: Array.isArray(tpl.checklist)
+        ? tpl.checklist.filter(Boolean).join("\n")
+        : "",
+    });
+    setAssignTab("new");
+  }
+
   async function handleCreateNewMilestoneAssignment(e) {
     e.preventDefault();
     if (!newTaskForm.title.trim()) return;
@@ -496,6 +511,8 @@ export default function MilestoneDetailModal({
       await goalsApi.attachMilestoneAssignments(goalId, milestoneId, {
         newAssignments: [
           {
+            ...(newTaskForm.templateId ? { templateId: newTaskForm.templateId } : {}),
+            ...(newTaskForm.categoryId ? { categoryId: newTaskForm.categoryId } : {}),
             title: newTaskForm.title.trim(),
             description: newTaskForm.description.trim() || undefined,
             instructions: newTaskForm.instructions.trim() || undefined,
@@ -508,10 +525,13 @@ export default function MilestoneDetailModal({
         ],
       });
       setNewTaskForm({
+        templateId: "",
+        sourceTemplateTitle: "",
         title: "",
         description: "",
         instructions: "",
         submissionRequirements: "",
+        categoryId: "",
         deadlineAt: "",
         priority: "MEDIUM",
         checklistText: "",
@@ -802,11 +822,20 @@ export default function MilestoneDetailModal({
                 <button
                   type="button"
                   className={`${adminStyles.filterPill} ${
+                    assignTab === "bank" ? adminStyles.filterPillActive : ""
+                  }`}
+                  onClick={() => setAssignTab("bank")}
+                >
+                  <BookOpen size={12} /> {tr("Choose from Task Bank", "Выбрать из банка заданий")}
+                </button>
+                <button
+                  type="button"
+                  className={`${adminStyles.filterPill} ${
                     assignTab === "existing" ? adminStyles.filterPillActive : ""
                   }`}
                   onClick={() => setAssignTab("existing")}
                 >
-                  {tr("Select Existing / Template", "Выбрать существующее / шаблон")}
+                  {tr("Link Existing Assignment", "Привязать существующее")}
                 </button>
                 <button
                   type="button"
@@ -815,11 +844,17 @@ export default function MilestoneDetailModal({
                   }`}
                   onClick={() => setAssignTab("new")}
                 >
-                  {tr("Create New Assignment", "Создать новое задание")}
+                  {tr("Create / Customize Assignment", "Создать / настроить задание")}
                 </button>
               </div>
 
-              {assignTab === "existing" ? (
+              {assignTab === "bank" ? (
+                <TaskBankPicker
+                  open
+                  selectedTemplateId={newTaskForm.templateId || null}
+                  onSelect={handleSelectTemplateFromBank}
+                />
+              ) : assignTab === "existing" ? (
                 <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
                   <div className={adminStyles.formField}>
                     <label>{tr("Existing Student Assignment", "Существующее задание студента")}</label>
@@ -836,26 +871,11 @@ export default function MilestoneDetailModal({
                       ]}
                     />
                   </div>
-                  <div className={adminStyles.formField}>
-                    <label>{tr("Or Instantiate from Template", "Или создать из шаблона")}</label>
-                    <WiseSelect
-                      value={selectedTemplateId}
-                      onChange={setSelectedTemplateId}
-                      options={[
-                        { value: "", label: tr("None selected", "Не выбрано") },
-                        ...templates.map((t) => ({
-                          value: t.id,
-                          label: t.title,
-                          sublabel: t.category,
-                        })),
-                      ]}
-                    />
-                  </div>
                   <div>
                     <button
                       type="button"
                       className={adminStyles.primaryButton}
-                      disabled={busy || (!selectedExistingId && !selectedTemplateId)}
+                      disabled={busy || !selectedExistingId}
                       onClick={handleAttachExistingOrTemplate}
                     >
                       <Plus size={13} />
@@ -865,6 +885,39 @@ export default function MilestoneDetailModal({
                 </div>
               ) : (
                 <form onSubmit={handleCreateNewMilestoneAssignment} className={adminStyles.formStack}>
+                  {newTaskForm.templateId && (
+                    <div
+                      style={{
+                        display: "flex",
+                        justifyContent: "space-between",
+                        alignItems: "center",
+                        gap: 8,
+                        padding: "7px 10px",
+                        borderRadius: 8,
+                        background: "var(--wise-info-bg)",
+                        border: "1px solid var(--wise-info-border)",
+                        fontSize: 12,
+                      }}
+                    >
+                      <span>
+                        {tr("From Task Bank:", "Из банка заданий:")}{" "}
+                        <strong>{newTaskForm.sourceTemplateTitle}</strong>
+                      </span>
+                      <button
+                        type="button"
+                        className={adminStyles.smallButton}
+                        onClick={() =>
+                          setNewTaskForm((p) => ({
+                            ...p,
+                            templateId: "",
+                            sourceTemplateTitle: "",
+                          }))
+                        }
+                      >
+                        <X size={12} /> {tr("Clear link", "С нуля")}
+                      </button>
+                    </div>
+                  )}
                   <div className={adminStyles.formField}>
                     <label>{tr("Assignment Title *", "Название задания *")}</label>
                     <input

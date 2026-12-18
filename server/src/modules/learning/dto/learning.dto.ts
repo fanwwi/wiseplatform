@@ -1,6 +1,6 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { LearningModuleAccessMode } from '@prisma/client';
-import { Type } from 'class-transformer';
+import { LearningModuleAccessMode, LessonAccessMode } from '@prisma/client';
+import { Transform, Type } from 'class-transformer';
 import {
   ArrayMaxSize,
   ArrayMinSize,
@@ -86,6 +86,16 @@ export class CreateLearningModuleDto {
   @ArrayMaxSize(1000)
   @IsUUID('4', { each: true })
   studentIds?: string[];
+
+  @ApiPropertyOptional({
+    type: [String],
+    description: 'Individually denied student profile IDs (overrides group or ALL_STUDENTS)',
+  })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(1000)
+  @IsUUID('4', { each: true })
+  deniedStudentIds?: string[];
 }
 
 export class UpdateLearningModuleDto {
@@ -144,6 +154,13 @@ export class UpdateLearningModuleDto {
   @ArrayMaxSize(1000)
   @IsUUID('4', { each: true })
   studentIds?: string[];
+
+  @ApiPropertyOptional({ type: [String] })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(1000)
+  @IsUUID('4', { each: true })
+  deniedStudentIds?: string[];
 }
 
 export class CreateLearningStageDto {
@@ -196,6 +213,39 @@ export class UpdateLearningStageDto {
   @IsOptional()
   @IsBoolean()
   archived?: boolean;
+
+  @ApiPropertyOptional({ enum: LessonAccessMode })
+  @IsOptional()
+  @IsEnum(LessonAccessMode)
+  accessMode?: LessonAccessMode;
+
+  @ApiPropertyOptional({ type: [String] })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(200)
+  @IsUUID('4', { each: true })
+  groupIds?: string[];
+
+  @ApiPropertyOptional({ type: [String] })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(500)
+  @IsUUID('4', { each: true })
+  subgroupIds?: string[];
+
+  @ApiPropertyOptional({ type: [String] })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(1000)
+  @IsUUID('4', { each: true })
+  studentIds?: string[];
+
+  @ApiPropertyOptional({ type: [String] })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(1000)
+  @IsUUID('4', { each: true })
+  deniedStudentIds?: string[];
 }
 
 export class LessonVideoInputDto {
@@ -304,6 +354,39 @@ export class CreateVideoLessonDto {
   @IsOptional()
   @IsBoolean()
   isActive?: boolean;
+
+  @ApiPropertyOptional({ enum: LessonAccessMode, default: LessonAccessMode.INHERIT_MODULE })
+  @IsOptional()
+  @IsEnum(LessonAccessMode)
+  accessMode?: LessonAccessMode;
+
+  @ApiPropertyOptional({ type: [String] })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(200)
+  @IsUUID('4', { each: true })
+  groupIds?: string[];
+
+  @ApiPropertyOptional({ type: [String] })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(500)
+  @IsUUID('4', { each: true })
+  subgroupIds?: string[];
+
+  @ApiPropertyOptional({ type: [String] })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(1000)
+  @IsUUID('4', { each: true })
+  studentIds?: string[];
+
+  @ApiPropertyOptional({ type: [String] })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(1000)
+  @IsUUID('4', { each: true })
+  deniedStudentIds?: string[];
 }
 
 export class UpdateVideoLessonDto {
@@ -366,6 +449,39 @@ export class UpdateVideoLessonDto {
   @IsOptional()
   @IsBoolean()
   archived?: boolean;
+
+  @ApiPropertyOptional({ enum: LessonAccessMode })
+  @IsOptional()
+  @IsEnum(LessonAccessMode)
+  accessMode?: LessonAccessMode;
+
+  @ApiPropertyOptional({ type: [String] })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(200)
+  @IsUUID('4', { each: true })
+  groupIds?: string[];
+
+  @ApiPropertyOptional({ type: [String] })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(500)
+  @IsUUID('4', { each: true })
+  subgroupIds?: string[];
+
+  @ApiPropertyOptional({ type: [String] })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(1000)
+  @IsUUID('4', { each: true })
+  studentIds?: string[];
+
+  @ApiPropertyOptional({ type: [String] })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(1000)
+  @IsUUID('4', { each: true })
+  deniedStudentIds?: string[];
 }
 
 export class ReorderLearningItemsDto {
@@ -539,10 +655,54 @@ export class LearningReportsQueryDto {
   status?: LearningReportStatusFilter;
 }
 
+export enum StudentLearningAccessAction {
+  ALLOW = 'ALLOW',
+  DENY = 'DENY',
+  INHERIT = 'INHERIT',
+}
+
+export class SetStudentLearningAccessDto {
+  @ApiProperty({
+    enum: StudentLearningAccessAction,
+    description:
+      'ALLOW grants individual access, DENY explicitly revokes/blocks access, INHERIT removes individual override to fall back to group/module defaults.',
+  })
+  @IsEnum(StudentLearningAccessAction)
+  action!: StudentLearningAccessAction;
+}
+
+export class UpdateGroupLearningAccessDto {
+  @ApiPropertyOptional({
+    type: [String],
+    description: 'Learning module IDs accessible to this group',
+  })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(500)
+  @IsUUID('4', { each: true })
+  moduleIds?: string[];
+
+  @ApiPropertyOptional({
+    type: [String],
+    description: 'Video lesson IDs explicitly accessible to this group',
+  })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(2000)
+  @IsUUID('4', { each: true })
+  lessonIds?: string[];
+}
+
 export class ListModulesQueryDto {
   @ApiPropertyOptional({ default: false })
   @IsOptional()
-  @Type(() => Boolean)
+  @Transform(({ value }) => value === true || value === 'true')
   @IsBoolean()
   includeArchived?: boolean;
+
+  @ApiPropertyOptional({ default: false })
+  @IsOptional()
+  @Transform(({ value }) => value === true || value === 'true')
+  @IsBoolean()
+  archivedOnly?: boolean;
 }

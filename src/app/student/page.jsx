@@ -367,16 +367,6 @@ export default function StudentSelfProfilePage() {
                         : "—"}
                     </div>
                   </div>
-                  {student.parentPhone && (
-                    <div>
-                      <div style={{ fontSize: 11.5, color: "var(--wise-muted)" }}>
-                        {tr("Parent / Guardian Phone", "Телефон родителя / опекуна")}
-                      </div>
-                      <div style={{ fontSize: 14, fontWeight: 600, color: "var(--wise-navy)", marginTop: 3 }}>
-                        {student.parentPhone}
-                      </div>
-                    </div>
-                  )}
                   <div>
                     <div style={{ fontSize: 11.5, color: "var(--wise-muted)" }}>
                       {tr("Confirmed Goal Progress", "Подтверждённый прогресс")}

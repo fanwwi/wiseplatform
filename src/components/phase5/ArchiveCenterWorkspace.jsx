@@ -37,6 +37,7 @@ export default function ArchiveCenterWorkspace({ role = "ADMIN" }) {
       { id: "deadlines", label: tr("Deadlines", "Дедлайны"), icon: CalendarClock },
       { id: "goals", label: tr("Goals", "Цели"), icon: Target },
       { id: "resources", label: tr("Resources", "Материалы"), icon: BookOpen },
+      { id: "learningModules", label: tr("Modules", "Модули"), icon: Archive },
       { id: "groups", label: tr("Groups", "Группы"), icon: Layers },
     ],
     [isAdmin, tr],
@@ -50,6 +51,7 @@ export default function ArchiveCenterWorkspace({ role = "ADMIN" }) {
     deadlines: [],
     goals: [],
     resources: [],
+    learningModules: [],
     groups: [],
   });
   const [search, setSearch] = useState("");
@@ -78,6 +80,7 @@ export default function ArchiveCenterWorkspace({ role = "ADMIN" }) {
           deadlines: res?.deadlines || [],
           goals: res?.goals || [],
           resources: res?.resources || [],
+          learningModules: res?.learningModules || [],
           groups: res?.groups || [],
         });
         setError("");

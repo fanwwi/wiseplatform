@@ -378,6 +378,7 @@ export class AssignmentTemplatesService {
       descriptionRu: existing.descriptionRu ?? undefined,
       instructions: existing.instructions ?? undefined,
       categoryId: existing.categoryId ?? undefined,
+      subcategory: existing.subcategory ?? undefined,
       targetCountries: existing.targetCountries ?? [],
       educationLevels: existing.educationLevels ?? [],
       programStage: existing.programStage ?? undefined,

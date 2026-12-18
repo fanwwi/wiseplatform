@@ -3,11 +3,14 @@
 import { useEffect, useMemo, useState } from "react";
 import {
   AlertTriangle,
+  BookOpen,
   Layers,
+  PencilLine,
   Search,
   Send,
   UserCheck,
   Users,
+  X,
 } from "lucide-react";
 
 import styles from "../../app/admin/Admin.module.css";
@@ -15,18 +18,21 @@ import { Modal } from "../../app/admin/components/AdminUI";
 import WiseSelect from "../common/WiseSelect";
 import GroupColorBadge from "../common/GroupColorBadge";
 import CategoryQuickCreateRow from "../assignments/CategoryQuickCreateRow";
+import TaskBankPicker from "../assignments/TaskBankPicker";
+import GoalMilestoneLinkFields from "../assignments/GoalMilestoneLinkFields";
 import { useLanguage } from "../../i18n/LanguageContext";
 import { PRIORITY_OPTIONS } from "../../lib/apiMappers";
 import { defaultDatePlusDays } from "../../lib/payloadUtils";
 import { assignmentsApi } from "../../lib/services/assignmentsApi";
+import { goalsApi } from "../../lib/services/goalsApi";
 import { studentsApi } from "../../lib/services/studentsApi";
 
 /**
- * Clean direct Assignment Creator & Distributor for Admin & Curator.
+ * Unified Assignment Creator & Distributor for Admin & Curator.
  * Supports:
- * - Assign to Everyone (ALL active / assigned students)
- * - Assign to Selected Students (INDIVIDUAL)
- * - Assign to Group (GROUPS)
+ * - Creating a brand new assignment from scratch OR selecting a ready task from the Unified Task Bank
+ * - Assigning to Everyone (ALL), Selected Students (INDIVIDUAL), or Student Groups (GROUPS)
+ * - Linking directly to an existing Goal, existing Milestone, creating a new Milestone inline, or no linkage (for an individual student)
  */
 export default function AssignmentDistributionWizard(props) {
   if (!props.open) return null;
@@ -41,20 +47,39 @@ function DirectAssignModalInner({
   students = [],
   initialTemplate = null,
 }) {
-  const { tr } = useLanguage();
+  const { lang, tr } = useLanguage();
+  const isRu = lang === "ru";
 
   const [groups, setGroups] = useState([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
+  // Source: scratch vs Unified Task Bank
+  const [selectedTemplate, setSelectedTemplate] = useState(initialTemplate);
+  const [showTaskBank, setShowTaskBank] = useState(false);
+
   // Audience mode: ALL | INDIVIDUAL | GROUPS
-  const [mode, setMode] = useState("ALL");
+  const [mode, setMode] = useState("INDIVIDUAL");
   const [selectedStudentIds, setSelectedStudentIds] = useState([]);
   const [selectedGroupIds, setSelectedGroupIds] = useState([]);
   const [studentSearch, setStudentSearch] = useState("");
 
+  // Single-student Goal & Milestone linkage
+  const [studentGoals, setStudentGoals] = useState([]);
+  const [loadingGoals, setLoadingGoals] = useState(false);
+  const [linkMode, setLinkMode] = useState("none"); // "none" | "goal" | "milestone" | "new_milestone"
+  const [goalId, setGoalId] = useState("");
+  const [milestoneId, setMilestoneId] = useState("");
+  const [newMilestone, setNewMilestone] = useState({
+    title: "",
+    description: "",
+    dueAt: "",
+  });
+
   // Task fields
-  const [title, setTitle] = useState(initialTemplate?.title || "");
+  const [title, setTitle] = useState(
+    (isRu && initialTemplate?.titleRu) || initialTemplate?.title || "",
+  );
   const [categoryId, setCategoryId] = useState(
     initialTemplate?.categoryId || categories[0]?.id || "",
   );
@@ -67,7 +92,20 @@ function DirectAssignModalInner({
     defaultDatePlusDays(initialTemplate?.defaultDays ?? 7),
   );
   const [description, setDescription] = useState(
-    initialTemplate?.instructions || initialTemplate?.description || "",
+    (isRu && initialTemplate?.descriptionRu) ||
+      initialTemplate?.description ||
+      "",
+  );
+  const [instructions, setInstructions] = useState(
+    initialTemplate?.instructions || "",
+  );
+  const [submissionRequirements, setSubmissionRequirements] = useState(
+    initialTemplate?.submissionFormat || "",
+  );
+  const [checklistText, setChecklistText] = useState(
+    Array.isArray(initialTemplate?.checklist)
+      ? initialTemplate.checklist.filter(Boolean).join("\n")
+      : "",
   );
   const [personalInstruction, setPersonalInstruction] = useState("");
   const [allowResubmission, setAllowResubmission] = useState(true);
@@ -86,6 +124,57 @@ function DirectAssignModalInner({
       active = false;
     };
   }, []);
+
+  const singleSelectedStudentId =
+    mode === "INDIVIDUAL" && selectedStudentIds.length === 1
+      ? selectedStudentIds[0]
+      : null;
+
+  useEffect(() => {
+    if (!singleSelectedStudentId) {
+      setStudentGoals([]);
+      setLinkMode("none");
+      setGoalId("");
+      setMilestoneId("");
+      setNewMilestone({ title: "", description: "", dueAt: "" });
+      return;
+    }
+    let active = true;
+    setLoadingGoals(true);
+    goalsApi
+      .listByStudent(singleSelectedStudentId)
+      .then((res) => {
+        if (active) setStudentGoals(res?.goals || []);
+      })
+      .catch(() => {
+        if (active) setStudentGoals([]);
+      })
+      .finally(() => {
+        if (active) setLoadingGoals(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [singleSelectedStudentId]);
+
+  const applyTemplateFromBank = (tpl) => {
+    setSelectedTemplate(tpl);
+    setTitle((isRu && tpl.titleRu) || tpl.title || "");
+    if (tpl.categoryId) setCategoryId(tpl.categoryId);
+    setPriority(tpl.rawPriority || "MEDIUM");
+    setDefaultDeadlineAt(defaultDatePlusDays(tpl.defaultDays ?? 7));
+    setDescription((isRu && tpl.descriptionRu) || tpl.description || "");
+    setInstructions(tpl.instructions || "");
+    setSubmissionRequirements(tpl.submissionFormat || "");
+    setChecklistText(
+      Array.isArray(tpl.checklist) ? tpl.checklist.filter(Boolean).join("\n") : "",
+    );
+    setShowTaskBank(false);
+  };
+
+  const clearTemplateSelection = () => {
+    setSelectedTemplate(null);
+  };
 
   const activeStudents = useMemo(
     () => students.filter((s) => !s.isArchived),
@@ -115,9 +204,19 @@ function DirectAssignModalInner({
     );
   };
 
+  const linkValid =
+    !singleSelectedStudentId ||
+    linkMode === "none" ||
+    (linkMode === "goal" && Boolean(goalId)) ||
+    (linkMode === "milestone" && Boolean(goalId) && Boolean(milestoneId)) ||
+    (linkMode === "new_milestone" &&
+      Boolean(goalId) &&
+      newMilestone.title.trim().length > 0);
+
   const canSubmit =
     title.trim().length > 0 &&
     Boolean(defaultDeadlineAt) &&
+    linkValid &&
     (mode === "ALL"
       ? activeStudents.length > 0
       : mode === "GROUPS"
@@ -130,11 +229,39 @@ function DirectAssignModalInner({
     setError("");
     setBusy(true);
     try {
+      const checklist = checklistText
+        .split("\n")
+        .map((l) => l.trim())
+        .filter(Boolean);
+
+      const linkPayload =
+        singleSelectedStudentId && linkMode === "goal" && goalId
+          ? { goalId }
+          : singleSelectedStudentId && linkMode === "milestone" && goalId && milestoneId
+            ? { goalId, milestoneId }
+            : singleSelectedStudentId &&
+                linkMode === "new_milestone" &&
+                goalId &&
+                newMilestone.title.trim()
+              ? {
+                  goalId,
+                  newMilestone: {
+                    goalId,
+                    title: newMilestone.title.trim(),
+                    description: newMilestone.description.trim() || undefined,
+                    dueAt: newMilestone.dueAt || undefined,
+                  },
+                }
+              : {};
+
       const result = await assignmentsApi.distribute({
         mode,
-        templateId: initialTemplate?.id || undefined,
+        templateId: selectedTemplate?.id || undefined,
         title: title.trim(),
         description: description.trim() || undefined,
+        instructions: instructions.trim() || undefined,
+        submissionRequirements: submissionRequirements.trim() || undefined,
+        checklist: checklist.length > 0 ? checklist : undefined,
         personalInstruction: personalInstruction.trim() || undefined,
         categoryId: categoryId || undefined,
         priority,
@@ -143,6 +270,7 @@ function DirectAssignModalInner({
         skipDuplicates: true,
         groupIds: mode === "GROUPS" ? selectedGroupIds : undefined,
         studentIds: mode === "INDIVIDUAL" ? selectedStudentIds : undefined,
+        ...linkPayload,
       });
       onSuccess?.(result);
       onClose?.();
@@ -160,39 +288,95 @@ function DirectAssignModalInner({
   return (
     <Modal
       onClose={onClose}
-      title={tr("Assign New Task", "Выдать задание")}
+      title={tr("Create & Assign Task", "Создать и назначить задание")}
       subtitle={
         role === "CURATOR"
           ? tr(
-              "Assign directly to all of your students, specific students, or a group.",
-              "Назначьте задание сразу всем вашим студентам, выбранным студентам или группе.",
+              "Create from scratch or pick from the Unified Task Bank, then link to a Goal/Milestone or assign to groups/students.",
+              "Создайте задание с нуля или выберите из единого банка заданий, привяжите к цели/этапу или назначьте группе.",
             )
           : tr(
-              "Assign directly to everyone, selected students, or a student group.",
-              "Назначьте задание всем активным студентам, выбранным студентам или группе.",
+              "Create from scratch or pick from the Unified Task Bank, optionally link to a Goal or Milestone.",
+              "Создайте задание с нуля или выберите из единого банка заданий, при необходимости привязав к цели или этапу.",
             )
       }
-      maxWidth={680}
+      maxWidth={760}
     >
       <form onSubmit={handleSubmit} style={{ display: "flex", flexDirection: "column", gap: 14 }}>
-        {initialTemplate && (
-          <div
-            style={{
-              padding: "9px 12px",
-              borderRadius: 10,
-              background: "var(--wise-accent-soft, #eaf0fa)",
-              border: "1px solid var(--wise-border, #dce5f2)",
-              color: "var(--wise-accent, #183666)",
-              fontSize: 12.5,
-              fontWeight: 600,
-            }}
-          >
-            {tr(
-              `Using template "${initialTemplate.title}" — customize any field below before assigning.`,
-              `Шаблон «${initialTemplate.title}» — вы можете изменить любые поля перед назначением.`,
+        {/* Task Source Banner / Unified Task Bank Switcher */}
+        <div
+          style={{
+            display: "flex",
+            justifyContent: "space-between",
+            alignItems: "center",
+            gap: 10,
+            flexWrap: "wrap",
+            padding: "10px 12px",
+            borderRadius: 12,
+            background: selectedTemplate
+              ? "var(--wise-info-bg)"
+              : "var(--wise-surface-alt)",
+            border: selectedTemplate
+              ? "1px solid var(--wise-info-border)"
+              : "1px solid var(--wise-border)",
+          }}
+        >
+          <div style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 13 }}>
+            {selectedTemplate ? (
+              <>
+                <BookOpen size={15} color="var(--wise-info-text)" />
+                <span>
+                  {tr("From Task Bank:", "Из банка заданий:")}{" "}
+                  <strong>{selectedTemplate.title}</strong>{" "}
+                  <span style={{ color: "var(--wise-muted)", fontSize: 12 }}>
+                    ({tr("original template stays intact", "исходная запись в банке сохранится")})
+                  </span>
+                </span>
+              </>
+            ) : (
+              <>
+                <PencilLine size={15} color="var(--wise-muted)" />
+                <span>
+                  {tr("Creating a custom assignment from scratch", "Создание нового задания с нуля")}
+                </span>
+              </>
             )}
           </div>
+          <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+            <button
+              type="button"
+              className={showTaskBank ? styles.primaryButton : styles.smallButton}
+              onClick={() => setShowTaskBank((p) => !p)}
+            >
+              <BookOpen size={13} />
+              {showTaskBank
+                ? tr("Hide Task Bank", "Скрыть банк")
+                : selectedTemplate
+                  ? tr("Change from Task Bank", "Выбрать другое из банка")
+                  : tr("Choose from Task Bank", "Выбрать из банка заданий")}
+            </button>
+            {selectedTemplate && (
+              <button
+                type="button"
+                className={styles.smallButton}
+                onClick={clearTemplateSelection}
+                title={tr("Detach from template and keep custom fields", "Отвязать от шаблона")}
+              >
+                <X size={13} /> {tr("Custom", "С нуля")}
+              </button>
+            )}
+          </div>
+        </div>
+
+        {showTaskBank && (
+          <TaskBankPicker
+            open={showTaskBank}
+            selectedTemplateId={selectedTemplate?.id || null}
+            onSelect={applyTemplateFromBank}
+            onClose={() => setShowTaskBank(false)}
+          />
         )}
+
         {error && (
           <div
             style={{
@@ -234,12 +418,6 @@ function DirectAssignModalInner({
           >
             {[
               {
-                id: "ALL",
-                icon: Users,
-                label: tr("Assign for Everyone", "Назначить всем"),
-                sub: tr(`${activeStudents.length} active student(s)`, `Активных студентов: ${activeStudents.length}`),
-              },
-              {
                 id: "INDIVIDUAL",
                 icon: UserCheck,
                 label: tr("Selected Students", "Выбранным студентам"),
@@ -250,6 +428,12 @@ function DirectAssignModalInner({
                 icon: Layers,
                 label: tr("By Student Group", "По группе"),
                 sub: tr(`${selectedGroupIds.length} group(s)`, `Групп: ${selectedGroupIds.length}`),
+              },
+              {
+                id: "ALL",
+                icon: Users,
+                label: tr("Assign for Everyone", "Назначить всем"),
+                sub: tr(`${activeStudents.length} active student(s)`, `Активных студентов: ${activeStudents.length}`),
               },
             ].map((opt) => {
               const Icon = opt.icon;
@@ -363,6 +547,23 @@ function DirectAssignModalInner({
               )}
             </div>
           </div>
+        )}
+
+        {/* Single-student Goal & Milestone Linkage */}
+        {singleSelectedStudentId && (
+          <GoalMilestoneLinkFields
+            goals={studentGoals}
+            loadingGoals={loadingGoals}
+            linkMode={linkMode}
+            onLinkModeChange={setLinkMode}
+            goalId={goalId}
+            onGoalIdChange={setGoalId}
+            milestoneId={milestoneId}
+            onMilestoneIdChange={setMilestoneId}
+            newMilestone={newMilestone}
+            onNewMilestoneChange={setNewMilestone}
+            allowNewMilestone
+          />
         )}
 
         {/* Group selector */}
@@ -504,23 +705,55 @@ function DirectAssignModalInner({
         </div>
 
         <div className={styles.formGroup}>
-          <label>{tr("Description & Requirements", "Описание и требования")}</label>
+          <label>{tr("Description", "Описание")}</label>
           <textarea
-            rows={3}
+            rows={2}
             value={description}
             onChange={(e) => setDescription(e.target.value)}
-            placeholder={tr("Describe what the student needs to submit...", "Опишите, что студент должен сдать...")}
+            placeholder={tr("Brief overview of the assignment...", "Краткое описание задания...")}
           />
         </div>
 
-        <div className={styles.formGroup}>
-          <label>{tr("Personal Note / Instructions (optional)", "Доп. инструкции (опционально)")}</label>
-          <input
-            type="text"
-            value={personalInstruction}
-            onChange={(e) => setPersonalInstruction(e.target.value)}
-            placeholder={tr("Any special formatting or tips...", "Формат файла, советы...")}
-          />
+        <div className={styles.formGrid}>
+          <div className={styles.formGroup}>
+            <label>{tr("Instructions (optional)", "Инструкции (опционально)")}</label>
+            <textarea
+              rows={2}
+              value={instructions}
+              onChange={(e) => setInstructions(e.target.value)}
+              placeholder={tr("Step-by-step guidance...", "Пошаговые инструкции...")}
+            />
+          </div>
+          <div className={styles.formGroup}>
+            <label>{tr("Checklist (one item per line)", "Чек-лист (по пункту на строку)")}</label>
+            <textarea
+              rows={2}
+              value={checklistText}
+              onChange={(e) => setChecklistText(e.target.value)}
+              placeholder={tr("Item 1\nItem 2", "Пункт 1\nПункт 2")}
+            />
+          </div>
+        </div>
+
+        <div className={styles.formGrid}>
+          <div className={styles.formGroup}>
+            <label>{tr("Submission Requirements", "Формат сдачи")}</label>
+            <input
+              type="text"
+              value={submissionRequirements}
+              onChange={(e) => setSubmissionRequirements(e.target.value)}
+              placeholder={tr("e.g., Google Docs link or PDF", "Напр., ссылка на Google Docs или PDF")}
+            />
+          </div>
+          <div className={styles.formGroup}>
+            <label>{tr("Personal Note (optional)", "Персональная заметка (опционально)")}</label>
+            <input
+              type="text"
+              value={personalInstruction}
+              onChange={(e) => setPersonalInstruction(e.target.value)}
+              placeholder={tr("Any tailored tips for this student...", "Персональные рекомендации...")}
+            />
+          </div>
         </div>
 
         <label style={{ display: "inline-flex", alignItems: "center", gap: 8, fontSize: 13 }}>

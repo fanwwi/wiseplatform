@@ -1,7 +1,10 @@
 import {
   Body,
   Controller,
+  Delete,
   Get,
+  HttpCode,
+  HttpStatus,
   Param,
   ParseUUIDPipe,
   Patch,
@@ -28,7 +31,9 @@ import {
   LearningReportsQueryDto,
   ListModulesQueryDto,
   ReorderLearningItemsDto,
+  SetStudentLearningAccessDto,
   SubmitQuizAttemptDto,
+  UpdateGroupLearningAccessDto,
   UpdateLearningModuleDto,
   UpdateLearningStageDto,
   UpdateVideoLessonDto,
@@ -146,6 +151,37 @@ export class LearningController {
     return this.learningService.updateModule(user, moduleId, dto);
   }
 
+  @Post('modules/:moduleId/restore')
+  @HttpCode(HttpStatus.OK)
+  @Roles(UserRole.ADMIN, UserRole.CURATOR)
+  @ApiOperation({ summary: 'Restore an archived learning module with all stages, lessons, and progress intact' })
+  restoreModule(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('moduleId', ParseUUIDPipe) moduleId: string,
+  ) {
+    return this.learningService.restoreModule(user, moduleId);
+  }
+
+  @Get('modules/:moduleId/delete-impact')
+  @Roles(UserRole.ADMIN, UserRole.CURATOR)
+  @ApiOperation({ summary: 'Preview related records that will be permanently deleted if a module is deleted' })
+  getModuleDeleteImpact(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('moduleId', ParseUUIDPipe) moduleId: string,
+  ) {
+    return this.learningService.getModuleDeleteImpact(user, moduleId);
+  }
+
+  @Delete('modules/:moduleId')
+  @Roles(UserRole.ADMIN)
+  @ApiOperation({ summary: 'Permanently delete a learning module and its related stages, lessons, quizzes, progress, and access rules (Admin only)' })
+  deleteModule(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('moduleId', ParseUUIDPipe) moduleId: string,
+  ) {
+    return this.learningService.deleteModule(user, moduleId);
+  }
+
   @Post('stages')
   @Roles(UserRole.ADMIN, UserRole.CURATOR)
   @ApiOperation({ summary: 'Create a learning stage inside a module' })
@@ -252,5 +288,83 @@ export class LearningController {
     @Param('quizId', ParseUUIDPipe) quizId: string,
   ) {
     return this.learningService.resetStudentQuizAttempts(user, studentId, quizId);
+  }
+
+  @Get('students/:studentId/access')
+  @Roles(UserRole.ADMIN, UserRole.CURATOR)
+  @ApiOperation({
+    summary:
+      'Get synchronized student learning access overview (groups, modules, and video lessons with access sources)',
+  })
+  getStudentLearningAccess(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('studentId', ParseUUIDPipe) studentId: string,
+  ) {
+    return this.learningService.getStudentLearningAccess(user, studentId);
+  }
+
+  @Put('students/:studentId/modules/:moduleId/access')
+  @Roles(UserRole.ADMIN, UserRole.CURATOR)
+  @ApiOperation({
+    summary:
+      'Set individual module access override (ALLOW, DENY, or INHERIT) for a student',
+  })
+  setStudentModuleAccess(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('studentId', ParseUUIDPipe) studentId: string,
+    @Param('moduleId', ParseUUIDPipe) moduleId: string,
+    @Body() dto: SetStudentLearningAccessDto,
+  ) {
+    return this.learningService.setStudentModuleAccess(
+      user,
+      studentId,
+      moduleId,
+      dto,
+    );
+  }
+
+  @Put('students/:studentId/lessons/:lessonId/access')
+  @Roles(UserRole.ADMIN, UserRole.CURATOR)
+  @ApiOperation({
+    summary:
+      'Set individual video lesson access override (ALLOW, DENY, or INHERIT) for a student',
+  })
+  setStudentLessonAccess(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('studentId', ParseUUIDPipe) studentId: string,
+    @Param('lessonId', ParseUUIDPipe) lessonId: string,
+    @Body() dto: SetStudentLearningAccessDto,
+  ) {
+    return this.learningService.setStudentLessonAccess(
+      user,
+      studentId,
+      lessonId,
+      dto,
+    );
+  }
+
+  @Get('groups/:groupId/access')
+  @Roles(UserRole.ADMIN, UserRole.CURATOR)
+  @ApiOperation({
+    summary: 'Get modules and video lessons assigned to a student group',
+  })
+  getGroupLearningAccess(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('groupId', ParseUUIDPipe) groupId: string,
+  ) {
+    return this.learningService.getGroupLearningAccess(user, groupId);
+  }
+
+  @Put('groups/:groupId/access')
+  @Roles(UserRole.ADMIN, UserRole.CURATOR)
+  @ApiOperation({
+    summary: 'Synchronize module and video lesson access rules for a student group',
+  })
+  updateGroupLearningAccess(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('groupId', ParseUUIDPipe) groupId: string,
+    @Body() dto: UpdateGroupLearningAccessDto,
+  ) {
+    return this.learningService.updateGroupLearningAccess(user, groupId, dto);
   }
 }

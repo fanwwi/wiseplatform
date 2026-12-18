@@ -5,6 +5,7 @@ import {
   AlertTriangle,
   ArrowDown,
   ArrowUp,
+  BookOpen,
   ChevronDown,
   ChevronRight,
   ClipboardList,
@@ -22,6 +23,7 @@ import {
 import adminStyles from "../../app/admin/Admin.module.css";
 import { Modal, StatusBadge } from "../../app/admin/components/AdminUI";
 import WiseSelect from "../common/WiseSelect";
+import TaskBankPicker from "../assignments/TaskBankPicker";
 import { ASSIGNMENT_STATUS_TO_UI, PRIORITY_OPTIONS } from "../../lib/apiMappers";
 import { assignmentsApi } from "../../lib/services/assignmentsApi";
 import {
@@ -144,7 +146,7 @@ function MilestoneEditorForm({
   );
   const [studentDocs, setStudentDocs] = useState([]);
   const [existingAssignments, setExistingAssignments] = useState([]);
-  const [templates, setTemplates] = useState([]);
+  const [showTaskBankModal, setShowTaskBankModal] = useState(false);
 
   // Unified ordered task list for this milestone (existing tasks + template snapshots + new custom tasks)
   const [taskItems, setTaskItems] = useState(() =>
@@ -185,17 +187,12 @@ function MilestoneEditorForm({
           .list({ studentId: resolvedStudentId, limit: 100 })
           .then((r) => r?.data || [])
           .catch(() => []),
-        assignmentsApi
-          .listTemplates({ limit: 100 })
-          .then((r) => r?.data || [])
-          .catch(() => []),
       );
     }
-    Promise.all(reqs).then(([docs, availAssigns, tplList]) => {
+    Promise.all(reqs).then(([docs, availAssigns]) => {
       if (!active) return;
       setStudentDocs(Array.isArray(docs) ? docs : []);
       if (Array.isArray(availAssigns)) setExistingAssignments(availAssigns);
-      if (Array.isArray(tplList)) setTemplates(tplList);
     });
     return () => {
       active = false;
@@ -581,27 +578,18 @@ function MilestoneEditorForm({
             </div>
           )}
 
-          {/* Task Add Controls: Template vs Existing vs Custom */}
+          {/* Task Add Controls: Unified Task Bank vs Existing vs Custom */}
           <div className={adminStyles.formGrid}>
             <div className={adminStyles.formField}>
-              <label>{tr("Add from Template (independent copy)", "Из шаблона (независимая копия)")}</label>
-              <WiseSelect
-                value=""
-                onChange={(id) => {
-                  const tpl = templates.find((t) => t.id === id);
-                  if (tpl) {
-                    setModalError("");
-                    setTaskItems((prev) => [...prev, mapTemplateToDraftItem(tpl, dueAt)]);
-                  }
-                }}
-                options={[
-                  { value: "", label: tr("Select template to customize...", "Выберите шаблон...") },
-                  ...templates.map((t) => ({
-                    value: t.id,
-                    label: `${t.title}${t.category ? ` · ${t.category}` : ""}`,
-                  })),
-                ]}
-              />
+              <label>{tr("Unified Task Bank (independent copy)", "Единый банк заданий (копия)")}</label>
+              <button
+                type="button"
+                className={adminStyles.secondaryButton}
+                style={{ justifyContent: "center", width: "100%" }}
+                onClick={() => setShowTaskBankModal(true)}
+              >
+                <BookOpen size={14} /> {tr("Choose from Task Bank", "Выбрать из банка заданий")}
+              </button>
             </div>
 
             <div className={adminStyles.formField}>
@@ -628,6 +616,19 @@ function MilestoneEditorForm({
               />
             </div>
           </div>
+
+          {showTaskBankModal && (
+            <TaskBankPicker
+              open={showTaskBankModal}
+              asModal
+              onSelect={(tpl) => {
+                setModalError("");
+                setTaskItems((prev) => [...prev, mapTemplateToDraftItem(tpl, dueAt)]);
+                setShowTaskBankModal(false);
+              }}
+              onClose={() => setShowTaskBankModal(false)}
+            />
+          )}
 
           <div>
             <button

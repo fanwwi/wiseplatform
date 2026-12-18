@@ -31,6 +31,10 @@ import { mapUiStatusToStudentEnum } from "../../../lib/apiMappers";
 import StudentGroupsManager from "../../../components/phase5/StudentGroupsManager";
 import CredentialsRevealModal from "../../../components/common/CredentialsRevealModal";
 import GroupColorBadge from "../../../components/common/GroupColorBadge";
+import FieldVisibilityBadge from "../../../components/common/FieldVisibilityBadge";
+import StudentColorTagPicker, {
+  StudentColorTagBadge,
+} from "../../../components/common/StudentColorTagPicker";
 import PresenceBadge from "../../../components/common/PresenceBadge";
 import WiseSelect from "../../../components/common/WiseSelect";
 import { GROUP_COLOR_OPTIONS } from "../../../lib/groupColors";
@@ -76,6 +80,7 @@ const emptyStudentForm = {
   email: "",
   phone: "",
   parentPhone: "",
+  colorTag: "",
   country: "Kyrgyzstan",
   city: "",
   citizenshipInput: "",
@@ -104,8 +109,8 @@ function AdminStudentsContent() {
   const curatorParam = searchParams.get("curator");
   const pageParam = Number(searchParams.get("page"));
   const initialPage = Number.isInteger(pageParam) && pageParam >= 1 ? pageParam : 1;
-  const { tr, translateStatus, locale } = useLanguage();
-  const isRu = locale === "ru";
+  const { tr, translateStatus, lang } = useLanguage();
+  const isRu = lang === "ru";
 
   // Query state
   const [statusFilter, setStatusFilter] = useState(
@@ -248,7 +253,7 @@ function AdminStudentsContent() {
               groupCategoryFilter !== "all" ? groupCategoryFilter : undefined,
             mainGroupId: mainGroupFilter !== "all" ? mainGroupFilter : undefined,
             subgroupId: groupFilter !== "all" ? groupFilter : undefined,
-            subgroupColor:
+            colorTag:
               subgroupColorFilter !== "all" ? subgroupColorFilter : undefined,
             sortBy,
             sortOrder,
@@ -348,6 +353,7 @@ function AdminStudentsContent() {
         ...form,
         fullName,
         parentPhone: form.parentPhone.trim() || undefined,
+        colorTag: form.colorTag || undefined,
         citizenships: citizenships.length ? citizenships : undefined,
         programStartDate: form.programStartDate || undefined,
         programEndDate: form.programEndDate || undefined,
@@ -764,7 +770,7 @@ function AdminStudentsContent() {
             />
 
             <WiseSelect
-              ariaLabel={tr("Filter by subgroup color", "Цвет подгруппы")}
+              ariaLabel={tr("Filter by color tag", "Фильтр по цвету")}
               value={subgroupColorFilter}
               onChange={(val) => {
                 setLoading(true);
@@ -918,7 +924,10 @@ function AdminStudentsContent() {
                             {student.initials}
                           </div>
                           <div className={styles.personMeta}>
-                            <strong>{student.name}</strong>
+                            <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+                              <strong>{student.name}</strong>
+                              <StudentColorTagBadge colorTag={student.colorTag} compact />
+                            </div>
                             <span>{student.email}</span>
                             {student.subgroups?.length > 0 && (
                               <div style={{ display: "flex", gap: 4, flexWrap: "wrap", marginTop: 4 }}>
@@ -1228,7 +1237,15 @@ function AdminStudentsContent() {
 
             <div className={styles.formGrid}>
               <div className={styles.formField}>
-                <label>{tr("Parent / Guardian Phone", "Телефон родителя / опекуна")}</label>
+                <label style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+                  <span>{tr("Parent / Guardian Phone", "Телефон родителя / опекуна")}</span>
+                  <FieldVisibilityBadge
+                    visibility="staff_only"
+                    labelEn="Visible only to curator & admin"
+                    labelRu="Виден только куратору и администратору"
+                    compact
+                  />
+                </label>
                 <input
                   value={form.parentPhone}
                   onChange={(e) =>
@@ -1247,6 +1264,19 @@ function AdminStudentsContent() {
                   placeholder={tr("e.g. Kyrgyzstan, Kazakhstan", "напр. Кыргызстан, Казахстан")}
                 />
               </div>
+            </div>
+
+            <div className={styles.formField}>
+              <label style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+                <span>{tr("Student Color Tag", "Цветовая метка ученика")}</span>
+                <FieldVisibilityBadge visibility="staff_only" compact />
+              </label>
+              <StudentColorTagPicker
+                value={form.colorTag || ""}
+                onChange={(colorKey) =>
+                  setForm((prev) => ({ ...prev, colorTag: colorKey || "" }))
+                }
+              />
             </div>
 
             <div className={styles.formGrid}>

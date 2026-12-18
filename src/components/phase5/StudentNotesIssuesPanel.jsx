@@ -13,6 +13,7 @@ import {
 
 import styles from "../../app/admin/Admin.module.css";
 import WiseSelect from "../common/WiseSelect";
+import FieldVisibilityBadge from "../common/FieldVisibilityBadge";
 import { useLanguage } from "../../i18n/LanguageContext";
 import { studentsApi } from "../../lib/services/studentsApi";
 
@@ -442,24 +443,12 @@ export default function StudentNotesIssuesPanel({
                     <strong style={{ fontSize: 13.5, color: "var(--wise-navy)" }}>
                       {note.author?.fullName || tr("Staff", "Сотрудник")}
                     </strong>
-                    {note.adminOnly && (
-                      <span className={`${styles.badge} ${styles.badgeWarning}`}>
-                        <Lock size={10} style={{ marginRight: 4 }} />
-                        {tr("Admin-only (hidden from student)", "Только админу (скрыто от студента)")}
-                      </span>
-                    )}
-                    {note.curatorOnly && (
-                      <span
-                        className={`${styles.badge}`}
-                        style={{
-                          background: "var(--wise-purple-bg)",
-                          color: "var(--wise-purple-text)",
-                          border: "1px solid var(--wise-purple-border)",
-                        }}
-                      >
-                        <Lock size={10} style={{ marginRight: 4 }} />
-                        {tr("Curator-only (hidden from student)", "Только куратору (скрыто от студента)")}
-                      </span>
+                    {note.adminOnly ? (
+                      <FieldVisibilityBadge visibility="admin_only" compact />
+                    ) : note.curatorOnly ? (
+                      <FieldVisibilityBadge visibility="staff_only" compact />
+                    ) : (
+                      !isStudent && <FieldVisibilityBadge visibility="student_visible" compact />
                     )}
                   </div>
                   <span

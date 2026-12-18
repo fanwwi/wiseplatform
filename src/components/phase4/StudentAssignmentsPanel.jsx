@@ -3,12 +3,14 @@
 import { useCallback, useEffect, useState } from "react";
 import {
   Archive,
+  BookOpen,
   CheckCircle2,
   ClipboardList,
   History,
   Lock,
   MessageSquare,
   Pencil,
+  PencilLine,
   Plus,
   RefreshCw,
   X,
@@ -19,6 +21,8 @@ import { Modal, StatusBadge } from "../../app/admin/components/AdminUI";
 import WiseSelect from "../common/WiseSelect";
 import AssignmentReviewModal from "../assignments/AssignmentReviewModal";
 import AssignmentHistoryModal from "../assignments/AssignmentHistoryModal";
+import TaskBankPicker from "../assignments/TaskBankPicker";
+import GoalMilestoneLinkFields from "../assignments/GoalMilestoneLinkFields";
 import { useLanguage } from "../../i18n/LanguageContext";
 import { defaultDatePlusDays } from "../../lib/payloadUtils";
 import {
@@ -40,7 +44,9 @@ export default function StudentAssignmentsPanel({
   readOnly = false,
   onUpdated,
 }) {
-  const { locale, tr, translateStatus } = useLanguage();
+  const { lang, tr, translateStatus } = useLanguage();
+  const locale = lang;
+  const isRu = lang === "ru";
   const isReadOnly = readOnly || mode === "secondary-curator";
   const canManage =
     !isReadOnly && (mode === "admin" || mode === "primary-curator");
@@ -55,10 +61,21 @@ export default function StudentAssignmentsPanel({
 
   // Create modal
   const [showCreateModal, setShowCreateModal] = useState(false);
+  const [showTaskBank, setShowTaskBank] = useState(false);
+  const [selectedTemplateTitle, setSelectedTemplateTitle] = useState("");
+  const [createLinkMode, setCreateLinkMode] = useState("none");
+  const [createNewMilestone, setCreateNewMilestone] = useState({
+    title: "",
+    description: "",
+    dueAt: "",
+  });
   const [createForm, setCreateForm] = useState({
     templateId: "",
     title: "",
     description: "",
+    instructions: "",
+    submissionRequirements: "",
+    checklistText: "",
     personalInstruction: "",
     categoryId: "",
     goalId: "",
@@ -150,10 +167,17 @@ export default function StudentAssignmentsPanel({
 
   function openCreateModal() {
     setModalError("");
+    setShowTaskBank(false);
+    setSelectedTemplateTitle("");
+    setCreateLinkMode("none");
+    setCreateNewMilestone({ title: "", description: "", dueAt: "" });
     setCreateForm({
       templateId: "",
       title: "",
       description: "",
+      instructions: "",
+      submissionRequirements: "",
+      checklistText: "",
       personalInstruction: "",
       categoryId: categories[0]?.id || "",
       goalId: "",
@@ -165,13 +189,79 @@ export default function StudentAssignmentsPanel({
     setShowCreateModal(true);
   }
 
+  function applyTemplateToCreate(tpl) {
+    setSelectedTemplateTitle((isRu && tpl.titleRu) || tpl.title || "");
+    setCreateForm((p) => ({
+      ...p,
+      templateId: tpl.id,
+      title: (isRu && tpl.titleRu) || tpl.title || p.title,
+      description: (isRu && tpl.descriptionRu) || tpl.description || "",
+      instructions: tpl.instructions || "",
+      submissionRequirements: tpl.submissionFormat || "",
+      checklistText: Array.isArray(tpl.checklist)
+        ? tpl.checklist.filter(Boolean).join("\n")
+        : "",
+      categoryId: tpl.categoryId || p.categoryId,
+      priority: tpl.rawPriority || "MEDIUM",
+      deadlineAt: defaultDatePlusDays(tpl.defaultDays ?? 7),
+    }));
+    setShowTaskBank(false);
+  }
+
   async function handleCreateSubmit(e) {
     e.preventDefault();
     if (!createForm.title.trim() || !createForm.deadlineAt) return;
+    if (createLinkMode === "new_milestone" && (!createForm.goalId || !createNewMilestone.title.trim())) {
+      setModalError(
+        tr(
+          "Select a Goal and enter a title for the new Milestone.",
+          "Выберите цель и введите название нового этапа.",
+        ),
+      );
+      return;
+    }
     setBusy(true);
     setModalError("");
     try {
-      await assignmentsApi.createForStudent(studentId, createForm);
+      const checklist = (createForm.checklistText || "")
+        .split("\n")
+        .map((l) => l.trim())
+        .filter(Boolean);
+
+      const linkPayload =
+        createLinkMode === "goal" && createForm.goalId
+          ? { goalId: createForm.goalId, milestoneId: undefined }
+          : createLinkMode === "milestone" && createForm.goalId && createForm.milestoneId
+            ? { goalId: createForm.goalId, milestoneId: createForm.milestoneId }
+            : createLinkMode === "new_milestone" &&
+                createForm.goalId &&
+                createNewMilestone.title.trim()
+              ? {
+                  goalId: createForm.goalId,
+                  milestoneId: undefined,
+                  newMilestone: {
+                    goalId: createForm.goalId,
+                    title: createNewMilestone.title.trim(),
+                    description: createNewMilestone.description.trim() || undefined,
+                    dueAt: createNewMilestone.dueAt || undefined,
+                  },
+                }
+              : { goalId: undefined, milestoneId: undefined };
+
+      await assignmentsApi.createForStudent(studentId, {
+        templateId: createForm.templateId || undefined,
+        title: createForm.title,
+        description: createForm.description,
+        instructions: createForm.instructions,
+        submissionRequirements: createForm.submissionRequirements,
+        checklist: checklist.length > 0 ? checklist : undefined,
+        personalInstruction: createForm.personalInstruction,
+        categoryId: createForm.categoryId || undefined,
+        priority: createForm.priority,
+        deadlineAt: createForm.deadlineAt,
+        allowResubmission: createForm.allowResubmission,
+        ...linkPayload,
+      });
       setShowCreateModal(false);
       notify(tr("Assignment created for student.", "Задание назначено студенту."));
     } catch (err) {
@@ -189,6 +279,7 @@ export default function StudentAssignmentsPanel({
       personalInstruction: item.personalInstruction || "",
       categoryId: item.categoryId || "",
       goalId: item.goalId || "",
+      milestoneId: item.milestoneId || "",
       priority: item.rawPriority || "MEDIUM",
       status: item.rawStatus || "ASSIGNED",
       currentDeadlineAt: item.deadline || "",
@@ -506,10 +597,75 @@ export default function StudentAssignmentsPanel({
         <Modal
           title={tr("Assign Task to Student", "Назначить задание студенту")}
           onClose={() => setShowCreateModal(false)}
-          maxWidth={600}
+          maxWidth={720}
         >
           <form className={styles.formStack} onSubmit={handleCreateSubmit}>
             {modalError && <div style={{ color: "var(--wise-danger-text)", fontSize: 13 }}>{modalError}</div>}
+
+            {/* Unified Task Bank Picker Bar */}
+            <div
+              style={{
+                display: "flex",
+                justifyContent: "space-between",
+                alignItems: "center",
+                gap: 8,
+                flexWrap: "wrap",
+                padding: "9px 12px",
+                borderRadius: 10,
+                background: createForm.templateId ? "var(--wise-info-bg)" : "var(--wise-surface-alt)",
+                border: createForm.templateId
+                  ? "1px solid var(--wise-info-border)"
+                  : "1px solid var(--wise-border)",
+              }}
+            >
+              <span style={{ fontSize: 12.5, display: "inline-flex", alignItems: "center", gap: 6 }}>
+                {createForm.templateId ? (
+                  <>
+                    <BookOpen size={14} color="var(--wise-info-text)" />
+                    {tr("From Task Bank:", "Из банка заданий:")}{" "}
+                    <strong>{selectedTemplateTitle}</strong>
+                  </>
+                ) : (
+                  <>
+                    <PencilLine size={14} color="var(--wise-muted)" />
+                    {tr("Creating from scratch", "Новое задание с нуля")}
+                  </>
+                )}
+              </span>
+              <div style={{ display: "flex", gap: 6 }}>
+                <button
+                  type="button"
+                  className={showTaskBank ? styles.primaryButton : styles.smallButton}
+                  onClick={() => setShowTaskBank((p) => !p)}
+                >
+                  <BookOpen size={13} />
+                  {showTaskBank
+                    ? tr("Hide Task Bank", "Скрыть банк")
+                    : tr("Choose from Task Bank", "Выбрать из банка заданий")}
+                </button>
+                {createForm.templateId && (
+                  <button
+                    type="button"
+                    className={styles.smallButton}
+                    onClick={() => {
+                      setSelectedTemplateTitle("");
+                      setCreateForm((p) => ({ ...p, templateId: "" }));
+                    }}
+                  >
+                    <X size={13} /> {tr("Custom", "С нуля")}
+                  </button>
+                )}
+              </div>
+            </div>
+
+            {showTaskBank && (
+              <TaskBankPicker
+                open={showTaskBank}
+                selectedTemplateId={createForm.templateId || null}
+                onSelect={applyTemplateToCreate}
+                onClose={() => setShowTaskBank(false)}
+              />
+            )}
 
             <div className={styles.formField}>
               <label>{tr("Title *", "Название *")}</label>
@@ -544,9 +700,6 @@ export default function StudentAssignmentsPanel({
                   }))}
                 />
               </div>
-            </div>
-
-            <div className={styles.formGrid}>
               <div className={styles.formField}>
                 <label>{tr("Due Date *", "Дедлайн *")}</label>
                 <input
@@ -556,46 +709,56 @@ export default function StudentAssignmentsPanel({
                   onChange={(e) => setCreateForm((p) => ({ ...p, deadlineAt: e.target.value }))}
                 />
               </div>
-              <div className={styles.formField}>
-                <label>{tr("Link to Goal", "Связать с целью")}</label>
-                <WiseSelect
-                  value={createForm.goalId}
-                  onChange={(val) =>
-                    setCreateForm((p) => ({ ...p, goalId: val, milestoneId: "" }))
-                  }
-                  options={[
-                    { value: "", label: tr("No linked goal", "Без привязки к цели") },
-                    ...goals.map((g) => ({ value: g.id, label: `${g.title} (${g.stage})` })),
-                  ]}
-                />
-              </div>
             </div>
 
-            {createForm.goalId && (
-              <div className={styles.formField}>
-                <label>{tr("Link to Milestone", "Связать с этапом цели")}</label>
-                <WiseSelect
-                  value={createForm.milestoneId}
-                  onChange={(val) =>
-                    setCreateForm((p) => ({ ...p, milestoneId: val }))
-                  }
-                  options={[
-                    { value: "", label: tr("No specific milestone", "Без привязки к этапу") },
-                    ...(
-                      goals.find((g) => g.id === createForm.goalId)?.milestones || []
-                    ).map((m) => ({ value: m.id, label: m.title })),
-                  ]}
-                />
-              </div>
-            )}
+            {/* Flexible 4-way Goal & Milestone linkage */}
+            <GoalMilestoneLinkFields
+              goals={goals}
+              linkMode={createLinkMode}
+              onLinkModeChange={setCreateLinkMode}
+              goalId={createForm.goalId}
+              onGoalIdChange={(val) =>
+                setCreateForm((p) => ({ ...p, goalId: val, milestoneId: "" }))
+              }
+              milestoneId={createForm.milestoneId}
+              onMilestoneIdChange={(val) =>
+                setCreateForm((p) => ({ ...p, milestoneId: val }))
+              }
+              newMilestone={createNewMilestone}
+              onNewMilestoneChange={setCreateNewMilestone}
+              allowNewMilestone
+            />
 
             <div className={styles.formField}>
               <label>{tr("Description", "Описание")}</label>
               <textarea
-                rows={3}
+                rows={2}
                 value={createForm.description}
                 onChange={(e) => setCreateForm((p) => ({ ...p, description: e.target.value }))}
               />
+            </div>
+
+            <div className={styles.formGrid}>
+              <div className={styles.formField}>
+                <label>{tr("Instructions (optional)", "Инструкции (опционально)")}</label>
+                <textarea
+                  rows={2}
+                  value={createForm.instructions}
+                  onChange={(e) =>
+                    setCreateForm((p) => ({ ...p, instructions: e.target.value }))
+                  }
+                />
+              </div>
+              <div className={styles.formField}>
+                <label>{tr("Checklist (one per line)", "Чек-лист (по пункту на строку)")}</label>
+                <textarea
+                  rows={2}
+                  value={createForm.checklistText}
+                  onChange={(e) =>
+                    setCreateForm((p) => ({ ...p, checklistText: e.target.value }))
+                  }
+                />
+              </div>
             </div>
 
             <div className={styles.formField}>
@@ -637,7 +800,7 @@ export default function StudentAssignmentsPanel({
         <Modal
           title={tr("Edit Student Assignment", "Редактировать задание")}
           onClose={() => setEditTarget(null)}
-          maxWidth={560}
+          maxWidth={580}
         >
           <form className={styles.formStack} onSubmit={handleEditSubmit}>
             {modalError && <div style={{ color: "var(--wise-danger-text)", fontSize: 13 }}>{modalError}</div>}
@@ -671,6 +834,38 @@ export default function StudentAssignmentsPanel({
                   }))}
                 />
               </div>
+            </div>
+            <div className={styles.formGrid}>
+              <div className={styles.formField}>
+                <label>{tr("Linked Goal", "Связанная цель")}</label>
+                <WiseSelect
+                  value={editForm.goalId}
+                  onChange={(val) =>
+                    setEditForm((p) => ({ ...p, goalId: val, milestoneId: "" }))
+                  }
+                  options={[
+                    { value: "", label: tr("No linked goal", "Без привязки к цели") },
+                    ...goals.map((g) => ({ value: g.id, label: g.title })),
+                  ]}
+                />
+              </div>
+              {editForm.goalId && (
+                <div className={styles.formField}>
+                  <label>{tr("Linked Milestone", "Связанный этап")}</label>
+                  <WiseSelect
+                    value={editForm.milestoneId}
+                    onChange={(val) =>
+                      setEditForm((p) => ({ ...p, milestoneId: val }))
+                    }
+                    options={[
+                      { value: "", label: tr("No specific milestone", "Без этапа") },
+                      ...(goals.find((g) => g.id === editForm.goalId)?.milestones || []).map(
+                        (m) => ({ value: m.id, label: m.title }),
+                      ),
+                    ]}
+                  />
+                </div>
+              )}
             </div>
             <div className={styles.formField}>
               <label>{tr("Deadline Change Reason (if rescheduled)", "Причина переноса срока")}</label>

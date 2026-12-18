@@ -30,6 +30,10 @@ import { settingsApi } from "../../../lib/services/settingsApi";
 import StudentGroupsManager from "../../../components/phase5/StudentGroupsManager";
 import CredentialsRevealModal from "../../../components/common/CredentialsRevealModal";
 import GroupColorBadge from "../../../components/common/GroupColorBadge";
+import FieldVisibilityBadge from "../../../components/common/FieldVisibilityBadge";
+import StudentColorTagPicker, {
+  StudentColorTagBadge,
+} from "../../../components/common/StudentColorTagPicker";
 import PresenceBadge from "../../../components/common/PresenceBadge";
 import WiseSelect from "../../../components/common/WiseSelect";
 import { GROUP_COLOR_OPTIONS } from "../../../lib/groupColors";
@@ -42,6 +46,7 @@ const EMPTY_ONBOARD_FORM = {
   email: "",
   phone: "",
   parentPhone: "",
+  colorTag: "",
   country: "",
   citizenshipInput: "",
   targetCountry: "",
@@ -57,8 +62,8 @@ const EMPTY_ONBOARD_FORM = {
 
 export default function CuratorStudentsPage() {
   const { user } = useAuth();
-  const { tr, locale } = useLanguage();
-  const isRu = locale === "ru";
+  const { tr, lang } = useLanguage();
+  const isRu = lang === "ru";
 
   const [rows, setRows] = useState([]);
   const [meta, setMeta] = useState({ page: 1, limit: PAGE_LIMIT, total: 0, totalPages: 1 });
@@ -202,9 +207,7 @@ export default function CuratorStudentsPage() {
         (s.subgroups || []).some((sg) => sg.id === subgroupFilter);
       const matchesColor =
         subgroupColorFilter === "ALL" ||
-        (s.subgroups || []).some(
-          (sg) => String(sg.color || "BLUE").toUpperCase() === subgroupColorFilter,
-        );
+        String(s.colorTag || "").toUpperCase() === subgroupColorFilter;
       const matchesSearch =
         !q ||
         s.name.toLowerCase().includes(q) ||
@@ -283,6 +286,7 @@ export default function CuratorStudentsPage() {
         email: form.email,
         phone: form.phone,
         parentPhone: form.parentPhone.trim() || undefined,
+        colorTag: form.colorTag || undefined,
         country: form.country,
         citizenships: citizenships.length ? citizenships : undefined,
         targetCountry: form.targetCountry,
@@ -490,7 +494,7 @@ export default function CuratorStudentsPage() {
             )}
 
             <WiseSelect
-              ariaLabel={tr("Filter by subgroup color", "Цвет подгруппы")}
+              ariaLabel={tr("Filter by color tag", "Фильтр по цвету")}
               value={subgroupColorFilter}
               onChange={setSubgroupColorFilter}
               options={[
@@ -576,16 +580,19 @@ export default function CuratorStudentsPage() {
                           <div className={styles.personCell}>
                             <div className={styles.avatarSm}>{stu.initials}</div>
                             <div className={styles.personMeta}>
-                              <Link
-                                href={`/curator/students/${stu.id}`}
-                                style={{
-                                  color: "var(--wise-navy)",
-                                  fontWeight: 650,
-                                  textDecoration: "none",
-                                }}
-                              >
-                                {stu.name}
-                              </Link>
+                              <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+                                <Link
+                                  href={`/curator/students/${stu.id}`}
+                                  style={{
+                                    color: "var(--wise-navy)",
+                                    fontWeight: 650,
+                                    textDecoration: "none",
+                                  }}
+                                >
+                                  {stu.name}
+                                </Link>
+                                <StudentColorTagBadge colorTag={stu.colorTag} compact />
+                              </div>
                               <span>{stu.email}</span>
                               {stu.subgroups?.length > 0 && (
                                 <div style={{ display: "flex", gap: 4, flexWrap: "wrap", marginTop: 4 }}>
@@ -787,12 +794,33 @@ export default function CuratorStudentsPage() {
             </div>
 
             <div className={styles.formGroup}>
-              <label>{tr("Parent / Guardian Phone", "Телефон родителя / опекуна")}</label>
+              <label style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+                <span>{tr("Parent / Guardian Phone", "Телефон родителя / опекуна")}</span>
+                <FieldVisibilityBadge
+                  visibility="staff_only"
+                  labelEn="Visible only to curator & admin"
+                  labelRu="Виден только куратору и администратору"
+                  compact
+                />
+              </label>
               <input
                 type="text"
                 value={form.parentPhone}
                 onChange={(e) => setForm((f) => ({ ...f, parentPhone: e.target.value }))}
                 placeholder="+7 700 111 2222"
+              />
+            </div>
+
+            <div className={styles.formGroup} style={{ gridColumn: "1 / -1" }}>
+              <label style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+                <span>{tr("Student Color Tag", "Цветовая метка ученика")}</span>
+                <FieldVisibilityBadge visibility="staff_only" compact />
+              </label>
+              <StudentColorTagPicker
+                value={form.colorTag || ""}
+                onChange={(colorKey) =>
+                  setForm((f) => ({ ...f, colorTag: colorKey || "" }))
+                }
               />
             </div>
 

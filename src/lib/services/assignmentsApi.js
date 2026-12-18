@@ -87,6 +87,17 @@ export const assignmentsApi = {
       templateId: payload.templateId || undefined,
       goalId: payload.goalId || undefined,
       milestoneId: payload.milestoneId || undefined,
+      newMilestone:
+        payload.newMilestone &&
+        payload.newMilestone.goalId &&
+        payload.newMilestone.title?.trim()
+          ? cleanPayload({
+              goalId: payload.newMilestone.goalId,
+              title: payload.newMilestone.title.trim(),
+              description: payload.newMilestone.description?.trim(),
+              dueAt: toIsoDate(payload.newMilestone.dueAt),
+            })
+          : undefined,
       priority: payload.priority || undefined,
       deadlineAt: toIsoDate(payload.deadlineAt || payload.deadline),
       allowResubmission:
@@ -153,6 +164,17 @@ export const assignmentsApi = {
               priority: t.priority || undefined,
               goalId: t.goalId || undefined,
               milestoneId: t.milestoneId || undefined,
+              newMilestone:
+                t.newMilestone &&
+                t.newMilestone.goalId &&
+                t.newMilestone.title?.trim()
+                  ? cleanPayload({
+                      goalId: t.newMilestone.goalId,
+                      title: t.newMilestone.title.trim(),
+                      description: t.newMilestone.description?.trim(),
+                      dueAt: toIsoDate(t.newMilestone.dueAt),
+                    })
+                  : undefined,
             }),
           )
       : undefined;
@@ -174,6 +196,17 @@ export const assignmentsApi = {
       categoryId: payload.categoryId || undefined,
       goalId: payload.goalId || undefined,
       milestoneId: payload.milestoneId || undefined,
+      newMilestone:
+        payload.newMilestone &&
+        payload.newMilestone.goalId &&
+        payload.newMilestone.title?.trim()
+          ? cleanPayload({
+              goalId: payload.newMilestone.goalId,
+              title: payload.newMilestone.title.trim(),
+              description: payload.newMilestone.description?.trim(),
+              dueAt: toIsoDate(payload.newMilestone.dueAt),
+            })
+          : undefined,
       priority: payload.priority || undefined,
       defaultDeadlineAt: toIsoDate(
         payload.defaultDeadlineAt || payload.defaultDeadline,
@@ -241,7 +274,7 @@ export const assignmentsApi = {
         ? payload.checklist
         : undefined,
       categoryId: payload.categoryId || undefined,
-      goalId: payload.goalId || undefined,
+      goalId: payload.goalId !== undefined ? payload.goalId : undefined,
       milestoneId: payload.milestoneId !== undefined ? payload.milestoneId : undefined,
       priority: payload.priority || undefined,
       status: payload.status || undefined,

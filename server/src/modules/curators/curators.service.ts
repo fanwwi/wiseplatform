@@ -921,6 +921,19 @@ export class CuratorsService {
             include: {
               user: { select: SAFE_CURATOR_USER_SELECT },
               admissionCycle: true,
+              groupMemberships: {
+                where: { leftAt: null, group: { archivedAt: null } },
+                include: {
+                  group: {
+                    include: {
+                      parentGroup: {
+                        select: { id: true, name: true, color: true, category: true },
+                      },
+                    },
+                  },
+                },
+                orderBy: [{ isPrimary: 'desc' }, { joinedAt: 'asc' }],
+              },
               goals: {
                 where: { archivedAt: null },
                 select: {
@@ -965,6 +978,7 @@ export class CuratorsService {
         unassignReason: assignment.unassignReason,
         student: {
           ...student,
+          parentPhone: undefined,
           presence: studentPresenceMap.get(student.user.id) ?? null,
           weightedProgressPercent: calculateWeightedGoalProgress(goals),
         },

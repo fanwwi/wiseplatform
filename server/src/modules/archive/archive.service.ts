@@ -18,7 +18,8 @@ export type ArchiveCategory =
   | 'deadlines'
   | 'goals'
   | 'resources'
-  | 'groups';
+  | 'groups'
+  | 'learningModules';
 
 @Injectable()
 export class ArchiveService {
@@ -87,6 +88,7 @@ export class ArchiveService {
           goals: [],
           resources: [],
           groups: [],
+          learningModules: [],
         };
       }
       curatorStudentIds = await this.getCuratorLinkedStudentIds(actor.curatorProfileId);
@@ -94,8 +96,16 @@ export class ArchiveService {
 
     const studentScopeWhere = isAdmin ? {} : { studentId: { in: curatorStudentIds } };
 
-    const [students, curators, assignments, deadlines, goals, resources, groups] =
-      await Promise.all([
+    const [
+      students,
+      curators,
+      assignments,
+      deadlines,
+      goals,
+      resources,
+      groups,
+      learningModules,
+    ] = await Promise.all([
         this.prisma.studentProfile.findMany({
           where: {
             archivedAt: { not: null },
@@ -164,6 +174,22 @@ export class ArchiveService {
               take: 100,
             })
           : Promise.resolve([]),
+        this.prisma.learningModule?.findMany
+          ? this.prisma.learningModule.findMany({
+              where: { archivedAt: { not: null } },
+              include: {
+                stages: {
+                  where: { archivedAt: null },
+                  select: {
+                    id: true,
+                    lessons: { where: { archivedAt: null }, select: { id: true } },
+                  },
+                },
+              },
+              orderBy: { archivedAt: 'desc' },
+              take: 100,
+            })
+          : Promise.resolve([]),
       ]);
 
     return {
@@ -216,6 +242,19 @@ export class ArchiveService {
         meta: g.description || '',
         archivedAt: g.archivedAt,
       })),
+      learningModules: learningModules.map((m: any) => {
+        const stagesCount = Array.isArray(m.stages) ? m.stages.length : 0;
+        const lessonsCount = Array.isArray(m.stages)
+          ? m.stages.reduce((acc: number, st: any) => acc + (st.lessons?.length ?? 0), 0)
+          : 0;
+        return {
+          id: m.id,
+          title: m.title,
+          subtitle: m.description || m.accessMode || 'RESTRICTED',
+          meta: `${stagesCount} stage(s) · ${lessonsCount} lesson(s)`,
+          archivedAt: m.archivedAt,
+        };
+      }),
     };
   }
 
@@ -311,6 +350,27 @@ export class ArchiveService {
         return this.prisma.studentGroup.update({
           where: { id },
           data: { archivedAt: null },
+        });
+      }
+      case 'learningModules': {
+        const existing = await this.prisma.learningModule.findUnique({ where: { id } });
+        if (!existing) throw new NotFoundException('Learning module not found.');
+        return this.prisma.$transaction(async (tx) => {
+          const restored = await tx.learningModule.update({
+            where: { id },
+            data: { archivedAt: null },
+          });
+          await tx.activityLog.create({
+            data: {
+              actorUserId: actor.id,
+              category: 'learning',
+              actionType: 'LEARNING_MODULE_RESTORED',
+              actionDescription: `${actor.fullName} restored learning module "${existing.title}" from archive`,
+              entityType: 'learning_module',
+              entityId: id,
+            },
+          });
+          return restored;
         });
       }
       default:
@@ -419,6 +479,27 @@ export class ArchiveService {
             data: { targetGroupId: null },
           });
           await tx.studentGroup.delete({ where: { id } });
+        });
+        return { deleted: true, id };
+      }
+      case 'learningModules': {
+        const existing = await this.prisma.learningModule.findUnique({ where: { id } });
+        if (!existing) throw new NotFoundException('Learning module not found.');
+        if (!existing.archivedAt) {
+          throw new BadRequestException('Only archived learning modules can be permanently deleted via Archive Center.');
+        }
+        await this.prisma.$transaction(async (tx) => {
+          await tx.learningModule.delete({ where: { id } });
+          await tx.activityLog.create({
+            data: {
+              actorUserId: actor.id,
+              category: 'learning',
+              actionType: 'LEARNING_MODULE_DELETED',
+              actionDescription: `${actor.fullName} permanently deleted learning module "${existing.title}"`,
+              entityType: 'learning_module',
+              entityId: id,
+            },
+          });
         });
         return { deleted: true, id };
       }

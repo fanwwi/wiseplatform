@@ -27,6 +27,7 @@ export const studentsApi = {
         mainGroupId: params.mainGroupId || undefined,
         subgroupId: params.subgroupId || undefined,
         subgroupColor: params.subgroupColor || undefined,
+        colorTag: params.colorTag || undefined,
         subgroupSearch: params.subgroupSearch?.trim() || undefined,
         curatorId: params.curatorId || undefined,
         unassignedOnly: params.unassignedOnly ? true : undefined,
@@ -92,6 +93,7 @@ export const studentsApi = {
       satScore: payload.satScore?.trim(),
       ieltsScore: payload.ieltsScore?.trim(),
       toeflScore: payload.toeflScore?.trim(),
+      colorTag: payload.colorTag || undefined,
       attentionReason: payload.attentionReason?.trim(),
       initialNote: payload.initialNote?.trim(),
     });
@@ -141,6 +143,10 @@ export const studentsApi = {
       admissionCycleId: payload.admissionCycleId || undefined,
       groupId: payload.groupId || undefined,
       status: payload.status || undefined,
+      colorTag:
+        payload.colorTag === "" || payload.colorTag === null
+          ? null
+          : payload.colorTag || undefined,
       attentionReason: payload.attentionReason?.trim(),
       gpa: payload.gpa?.trim(),
       gradingScale: payload.gradingScale?.trim(),

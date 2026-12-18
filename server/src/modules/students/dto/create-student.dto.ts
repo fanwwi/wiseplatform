@@ -8,6 +8,7 @@ import {
   IsDateString,
   IsEmail,
   IsEnum,
+  IsIn,
   IsInt,
   IsOptional,
   IsString,
@@ -18,6 +19,7 @@ import {
   Min,
   MinLength,
 } from 'class-validator';
+import { GROUP_COLOR_PALETTE, GroupColorKey } from './groups.dto';
 
 export class CreateStudentDto {
   @ApiProperty({ example: 'alex.morgan@student.wise.edu' })
@@ -213,6 +215,22 @@ export class CreateStudentDto {
   @IsString()
   @MaxLength(30)
   toeflScore?: string;
+
+  @ApiPropertyOptional({
+    enum: GROUP_COLOR_PALETTE,
+    nullable: true,
+    description: 'Internal staff color tag for student categorization',
+  })
+  @IsOptional()
+  @Transform(({ value }) =>
+    value === '' || value === null
+      ? null
+      : typeof value === 'string'
+        ? value.trim().toUpperCase()
+        : value,
+  )
+  @IsIn(GROUP_COLOR_PALETTE)
+  colorTag?: GroupColorKey | null;
 
   @ApiPropertyOptional()
   @IsOptional()

@@ -6,6 +6,7 @@ import {
   IsArray,
   IsDateString,
   IsEnum,
+  IsIn,
   IsInt,
   IsOptional,
   IsString,
@@ -16,6 +17,7 @@ import {
   Min,
 } from 'class-validator';
 import { IsSafePhotoUrl } from '../../../common/validators/safe-url.validator';
+import { GROUP_COLOR_PALETTE, GroupColorKey } from './groups.dto';
 
 export class UpdateStudentDto {
   @ApiPropertyOptional()
@@ -151,6 +153,22 @@ export class UpdateStudentDto {
   @IsOptional()
   @IsEnum(StudentStatus)
   status?: StudentStatus;
+
+  @ApiPropertyOptional({
+    enum: GROUP_COLOR_PALETTE,
+    nullable: true,
+    description: 'Admin & Primary Curator only — student color tag (pass null to clear)',
+  })
+  @IsOptional()
+  @Transform(({ value }) =>
+    value === '' || value === null
+      ? null
+      : typeof value === 'string'
+        ? value.trim().toUpperCase()
+        : value,
+  )
+  @IsIn(GROUP_COLOR_PALETTE)
+  colorTag?: GroupColorKey | null;
 
   @ApiPropertyOptional({ description: 'Admin & Primary Curator only' })
   @IsOptional()

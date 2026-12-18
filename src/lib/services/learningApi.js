@@ -2,8 +2,11 @@ import { apiClient } from '../apiClient.js';
 
 export const learningApi = {
   getModules(params = {}) {
+    const query = {};
+    if (params.includeArchived) query.includeArchived = true;
+    if (params.archivedOnly) query.archivedOnly = true;
     return apiClient.get('/learning/modules', {
-      query: params.includeArchived ? { includeArchived: true } : undefined,
+      query: Object.keys(query).length > 0 ? query : undefined,
     });
   },
   getModule(moduleId) {
@@ -26,6 +29,15 @@ export const learningApi = {
   },
   updateModule(moduleId, payload) {
     return apiClient.patch(`/learning/modules/${moduleId}`, payload);
+  },
+  restoreModule(moduleId) {
+    return apiClient.post(`/learning/modules/${moduleId}/restore`, {});
+  },
+  getModuleDeleteImpact(moduleId) {
+    return apiClient.get(`/learning/modules/${moduleId}/delete-impact`);
+  },
+  deleteModule(moduleId) {
+    return apiClient.delete(`/learning/modules/${moduleId}`);
   },
   reorderModules(orderedIds) {
     return apiClient.patch('/learning/modules/reorder', { orderedIds });
@@ -66,5 +78,26 @@ export const learningApi = {
       `/learning/students/${studentId}/quizzes/${quizId}/reset-attempts`,
       {},
     );
+  },
+  getStudentAccess(studentId) {
+    return apiClient.get(`/learning/students/${studentId}/access`);
+  },
+  setStudentModuleAccess(studentId, moduleId, action) {
+    return apiClient.put(
+      `/learning/students/${studentId}/modules/${moduleId}/access`,
+      { action },
+    );
+  },
+  setStudentLessonAccess(studentId, lessonId, action) {
+    return apiClient.put(
+      `/learning/students/${studentId}/lessons/${lessonId}/access`,
+      { action },
+    );
+  },
+  getGroupAccess(groupId) {
+    return apiClient.get(`/learning/groups/${groupId}/access`);
+  },
+  updateGroupAccess(groupId, payload) {
+    return apiClient.put(`/learning/groups/${groupId}/access`, payload);
   },
 };

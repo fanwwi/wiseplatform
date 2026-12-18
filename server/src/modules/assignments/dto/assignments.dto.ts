@@ -424,12 +424,35 @@ export class ListAssignmentsQueryDto extends PaginationQueryDto {
   sortOrder?: 'asc' | 'desc' = 'asc';
 }
 
-export class CreateStudentAssignmentDto {
+export class InlineNewMilestoneDto {
+  @ApiProperty({ format: 'uuid', description: 'Parent Goal UUID belonging to the target student' })
+  @IsUUID('4')
+  goalId!: string;
+
   @ApiProperty({ maxLength: 200 })
   @IsString()
   @IsNotEmpty()
   @MaxLength(200)
   title!: string;
+
+  @ApiPropertyOptional({ maxLength: 2000 })
+  @IsOptional()
+  @IsString()
+  @MaxLength(2000)
+  description?: string;
+
+  @ApiPropertyOptional({ format: 'date-time' })
+  @IsOptional()
+  @IsDateString()
+  dueAt?: string;
+}
+
+export class CreateStudentAssignmentDto {
+  @ApiPropertyOptional({ maxLength: 200, description: 'Required unless templateId is provided' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(200)
+  title?: string;
 
   @ApiPropertyOptional({ maxLength: 5000 })
   @IsOptional()
@@ -490,6 +513,15 @@ export class CreateStudentAssignmentDto {
   @IsUUID('4')
   milestoneId?: string;
 
+  @ApiPropertyOptional({
+    type: InlineNewMilestoneDto,
+    description: 'Create a new Milestone under a Goal and attach this assignment to it immediately',
+  })
+  @IsOptional()
+  @ValidateNested()
+  @Type(() => InlineNewMilestoneDto)
+  newMilestone?: InlineNewMilestoneDto;
+
   @ApiPropertyOptional({ enum: PriorityLevel, default: PriorityLevel.MEDIUM })
   @IsOptional()
   @IsEnum(PriorityLevel)
@@ -535,6 +567,12 @@ export class DistributeAssignmentTargetDto {
   @IsOptional()
   @IsUUID('4')
   milestoneId?: string;
+
+  @ApiPropertyOptional({ type: InlineNewMilestoneDto })
+  @IsOptional()
+  @ValidateNested()
+  @Type(() => InlineNewMilestoneDto)
+  newMilestone?: InlineNewMilestoneDto;
 }
 
 export class DistributeAssignmentDto {
@@ -585,6 +623,14 @@ export class DistributeAssignmentDto {
   @IsString({ each: true })
   checklist?: string[];
 
+  @ApiPropertyOptional({ type: [AssignmentExternalLinkDto] })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(10)
+  @ValidateNested({ each: true })
+  @Type(() => AssignmentExternalLinkDto)
+  externalLinks?: AssignmentExternalLinkDto[];
+
   @ApiPropertyOptional({ format: 'uuid' })
   @IsOptional()
   @IsUUID('4')
@@ -599,6 +645,15 @@ export class DistributeAssignmentDto {
   @IsOptional()
   @IsUUID('4')
   milestoneId?: string;
+
+  @ApiPropertyOptional({
+    type: InlineNewMilestoneDto,
+    description: 'Create a new Milestone under a Goal and attach the distributed assignment to it (single-student assignment)',
+  })
+  @IsOptional()
+  @ValidateNested()
+  @Type(() => InlineNewMilestoneDto)
+  newMilestone?: InlineNewMilestoneDto;
 
   @ApiPropertyOptional({ enum: PriorityLevel })
   @IsOptional()

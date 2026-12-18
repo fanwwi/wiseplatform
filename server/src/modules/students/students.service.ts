@@ -94,7 +94,13 @@ export class StudentsService {
   }
 
   private sanitizeStudentForRole<
-    T extends { attentionReason?: string | null; parentPhone?: string | null },
+    T extends {
+      attentionReason?: string | null;
+      parentPhone?: string | null;
+      colorTag?: string | null;
+      lastCuratorActivityAt?: Date | string | null;
+      presence?: unknown;
+    },
   >(
     actor: AuthenticatedUser,
     student: T,
@@ -104,7 +110,10 @@ export class StudentsService {
       return {
         ...student,
         attentionReason: null,
-        ...(options?.isList ? { parentPhone: undefined } : {}),
+        parentPhone: undefined,
+        colorTag: undefined,
+        lastCuratorActivityAt: undefined,
+        presence: undefined,
       };
     }
     if (options?.isList) {
@@ -268,6 +277,7 @@ export class StudentsService {
           programStartDate: resolvedStartDate,
           programEndDate: resolvedEndDate,
           status: StudentStatus.ACTIVE,
+          colorTag: dto.colorTag ?? null,
           attentionReason:
             dto.attentionReason ??
             (resolvedPrimaryCuratorId ? null : 'No curator assigned'),
@@ -397,6 +407,10 @@ export class StudentsService {
 
     if (query.admissionCycleId) {
       where.admissionCycleId = query.admissionCycleId;
+    }
+
+    if (query.colorTag) {
+      where.colorTag = query.colorTag;
     }
 
     if (
@@ -788,7 +802,15 @@ export class StudentsService {
 
     return {
       ...student,
-      ...(isStaff ? { presence } : { attentionReason: null }),
+      ...(isStaff
+        ? { presence }
+        : {
+            attentionReason: null,
+            parentPhone: undefined,
+            colorTag: undefined,
+            lastCuratorActivityAt: undefined,
+            presence: undefined,
+          }),
       universityApplications: student.universityApplications.map((app) =>
         isStaff ? app : { ...app, internalNotes: null },
       ),
@@ -985,6 +1007,7 @@ export class StudentsService {
       if (actor.role === UserRole.STUDENT) {
         if (
           dto.attentionReason !== undefined ||
+          dto.colorTag !== undefined ||
           dto.programStartDate !== undefined ||
           dto.startDate !== undefined ||
           dto.programEndDate !== undefined ||
@@ -1164,6 +1187,7 @@ export class StudentsService {
             ? { admissionCycleId: dto.admissionCycleId }
             : {}),
           ...(dto.status !== undefined ? { status: dto.status } : {}),
+          ...(dto.colorTag !== undefined ? { colorTag: dto.colorTag } : {}),
           ...(dto.attentionReason !== undefined
             ? { attentionReason: dto.attentionReason }
             : {}),

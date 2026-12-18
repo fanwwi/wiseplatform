@@ -22,6 +22,7 @@ import {
 import styles from "../../app/admin/Admin.module.css";
 import { Modal, StatusBadge } from "../../app/admin/components/AdminUI";
 import WiseSelect from "../common/WiseSelect";
+import FieldVisibilityBadge from "../common/FieldVisibilityBadge";
 import { useLanguage } from "../../i18n/LanguageContext";
 import { toSafeExternalUrl } from "../../lib/urlSafety";
 import {
@@ -842,8 +843,12 @@ export default function StudentApplicationsPanel({
                 )}
 
                 {!isStudent && app.internalNotes && (
-                  <div style={{ fontSize: 12.5, padding: "8px 11px", borderRadius: 8, background: "var(--wise-warning-bg)", border: "1px solid var(--wise-warning-border)", color: "var(--wise-warning-text)" }}>
-                    <strong>{tr("Internal Staff Notes:", "Внутренние заметки:")}</strong> {app.internalNotes}
+                  <div style={{ fontSize: 12.5, padding: "8px 11px", borderRadius: 8, background: "var(--wise-warning-bg)", border: "1px solid var(--wise-warning-border)", color: "var(--wise-warning-text)", display: "flex", flexDirection: "column", gap: 4 }}>
+                    <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+                      <strong>{tr("Internal Staff Notes:", "Внутренние заметки:")}</strong>
+                      <FieldVisibilityBadge visibility="staff_only" compact />
+                    </div>
+                    <span>{app.internalNotes}</span>
                   </div>
                 )}
 
@@ -1118,7 +1123,10 @@ export default function StudentApplicationsPanel({
 
             {!isStudent && (
               <div className={styles.formField}>
-                <label>{tr("Internal Staff Notes (hidden from student)", "Внутренние заметки (скрыты от студента)")}</label>
+                <label style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+                  <span>{tr("Internal Staff Notes", "Внутренние заметки")}</span>
+                  <FieldVisibilityBadge visibility="staff_only" compact />
+                </label>
                 <textarea
                   rows={2}
                   value={appForm.internalNotes}
@@ -1207,7 +1215,10 @@ export default function StudentApplicationsPanel({
             </div>
             {!isStudent && (
               <div className={styles.formField}>
-                <label>{tr("Internal Notes (Staff only)", "Внутренние заметки")}</label>
+                <label style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+                  <span>{tr("Internal Notes", "Внутренние заметки")}</span>
+                  <FieldVisibilityBadge visibility="staff_only" compact />
+                </label>
                 <textarea
                   rows={2}
                   value={editAppForm.internalNotes}

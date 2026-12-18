@@ -1,5 +1,7 @@
 import {
+  LearningAccessOverrideType,
   LearningModuleAccessMode,
+  LessonAccessMode,
   LessonProgressStatus,
 } from '@prisma/client';
 
@@ -8,6 +10,7 @@ export type ModuleAccessMatchReason =
   | 'GROUP'
   | 'SUBGROUP'
   | 'INDIVIDUAL'
+  | 'INDIVIDUAL_DENY'
   | 'NONE';
 
 export interface StudentMembershipContext {
@@ -16,19 +19,32 @@ export interface StudentMembershipContext {
   parentGroupIds: Set<string>;
 }
 
+export interface AccessGroupRule {
+  groupId: string;
+  group?: {
+    id?: string;
+    name?: string;
+    parentGroupId?: string | null;
+    archivedAt?: Date | null;
+    parentGroup?: { id?: string; name?: string; archivedAt?: Date | null } | null;
+  } | null;
+}
+
+export interface AccessStudentRule {
+  studentId: string;
+  accessType?: LearningAccessOverrideType | null;
+}
+
 export interface ModuleAccessRuleSource {
   accessMode?: LearningModuleAccessMode | null;
-  groupAccess?: Array<{
-    groupId: string;
-    group?: {
-      id?: string;
-      parentGroupId?: string | null;
-      archivedAt?: Date | null;
-    } | null;
-  }>;
-  studentAccess?: Array<{
-    studentId: string;
-  }>;
+  groupAccess?: AccessGroupRule[];
+  studentAccess?: AccessStudentRule[];
+}
+
+export interface LessonAccessRuleSource {
+  accessMode?: LessonAccessMode | null;
+  groupAccess?: AccessGroupRule[];
+  studentAccess?: AccessStudentRule[];
 }
 
 export interface NormalizedLessonVideo {
@@ -69,10 +85,58 @@ export function buildStudentMembershipContext(
   return { studentId, directGroupIds, parentGroupIds };
 }
 
+export function getMatchedGroupAccessRules(
+  studentCtx: StudentMembershipContext,
+  groupRules?: AccessGroupRule[],
+): Array<{
+  groupId: string;
+  groupName: string;
+  isSubgroup: boolean;
+  parentGroupName: string | null;
+}> {
+  const rules = Array.isArray(groupRules) ? groupRules : [];
+  const matched: Array<{
+    groupId: string;
+    groupName: string;
+    isSubgroup: boolean;
+    parentGroupName: string | null;
+  }> = [];
+
+  for (const ga of rules) {
+    if (ga.group?.archivedAt) continue;
+    const isSubgroup = Boolean(ga.group?.parentGroupId);
+    const isMatch = isSubgroup
+      ? studentCtx.directGroupIds.has(ga.groupId)
+      : studentCtx.directGroupIds.has(ga.groupId) ||
+        studentCtx.parentGroupIds.has(ga.groupId);
+    if (isMatch) {
+      matched.push({
+        groupId: ga.groupId,
+        groupName: ga.group?.name ?? '',
+        isSubgroup,
+        parentGroupName: ga.group?.parentGroup?.name ?? null,
+      });
+    }
+  }
+  return matched;
+}
+
 export function evaluateModuleAccessForStudent(
   studentCtx: StudentMembershipContext,
   mod: ModuleAccessRuleSource,
 ): { hasAccess: boolean; matchedVia: ModuleAccessMatchReason } {
+  // Individual override takes highest precedence (explicit DENY blocks even ALL_STUDENTS/GROUP; ALLOW opens even RESTRICTED)
+  const studentRules = Array.isArray(mod.studentAccess) ? mod.studentAccess : [];
+  const studentRule = studentRules.find(
+    (sa) => sa.studentId === studentCtx.studentId,
+  );
+  if (studentRule) {
+    if (studentRule.accessType === LearningAccessOverrideType.DENY) {
+      return { hasAccess: false, matchedVia: 'INDIVIDUAL_DENY' };
+    }
+    return { hasAccess: true, matchedVia: 'INDIVIDUAL' };
+  }
+
   if (mod.accessMode === LearningModuleAccessMode.ALL_STUDENTS) {
     return { hasAccess: true, matchedVia: 'ALL_STUDENTS' };
   }
@@ -80,14 +144,6 @@ export function evaluateModuleAccessForStudent(
   // Fail closed: anything other than explicit ALL_STUDENTS requires a matching rule.
   if (mod.accessMode !== LearningModuleAccessMode.RESTRICTED) {
     return { hasAccess: false, matchedVia: 'NONE' };
-  }
-
-  // Individual student access (always valid regardless of group/subgroup membership)
-  if (
-    Array.isArray(mod.studentAccess) &&
-    mod.studentAccess.some((sa) => sa.studentId === studentCtx.studentId)
-  ) {
-    return { hasAccess: true, matchedVia: 'INDIVIDUAL' };
   }
 
   // Group and subgroup access rules (OR semantics)
@@ -116,6 +172,118 @@ export function evaluateModuleAccessForStudent(
   }
 
   return { hasAccess: false, matchedVia: 'NONE' };
+}
+
+export function evaluateLessonAccessForStudent(
+  studentCtx: StudentMembershipContext,
+  lesson: LessonAccessRuleSource,
+  mod: ModuleAccessRuleSource,
+): {
+  hasAccess: boolean;
+  matchedVia: ModuleAccessMatchReason;
+  inheritedFromModule: boolean;
+} {
+  // 1. Individual lesson override always wins (ALLOW opens lesson even if module restricted; DENY blocks even if module open)
+  const lessonStudentRules = Array.isArray(lesson.studentAccess)
+    ? lesson.studentAccess
+    : [];
+  const lessonStudentRule = lessonStudentRules.find(
+    (sa) => sa.studentId === studentCtx.studentId,
+  );
+  if (lessonStudentRule) {
+    if (lessonStudentRule.accessType === LearningAccessOverrideType.DENY) {
+      return {
+        hasAccess: false,
+        matchedVia: 'INDIVIDUAL_DENY',
+        inheritedFromModule: false,
+      };
+    }
+    return {
+      hasAccess: true,
+      matchedVia: 'INDIVIDUAL',
+      inheritedFromModule: false,
+    };
+  }
+
+  const moduleEval = evaluateModuleAccessForStudent(studentCtx, mod);
+  const lessonMode = lesson.accessMode ?? LessonAccessMode.INHERIT_MODULE;
+  const lessonGroupRules = Array.isArray(lesson.groupAccess)
+    ? lesson.groupAccess
+    : [];
+
+  const checkLessonGroups = (): {
+    hasAccess: boolean;
+    matchedVia: ModuleAccessMatchReason;
+  } => {
+    for (const ga of lessonGroupRules) {
+      if (ga.group?.archivedAt) continue;
+      if (!ga.group?.parentGroupId) {
+        if (
+          studentCtx.directGroupIds.has(ga.groupId) ||
+          studentCtx.parentGroupIds.has(ga.groupId)
+        ) {
+          return { hasAccess: true, matchedVia: 'GROUP' };
+        }
+      }
+    }
+    for (const ga of lessonGroupRules) {
+      if (ga.group?.archivedAt) continue;
+      if (ga.group?.parentGroupId && studentCtx.directGroupIds.has(ga.groupId)) {
+        return { hasAccess: true, matchedVia: 'SUBGROUP' };
+      }
+    }
+    return { hasAccess: false, matchedVia: 'NONE' };
+  };
+
+  if (lessonMode === LessonAccessMode.ALL_STUDENTS) {
+    if (moduleEval.matchedVia === 'INDIVIDUAL_DENY') {
+      return {
+        hasAccess: false,
+        matchedVia: 'INDIVIDUAL_DENY',
+        inheritedFromModule: true,
+      };
+    }
+    return {
+      hasAccess: true,
+      matchedVia: 'ALL_STUDENTS',
+      inheritedFromModule: false,
+    };
+  }
+
+  if (lessonMode === LessonAccessMode.RESTRICTED) {
+    const groupRes = checkLessonGroups();
+    return {
+      hasAccess: groupRes.hasAccess,
+      matchedVia: groupRes.matchedVia,
+      inheritedFromModule: false,
+    };
+  }
+
+  // INHERIT_MODULE (default): inherit module access, OR allow if lesson itself was explicitly granted to student's group
+  if (moduleEval.hasAccess) {
+    return {
+      hasAccess: true,
+      matchedVia: moduleEval.matchedVia,
+      inheritedFromModule: true,
+    };
+  }
+
+  if (moduleEval.matchedVia !== 'INDIVIDUAL_DENY' && lessonGroupRules.length > 0) {
+    const groupRes = checkLessonGroups();
+    if (groupRes.hasAccess) {
+      return {
+        hasAccess: true,
+        matchedVia: groupRes.matchedVia,
+        inheritedFromModule: false,
+      };
+    }
+  }
+
+  return {
+    hasAccess: false,
+    matchedVia: moduleEval.matchedVia,
+    inheritedFromModule: true,
+  };
 }
 
 export function normalizeLessonVideos(lesson: {

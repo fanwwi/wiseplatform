@@ -309,13 +309,21 @@ export default function GoalsWorkspace({ mode = "admin" }) {
           setModalError(tr("Please select a student.", "Выберите студента."));
           return;
         }
-        const milestones = !isCurator
-          ? form.milestonesText
-              .split("\n")
-              .map((line) => line.trim())
-              .filter(Boolean)
-              .map((title, idx) => ({ title, sortOrder: idx }))
-          : undefined;
+        const milestones = (form.milestonesDraft || [])
+          .filter((m) => String(m?.title || "").trim().length > 0)
+          .map((m, idx) => ({
+            title: String(m.title).trim(),
+            dueAt: m.dueAt || form.targetDate || undefined,
+            sortOrder: idx,
+            newAssignments: [
+              {
+                ...(m.templateId ? { templateId: m.templateId } : {}),
+                title: String(m.taskTitle || m.title).trim(),
+                deadlineAt: m.dueAt || form.targetDate || undefined,
+                priority: form.priority || "MEDIUM",
+              },
+            ],
+          }));
         await goalsApi.create(form.studentId, {
           title: form.title,
           description: form.description,
@@ -325,7 +333,8 @@ export default function GoalsWorkspace({ mode = "admin" }) {
           targetDate: form.targetDate,
           requireSequential: Boolean(form.requireSequential),
           completionCriteria: form.completionCriteria,
-          ...(isCurator ? {} : { notes: form.notes, milestones }),
+          ...(isCurator ? {} : { notes: form.notes }),
+          ...(milestones.length > 0 ? { milestones } : {}),
         });
         setFeedback({ type: "success", text: tr("Goal created.", "Цель создана.") });
       }

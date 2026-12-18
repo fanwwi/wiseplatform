@@ -1,14 +1,17 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { PlayCircle, Plus, RefreshCw, Users } from "lucide-react";
+import { Archive, Layers, PlayCircle, Plus, RefreshCw, Users } from "lucide-react";
 import adminStyles from "../../app/admin/Admin.module.css";
 import { useAuth } from "../../app/providers/AuthProvider";
 import { useLanguage } from "../../i18n/LanguageContext";
 import { curatorsApi } from "../../lib/services/curatorsApi";
 import { learningApi } from "../../lib/services/learningApi";
 import { toSafeExternalUrl } from "../../lib/urlSafety";
+import ArchivedModulesPanel from "./components/ArchivedModulesPanel/ArchivedModulesPanel";
 import AuthoringModals from "./components/AuthoringModals/AuthoringModals";
+import CurriculumGroupsPanel from "./components/CurriculumGroupsPanel/CurriculumGroupsPanel";
+import DeleteModuleModal from "./components/DeleteModuleModal/DeleteModuleModal";
 import LearningReports from "./components/LearningReports/LearningReports";
 import ModuleSidebar from "./components/ModuleSidebar/ModuleSidebar";
 import VideoLessonView from "./components/VideoLessonView/VideoLessonView";
@@ -30,9 +33,12 @@ export default function LessonsWorkspace({ role = "STUDENT" }) {
   const isStaff = role === "ADMIN" || role === "CURATOR";
   const isStudent = role === "STUDENT";
 
-  const [tab, setTab] = useState("curriculum"); // "curriculum" | "reports"
+  const [tab, setTab] = useState("curriculum"); // "curriculum" | "archived" | "groups" | "reports"
   const [includeArchived, setIncludeArchived] = useState(false);
   const [modules, setModules] = useState([]);
+  const [archivedModules, setArchivedModules] = useState([]);
+  const [archivedModulesCount, setArchivedModulesCount] = useState(0);
+  const [deleteModuleTarget, setDeleteModuleTarget] = useState(null);
   const [curators, setCurators] = useState([]);
   const [myProgress, setMyProgress] = useState(null);
   const [selectedLessonId, setSelectedLessonId] = useState(null);
@@ -80,6 +86,9 @@ export default function LessonsWorkspace({ role = "STUDENT" }) {
       const modList = modRes?.modules || [];
       setError("");
       setModules(modList);
+      if (typeof modRes?.archivedModulesCount === "number") {
+        setArchivedModulesCount(modRes.archivedModulesCount);
+      }
       setMyProgress(progRes);
 
       if (modList.length > 0) {
@@ -144,19 +153,43 @@ export default function LessonsWorkspace({ role = "STUDENT" }) {
     tr,
   ]);
 
+  const fetchArchivedModules = useCallback(async () => {
+    if (!isStaff) return;
+    setLoading(true);
+    try {
+      const res = await learningApi.getModules({ archivedOnly: true });
+      const list = res?.modules || [];
+      setArchivedModules(list);
+      setArchivedModulesCount(
+        typeof res?.archivedModulesCount === "number"
+          ? res.archivedModulesCount
+          : list.length,
+      );
+      setError("");
+    } catch (err) {
+      setError(
+        err?.message ||
+          tr("Failed to load archived modules.", "Не удалось загрузить архивированные модули."),
+      );
+    } finally {
+      setLoading(false);
+    }
+  }, [isStaff, tr]);
+
   useEffect(() => {
     let cancelled = false;
     async function initTab() {
       await Promise.resolve();
       if (cancelled) return;
       if (tab === "curriculum") await fetchCurriculum();
+      else if (tab === "archived" && isStaff) await fetchArchivedModules();
       else if (tab === "reports" && isStaff) await fetchReports();
     }
     void initTab();
     return () => {
       cancelled = true;
     };
-  }, [tab, fetchCurriculum, fetchReports, isStaff]);
+  }, [tab, fetchCurriculum, fetchArchivedModules, fetchReports, isStaff]);
 
   const flatLessonMap = useMemo(() => {
     const entries = [];
@@ -360,12 +393,50 @@ export default function LessonsWorkspace({ role = "STUDENT" }) {
 
   const handleArchiveModule = async (mod) => {
     setBusy(true);
+    setError("");
     try {
-      await learningApi.updateModule(mod.id, { archived: !mod.archivedAt });
-      setNotice(mod.archivedAt ? tr("Module restored.", "Модуль восстановлен.") : tr("Module archived.", "Модуль архивирован."));
-      await fetchCurriculum();
+      if (mod.archivedAt) {
+        await learningApi.restoreModule(mod.id);
+        setNotice(tr(`Module "${mod.title}" restored with all lessons and progress.`, `Модуль «${mod.title}» восстановлен со всеми уроками и прогрессом.`));
+      } else {
+        await learningApi.updateModule(mod.id, { archived: true });
+        setNotice(
+          tr(
+            `Module "${mod.title}" moved to Archived Modules. You can restore it anytime.`,
+            `Модуль «${mod.title}» перенесён во вкладку «Архивированные модули». Его можно восстановить в любой момент.`,
+          ),
+        );
+      }
+      await Promise.all([
+        fetchCurriculum(),
+        tab === "archived" ? fetchArchivedModules() : Promise.resolve(),
+      ]);
     } catch (err) {
       setError(err?.message || tr("Action failed.", "Ошибка."));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleConfirmDeleteModule = async (mod) => {
+    if (!mod?.id) return;
+    setBusy(true);
+    setError("");
+    try {
+      await learningApi.deleteModule(mod.id);
+      setDeleteModuleTarget(null);
+      setNotice(
+        tr(
+          `Module "${mod.title}" permanently deleted.`,
+          `Модуль «${mod.title}» удалён навсегда.`,
+        ),
+      );
+      await Promise.all([
+        fetchCurriculum(),
+        tab === "archived" ? fetchArchivedModules() : Promise.resolve(),
+      ]);
+    } catch (err) {
+      setError(err?.message || tr("Failed to delete module.", "Не удалось удалить модуль."));
     } finally {
       setBusy(false);
     }
@@ -468,6 +539,14 @@ export default function LessonsWorkspace({ role = "STUDENT" }) {
             ? Number(lessonModal.durationMinutes)
             : undefined,
         isActive: lessonModal.isActive,
+        ...(lessonModal.accessMode ? { accessMode: lessonModal.accessMode } : {}),
+        ...(lessonModal.accessMode === "RESTRICTED"
+          ? {
+              groupIds: lessonModal.groupIds || [],
+              subgroupIds: lessonModal.subgroupIds || [],
+              studentIds: lessonModal.studentIds || [],
+            }
+          : {}),
       };
       if (lessonModal.mode === "create") {
         const created = await learningApi.createLesson({
@@ -664,7 +743,11 @@ export default function LessonsWorkspace({ role = "STUDENT" }) {
             type="button"
             className={adminStyles.secondaryButton}
             disabled={loading}
-            onClick={() => (tab === "curriculum" ? fetchCurriculum() : fetchReports())}
+            onClick={() => {
+              if (tab === "curriculum") void fetchCurriculum();
+              else if (tab === "archived") void fetchArchivedModules();
+              else if (tab === "reports") void fetchReports();
+            }}
           >
             <RefreshCw size={14} /> {tr("Refresh", "Обновить")}
           </button>
@@ -683,6 +766,25 @@ export default function LessonsWorkspace({ role = "STUDENT" }) {
             </button>
             <button
               type="button"
+              className={`${styles.tabBtn} ${tab === "archived" ? styles.tabBtnActive : ""}`}
+              onClick={() => setTab("archived")}
+            >
+              <Archive size={14} /> {tr("Archived Modules", "Архивированные модули")}
+              {archivedModulesCount > 0 && (
+                <span className={adminStyles.filterCount} style={{ marginLeft: 4 }}>
+                  {archivedModulesCount}
+                </span>
+              )}
+            </button>
+            <button
+              type="button"
+              className={`${styles.tabBtn} ${tab === "groups" ? styles.tabBtnActive : ""}`}
+              onClick={() => setTab("groups")}
+            >
+              <Layers size={14} /> {tr("Groups & Access", "Группы и доступы")}
+            </button>
+            <button
+              type="button"
               className={`${styles.tabBtn} ${tab === "reports" ? styles.tabBtnActive : ""}`}
               onClick={() => setTab("reports")}
             >
@@ -696,7 +798,7 @@ export default function LessonsWorkspace({ role = "STUDENT" }) {
                 checked={includeArchived}
                 onChange={(e) => setIncludeArchived(e.target.checked)}
               />
-              {tr("Show archived", "Показать архив")}
+              {tr("Include archived in tree", "Показать архив в дереве")}
             </label>
           )}
         </div>
@@ -734,6 +836,7 @@ export default function LessonsWorkspace({ role = "STUDENT" }) {
             selectedLessonId={selectedLessonId}
             onSelectLesson={(id) => setSelectedLessonId(id)}
             isStaff={isStaff}
+            isAdmin={isAdmin}
             busy={busy}
             onCreateStage={(moduleId) =>
               setStageModal({ mode: "create", moduleId, title: "", description: "" })
@@ -754,6 +857,7 @@ export default function LessonsWorkspace({ role = "STUDENT" }) {
               })
             }
             onArchiveModule={handleArchiveModule}
+            onDeleteModule={(mod) => setDeleteModuleTarget(mod)}
             onReorderModules={handleReorderModules}
             onCreateLesson={(stageId) =>
               setLessonModal({
@@ -763,6 +867,12 @@ export default function LessonsWorkspace({ role = "STUDENT" }) {
                 description: "",
                 durationMinutes: "",
                 isActive: true,
+                accessMode: "INHERIT_MODULE",
+                groupIds: [],
+                subgroupIds: [],
+                studentIds: [],
+                initialSelectedStudents: [],
+                hiddenStudentsCount: 0,
                 videos: [
                   {
                     localKey: `vid-${Date.now()}`,
@@ -831,6 +941,12 @@ export default function LessonsWorkspace({ role = "STUDENT" }) {
                 description: l.description || "",
                 durationMinutes: l.durationMinutes ?? "",
                 isActive: l.isActive,
+                accessMode: l.access?.mode || l.accessMode || "INHERIT_MODULE",
+                groupIds: l.access?.groupIds || [],
+                subgroupIds: l.access?.subgroupIds || [],
+                studentIds: l.access?.studentIds || [],
+                initialSelectedStudents: l.access?.students || [],
+                hiddenStudentsCount: l.access?.hiddenStudentsCount || 0,
                 videos: existingVideos,
               });
             }}
@@ -838,6 +954,22 @@ export default function LessonsWorkspace({ role = "STUDENT" }) {
             onOpenQuizBuilder={openQuizBuilder}
           />
         </div>
+      ) : tab === "archived" ? (
+        <ArchivedModulesPanel
+          archivedModules={archivedModules}
+          loading={loading}
+          busy={busy}
+          isAdmin={isAdmin}
+          onRestoreModule={handleArchiveModule}
+          onRequestDeleteModule={(mod) => setDeleteModuleTarget(mod)}
+        />
+      ) : tab === "groups" ? (
+        <CurriculumGroupsPanel
+          role={role}
+          onAccessChanged={() => {
+            void fetchCurriculum();
+          }}
+        />
       ) : (
         <LearningReports
           role={role}
@@ -855,6 +987,13 @@ export default function LessonsWorkspace({ role = "STUDENT" }) {
           timezone={timezone}
         />
       )}
+
+      <DeleteModuleModal
+        moduleTarget={deleteModuleTarget}
+        busy={busy}
+        onConfirmDelete={handleConfirmDeleteModule}
+        onClose={() => setDeleteModuleTarget(null)}
+      />
 
       <AuthoringModals
         moduleModal={moduleModal}

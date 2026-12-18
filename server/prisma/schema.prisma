@@ -226,6 +226,17 @@ enum LearningModuleAccessMode {
   RESTRICTED
 }
 
+enum LessonAccessMode {
+  INHERIT_MODULE
+  ALL_STUDENTS
+  RESTRICTED
+}
+
+enum LearningAccessOverrideType {
+  ALLOW
+  DENY
+}
+
 enum NotificationEventType {
   NEW_ASSIGNMENT
   NEW_GOAL
@@ -472,6 +483,7 @@ model StudentGroup {
   targetedResources      Resource[]
   notificationBroadcasts NotificationBroadcast[]
   learningModuleAccess   LearningModuleGroupAccess[]
+  videoLessonAccess      VideoLessonGroupAccess[]
 
   @@index([archivedAt])
   @@index([parentGroupId, archivedAt])
@@ -526,6 +538,7 @@ model StudentProfile {
   lastCuratorActivityAt DateTime?     @map("last_curator_activity_at") @db.Timestamptz(3)
   joinedAt              DateTime      @default(now()) @map("joined_at") @db.Timestamptz(3)
   status                StudentStatus @default(ACTIVE)
+  colorTag              String?       @map("color_tag")
   attentionReason       String?       @map("attention_reason")
   cachedProgressPercent Int               @default(0) @map("cached_progress_percent")
   collegeListStatus     CollegeListStatus @default(DRAFT) @map("college_list_status")
@@ -566,9 +579,11 @@ model StudentProfile {
   videoLessonProgress    VideoLessonProgress[]
   lessonVideoProgress    LessonVideoProgress[]
   learningModuleAccess   LearningModuleStudentAccess[]
+  videoLessonAccess      VideoLessonStudentAccess[]
   quizAttempts           QuizAttempt[]
 
   @@index([status, archivedAt])
+  @@index([colorTag])
   @@index([admissionCycleId])
   @@index([lastCuratorActivityAt])
   @@map("student_profiles")
@@ -1820,16 +1835,18 @@ model LearningModuleGroupAccess {
 }
 
 model LearningModuleStudentAccess {
-  id        String   @id @default(uuid()) @db.Uuid
-  moduleId  String   @map("module_id") @db.Uuid
-  studentId String   @map("student_id") @db.Uuid
-  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  id         String                     @id @default(uuid()) @db.Uuid
+  moduleId   String                     @map("module_id") @db.Uuid
+  studentId  String                     @map("student_id") @db.Uuid
+  accessType LearningAccessOverrideType @default(ALLOW) @map("access_type")
+  createdAt  DateTime                   @default(now()) @map("created_at") @db.Timestamptz(3)
 
   module  LearningModule @relation(fields: [moduleId], references: [id], onDelete: Cascade)
   student StudentProfile @relation(fields: [studentId], references: [id], onDelete: Cascade)
 
   @@unique([moduleId, studentId])
   @@index([studentId])
+  @@index([studentId, accessType])
   @@map("learning_module_student_access")
 }
 
@@ -1851,28 +1868,62 @@ model LearningStage {
 }
 
 model VideoLesson {
-  id               String    @id @default(uuid()) @db.Uuid
-  stageId          String    @map("stage_id") @db.Uuid
-  createdById      String?   @map("created_by_id") @db.Uuid
+  id               String           @id @default(uuid()) @db.Uuid
+  stageId          String           @map("stage_id") @db.Uuid
+  createdById      String?          @map("created_by_id") @db.Uuid
   title            String
   description      String?
-  externalVideoUrl String    @map("external_video_url")
-  durationMinutes  Int?      @map("duration_minutes")
-  sortOrder        Int       @default(0) @map("sort_order")
-  isActive         Boolean   @default(true) @map("is_active")
-  archivedAt       DateTime? @map("archived_at") @db.Timestamptz(3)
-  createdAt        DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt        DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+  externalVideoUrl String           @map("external_video_url")
+  durationMinutes  Int?             @map("duration_minutes")
+  sortOrder        Int              @default(0) @map("sort_order")
+  isActive         Boolean          @default(true) @map("is_active")
+  accessMode       LessonAccessMode @default(INHERIT_MODULE) @map("access_mode")
+  archivedAt       DateTime?        @map("archived_at") @db.Timestamptz(3)
+  createdAt        DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt        DateTime         @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  stage          LearningStage         @relation(fields: [stageId], references: [id], onDelete: Cascade)
-  createdBy      User?                 @relation("VideoLessonCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  stage          LearningStage              @relation(fields: [stageId], references: [id], onDelete: Cascade)
+  createdBy      User?                      @relation("VideoLessonCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
   videos         LessonVideo[]
   quiz           LessonQuiz?
   progresses     VideoLessonProgress[]
   videoProgress  LessonVideoProgress[]
+  groupAccess    VideoLessonGroupAccess[]
+  studentAccess  VideoLessonStudentAccess[]
 
   @@index([stageId, sortOrder, isActive])
+  @@index([accessMode, isActive, archivedAt])
   @@map("video_lessons")
+}
+
+model VideoLessonGroupAccess {
+  id        String   @id @default(uuid()) @db.Uuid
+  lessonId  String   @map("lesson_id") @db.Uuid
+  groupId   String   @map("group_id") @db.Uuid
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  lesson VideoLesson  @relation(fields: [lessonId], references: [id], onDelete: Cascade)
+  group  StudentGroup @relation(fields: [groupId], references: [id], onDelete: Cascade)
+
+  @@unique([lessonId, groupId])
+  @@index([groupId])
+  @@map("video_lesson_group_access")
+}
+
+model VideoLessonStudentAccess {
+  id         String                     @id @default(uuid()) @db.Uuid
+  lessonId   String                     @map("lesson_id") @db.Uuid
+  studentId  String                     @map("student_id") @db.Uuid
+  accessType LearningAccessOverrideType @default(ALLOW) @map("access_type")
+  createdAt  DateTime                   @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  lesson  VideoLesson    @relation(fields: [lessonId], references: [id], onDelete: Cascade)
+  student StudentProfile @relation(fields: [studentId], references: [id], onDelete: Cascade)
+
+  @@unique([lessonId, studentId])
+  @@index([studentId])
+  @@index([studentId, accessType])
+  @@map("video_lesson_student_access")
 }
 
 model LessonVideo {

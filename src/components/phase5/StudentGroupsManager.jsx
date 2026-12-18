@@ -41,8 +41,8 @@ export default function StudentGroupsManager({
   students = [],
   onChanged,
 }) {
-  const { tr, locale } = useLanguage();
-  const isRu = locale === "ru";
+  const { tr, lang } = useLanguage();
+  const isRu = lang === "ru";
   const [groups, setGroups] = useState([]);
   const [loading, setLoading] = useState(false);
   const [busy, setBusy] = useState(false);

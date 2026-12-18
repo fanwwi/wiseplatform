@@ -31,6 +31,7 @@ enum ArchiveCategoryEnum {
   goals = 'goals',
   resources = 'resources',
   groups = 'groups',
+  learningModules = 'learningModules',
 }
 
 @ApiTags('Archive')

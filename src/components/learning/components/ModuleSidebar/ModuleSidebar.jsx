@@ -11,6 +11,7 @@ import {
   Pencil,
   PlayCircle,
   Plus,
+  Trash2,
 } from "lucide-react";
 import { useLanguage } from "../../../../i18n/LanguageContext";
 import styles from "./ModuleSidebar.module.css";
@@ -22,10 +23,12 @@ export default function ModuleSidebar({
   selectedLessonId,
   onSelectLesson,
   isStaff,
+  isAdmin = false,
   busy,
   onCreateStage,
   onEditModule,
   onArchiveModule,
+  onDeleteModule,
   onReorderModules,
   onCreateLesson,
   onEditStage,
@@ -141,6 +144,18 @@ export default function ModuleSidebar({
                       >
                         <Archive size={13} />
                       </button>
+                      {isAdmin && onDeleteModule && (
+                        <button
+                          type="button"
+                          className={styles.microBtn}
+                          disabled={busy}
+                          onClick={() => onDeleteModule(mod)}
+                          title={tr("Delete module permanently", "Удалить модуль навсегда")}
+                          style={{ color: "var(--wise-danger-text)" }}
+                        >
+                          <Trash2 size={13} />
+                        </button>
+                      )}
                       <button
                         type="button"
                         className={styles.microBtn}

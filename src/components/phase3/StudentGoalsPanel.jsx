@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   Archive,
+  BookOpen,
   CheckCircle2,
   ClipboardList,
   Eye,
@@ -34,6 +35,7 @@ import { toSafeExternalUrl } from "../../lib/urlSafety";
 import MilestoneAttachmentsBar from "../goals/MilestoneAttachmentsBar";
 import MilestoneDetailModal from "../goals/MilestoneDetailModal";
 import MilestoneEditorModal from "../goals/MilestoneEditorModal";
+import TaskBankPicker from "../assignments/TaskBankPicker";
 import goalStyles from "../goals/GoalsWorkspace.module.css";
 
 const emptyGoalForm = {
@@ -66,7 +68,8 @@ export default function StudentGoalsPanel({
   initialMilestoneId = "",
   onProgressChanged,
 }) {
-  const { locale, tr } = useLanguage();
+  const { lang, tr } = useLanguage();
+  const locale = lang;
   const isReadOnly = readOnly || mode === "secondary-curator";
   const canManage =
     !isReadOnly && (mode === "admin" || mode === "primary-curator");
@@ -94,9 +97,15 @@ export default function StudentGoalsPanel({
 
   // Attach assignment to milestone modal
   const [attachTaskModal, setAttachTaskModal] = useState(null); // { goal, milestone }
+  const [showAttachTaskBank, setShowAttachTaskBank] = useState(false);
+  const [pickingGoalMsBankIdx, setPickingGoalMsBankIdx] = useState(null);
   const [taskForm, setTaskForm] = useState({
+    templateId: "",
+    sourceTemplateTitle: "",
     title: "",
     description: "",
+    instructions: "",
+    categoryId: "",
     priority: "MEDIUM",
     deadlineAt: "",
   });
@@ -235,6 +244,15 @@ export default function StudentGoalsPanel({
               isCompleted: Boolean(m.isCompleted),
               ...(safeLink ? { links: [{ title: safeLink, url: safeLink }] } : {}),
               sortOrder: idx,
+              newAssignments: [
+                {
+                  ...(m.templateId ? { templateId: m.templateId } : {}),
+                  title: String(m.taskTitle || m.title).trim(),
+                  description: m.description ? String(m.description).trim() : undefined,
+                  deadlineAt: m.dueAt || goalForm.targetDate || undefined,
+                  priority: goalForm.priority || "MEDIUM",
+                },
+              ],
             };
           });
 
@@ -328,12 +346,16 @@ export default function StudentGoalsPanel({
       await assignmentsApi.createForStudent(studentId, {
         goalId: attachTaskModal.goal.id,
         milestoneId: attachTaskModal.milestone.id,
+        templateId: taskForm.templateId || undefined,
+        categoryId: taskForm.categoryId || undefined,
         title: taskForm.title,
         description: taskForm.description || undefined,
+        instructions: taskForm.instructions || undefined,
         priority: taskForm.priority,
         deadlineAt: taskForm.deadlineAt || undefined,
       });
       setAttachTaskModal(null);
+      setShowAttachTaskBank(false);
       notify(tr("Assignment attached to milestone.", "Задание прикреплено к этапу."));
     } catch (err) {
       setModalError(err instanceof Error ? err.message : "Failed.");
@@ -1136,6 +1158,56 @@ export default function StudentGoalsPanel({
                             })
                           }
                         />
+                        <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+                          <input
+                            placeholder={tr("Initial task title (or pick from Task Bank)", "Название задания (или выберите из банка)")}
+                            value={step.taskTitle || ""}
+                            onChange={(e) =>
+                              setGoalForm((p) => {
+                                const next = [...(p.milestonesDraft || [])];
+                                next[idx] = { ...next[idx], taskTitle: e.target.value };
+                                return { ...p, milestonesDraft: next };
+                              })
+                            }
+                            style={{ flex: 1, minWidth: 160 }}
+                          />
+                          <button
+                            type="button"
+                            className={styles.smallButton}
+                            onClick={() =>
+                              setPickingGoalMsBankIdx((cur) => (cur === idx ? null : idx))
+                            }
+                          >
+                            <BookOpen size={12} /> {tr("Task Bank", "Банк заданий")}
+                          </button>
+                        </div>
+                        {step.templateId && (
+                          <span style={{ fontSize: 11.5, color: "var(--wise-info-text)" }}>
+                            {tr("From Task Bank:", "Из банка заданий:")} {step.templateTitle}
+                          </span>
+                        )}
+                        {pickingGoalMsBankIdx === idx && (
+                          <TaskBankPicker
+                            open
+                            selectedTemplateId={step.templateId || null}
+                            onSelect={(tpl) => {
+                              setGoalForm((p) => {
+                                const next = [...(p.milestonesDraft || [])];
+                                next[idx] = {
+                                  ...next[idx],
+                                  title: next[idx].title || tpl.title,
+                                  description: next[idx].description || tpl.description || "",
+                                  templateId: tpl.id,
+                                  templateTitle: tpl.title,
+                                  taskTitle: tpl.title,
+                                };
+                                return { ...p, milestonesDraft: next };
+                              });
+                              setPickingGoalMsBankIdx(null);
+                            }}
+                            onClose={() => setPickingGoalMsBankIdx(null)}
+                          />
+                        )}
                         <input
                           type="url"
                           placeholder={tr("Optional link (https://docs.google.com/...)", "Ссылка (опционально, https://...)")}
@@ -1242,10 +1314,80 @@ export default function StudentGoalsPanel({
         <Modal
           title={tr("Attach Assignment to Milestone", "Прикрепить задание к этапу")}
           subtitle={`${attachTaskModal.goal.title} · ${attachTaskModal.milestone.title}`}
-          onClose={() => setAttachTaskModal(null)}
+          onClose={() => {
+            setAttachTaskModal(null);
+            setShowAttachTaskBank(false);
+          }}
+          maxWidth={680}
         >
           <form className={styles.formStack} onSubmit={handleAttachTask}>
             {modalError && <div style={{ color: "var(--wise-danger-text)", fontSize: 13 }}>{modalError}</div>}
+
+            <div
+              style={{
+                display: "flex",
+                justifyContent: "space-between",
+                alignItems: "center",
+                gap: 8,
+                flexWrap: "wrap",
+                padding: "8px 10px",
+                borderRadius: 10,
+                background: taskForm.templateId ? "var(--wise-info-bg)" : "var(--wise-surface-alt)",
+                border: "1px solid var(--wise-border)",
+                fontSize: 12.5,
+              }}
+            >
+              <span>
+                {taskForm.templateId
+                  ? `${tr("From Task Bank:", "Из банка заданий:")} ${taskForm.sourceTemplateTitle}`
+                  : tr("Create custom task or pick from Task Bank", "Создайте задание вручную или выберите из банка")}
+              </span>
+              <div style={{ display: "flex", gap: 6 }}>
+                <button
+                  type="button"
+                  className={showAttachTaskBank ? styles.primaryButton : styles.smallButton}
+                  onClick={() => setShowAttachTaskBank((p) => !p)}
+                >
+                  <BookOpen size={12} />
+                  {showAttachTaskBank
+                    ? tr("Hide Task Bank", "Скрыть банк")
+                    : tr("Choose from Task Bank", "Выбрать из банка заданий")}
+                </button>
+                {taskForm.templateId && (
+                  <button
+                    type="button"
+                    className={styles.smallButton}
+                    onClick={() =>
+                      setTaskForm((p) => ({ ...p, templateId: "", sourceTemplateTitle: "" }))
+                    }
+                  >
+                    <X size={12} /> {tr("Custom", "С нуля")}
+                  </button>
+                )}
+              </div>
+            </div>
+
+            {showAttachTaskBank && (
+              <TaskBankPicker
+                open
+                selectedTemplateId={taskForm.templateId || null}
+                onSelect={(tpl) => {
+                  setTaskForm((p) => ({
+                    ...p,
+                    templateId: tpl.id,
+                    sourceTemplateTitle: tpl.title || "",
+                    title: tpl.title || p.title,
+                    description: tpl.description || "",
+                    instructions: tpl.instructions || "",
+                    categoryId: tpl.categoryId || "",
+                    priority: tpl.rawPriority || "MEDIUM",
+                  }));
+                  setShowAttachTaskBank(false);
+                }}
+                onClose={() => setShowAttachTaskBank(false)}
+              />
+            )}
+
             <div className={styles.formField}>
               <label>{tr("Assignment Title *", "Название задания *")}</label>
               <input

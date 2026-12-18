@@ -255,7 +255,7 @@ export class StatisticsService {
               group: { select: { id: true, parentGroupId: true, archivedAt: true } },
             },
           },
-          studentAccess: { select: { studentId: true } },
+          studentAccess: { select: { studentId: true, accessType: true } },
         },
       }),
       this.prisma.studentGroupMembership.findMany({

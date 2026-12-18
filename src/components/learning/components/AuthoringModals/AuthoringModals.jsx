@@ -461,6 +461,65 @@ export default function AuthoringModals({
               </button>
             </div>
 
+            {/* Lesson-level access settings */}
+            <div className={styles.field}>
+              <label className={styles.label}>
+                {tr("Video Lesson Access", "Доступ к видеоуроку")}
+              </label>
+              <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginBottom: 6 }}>
+                {[
+                  { id: "INHERIT_MODULE", en: "Inherit from Module", ru: "Наследовать от модуля" },
+                  { id: "ALL_STUDENTS", en: "All Students", ru: "Для всех учеников" },
+                  { id: "RESTRICTED", en: "Specific Groups / Students", ru: "Выбранным группам / ученикам" },
+                ].map((opt) => {
+                  const active = (lessonModal.accessMode || "INHERIT_MODULE") === opt.id;
+                  return (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      className={`${adminStyles.filterPill} ${active ? adminStyles.filterPillActive : ""}`}
+                      onClick={() =>
+                        setLessonModal({
+                          ...lessonModal,
+                          accessMode: opt.id,
+                          ...(opt.id !== "RESTRICTED"
+                            ? { groupIds: [], subgroupIds: [], studentIds: [] }
+                            : {}),
+                        })
+                      }
+                    >
+                      {tr(opt.en, opt.ru)}
+                    </button>
+                  );
+                })}
+              </div>
+              {lessonModal.accessMode === "RESTRICTED" && (
+                <ModuleAccessSelector
+                  value={{
+                    accessMode: "RESTRICTED",
+                    groupIds: lessonModal.groupIds || [],
+                    subgroupIds: lessonModal.subgroupIds || [],
+                    studentIds: lessonModal.studentIds || [],
+                    initialSelectedStudents: lessonModal.initialSelectedStudents || [],
+                    hiddenStudentsCount: lessonModal.hiddenStudentsCount || 0,
+                  }}
+                  onChange={(nextAccess) =>
+                    setLessonModal({
+                      ...lessonModal,
+                      accessMode:
+                        nextAccess.accessMode === "ALL_STUDENTS"
+                          ? "ALL_STUDENTS"
+                          : "RESTRICTED",
+                      groupIds: nextAccess.groupIds,
+                      subgroupIds: nextAccess.subgroupIds,
+                      studentIds: nextAccess.studentIds,
+                    })
+                  }
+                  disabled={busy}
+                />
+              )}
+            </div>
+
             <div className={styles.actions}>
               <button
                 type="button"

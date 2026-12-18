@@ -18,6 +18,7 @@ import {
   Phone,
   MapPin,
   UserCheck,
+  Shield,
   ShieldAlert,
   Archive,
   BookOpen,
@@ -35,7 +36,12 @@ import { studentsApi } from "../../../../lib/services/studentsApi";
 import { curatorsApi } from "../../../../lib/services/curatorsApi";
 import CredentialsRevealModal from "../../../../components/common/CredentialsRevealModal";
 import GroupColorBadge from "../../../../components/common/GroupColorBadge";
+import FieldVisibilityBadge from "../../../../components/common/FieldVisibilityBadge";
+import StudentColorTagPicker, {
+  StudentColorTagBadge,
+} from "../../../../components/common/StudentColorTagPicker";
 import PresenceBadge from "../../../../components/common/PresenceBadge";
+import StudentLearningAccessPanel from "../../../../components/learning/components/StudentLearningAccessPanel/StudentLearningAccessPanel";
 import AcademicProfilePanel from "../../../../components/phase3/AcademicProfilePanel";
 import StudentGoalsPanel from "../../../../components/phase3/StudentGoalsPanel";
 import StudentApplicationsPanel from "../../../../components/phase3/StudentApplicationsPanel";
@@ -48,6 +54,7 @@ import StudentDisciplineBar from "../../../../components/phase5/StudentDisciplin
 
 const profileTabs = [
   { id: "overview", en: "Overview", ru: "Обзор", icon: UserRound },
+  { id: "access", en: "Learning Access", ru: "Учебные доступы", icon: Shield },
   { id: "academic", en: "Academic Profile", ru: "Академический профиль", icon: BookOpen },
   { id: "curators", en: "Curators & History", ru: "Кураторы и история", icon: UserCheck },
   { id: "goals", en: "Goals & Plan", ru: "Цели и план", icon: Target },
@@ -116,8 +123,10 @@ export default function AdminStudentProfilePage() {
     toeflScore: "",
     admissionCycleId: "",
     groupId: "",
+    colorTag: "",
     attentionReason: "",
   });
+  const [colorBusy, setColorBusy] = useState(false);
 
   // Curator assignment state
   const [primarySelect, setPrimarySelect] = useState("");
@@ -202,9 +211,32 @@ export default function AdminStudentProfilePage() {
       toeflScore: student.toeflScore || "",
       admissionCycleId: student.admissionCycleId || "",
       groupId: student.groupId || "",
+      colorTag: student.colorTag || "",
       attentionReason: student.attentionReason || "",
     });
     setShowEditModal(true);
+  }
+
+  async function handleQuickColorChange(nextColor) {
+    if (!student || student.isArchived) return;
+    setColorBusy(true);
+    try {
+      await studentsApi.update(student.id, { colorTag: nextColor ?? null });
+      setStudent((prev) => (prev ? { ...prev, colorTag: nextColor ?? null } : prev));
+      setFeedback({
+        type: "success",
+        text: nextColor
+          ? tr("Student color tag updated.", "Цветовая метка ученика обновлена.")
+          : tr("Student color tag cleared.", "Цветовая метка ученика сброшена."),
+      });
+    } catch (err) {
+      setFeedback({
+        type: "error",
+        text: err instanceof Error ? err.message : tr("Failed to update color tag.", "Не удалось обновить цветовую метку."),
+      });
+    } finally {
+      setColorBusy(false);
+    }
   }
 
   async function handleEditSubmit(e) {
@@ -234,6 +266,7 @@ export default function AdminStudentProfilePage() {
         ...editForm,
         citizenships,
         parentPhone: editForm.parentPhone.trim() || null,
+        colorTag: editForm.colorTag || null,
         programStartDate: editForm.programStartDate || null,
         programEndDate: editForm.programEndDate || null,
       });
@@ -431,6 +464,7 @@ export default function AdminStudentProfilePage() {
                   {student.name}
                 </h1>
                 <StatusBadge value={student.status} />
+                <StudentColorTagBadge colorTag={student.colorTag} />
                 <PresenceBadge presence={student.presence} lastSeenAt={student.lastSeenAt} />
                 {student.cycle && (
                   <span className={`${styles.badge} ${styles.badgeBlue}`}>
@@ -592,25 +626,54 @@ export default function AdminStudentProfilePage() {
             </div>
             <div className={styles.listStack}>
               <div className={styles.listRow}>
-                <span style={{ color: "#7d8ba0", fontSize: 13 }}>
-                  <Mail size={14} style={{ verticalAlign: "-2px", marginRight: 6 }} />
-                  {tr("Email", "Email")}
+                <span style={{ color: "#7d8ba0", fontSize: 13, display: "inline-flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+                  <span>
+                    <Mail size={14} style={{ verticalAlign: "-2px", marginRight: 6 }} />
+                    {tr("Email", "Email")}
+                  </span>
+                  <FieldVisibilityBadge visibility="student_visible" compact />
                 </span>
                 <strong style={{ fontSize: 13 }}>{student.email}</strong>
               </div>
               <div className={styles.listRow}>
-                <span style={{ color: "#7d8ba0", fontSize: 13 }}>
-                  <Phone size={14} style={{ verticalAlign: "-2px", marginRight: 6 }} />
-                  {tr("Phone", "Телефон")}
+                <span style={{ color: "#7d8ba0", fontSize: 13, display: "inline-flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+                  <span>
+                    <Phone size={14} style={{ verticalAlign: "-2px", marginRight: 6 }} />
+                    {tr("Phone", "Телефон")}
+                  </span>
+                  <FieldVisibilityBadge visibility="student_visible" compact />
                 </span>
                 <strong style={{ fontSize: 13 }}>{student.phone || "—"}</strong>
               </div>
               <div className={styles.listRow}>
-                <span style={{ color: "#7d8ba0", fontSize: 13 }}>
-                  <Phone size={14} style={{ verticalAlign: "-2px", marginRight: 6 }} />
-                  {tr("Parent / Guardian Phone", "Телефон родителя / опекуна")}
+                <span style={{ color: "#7d8ba0", fontSize: 13, display: "inline-flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+                  <span>
+                    <Phone size={14} style={{ verticalAlign: "-2px", marginRight: 6 }} />
+                    {tr("Parent / Guardian Phone", "Телефон родителя / опекуна")}
+                  </span>
+                  <FieldVisibilityBadge
+                    visibility="staff_only"
+                    labelEn="Visible only to curator & admin"
+                    labelRu="Виден только куратору и администратору"
+                    compact
+                  />
                 </span>
                 <strong style={{ fontSize: 13 }}>{student.parentPhone || "—"}</strong>
+              </div>
+              <div
+                className={styles.listRow}
+                style={{ flexDirection: "column", alignItems: "flex-start", gap: 8 }}
+              >
+                <span style={{ color: "#7d8ba0", fontSize: 13, display: "inline-flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+                  <span>{tr("Student Color Tag", "Цветовая метка ученика")}</span>
+                  <FieldVisibilityBadge visibility="staff_only" compact />
+                </span>
+                <StudentColorTagPicker
+                  value={student.colorTag || ""}
+                  onChange={handleQuickColorChange}
+                  disabled={student.isArchived || colorBusy}
+                  compact
+                />
               </div>
               <div className={styles.listRow}>
                 <span style={{ color: "#7d8ba0", fontSize: 13 }}>
@@ -707,7 +770,10 @@ export default function AdminStudentProfilePage() {
               </div>
               {student.attentionReason && (
                 <div className={styles.listRow}>
-                  <span style={{ color: "#b45309", fontSize: 13 }}>{tr("Attention Reason", "Требует внимания")}</span>
+                  <span style={{ color: "#b45309", fontSize: 13, display: "inline-flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+                    <span>{tr("Attention Reason", "Требует внимания")}</span>
+                    <FieldVisibilityBadge visibility="staff_only" compact />
+                  </span>
                   <strong style={{ fontSize: 13, color: "#b45309" }}>{student.attentionReason}</strong>
                 </div>
               )}
@@ -715,6 +781,15 @@ export default function AdminStudentProfilePage() {
           </section>
         </div>
         </>
+      )}
+
+      {/* TAB: LEARNING ACCESS */}
+      {activeTab === "access" && (
+        <StudentLearningAccessPanel
+          studentId={student.id}
+          readOnly={student.isArchived}
+          onMutated={loadAll}
+        />
       )}
 
       {/* TAB: CURATORS & HISTORY */}
@@ -946,7 +1021,15 @@ export default function AdminStudentProfilePage() {
 
             <div className={styles.formGrid}>
               <div className={styles.formField}>
-                <label>{tr("Parent / Guardian Phone", "Телефон родителя / опекуна")}</label>
+                <label style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+                  <span>{tr("Parent / Guardian Phone", "Телефон родителя / опекуна")}</span>
+                  <FieldVisibilityBadge
+                    visibility="staff_only"
+                    labelEn="Visible only to curator & admin"
+                    labelRu="Виден только куратору и администратору"
+                    compact
+                  />
+                </label>
                 <input
                   value={editForm.parentPhone}
                   onChange={(e) => setEditForm((p) => ({ ...p, parentPhone: e.target.value }))}
@@ -1079,7 +1162,23 @@ export default function AdminStudentProfilePage() {
             </div>
 
             <div className={styles.formField}>
-              <label>{tr("Attention Reason (optional)", "Причина особого внимания")}</label>
+              <label style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+                <span>{tr("Student Color Tag", "Цветовая метка ученика")}</span>
+                <FieldVisibilityBadge visibility="staff_only" compact />
+              </label>
+              <StudentColorTagPicker
+                value={editForm.colorTag || ""}
+                onChange={(colorKey) =>
+                  setEditForm((p) => ({ ...p, colorTag: colorKey || "" }))
+                }
+              />
+            </div>
+
+            <div className={styles.formField}>
+              <label style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+                <span>{tr("Attention Reason (optional)", "Причина особого внимания")}</span>
+                <FieldVisibilityBadge visibility="staff_only" compact />
+              </label>
               <input
                 value={editForm.attentionReason}
                 onChange={(e) => setEditForm((p) => ({ ...p, attentionReason: e.target.value }))}

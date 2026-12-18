@@ -65,6 +65,14 @@ export class ListStudentsQueryDto extends PaginationQueryDto {
   @IsIn(GROUP_COLOR_PALETTE)
   subgroupColor?: GroupColorKey;
 
+  @ApiPropertyOptional({ enum: GROUP_COLOR_PALETTE, description: 'Filter by student color tag' })
+  @IsOptional()
+  @Transform(({ value }) =>
+    typeof value === 'string' ? value.trim().toUpperCase() : value,
+  )
+  @IsIn(GROUP_COLOR_PALETTE)
+  colorTag?: GroupColorKey;
+
   @ApiPropertyOptional({ description: 'Filter by subgroup name' })
   @IsOptional()
   @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))

@@ -1,10 +1,11 @@
 "use client";
 
-import { Eye, Lock, Pencil, Plus, Trash2 } from "lucide-react";
+import { BookOpen, Eye, Lock, Pencil, Plus, Trash2 } from "lucide-react";
 
 import adminStyles from "../../app/admin/Admin.module.css";
 import { Modal, StatusBadge } from "../../app/admin/components/AdminUI";
 import WiseSelect from "../common/WiseSelect";
+import TaskBankPicker from "../assignments/TaskBankPicker";
 import {
   GOAL_STAGE_OPTIONS,
   GOAL_STATUS_OPTIONS,
@@ -134,14 +135,156 @@ export function GoalFormModal({
             )}
           </span>
         </label>
-        {!isEditing && mode === "admin" && (
+        {!isEditing && (
           <div className={adminStyles.formField}>
-            <label>{tr("Milestones (one per line)", "Этапы (по одному на строку)")}</label>
-            <textarea
-              rows={3}
-              value={form.milestonesText}
-              onChange={(e) => setForm((p) => ({ ...p, milestonesText: e.target.value }))}
-            />
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, marginBottom: 6 }}>
+              <label style={{ margin: 0 }}>
+                {tr("Initial Milestones with Tasks (optional)", "Начальные этапы с заданиями (опционально)")}
+              </label>
+              <button
+                type="button"
+                className={adminStyles.smallButton}
+                onClick={() =>
+                  setForm((p) => ({
+                    ...p,
+                    milestonesDraft: [
+                      ...(p.milestonesDraft || []),
+                      {
+                        title: "",
+                        dueAt: p.targetDate || "",
+                        templateId: "",
+                        templateTitle: "",
+                        taskTitle: "",
+                      },
+                    ],
+                  }))
+                }
+              >
+                <Plus size={12} /> {tr("Add Milestone", "Добавить этап")}
+              </button>
+            </div>
+            {(form.milestonesDraft || []).length === 0 ? (
+              <p style={{ margin: 0, fontSize: 12, color: "var(--wise-muted)" }}>
+                {tr(
+                  "Optional: add milestones right away with tasks from the Unified Task Bank or custom tasks, or add them after creating the goal.",
+                  "Опционально: добавьте этапы сразу с заданиями из единого банка заданий или вручную — либо добавьте их после создания цели.",
+                )}
+              </p>
+            ) : (
+              <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+                {(form.milestonesDraft || []).map((ms, idx) => (
+                  <div
+                    key={`goal-ms-${idx}`}
+                    style={{
+                      padding: 10,
+                      borderRadius: 10,
+                      border: "1px solid var(--wise-border)",
+                      background: "var(--wise-surface-alt)",
+                      display: "flex",
+                      flexDirection: "column",
+                      gap: 6,
+                    }}
+                  >
+                    <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+                      <input
+                        placeholder={tr(`Milestone #${idx + 1} title *`, `Этап №${idx + 1}: название *`)}
+                        value={ms.title}
+                        onChange={(e) =>
+                          setForm((p) => {
+                            const next = [...(p.milestonesDraft || [])];
+                            next[idx] = { ...next[idx], title: e.target.value };
+                            return { ...p, milestonesDraft: next };
+                          })
+                        }
+                        style={{ flex: 2 }}
+                      />
+                      <input
+                        type="date"
+                        value={ms.dueAt || ""}
+                        onChange={(e) =>
+                          setForm((p) => {
+                            const next = [...(p.milestonesDraft || [])];
+                            next[idx] = { ...next[idx], dueAt: e.target.value };
+                            return { ...p, milestonesDraft: next };
+                          })
+                        }
+                        style={{ flex: 1 }}
+                      />
+                      <button
+                        type="button"
+                        className={`${adminStyles.iconActionBtn} ${adminStyles.iconActionDanger}`}
+                        onClick={() =>
+                          setForm((p) => ({
+                            ...p,
+                            milestonesDraft: (p.milestonesDraft || []).filter((_, i) => i !== idx),
+                          }))
+                        }
+                      >
+                        <Trash2 size={12} />
+                      </button>
+                    </div>
+                    <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+                      <input
+                        placeholder={tr("Initial task title (or pick from Task Bank) *", "Название задания (или выберите из банка) *")}
+                        value={ms.taskTitle || ""}
+                        onChange={(e) =>
+                          setForm((p) => {
+                            const next = [...(p.milestonesDraft || [])];
+                            next[idx] = { ...next[idx], taskTitle: e.target.value };
+                            return { ...p, milestonesDraft: next };
+                          })
+                        }
+                        style={{ flex: 1, minWidth: 180 }}
+                      />
+                      <button
+                        type="button"
+                        className={adminStyles.smallButton}
+                        onClick={() =>
+                          setForm((p) => ({
+                            ...p,
+                            pickingBankForMilestoneIdx:
+                              p.pickingBankForMilestoneIdx === idx ? null : idx,
+                          }))
+                        }
+                      >
+                        <BookOpen size={12} /> {tr("Task Bank", "Банк заданий")}
+                      </button>
+                    </div>
+                    {ms.templateId && (
+                      <span style={{ fontSize: 11.5, color: "var(--wise-info-text)" }}>
+                        {tr("Linked to Task Bank:", "Из банка заданий:")} {ms.templateTitle}
+                      </span>
+                    )}
+                    {form.pickingBankForMilestoneIdx === idx && (
+                      <TaskBankPicker
+                        open
+                        selectedTemplateId={ms.templateId || null}
+                        onSelect={(tpl) =>
+                          setForm((p) => {
+                            const next = [...(p.milestonesDraft || [])];
+                            next[idx] = {
+                              ...next[idx],
+                              title: next[idx].title || tpl.title,
+                              templateId: tpl.id,
+                              templateTitle: tpl.title,
+                              taskTitle: tpl.title,
+                            };
+                            return {
+                              ...p,
+                              milestonesDraft: next,
+                              pickingBankForMilestoneIdx: null,
+                            };
+                          })
+                        }
+                        onClose={() =>
+                          setForm((p) => ({ ...p, pickingBankForMilestoneIdx: null }))
+                        }
+                      />
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
         )}
         <div className={adminStyles.modalActions}>

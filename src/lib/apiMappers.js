@@ -394,6 +394,7 @@ export function mapStudentListItem(raw) {
     secondaryCurators: secondaryAssignments,
     curatorAssignments: activeAssignments,
     progress,
+    colorTag: raw.colorTag || null,
     attentionReason: raw.attentionReason || "",
     gpa: academic.gpa || "",
     gradingScale: academic.gradingScale || "",
