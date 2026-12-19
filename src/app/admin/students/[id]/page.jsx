@@ -31,6 +31,7 @@ import {
 import styles from "../../Admin.module.css";
 import { ConfirmDialog, Modal, StatusBadge } from "../../components/AdminUI";
 import WiseSelect from "../../../../components/common/WiseSelect";
+import TargetCountryPicker from "../../../../components/common/TargetCountryPicker";
 import { useLanguage } from "../../../../i18n/LanguageContext";
 import { studentsApi } from "../../../../lib/services/studentsApi";
 import { curatorsApi } from "../../../../lib/services/curatorsApi";
@@ -75,6 +76,7 @@ export default function AdminStudentProfilePage() {
   const [curators, setCurators] = useState([]);
   const [cycles, setCycles] = useState([]);
   const [groups, setGroups] = useState([]);
+  const [targetCountries, setTargetCountries] = useState([]);
   const [curatorHistory, setCuratorHistory] = useState([]);
 
   const [loading, setLoading] = useState(true);
@@ -166,6 +168,7 @@ export default function AdminStudentProfilePage() {
         setCurators(curatorsRes.data || []);
         setCycles(settingsRes?.cycles || []);
         setGroups(settingsRes?.groups || []);
+        setTargetCountries(settingsRes?.targetCountries || []);
         setCuratorHistory(historyRes || []);
         setError("");
       } catch (err) {
@@ -1068,9 +1071,10 @@ export default function AdminStudentProfilePage() {
             <div className={styles.formGrid}>
               <div className={styles.formField}>
                 <label>{tr("Target Country", "Целевая страна")}</label>
-                <input
+                <TargetCountryPicker
                   value={editForm.targetCountry}
-                  onChange={(e) => setEditForm((p) => ({ ...p, targetCountry: e.target.value }))}
+                  extraCountries={targetCountries}
+                  onChange={(val) => setEditForm((p) => ({ ...p, targetCountry: val }))}
                 />
               </div>
               <div className={styles.formField}>

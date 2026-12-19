@@ -1121,9 +1121,17 @@ export class StudentsService {
 
       const targetCountryDerived =
         dto.targetCountry !== undefined
-          ? dto.targetCountry
+          ? dto.targetCountry.trim() || null
           : dto.targetCountries && dto.targetCountries.length > 0
             ? dto.targetCountries[0]
+            : undefined;
+      const targetCountriesDerived =
+        dto.targetCountries !== undefined
+          ? dto.targetCountries
+          : dto.targetCountry !== undefined
+            ? targetCountryDerived
+              ? [targetCountryDerived]
+              : []
             : undefined;
 
       const rawStartInput =
@@ -1165,8 +1173,8 @@ export class StudentsService {
           ...(targetCountryDerived !== undefined
             ? { targetCountry: targetCountryDerived }
             : {}),
-          ...(dto.targetCountries !== undefined
-            ? { targetCountries: dto.targetCountries }
+          ...(targetCountriesDerived !== undefined
+            ? { targetCountries: targetCountriesDerived }
             : {}),
           ...(normalizedCitizenships !== undefined
             ? { citizenships: normalizedCitizenships }

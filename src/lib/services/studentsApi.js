@@ -114,7 +114,6 @@ export const studentsApi = {
       timezone: payload.timezone,
       country: payload.country?.trim(),
       city: payload.city?.trim(),
-      targetCountry: payload.targetCountry?.trim(),
       targetCountries: Array.isArray(payload.targetCountries)
         ? payload.targetCountries.filter(Boolean)
         : undefined,
@@ -154,6 +153,10 @@ export const studentsApi = {
       ieltsScore: payload.ieltsScore?.trim(),
       toeflScore: payload.toeflScore?.trim(),
     });
+
+    if (payload.targetCountry !== undefined) {
+      body.targetCountry = String(payload.targetCountry ?? "").trim();
+    }
 
     const raw = await apiClient.patch(`/students/${studentId}`, body);
     return mapStudentListItem(raw);

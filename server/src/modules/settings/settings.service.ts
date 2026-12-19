@@ -159,39 +159,75 @@ export class SettingsService {
               studentId: actor.studentProfileId ?? undefined,
             };
 
-    const [settings, cycles, groups, assignmentCategories, resourceCategories] =
-      await Promise.all([
-        this.prisma.systemSetting.findUnique({
-          where: { id: 'default' },
-          select: {
-            platformName: true,
-            defaultCycleId: true,
-            defaultTimezone: true,
-          },
-        }),
-        this.prisma.admissionCycle.findMany({
-          include: {
-            _count: { select: { students: true, applications: true } },
-          },
-          orderBy: [{ archivedAt: 'asc' }, { status: 'asc' }, { name: 'desc' }],
-        }),
-        this.prisma.studentGroup.findMany({
-          where: groupWhere,
-          include: {
-            parentGroup: { select: { id: true, name: true, color: true } },
-            _count: { select: { memberships: { where: membershipCountWhere } } },
-          },
-          orderBy: [{ parentGroupId: 'asc' }, { name: 'asc' }],
-        }),
-        this.prisma.assignmentCategory.findMany({
-          where: { archivedAt: null },
-          orderBy: { name: 'asc' },
-        }),
-        this.prisma.resourceCategory.findMany({
-          where: { archivedAt: null },
-          orderBy: { name: 'asc' },
-        }),
-      ]);
+    const [
+      settings,
+      cycles,
+      groups,
+      assignmentCategories,
+      resourceCategories,
+      studentCountryRows,
+    ] = await Promise.all([
+      this.prisma.systemSetting.findUnique({
+        where: { id: 'default' },
+        select: {
+          platformName: true,
+          defaultCycleId: true,
+          defaultTimezone: true,
+        },
+      }),
+      this.prisma.admissionCycle.findMany({
+        include: {
+          _count: { select: { students: true, applications: true } },
+        },
+        orderBy: [{ archivedAt: 'asc' }, { status: 'asc' }, { name: 'desc' }],
+      }),
+      this.prisma.studentGroup.findMany({
+        where: groupWhere,
+        include: {
+          parentGroup: { select: { id: true, name: true, color: true } },
+          _count: { select: { memberships: { where: membershipCountWhere } } },
+        },
+        orderBy: [{ parentGroupId: 'asc' }, { name: 'asc' }],
+      }),
+      this.prisma.assignmentCategory.findMany({
+        where: { archivedAt: null },
+        orderBy: { name: 'asc' },
+      }),
+      this.prisma.resourceCategory.findMany({
+        where: { archivedAt: null },
+        orderBy: { name: 'asc' },
+      }),
+      this.prisma.studentProfile?.findMany
+        ? this.prisma.studentProfile.findMany({
+            where: {
+              archivedAt: null,
+              OR: [
+                { targetCountry: { not: null } },
+                { targetCountries: { isEmpty: false } },
+              ],
+            },
+            select: {
+              targetCountry: true,
+              targetCountries: true,
+            },
+          })
+        : Promise.resolve([]),
+    ]);
+
+    const targetCountrySet = new Set<string>();
+    for (const row of studentCountryRows ?? []) {
+      const primary = row.targetCountry?.trim();
+      if (primary) targetCountrySet.add(primary);
+      if (Array.isArray(row.targetCountries)) {
+        for (const c of row.targetCountries) {
+          const trimmed = String(c ?? '').trim();
+          if (trimmed) targetCountrySet.add(trimmed);
+        }
+      }
+    }
+    const targetCountries = Array.from(targetCountrySet).sort((a, b) =>
+      a.localeCompare(b),
+    );
 
     return {
       platformName: settings?.platformName ?? 'WISE Admissions Platform',
@@ -201,6 +237,7 @@ export class SettingsService {
       groups,
       assignmentCategories,
       resourceCategories,
+      targetCountries,
     };
   }
 

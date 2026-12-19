@@ -35,6 +35,7 @@ import StudentColorTagPicker, {
   StudentColorTagBadge,
 } from "../../../components/common/StudentColorTagPicker";
 import PresenceBadge from "../../../components/common/PresenceBadge";
+import TargetCountryPicker from "../../../components/common/TargetCountryPicker";
 import WiseSelect from "../../../components/common/WiseSelect";
 import { GROUP_COLOR_OPTIONS } from "../../../lib/groupColors";
 
@@ -86,6 +87,7 @@ export default function CuratorStudentsPage() {
   // Reference data for onboarding
   const [cycles, setCycles] = useState([]);
   const [groups, setGroups] = useState([]);
+  const [targetCountries, setTargetCountries] = useState([]);
 
   // Add Student onboarding modal
   const [showAddModal, setShowAddModal] = useState(false);
@@ -116,6 +118,7 @@ export default function CuratorStudentsPage() {
         if (!active) return;
         setCycles(ref?.cycles || []);
         setGroups(ref?.groups || []);
+        setTargetCountries(ref?.targetCountries || []);
       })
       .catch(() => {});
     return () => {
@@ -846,11 +849,10 @@ export default function CuratorStudentsPage() {
 
             <div className={styles.formGroup}>
               <label>{tr("Target Country", "Целевая страна поступления")}</label>
-              <input
-                type="text"
+              <TargetCountryPicker
                 value={form.targetCountry}
-                onChange={(e) => setForm((f) => ({ ...f, targetCountry: e.target.value }))}
-                placeholder={tr("USA, UK, Germany...", "США, Великобритания...")}
+                extraCountries={targetCountries}
+                onChange={(val) => setForm((f) => ({ ...f, targetCountry: val }))}
               />
             </div>
 

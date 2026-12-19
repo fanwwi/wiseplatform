@@ -36,6 +36,7 @@ import StudentColorTagPicker, {
   StudentColorTagBadge,
 } from "../../../components/common/StudentColorTagPicker";
 import PresenceBadge from "../../../components/common/PresenceBadge";
+import TargetCountryPicker from "../../../components/common/TargetCountryPicker";
 import WiseSelect from "../../../components/common/WiseSelect";
 import { GROUP_COLOR_OPTIONS } from "../../../lib/groupColors";
 
@@ -84,7 +85,7 @@ const emptyStudentForm = {
   country: "Kyrgyzstan",
   city: "",
   citizenshipInput: "",
-  targetCountry: "United States",
+  targetCountry: "",
   major: "",
   grade: "Grade 11",
   graduationYear: "2027",
@@ -146,6 +147,7 @@ function AdminStudentsContent() {
   const [curators, setCurators] = useState([]);
   const [cycles, setCycles] = useState([]);
   const [groups, setGroups] = useState([]);
+  const [targetCountries, setTargetCountries] = useState([]);
 
   const [loading, setLoading] = useState(true);
   const [hasLoadedOnce, setHasLoadedOnce] = useState(false);
@@ -208,6 +210,7 @@ function AdminStudentsContent() {
       if (settingsResult.status === "fulfilled") {
         setCycles(settingsResult.value?.cycles || []);
         setGroups(settingsResult.value?.groups || []);
+        setTargetCountries(settingsResult.value?.targetCountries || []);
       }
       if (
         allRes.status === "fulfilled" &&
@@ -1315,21 +1318,15 @@ function AdminStudentsContent() {
               </div>
               <div className={styles.formField}>
                 <label>{tr("Target Country", "Целевая страна")}</label>
-                <WiseSelect
+                <TargetCountryPicker
                   value={form.targetCountry}
+                  extraCountries={targetCountries}
                   onChange={(val) =>
                     setForm((prev) => ({
                       ...prev,
                       targetCountry: val,
                     }))
                   }
-                  options={[
-                    { value: "United States", label: tr("United States", "США") },
-                    { value: "United Kingdom", label: tr("United Kingdom", "Великобритания") },
-                    { value: "Canada", label: tr("Canada", "Канада") },
-                    { value: "Singapore", label: tr("Singapore", "Сингапур") },
-                    { value: "Germany", label: tr("Germany", "Германия") },
-                  ]}
                 />
               </div>
             </div>

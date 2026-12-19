@@ -41,6 +41,7 @@ import StudentColorTagPicker, {
   StudentColorTagBadge,
 } from "../../../../components/common/StudentColorTagPicker";
 import PresenceBadge from "../../../../components/common/PresenceBadge";
+import TargetCountryPicker from "../../../../components/common/TargetCountryPicker";
 import StudentLearningAccessPanel from "../../../../components/learning/components/StudentLearningAccessPanel/StudentLearningAccessPanel";
 import AcademicProfilePanel from "../../../../components/phase3/AcademicProfilePanel";
 import StudentGoalsPanel from "../../../../components/phase3/StudentGoalsPanel";
@@ -74,6 +75,7 @@ export default function CuratorStudentProfilePage() {
 
   const [student, setStudent] = useState(null);
   const [curatorHistory, setCuratorHistory] = useState([]);
+  const [targetCountries, setTargetCountries] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [errorStatus, setErrorStatus] = useState(0);
@@ -139,13 +141,15 @@ export default function CuratorStudentProfilePage() {
     let active = true;
     async function fetchProfile() {
       try {
-        const [detail, history] = await Promise.all([
+        const [detail, history, settingsRes] = await Promise.all([
           studentsApi.getById(studentId),
           studentsApi.getCuratorHistory(studentId),
+          studentsApi.getSettingsReference().catch(() => null),
         ]);
         if (!active) return;
         setStudent(detail);
         setCuratorHistory(history || []);
+        setTargetCountries(settingsRes?.targetCountries || []);
         setError("");
         setErrorStatus(0);
       } catch (err) {
@@ -781,9 +785,10 @@ export default function CuratorStudentProfilePage() {
               </div>
               <div className={styles.formField}>
                 <label>{tr("Target Country", "Целевая страна")}</label>
-                <input
+                <TargetCountryPicker
                   value={editForm.targetCountry}
-                  onChange={(e) => setEditForm((p) => ({ ...p, targetCountry: e.target.value }))}
+                  extraCountries={targetCountries}
+                  onChange={(val) => setEditForm((p) => ({ ...p, targetCountry: val }))}
                 />
               </div>
             </div>
