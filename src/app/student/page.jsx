@@ -26,6 +26,7 @@ import { Modal, StatusBadge } from "../admin/components/AdminUI";
 import { useAuth } from "../providers/AuthProvider";
 import { useLanguage } from "../../i18n/LanguageContext";
 import { studentsApi } from "../../lib/services/studentsApi";
+import TargetCountryPicker from "../../components/common/TargetCountryPicker";
 import GroupColorBadge from "../../components/common/GroupColorBadge";
 import AcademicProfilePanel from "../../components/phase3/AcademicProfilePanel";
 import StudentGoalsPanel from "../../components/phase3/StudentGoalsPanel";
@@ -80,7 +81,7 @@ export default function StudentSelfProfilePage() {
     phone: "",
     country: "",
     city: "",
-    targetCountry: "",
+    targetCountries: [],
     major: "",
     grade: "",
     graduationYear: "",
@@ -127,7 +128,12 @@ export default function StudentSelfProfilePage() {
       phone: student.phone || "",
       country: student.country || "",
       city: student.city || "",
-      targetCountry: student.targetCountry || "",
+      targetCountries:
+        Array.isArray(student.targetCountries) && student.targetCountries.length > 0
+          ? student.targetCountries
+          : student.targetCountry
+            ? [student.targetCountry]
+            : [],
       major: student.major || "",
       grade: student.grade || "",
       graduationYear: student.graduationYear ? String(student.graduationYear) : "",
@@ -336,7 +342,14 @@ export default function StudentSelfProfilePage() {
                       {tr("Target Major & Country", "Специальность и страна")}
                     </div>
                     <div style={{ fontSize: 14, fontWeight: 600, color: "var(--wise-navy)", marginTop: 3 }}>
-                      {[student.major, student.targetCountry].filter(Boolean).join(" · ") || "—"}
+                      {[
+                        student.major,
+                        student.targetCountries?.length > 0
+                          ? student.targetCountries.join(", ")
+                          : student.targetCountry,
+                      ]
+                        .filter(Boolean)
+                        .join(" · ") || "—"}
                     </div>
                   </div>
                   <div>
@@ -507,11 +520,11 @@ export default function StudentSelfProfilePage() {
                 />
               </div>
               <div className={adminStyles.formField}>
-                <label>{tr("Target Country", "Целевая страна")}</label>
-                <input
-                  value={editForm.targetCountry}
-                  onChange={(e) =>
-                    setEditForm((p) => ({ ...p, targetCountry: e.target.value }))
+                <label>{tr("Target Countries", "Целевые страны")}</label>
+                <TargetCountryPicker
+                  values={editForm.targetCountries}
+                  onChange={(vals) =>
+                    setEditForm((p) => ({ ...p, targetCountries: vals }))
                   }
                 />
               </div>

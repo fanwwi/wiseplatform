@@ -49,6 +49,16 @@ export const studentsApi = {
   },
 
   async create(payload) {
+    const normalizedTargetCountries = Array.isArray(payload.targetCountries)
+      ? Array.from(
+          new Set(
+            payload.targetCountries
+              .map((c) => String(c || "").trim())
+              .filter(Boolean),
+          ),
+        )
+      : undefined;
+
     const body = cleanPayload({
       email: payload.email?.trim().toLowerCase(),
       firstName: payload.firstName?.trim(),
@@ -63,10 +73,14 @@ export const studentsApi = {
       timezone: payload.timezone,
       country: payload.country?.trim(),
       city: payload.city?.trim(),
-      targetCountry: payload.targetCountry?.trim(),
-      targetCountries: Array.isArray(payload.targetCountries)
-        ? payload.targetCountries.filter(Boolean)
-        : undefined,
+      targetCountry:
+        payload.targetCountry?.trim() ||
+        (normalizedTargetCountries && normalizedTargetCountries[0]) ||
+        undefined,
+      targetCountries:
+        normalizedTargetCountries && normalizedTargetCountries.length > 0
+          ? normalizedTargetCountries
+          : undefined,
       major: payload.major?.trim(),
       grade: payload.grade?.trim(),
       graduationYear:
@@ -154,7 +168,17 @@ export const studentsApi = {
       toeflScore: payload.toeflScore?.trim(),
     });
 
-    if (payload.targetCountry !== undefined) {
+    if (Array.isArray(payload.targetCountries)) {
+      const normalized = Array.from(
+        new Set(
+          payload.targetCountries
+            .map((c) => String(c || "").trim())
+            .filter(Boolean),
+        ),
+      );
+      body.targetCountries = normalized;
+      body.targetCountry = normalized[0] || "";
+    } else if (payload.targetCountry !== undefined) {
       body.targetCountry = String(payload.targetCountry ?? "").trim();
     }
 

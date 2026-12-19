@@ -50,7 +50,7 @@ const EMPTY_ONBOARD_FORM = {
   colorTag: "",
   country: "",
   citizenshipInput: "",
-  targetCountry: "",
+  targetCountries: [],
   major: "",
   grade: "",
   graduationYear: String(new Date().getFullYear() + 1),
@@ -292,7 +292,8 @@ export default function CuratorStudentsPage() {
         colorTag: form.colorTag || undefined,
         country: form.country,
         citizenships: citizenships.length ? citizenships : undefined,
-        targetCountry: form.targetCountry,
+        targetCountry: form.targetCountries?.[0] || undefined,
+        targetCountries: form.targetCountries?.length ? form.targetCountries : undefined,
         major: form.major,
         grade: form.grade,
         graduationYear: form.graduationYear,
@@ -613,7 +614,11 @@ export default function CuratorStudentsPage() {
                             </div>
                           </div>
                         </td>
-                        <td>{stu.targetCountry || stu.country || "—"}</td>
+                        <td>
+                          {stu.targetCountries?.length > 0
+                            ? stu.targetCountries.join(", ")
+                            : stu.targetCountry || stu.country || "—"}
+                        </td>
                         <td>
                           <div className={styles.personMeta}>
                             <strong>{stu.major || tr("Undecided", "Не указана")}</strong>
@@ -848,11 +853,11 @@ export default function CuratorStudentsPage() {
             </div>
 
             <div className={styles.formGroup}>
-              <label>{tr("Target Country", "Целевая страна поступления")}</label>
+              <label>{tr("Target Countries", "Целевые страны поступления")}</label>
               <TargetCountryPicker
-                value={form.targetCountry}
+                values={form.targetCountries}
                 extraCountries={targetCountries}
-                onChange={(val) => setForm((f) => ({ ...f, targetCountry: val }))}
+                onChange={(vals) => setForm((f) => ({ ...f, targetCountries: vals }))}
               />
             </div>
 

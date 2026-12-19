@@ -59,12 +59,27 @@ function writeCustomCountries(list) {
   }
 }
 
+function normalizeSelectedValues(values) {
+  if (!Array.isArray(values)) return [];
+  const seen = new Set();
+  const result = [];
+  for (const raw of values) {
+    const cleaned = String(raw || "").trim();
+    if (!cleaned) continue;
+    const key = cleaned.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    result.push(cleaned);
+  }
+  return result;
+}
+
 /**
- * Editable Target Country combobox with live filtering, direct free-text input,
- * and an inline "+ Add country" action to permanently add new countries to the list.
+ * Multi-select Target Countries picker with checkboxes, selected tags,
+ * live search/filtering, and an inline "+ Add country" action.
  */
 export default function TargetCountryPicker({
-  value = "",
+  values = [],
   onChange,
   extraCountries = [],
   placeholder,
@@ -73,12 +88,20 @@ export default function TargetCountryPicker({
 }) {
   const { tr } = useLanguage();
   const rootRef = useRef(null);
+  const searchInputRef = useRef(null);
   const addInputRef = useRef(null);
 
   const [open, setOpen] = useState(false);
+  const [searchQuery, setSearchQuery] = useState("");
   const [customCountries, setCustomCountries] = useState(() => readCustomCountries());
   const [addingMode, setAddingMode] = useState(false);
   const [newCountryName, setNewCountryName] = useState("");
+
+  const selectedValues = useMemo(() => normalizeSelectedValues(values), [values]);
+  const selectedKeys = useMemo(
+    () => new Set(selectedValues.map((v) => v.toLowerCase())),
+    [selectedValues],
+  );
 
   useEffect(() => {
     const handleSync = () => {
@@ -99,6 +122,7 @@ export default function TargetCountryPicker({
         setOpen(false);
         setAddingMode(false);
         setNewCountryName("");
+        setSearchQuery("");
       }
     };
     const handleKey = (e) => {
@@ -106,6 +130,7 @@ export default function TargetCountryPicker({
         setOpen(false);
         setAddingMode(false);
         setNewCountryName("");
+        setSearchQuery("");
       }
     };
     document.addEventListener("mousedown", handleClickOutside);
@@ -162,21 +187,35 @@ export default function TargetCountryPicker({
       }
     }
 
-    return Array.from(byKey.values());
-  }, [customCountries, extraCountries, tr]);
+    // Ensure any already-selected country on an existing student is also visible in the list
+    for (const raw of selectedValues) {
+      const key = raw.toLowerCase();
+      if (!byKey.has(key)) {
+        byKey.set(key, {
+          value: raw,
+          label: raw,
+          searchText: key,
+          isCustom: false,
+        });
+      }
+    }
 
-  const trimmedQuery = String(value || "").trim();
+    return Array.from(byKey.values());
+  }, [customCountries, extraCountries, selectedValues, tr]);
+
+  const labelByKey = useMemo(() => {
+    const map = new Map();
+    for (const opt of allOptions) {
+      map.set(opt.value.toLowerCase(), opt.label);
+    }
+    return map;
+  }, [allOptions]);
+
+  const trimmedQuery = searchQuery.trim();
   const normalizedQuery = trimmedQuery.toLowerCase();
 
   const filteredOptions = useMemo(() => {
     if (!normalizedQuery) return allOptions;
-    // If current value exactly matches an existing option, still show all options so changing is 1 click
-    const exactMatch = allOptions.some(
-      (opt) =>
-        opt.value.toLowerCase() === normalizedQuery ||
-        opt.label.toLowerCase() === normalizedQuery,
-    );
-    if (exactMatch) return allOptions;
     return allOptions.filter((opt) => opt.searchText.includes(normalizedQuery));
   }, [allOptions, normalizedQuery]);
 
@@ -191,27 +230,45 @@ export default function TargetCountryPicker({
     [allOptions, normalizedQuery],
   );
 
+  const toggleCountry = (countryValue) => {
+    const key = countryValue.toLowerCase();
+    if (selectedKeys.has(key)) {
+      onChange?.(selectedValues.filter((v) => v.toLowerCase() !== key));
+    } else {
+      onChange?.([...selectedValues, countryValue]);
+    }
+  };
+
+  const removeSelectedChip = (e, countryValue) => {
+    e.stopPropagation();
+    const key = countryValue.toLowerCase();
+    onChange?.(selectedValues.filter((v) => v.toLowerCase() !== key));
+  };
+
   const handleAddCountry = (rawName) => {
     const cleaned = String(rawName ?? newCountryName).trim();
     if (!cleaned) return;
-    const exists = allOptions.find(
+    const existingOpt = allOptions.find(
       (opt) =>
         opt.value.toLowerCase() === cleaned.toLowerCase() ||
         opt.label.toLowerCase() === cleaned.toLowerCase(),
     );
 
-    if (exists) {
-      onChange?.(exists.value);
-    } else {
+    const valueToSelect = existingOpt ? existingOpt.value : cleaned;
+
+    if (!existingOpt) {
       const nextCustom = Array.from(new Set([...customCountries, cleaned]));
       setCustomCountries(nextCustom);
       writeCustomCountries(nextCustom);
-      onChange?.(cleaned);
+    }
+
+    if (!selectedKeys.has(valueToSelect.toLowerCase())) {
+      onChange?.([...selectedValues, valueToSelect]);
     }
 
     setNewCountryName("");
+    setSearchQuery("");
     setAddingMode(false);
-    setOpen(false);
   };
 
   const handleRemoveCustomCountry = (e, countryValue) => {
@@ -224,58 +281,110 @@ export default function TargetCountryPicker({
   };
 
   const inputPlaceholder =
-    placeholder ||
-    tr("Select or type country (e.g. Netherlands)", "Выберите или введите страну (напр. Нидерланды)");
+    selectedValues.length > 0
+      ? tr("Add more...", "Добавить ещё...")
+      : placeholder ||
+        tr("Select or search countries...", "Выберите или найдите страны...");
 
   return (
     <div ref={rootRef} className={styles.wrapper}>
-      <div className={`${styles.inputWrap} ${open ? styles.inputWrapOpen : ""}`}>
-        <input
-          type="text"
-          value={value}
-          disabled={disabled}
-          aria-label={ariaLabel || tr("Target Country", "Целевая страна")}
-          placeholder={inputPlaceholder}
-          maxLength={100}
-          className={styles.input}
-          onFocus={() => {
-            if (!disabled) setOpen(true);
-          }}
-          onChange={(e) => {
-            onChange?.(e.target.value);
-            if (!open) setOpen(true);
-          }}
-        />
-        {Boolean(value) && !disabled && (
+      <div
+        className={`${styles.inputWrap} ${open ? styles.inputWrapOpen : ""} ${
+          disabled ? styles.inputWrapDisabled : ""
+        }`}
+        onClick={() => {
+          if (!disabled) {
+            setOpen(true);
+            searchInputRef.current?.focus();
+          }
+        }}
+      >
+        <div className={styles.chipsAndInput}>
+          {selectedValues.map((country) => (
+            <span key={country.toLowerCase()} className={styles.chip}>
+              <span className={styles.chipText}>
+                {labelByKey.get(country.toLowerCase()) || country}
+              </span>
+              {!disabled && (
+                <button
+                  type="button"
+                  className={styles.chipRemove}
+                  aria-label={tr(`Remove ${country}`, `Убрать ${country}`)}
+                  onClick={(e) => removeSelectedChip(e, country)}
+                >
+                  <X size={11} />
+                </button>
+              )}
+            </span>
+          ))}
+          <input
+            ref={searchInputRef}
+            type="text"
+            value={searchQuery}
+            disabled={disabled}
+            aria-label={ariaLabel || tr("Target Countries", "Целевые страны")}
+            placeholder={inputPlaceholder}
+            maxLength={100}
+            className={styles.input}
+            onFocus={() => {
+              if (!disabled) setOpen(true);
+            }}
+            onChange={(e) => {
+              setSearchQuery(e.target.value);
+              if (!open) setOpen(true);
+            }}
+            onKeyDown={(e) => {
+              if (e.key === "Backspace" && !searchQuery && selectedValues.length > 0) {
+                onChange?.(selectedValues.slice(0, -1));
+              } else if (e.key === "Enter" && trimmedQuery) {
+                e.preventDefault();
+                if (filteredOptions.length === 1 && queryExistsInList) {
+                  toggleCountry(filteredOptions[0].value);
+                  setSearchQuery("");
+                } else {
+                  handleAddCountry(trimmedQuery);
+                }
+              }
+            }}
+          />
+        </div>
+
+        <div className={styles.trailingActions}>
+          {selectedValues.length > 0 && !disabled && (
+            <button
+              type="button"
+              className={styles.iconBtn}
+              title={tr("Clear all", "Очистить все")}
+              aria-label={tr("Clear all countries", "Очистить все страны")}
+              onClick={(e) => {
+                e.stopPropagation();
+                onChange?.([]);
+                setSearchQuery("");
+              }}
+            >
+              <X size={14} />
+            </button>
+          )}
           <button
             type="button"
+            disabled={disabled}
             className={styles.iconBtn}
-            title={tr("Clear", "Очистить")}
-            aria-label={tr("Clear country", "Очистить страну")}
-            onClick={() => {
-              onChange?.("");
-              setOpen(true);
+            aria-label={tr("Toggle country list", "Открыть список стран")}
+            onClick={(e) => {
+              e.stopPropagation();
+              setOpen((prev) => !prev);
             }}
           >
-            <X size={14} />
+            <ChevronDown
+              size={15}
+              className={`${styles.chevron} ${open ? styles.chevronOpen : ""}`}
+            />
           </button>
-        )}
-        <button
-          type="button"
-          disabled={disabled}
-          className={styles.iconBtn}
-          aria-label={tr("Toggle country list", "Открыть список стран")}
-          onClick={() => setOpen((prev) => !prev)}
-        >
-          <ChevronDown
-            size={15}
-            className={`${styles.chevron} ${open ? styles.chevronOpen : ""}`}
-          />
-        </button>
+        </div>
       </div>
 
       {open && !disabled && (
-        <div className={styles.menu} role="listbox">
+        <div className={styles.menu} role="listbox" aria-multiselectable="true">
           <div className={styles.optionsList}>
             {filteredOptions.length === 0 ? (
               <div className={styles.empty}>
@@ -286,8 +395,7 @@ export default function TargetCountryPicker({
               </div>
             ) : (
               filteredOptions.map((opt) => {
-                const isSelected =
-                  opt.value.toLowerCase() === normalizedQuery;
+                const isSelected = selectedKeys.has(opt.value.toLowerCase());
                 return (
                   <div
                     key={opt.value}
@@ -296,34 +404,37 @@ export default function TargetCountryPicker({
                     className={`${styles.option} ${
                       isSelected ? styles.optionSelected : ""
                     }`}
-                    onClick={() => {
-                      onChange?.(opt.value);
-                      setOpen(false);
-                      setAddingMode(false);
-                    }}
+                    onClick={() => toggleCountry(opt.value)}
                   >
-                    <span className={styles.optionLabel}>
-                      <span>{opt.label}</span>
-                      {opt.isCustom && (
-                        <span className={styles.customTag}>
-                          {tr("Custom", "Своя")}
-                        </span>
-                      )}
+                    <span className={styles.optionLeft}>
+                      <span
+                        className={`${styles.checkbox} ${
+                          isSelected ? styles.checkboxChecked : ""
+                        }`}
+                        aria-hidden="true"
+                      >
+                        {isSelected && <Check size={11} strokeWidth={3} />}
+                      </span>
+                      <span className={styles.optionLabel}>
+                        <span>{opt.label}</span>
+                        {opt.isCustom && (
+                          <span className={styles.customTag}>
+                            {tr("Custom", "Своя")}
+                          </span>
+                        )}
+                      </span>
                     </span>
-                    <span className={styles.optionRight}>
-                      {opt.isCustom && (
-                        <button
-                          type="button"
-                          className={styles.removeBtn}
-                          title={tr("Remove from list", "Удалить из списка")}
-                          aria-label={tr("Remove country from list", "Удалить страну из списка")}
-                          onClick={(e) => handleRemoveCustomCountry(e, opt.value)}
-                        >
-                          <X size={12} />
-                        </button>
-                      )}
-                      {isSelected && <Check size={14} />}
-                    </span>
+                    {opt.isCustom && (
+                      <button
+                        type="button"
+                        className={styles.removeBtn}
+                        title={tr("Remove from list", "Удалить из списка")}
+                        aria-label={tr("Remove country from list", "Удалить страну из списка")}
+                        onClick={(e) => handleRemoveCustomCountry(e, opt.value)}
+                      >
+                        <X size={12} />
+                      </button>
+                    )}
                   </div>
                 );
               })
@@ -383,18 +494,31 @@ export default function TargetCountryPicker({
                     )}
                   </button>
                 )}
-                <button
-                  type="button"
-                  className={styles.addTriggerBtn}
-                  onClick={() => {
-                    setNewCountryName(
-                      trimmedQuery && !queryExistsInList ? trimmedQuery : "",
-                    );
-                    setAddingMode(true);
-                  }}
-                >
-                  <Plus size={14} /> {tr("Add country", "Добавить страну")}
-                </button>
+                <div className={styles.footerBottomRow}>
+                  <button
+                    type="button"
+                    className={styles.addTriggerBtn}
+                    onClick={() => {
+                      setNewCountryName(
+                        trimmedQuery && !queryExistsInList ? trimmedQuery : "",
+                      );
+                      setAddingMode(true);
+                    }}
+                  >
+                    <Plus size={14} /> {tr("Add country", "Добавить страну")}
+                  </button>
+                  <button
+                    type="button"
+                    className={styles.doneBtn}
+                    onClick={() => {
+                      setOpen(false);
+                      setSearchQuery("");
+                    }}
+                  >
+                    {tr("Done", "Готово")}
+                    {selectedValues.length > 0 ? ` (${selectedValues.length})` : ""}
+                  </button>
+                </div>
               </div>
             )}
           </div>

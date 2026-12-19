@@ -112,7 +112,7 @@ export default function AdminStudentProfilePage() {
     city: "",
     country: "",
     citizenshipInput: "",
-    targetCountry: "",
+    targetCountries: [],
     major: "",
     grade: "",
     graduationYear: "",
@@ -201,7 +201,12 @@ export default function AdminStudentProfilePage() {
       citizenshipInput: Array.isArray(student.citizenships)
         ? student.citizenships.join(", ")
         : student.citizenship || "",
-      targetCountry: student.targetCountry || "",
+      targetCountries:
+        Array.isArray(student.targetCountries) && student.targetCountries.length > 0
+          ? student.targetCountries
+          : student.targetCountry
+            ? [student.targetCountry]
+            : [],
       major: student.major || "",
       grade: student.grade || "",
       graduationYear: student.graduationYear ? String(student.graduationYear) : "",
@@ -485,7 +490,11 @@ export default function AdminStudentProfilePage() {
               </div>
               <p style={{ margin: "6px 0 0", color: "var(--muted)", fontSize: 13 }}>
                 {student.major || tr("Undecided major", "Специальность не указана")} ·{" "}
-                {tr("Target", "Цель")}: {student.targetCountry || "—"} ·{" "}
+                {tr("Target", "Цель")}:{" "}
+                {student.targetCountries?.length > 0
+                  ? student.targetCountries.join(", ")
+                  : student.targetCountry || "—"}{" "}
+                ·{" "}
                 {tr("Group", "Группа")}: {student.group || tr("None", "Без группы")}
               </p>
             </div>
@@ -1070,11 +1079,13 @@ export default function AdminStudentProfilePage() {
 
             <div className={styles.formGrid}>
               <div className={styles.formField}>
-                <label>{tr("Target Country", "Целевая страна")}</label>
+                <label>{tr("Target Countries", "Целевые страны")}</label>
                 <TargetCountryPicker
-                  value={editForm.targetCountry}
+                  values={editForm.targetCountries}
                   extraCountries={targetCountries}
-                  onChange={(val) => setEditForm((p) => ({ ...p, targetCountry: val }))}
+                  onChange={(vals) =>
+                    setEditForm((p) => ({ ...p, targetCountries: vals }))
+                  }
                 />
               </div>
               <div className={styles.formField}>

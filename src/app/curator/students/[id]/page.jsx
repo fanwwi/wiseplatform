@@ -109,7 +109,7 @@ export default function CuratorStudentProfilePage() {
     city: "",
     country: "",
     citizenshipInput: "",
-    targetCountry: "",
+    targetCountries: [],
     major: "",
     grade: "",
     graduationYear: "",
@@ -186,7 +186,12 @@ export default function CuratorStudentProfilePage() {
       citizenshipInput: Array.isArray(student.citizenships)
         ? student.citizenships.join(", ")
         : student.citizenship || "",
-      targetCountry: student.targetCountry || "",
+      targetCountries:
+        Array.isArray(student.targetCountries) && student.targetCountries.length > 0
+          ? student.targetCountries
+          : student.targetCountry
+            ? [student.targetCountry]
+            : [],
       major: student.major || "",
       grade: student.grade || "",
       graduationYear: student.graduationYear ? String(student.graduationYear) : "",
@@ -410,7 +415,10 @@ export default function CuratorStudentProfilePage() {
               </div>
               <p style={{ margin: "5px 0 0", color: "var(--muted)", fontSize: 13 }}>
                 {student.major || tr("Undecided major", "Специальность не указана")} ·{" "}
-                {tr("Target", "Цель")}: {student.targetCountry || "—"}
+                {tr("Target", "Цель")}:{" "}
+                {student.targetCountries?.length > 0
+                  ? student.targetCountries.join(", ")
+                  : student.targetCountry || "—"}
               </p>
             </div>
           </div>
@@ -784,11 +792,13 @@ export default function CuratorStudentProfilePage() {
                 />
               </div>
               <div className={styles.formField}>
-                <label>{tr("Target Country", "Целевая страна")}</label>
+                <label>{tr("Target Countries", "Целевые страны")}</label>
                 <TargetCountryPicker
-                  value={editForm.targetCountry}
+                  values={editForm.targetCountries}
                   extraCountries={targetCountries}
-                  onChange={(val) => setEditForm((p) => ({ ...p, targetCountry: val }))}
+                  onChange={(vals) =>
+                    setEditForm((p) => ({ ...p, targetCountries: vals }))
+                  }
                 />
               </div>
             </div>

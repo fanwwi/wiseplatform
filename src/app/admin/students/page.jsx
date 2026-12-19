@@ -85,7 +85,7 @@ const emptyStudentForm = {
   country: "Kyrgyzstan",
   city: "",
   citizenshipInput: "",
-  targetCountry: "",
+  targetCountries: [],
   major: "",
   grade: "Grade 11",
   graduationYear: "2027",
@@ -355,6 +355,8 @@ function AdminStudentsContent() {
       const result = await studentsApi.create({
         ...form,
         fullName,
+        targetCountry: form.targetCountries?.[0] || undefined,
+        targetCountries: form.targetCountries?.length ? form.targetCountries : undefined,
         parentPhone: form.parentPhone.trim() || undefined,
         colorTag: form.colorTag || undefined,
         citizenships: citizenships.length ? citizenships : undefined,
@@ -952,7 +954,9 @@ function AdminStudentsContent() {
                         <div className={styles.personMeta}>
                           <strong>{student.major || tr("Undecided", "Не указана")}</strong>
                           <span>
-                            {student.targetCountry || "—"}
+                            {student.targetCountries?.length > 0
+                              ? student.targetCountries.join(", ")
+                              : student.targetCountry || "—"}
                             {student.cycle ? ` · ${student.cycle}` : ""}
                           </span>
                         </div>
@@ -1317,14 +1321,14 @@ function AdminStudentsContent() {
                 />
               </div>
               <div className={styles.formField}>
-                <label>{tr("Target Country", "Целевая страна")}</label>
+                <label>{tr("Target Countries", "Целевые страны")}</label>
                 <TargetCountryPicker
-                  value={form.targetCountry}
+                  values={form.targetCountries}
                   extraCountries={targetCountries}
-                  onChange={(val) =>
+                  onChange={(vals) =>
                     setForm((prev) => ({
                       ...prev,
-                      targetCountry: val,
+                      targetCountries: vals,
                     }))
                   }
                 />
