@@ -18,6 +18,9 @@ export const learningApi = {
   getLesson(lessonId) {
     return apiClient.get(`/learning/lessons/${lessonId}`);
   },
+  requestPlayback(lessonId, payload = {}) {
+    return apiClient.post(`/learning/lessons/${lessonId}/playback`, payload);
+  },
   getMyProgress() {
     return apiClient.get('/learning/my-progress');
   },

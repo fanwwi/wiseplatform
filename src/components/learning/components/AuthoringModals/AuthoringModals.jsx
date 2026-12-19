@@ -219,8 +219,8 @@ export default function AuthoringModals({
               : tr("Edit Video Lesson", "Редактировать видеоурок")
           }
           subtitle={tr(
-            "Add one or more sequential external video links (YouTube, Vimeo, Loom, or HTTPS). Existing quiz and student progress records are preserved on edit.",
-            "Добавьте одну или несколько последовательных ссылок на видео (YouTube, Vimeo, Loom или HTTPS). При редактировании квиз и прогресс студентов сохраняются.",
+            "Add Cloudflare Stream (recommended for private signed playback) or YouTube/Vimeo/Loom links. Replacing a URL in place preserves the video ID, quiz, and student progress.",
+            "Добавьте Cloudflare Stream (рекомендуется для приватного подписанного видео) или ссылки YouTube/Vimeo/Loom. Замена ссылки сохраняет ID видео, квиз и прогресс студентов.",
           )}
           onClose={() => setLessonModal(null)}
           maxWidth={640}
@@ -344,7 +344,13 @@ export default function AuthoringModals({
                                   : ""
                             }`}
                           >
-                            {parsed ? parsed.providerLabel : tr("Invalid URL", "Неверная ссылка")}
+                            {!parsed
+                              ? tr("Invalid URL", "Неверная ссылка")
+                              : parsed.protectionLevel === "SIGNED_PRIVATE"
+                                ? `${parsed.providerLabel} · ${tr("Signed Private", "Приватный поток")}`
+                                : parsed.isEmbeddable
+                                  ? `${parsed.providerLabel} · ${tr("Privacy Embed", "Защищённое встраивание")}`
+                                  : parsed.providerLabel}
                           </span>
                         )}
                       </div>
@@ -385,17 +391,17 @@ export default function AuthoringModals({
 
                     <div className={styles.field}>
                       <label className={styles.label}>
-                        {tr("Video URL *", "Ссылка на видео *")}
+                        {tr("Video URL or Cloudflare Stream UID *", "Ссылка на видео или Cloudflare Stream UID *")}
                       </label>
                       <input
-                        type="url"
+                        type="text"
                         required
                         className={styles.input}
                         value={vid.externalVideoUrl}
                         onChange={(e) =>
                           updateLessonVideo(idx, { externalVideoUrl: e.target.value })
                         }
-                        placeholder="https://www.youtube.com/watch?v=..."
+                        placeholder="https://customer-xxx.cloudflarestream.com/<uid>/iframe or https://www.youtube.com/watch?v=..."
                       />
                     </div>
 

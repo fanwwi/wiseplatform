@@ -272,6 +272,44 @@ export class EnvironmentVariables {
   @IsOptional()
   @IsString()
   GOOGLE_TOKEN_ENCRYPTION_KEY?: string;
+
+  // Secure Video Playback & Provider Configuration (e.g., Cloudflare Stream)
+  @IsOptional()
+  @IsString()
+  @MinLength(32)
+  VIDEO_PLAYBACK_TOKEN_SECRET?: string;
+
+  @Transform(toOptionalNumber(900))
+  @IsInt()
+  @Min(60)
+  @Max(3600)
+  VIDEO_PLAYBACK_TOKEN_TTL_SECONDS = 900;
+
+  @Transform(toOptionalNumber(120))
+  @IsInt()
+  @Min(5)
+  @Max(600)
+  VIDEO_AUTHZ_CACHE_TTL_SECONDS = 120;
+
+  @Transform(toBoolean)
+  @IsBoolean()
+  VIDEO_WATERMARK_ENABLED = true;
+
+  @IsOptional()
+  @IsString()
+  CLOUDFLARE_STREAM_CUSTOMER_SUBDOMAIN?: string;
+
+  @IsOptional()
+  @IsString()
+  CLOUDFLARE_STREAM_SIGNING_KEY_ID?: string;
+
+  @IsOptional()
+  @IsString()
+  CLOUDFLARE_STREAM_SIGNING_KEY_PEM?: string;
+
+  @IsOptional()
+  @IsString()
+  CLOUDFLARE_STREAM_ALLOWED_ORIGINS?: string;
 }
 
 export function validateEnvironment(config: Record<string, unknown>): EnvironmentVariables {
@@ -321,6 +359,16 @@ export function validateEnvironment(config: Record<string, unknown>): Environmen
   ) {
     throw new Error(
       'Invalid environment configuration:\n  - CREDENTIAL_VAULT_SECRET: must be strictly independent of JWT signing secrets',
+    );
+  }
+
+  if (
+    validated.VIDEO_PLAYBACK_TOKEN_SECRET &&
+    (validated.VIDEO_PLAYBACK_TOKEN_SECRET === validated.JWT_ACCESS_SECRET ||
+      validated.VIDEO_PLAYBACK_TOKEN_SECRET === validated.JWT_REFRESH_SECRET)
+  ) {
+    throw new Error(
+      'Invalid environment configuration:\n  - VIDEO_PLAYBACK_TOKEN_SECRET: must be strictly independent of JWT signing secrets',
     );
   }
 

@@ -2,6 +2,7 @@ import { DynamicModule, Global, Module } from '@nestjs/common';
 import { BullModule } from '@nestjs/bullmq';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { BackgroundEventService } from './background-event.service';
+import { LearningAccessCacheService } from './learning-access-cache.service';
 import { SecurityRateLimiter } from '../common/security/security-rate-limiter.service';
 import { WISE_QUEUES } from './redis.constants';
 import { RedisService } from './redis.service';
@@ -79,8 +80,19 @@ export class RedisModule {
     return {
       module: RedisModule,
       imports: bullImports,
-      providers: [RedisService, BackgroundEventService, SecurityRateLimiter],
-      exports: [RedisService, BackgroundEventService, SecurityRateLimiter, ...bullImports],
+      providers: [
+        RedisService,
+        BackgroundEventService,
+        SecurityRateLimiter,
+        LearningAccessCacheService,
+      ],
+      exports: [
+        RedisService,
+        BackgroundEventService,
+        SecurityRateLimiter,
+        LearningAccessCacheService,
+        ...bullImports,
+      ],
     };
   }
 }

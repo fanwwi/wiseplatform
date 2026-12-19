@@ -345,14 +345,14 @@ describe('Phase 5 — Video Lessons LMS & Quizzes (Feature 14)', () => {
     const treeRes = await service.getCurriculum(studentActor, {});
     const lessons = treeRes.modules[0].stages[0].lessons;
     expect(lessons[0].isLocked).toBe(false);
-    expect(lessons[0].externalVideoUrl).toBe(
-      'https://www.youtube.com/watch?v=abc123',
-    );
+    expect(lessons[0]).not.toHaveProperty('externalVideoUrl');
+    expect(lessons[0].hasVideo).toBe(true);
+    expect(lessons[0].videos[0]).not.toHaveProperty('externalVideoUrl');
     expect(lessons[0].quiz?.questions[0]).not.toHaveProperty(
       'correctOptionIndex',
     );
     expect(lessons[1].isLocked).toBe(true);
-    expect(lessons[1].externalVideoUrl).toBeNull();
+    expect(lessons[1]).not.toHaveProperty('externalVideoUrl');
 
     // Direct API access to locked lesson 2 must fail with 403 Forbidden
     await expect(
@@ -401,10 +401,14 @@ describe('Phase 5 — Video Lessons LMS & Quizzes (Feature 14)', () => {
     expect(passResult.scorePercent).toBe(100);
     expect(passResult.unlockedNextLessonId).toBe('lesson-2');
 
-    // Lesson 2 is now unlocked via direct API call!
+    // Lesson 2 is now unlocked via direct API call, without leaking raw permanent video URL!
     const lesson2 = await service.getLessonById(studentActor, 'lesson-2');
     expect(lesson2.isLocked).toBe(false);
-    expect(lesson2.externalVideoUrl).toBe('https://vimeo.com/123456');
+    expect(lesson2).not.toHaveProperty('externalVideoUrl');
+    const playback2 = await service.requestVideoPlayback(studentActor, 'lesson-2', {});
+    expect(playback2.provider).toBe('vimeo');
+    expect(playback2.embedUrl).toContain('https://player.vimeo.com/video/123456');
+    expect(playback2.playbackToken).toBeTruthy();
   });
 
   it('enforces maxAttempts limit on retries and rejects unsafe video URLs', async () => {

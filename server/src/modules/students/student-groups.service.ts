@@ -4,6 +4,7 @@ import {
   ForbiddenException,
   Injectable,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
 import {
   CuratorAssignmentRole,
@@ -14,6 +15,7 @@ import {
 import { AuthenticatedUser } from '../../common/interfaces/authenticated-user.interface';
 import { OwnershipService } from '../../common/services/ownership.service';
 import { PrismaService } from '../../prisma/prisma.service';
+import { LearningAccessCacheService } from '../../redis/learning-access-cache.service';
 import {
   GROUP_COLOR_PALETTE,
   GroupColorKey,
@@ -25,6 +27,7 @@ export class StudentGroupsService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly ownershipService: OwnershipService,
+    @Optional() private readonly learningAccessCache?: LearningAccessCacheService,
   ) {}
 
   async listGroups(actor: AuthenticatedUser, query?: ListStudentGroupsQueryDto) {
@@ -399,6 +402,11 @@ export class StudentGroupsService {
         },
       });
       return updated;
+    }).then(async (updated) => {
+      if (dto.parentGroupId !== undefined) {
+        await this.learningAccessCache?.invalidateGlobalAccess();
+      }
+      return updated;
     });
   }
 
@@ -425,6 +433,9 @@ export class StudentGroupsService {
           entityId: groupId,
         },
       });
+      return archived;
+    }).then(async (archived) => {
+      await this.learningAccessCache?.invalidateGlobalAccess();
       return archived;
     });
   }
@@ -492,6 +503,9 @@ export class StudentGroupsService {
         },
       });
       return { groupId, addedCount };
+    }).then(async (res) => {
+      await this.learningAccessCache?.invalidateStudentsAccess(uniqueIds);
+      return res;
     });
   }
 
@@ -507,10 +521,12 @@ export class StudentGroupsService {
     if (!activeMembership) {
       throw new NotFoundException('Active group membership not found.');
     }
-    return this.prisma.studentGroupMembership.update({
+    const updated = await this.prisma.studentGroupMembership.update({
       where: { id: activeMembership.id },
       data: { leftAt: new Date() },
     });
+    await this.learningAccessCache?.invalidateStudentAccess(studentId);
+    return updated;
   }
 
   async getGroupHistory(actor: AuthenticatedUser, groupId: string) {

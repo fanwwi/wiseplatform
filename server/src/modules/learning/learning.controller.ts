@@ -3,6 +3,7 @@ import {
   Controller,
   Delete,
   Get,
+  Header,
   HttpCode,
   HttpStatus,
   Param,
@@ -11,6 +12,7 @@ import {
   Post,
   Put,
   Query,
+  Req,
 } from '@nestjs/common';
 import {
   ApiBearerAuth,
@@ -31,6 +33,7 @@ import {
   LearningReportsQueryDto,
   ListModulesQueryDto,
   ReorderLearningItemsDto,
+  RequestVideoPlaybackDto,
   SetStudentLearningAccessDto,
   SubmitQuizAttemptDto,
   UpdateGroupLearningAccessDto,
@@ -118,6 +121,25 @@ export class LearningController {
     @Param('lessonId', ParseUUIDPipe) lessonId: string,
   ) {
     return this.learningService.getLessonById(user, lessonId);
+  }
+
+  @Post('lessons/:lessonId/playback')
+  @HttpCode(HttpStatus.OK)
+  @Header('Cache-Control', 'no-store, private')
+  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.STUDENT)
+  @ApiOperation({
+    summary:
+      'Authorize video playback and issue a short-lived signed playback session (never returns permanent original video URLs to students)',
+  })
+  requestVideoPlayback(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('lessonId', ParseUUIDPipe) lessonId: string,
+    @Body() dto: RequestVideoPlaybackDto,
+    @Req() req: { headers?: Record<string, string | string[] | undefined> },
+  ) {
+    const rawOrigin = req?.headers?.origin;
+    const origin = Array.isArray(rawOrigin) ? rawOrigin[0] : rawOrigin ?? null;
+    return this.learningService.requestVideoPlayback(user, lessonId, dto, origin);
   }
 
   @Post('modules')

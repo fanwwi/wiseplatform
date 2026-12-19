@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useMemo, useRef, useState } from "react";
 import {
   Archive,
   Award,
@@ -8,17 +8,17 @@ import {
   ChevronLeft,
   ChevronRight,
   Clock,
-  ExternalLink,
   HelpCircle,
   Lock,
   Pencil,
   PlayCircle,
+  ShieldCheck,
   Video,
 } from "lucide-react";
 import adminStyles from "../../../../app/admin/Admin.module.css";
 import { StatusBadge } from "../../../../app/admin/components/AdminUI";
 import { useLanguage } from "../../../../i18n/LanguageContext";
-import { parseVideoPlayerMessage, parseVideoUrl } from "../../../../lib/videoEmbed";
+import SecureVideoPlayer from "../SecureVideoPlayer/SecureVideoPlayer";
 import styles from "./VideoLessonView.module.css";
 
 export default function VideoLessonView({
@@ -37,7 +37,6 @@ export default function VideoLessonView({
   onOpenQuizBuilder,
 }) {
   const { tr } = useLanguage();
-  const iframeRef = useRef(null);
   const startedPartsRef = useRef(new Set());
   const autoCompletedPartsRef = useRef(new Set());
 
@@ -46,14 +45,14 @@ export default function VideoLessonView({
     if (Array.isArray(lesson.videos) && lesson.videos.length > 0) {
       return lesson.videos;
     }
-    if (lesson.externalVideoUrl) {
+    if (lesson.hasVideo || lesson.externalVideoUrl) {
       return [
         {
           id: lesson.id,
           lessonId: lesson.id,
           title: null,
           description: null,
-          externalVideoUrl: lesson.externalVideoUrl,
+          hasVideo: true,
           durationMinutes: lesson.durationMinutes ?? null,
           sortOrder: 0,
           isLocked: Boolean(lesson.isLocked),
@@ -64,79 +63,72 @@ export default function VideoLessonView({
     return [];
   }, [lesson]);
 
-  const [selectedPartIdx, setSelectedPartIdx] = useState(0);
-  const lastLessonIdRef = useRef(null);
+  const lessonId = lesson?.id ?? null;
+  const lessonDurationMinutes = lesson?.durationMinutes ?? null;
+  const defaultPartIdx =
+    typeof lesson?.videoProgress?.currentPartIndex === "number"
+      ? lesson.videoProgress.currentPartIndex
+      : 0;
 
-  // Sync active part index cleanly when switching lessons
-  useEffect(() => {
-    if (!lesson?.id) return;
-    if (lastLessonIdRef.current !== lesson.id) {
-      lastLessonIdRef.current = lesson.id;
-      const defaultIdx =
-        typeof lesson.videoProgress?.currentPartIndex === "number"
-          ? lesson.videoProgress.currentPartIndex
-          : 0;
-      setSelectedPartIdx(Math.max(0, Math.min(defaultIdx, Math.max(0, videos.length - 1))));
-    } else if (selectedPartIdx >= videos.length && videos.length > 0) {
-      setSelectedPartIdx(videos.length - 1);
-    }
-  }, [lesson?.id, lesson?.videoProgress?.currentPartIndex, selectedPartIdx, videos.length]);
+  const [partSelection, setPartSelection] = useState({ lessonId: null, idx: 0 });
+  const rawSelectedIdx =
+    partSelection.lessonId === lessonId ? partSelection.idx : defaultPartIdx;
+  const selectedPartIdx =
+    videos.length > 0
+      ? Math.max(0, Math.min(rawSelectedIdx, videos.length - 1))
+      : 0;
+
+  const selectPartIdx = useCallback(
+    (next) => {
+      setPartSelection((prev) => {
+        const current = prev.lessonId === lessonId ? prev.idx : defaultPartIdx;
+        const resolved = typeof next === "function" ? next(current) : next;
+        return { lessonId, idx: resolved };
+      });
+    },
+    [defaultPartIdx, lessonId],
+  );
 
   const activePart = videos[selectedPartIdx] || videos[0] || null;
   const activePartCompleted = activePart?.progress?.status === "COMPLETED";
 
-  const clientOrigin =
-    typeof window !== "undefined" ? window.location.origin : null;
+  const handlePlaybackStarted = useCallback(
+    (meta) => {
+      if (!isStudent || !lessonId || !activePart?.id || activePart.isLocked) return;
+      const partKey = `${lessonId}:${activePart.id}`;
+      if (startedPartsRef.current.has(partKey) || activePartCompleted) return;
+      startedPartsRef.current.add(partKey);
+      onRecordVideoProgress?.(activePart, {
+        markCompleted: false,
+        watchedSeconds: meta?.currentTime ?? 1,
+        silent: true,
+      });
+    },
+    [activePart, activePartCompleted, isStudent, lessonId, onRecordVideoProgress],
+  );
 
-  const parsedActiveVideo = useMemo(() => {
-    if (!activePart?.externalVideoUrl) return null;
-    return parseVideoUrl(activePart.externalVideoUrl, clientOrigin);
-  }, [activePart?.externalVideoUrl, clientOrigin]);
-
-  // Listen to verified-origin postMessage events from YouTube / Vimeo embeds
-  useEffect(() => {
-    if (!isStudent || !lesson?.id || !activePart?.id || activePart.isLocked) {
-      return undefined;
-    }
-    const partId = activePart.id;
-    const partKey = `${lesson.id}:${partId}`;
-
-    const handleMessage = (event) => {
-      const msg = parseVideoPlayerMessage(event.origin, event.data);
-      if (!msg) return;
-
-      if (msg.type === "PLAYING" && !startedPartsRef.current.has(partKey) && !activePartCompleted) {
-        startedPartsRef.current.add(partKey);
-        onRecordVideoProgress?.(activePart, {
-          markCompleted: false,
-          watchedSeconds: msg.currentTime ?? 1,
-          silent: true,
-        });
-      } else if (
-        msg.type === "ENDED" &&
-        !activePartCompleted &&
-        !autoCompletedPartsRef.current.has(partKey)
-      ) {
-        autoCompletedPartsRef.current.add(partKey);
-        onRecordVideoProgress?.(activePart, {
-          markCompleted: true,
-          completionSource: "PLAYER_ENDED",
-          watchedSeconds:
-            msg.currentTime ?? (activePart.durationMinutes || lesson.durationMinutes || 5) * 60,
-        });
-      }
-    };
-
-    window.addEventListener("message", handleMessage);
-    return () => window.removeEventListener("message", handleMessage);
-  }, [
-    activePart,
-    activePartCompleted,
-    isStudent,
-    lesson?.durationMinutes,
-    lesson?.id,
-    onRecordVideoProgress,
-  ]);
+  const handlePlaybackEnded = useCallback(
+    (meta) => {
+      if (!isStudent || !lessonId || !activePart?.id || activePart.isLocked) return;
+      const partKey = `${lessonId}:${activePart.id}`;
+      if (activePartCompleted || autoCompletedPartsRef.current.has(partKey)) return;
+      autoCompletedPartsRef.current.add(partKey);
+      onRecordVideoProgress?.(activePart, {
+        markCompleted: true,
+        completionSource: "PLAYER_ENDED",
+        watchedSeconds:
+          meta?.currentTime ?? (activePart.durationMinutes || lessonDurationMinutes || 5) * 60,
+      });
+    },
+    [
+      activePart,
+      activePartCompleted,
+      isStudent,
+      lessonDurationMinutes,
+      lessonId,
+      onRecordVideoProgress,
+    ],
+  );
 
   if (!lesson) {
     return (
@@ -202,7 +194,7 @@ export default function VideoLessonView({
       watchedSeconds: (activePart.durationMinutes || lesson.durationMinutes || 5) * 60,
     });
     if (saved && selectedPartIdx < totalParts - 1) {
-      setSelectedPartIdx((prev) => Math.min(totalParts - 1, prev + 1));
+      selectPartIdx((prev) => Math.min(totalParts - 1, prev + 1));
     }
   };
 
@@ -277,7 +269,7 @@ export default function VideoLessonView({
         </div>
       )}
 
-      {/* Video Player */}
+      {/* Integrated Secure Video Player (short-lived backend playback authorization, no external links) */}
       {activePart && isStudent && activePart.isLocked ? (
         <div className={styles.lockedBox}>
           <Lock size={24} />
@@ -290,84 +282,30 @@ export default function VideoLessonView({
               )}
           </p>
         </div>
-      ) : parsedActiveVideo?.embedUrl ? (
-        <div className={styles.videoFrameWrap}>
-          <iframe
-            ref={iframeRef}
-            key={`${activePart.id}-${parsedActiveVideo.embedUrl}`}
-            src={parsedActiveVideo.embedUrl}
-            title={`${lesson.title} — ${activePartLabel}`}
-            className={styles.videoFrame}
-            allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
-            allowFullScreen
-            onLoad={() => {
-              // Subscribe to Vimeo / YouTube player postMessage events when supported
-              if (parsedActiveVideo.provider === "vimeo" && iframeRef.current?.contentWindow) {
-                try {
-                  iframeRef.current.contentWindow.postMessage(
-                    JSON.stringify({ method: "addEventListener", value: "finish" }),
-                    "https://player.vimeo.com",
-                  );
-                  iframeRef.current.contentWindow.postMessage(
-                    JSON.stringify({ method: "addEventListener", value: "play" }),
-                    "https://player.vimeo.com",
-                  );
-                } catch {
-                  // Ignore cross-origin messaging errors
-                }
-              } else if (
-                parsedActiveVideo.provider === "youtube" &&
-                iframeRef.current?.contentWindow
-              ) {
-                try {
-                  iframeRef.current.contentWindow.postMessage(
-                    JSON.stringify({ event: "listening" }),
-                    "https://www.youtube-nocookie.com",
-                  );
-                } catch {
-                  // Ignore cross-origin messaging errors
-                }
-              }
-            }}
-          />
-        </div>
-      ) : parsedActiveVideo?.safeUrl ? (
-        <div className={styles.externalVideoCard}>
-          <p className={styles.partDescription}>
-            {tr(
-              "This video is hosted on an external provider that opens in a new tab. After watching, confirm completion below.",
-              "Это видео размещено на внешнем ресурсе и открывается в новой вкладке. После просмотра подтвердите завершение ниже.",
-            )}
-          </p>
-          <a
-            href={parsedActiveVideo.safeUrl}
-            target="_blank"
-            rel="noopener noreferrer"
-            className={adminStyles.primaryButton}
-          >
-            <ExternalLink size={14} /> {tr("Open Video in New Tab", "Открыть видео в новой вкладке")}
-          </a>
-        </div>
+      ) : activePart ? (
+        <SecureVideoPlayer
+          lessonId={lesson.id}
+          videoId={activePart.id !== lesson.id ? activePart.id : undefined}
+          title={`${lesson.title} — ${activePartLabel}`}
+          isStudent={isStudent}
+          isStaff={isStaff}
+          onPlaybackStarted={handlePlaybackStarted}
+          onPlaybackEnded={handlePlaybackEnded}
+        />
       ) : null}
 
       {activePart?.description && (
         <p className={styles.partDescription}>{activePart.description}</p>
       )}
 
-      {/* External link + Part completion + Prev/Next controls */}
+      {/* Playback metadata + Part completion + Prev/Next controls (zero external URLs exposed to students) */}
       {activePart && (
         <div className={styles.externalLinkRow}>
           <div className={styles.linkMetaGroup}>
-            {parsedActiveVideo?.safeUrl && (
-              <a
-                href={parsedActiveVideo.safeUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                className={styles.externalHref}
-              >
-                <ExternalLink size={14} /> {tr("Open external video link", "Открыть внешнее видео")}
-              </a>
-            )}
+            <span className={styles.metaPill}>
+              <ShieldCheck size={13} />{" "}
+              {tr("Protected WISE Player", "Защищённый плеер WISE")}
+            </span>
             {(activePart.durationMinutes || (totalParts === 1 && lesson.durationMinutes)) ? (
               <span className={styles.metaPill}>
                 <Clock size={12} />{" "}
@@ -383,7 +321,7 @@ export default function VideoLessonView({
                   type="button"
                   className={adminStyles.secondaryButton}
                   disabled={!canGoPrev || busy}
-                  onClick={() => setSelectedPartIdx((idx) => Math.max(0, idx - 1))}
+                  onClick={() => selectPartIdx((idx) => Math.max(0, idx - 1))}
                 >
                   <ChevronLeft size={14} /> {tr("Previous", "Назад")}
                 </button>
@@ -392,7 +330,7 @@ export default function VideoLessonView({
                   className={adminStyles.secondaryButton}
                   disabled={!canGoNext || busy}
                   onClick={() =>
-                    setSelectedPartIdx((idx) => Math.min(totalParts - 1, idx + 1))
+                    selectPartIdx((idx) => Math.min(totalParts - 1, idx + 1))
                   }
                   title={
                     isStudent && nextPart?.isLocked
@@ -450,7 +388,7 @@ export default function VideoLessonView({
                 key={vid.id || idx}
                 type="button"
                 disabled={partLocked}
-                onClick={() => setSelectedPartIdx(idx)}
+                onClick={() => selectPartIdx(idx)}
                 className={`${styles.playlistItem} ${
                   isCurrent ? styles.playlistItemActive : ""
                 } ${partLocked ? styles.playlistItemLocked : ""}`}

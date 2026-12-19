@@ -1,0 +1,362 @@
+.playerRoot {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.videoFrameWrap {
+  position: relative;
+  width: 100%;
+  padding-top: 56.25%;
+  border-radius: 10px;
+  overflow: hidden;
+  border: 1px solid var(--wise-border);
+  background: #0b1120;
+  user-select: none;
+  -webkit-user-select: none;
+  outline: none;
+}
+
+.videoFrameWrap:focus-visible {
+  box-shadow: 0 0 0 2px var(--wise-accent);
+}
+
+.videoFrameFullscreen {
+  padding-top: 0;
+  width: 100vw;
+  height: 100vh;
+  border-radius: 0;
+  border: 0;
+}
+
+.videoFrame {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border: 0;
+}
+
+.videoFrameCustomControlled {
+  pointer-events: none;
+}
+
+.interactionLayer {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: background-color 0.2s ease;
+}
+
+.interactionCover {
+  background: radial-gradient(
+    circle at center,
+    rgba(11, 17, 32, 0.56) 0%,
+    rgba(11, 17, 32, 0.86) 100%
+  );
+  backdrop-filter: blur(2px);
+}
+
+.centerPlayOverlay {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  color: #f8fafc;
+}
+
+.centerPlayBtn {
+  width: 66px;
+  height: 66px;
+  border-radius: 999px;
+  background: rgba(37, 99, 235, 0.92);
+  border: 2px solid rgba(255, 255, 255, 0.35);
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: #ffffff;
+  transition: transform 0.16s ease, background-color 0.16s ease;
+}
+
+.interactionLayer:hover .centerPlayBtn {
+  transform: scale(1.06);
+  background: rgba(59, 130, 246, 0.98);
+}
+
+.centerPlayLabel {
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  color: rgba(248, 250, 252, 0.92);
+  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.65);
+}
+
+.watermark {
+  position: absolute;
+  z-index: 6;
+  pointer-events: none;
+  user-select: none;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  padding: 5px 9px;
+  border-radius: 6px;
+  background: rgba(15, 23, 42, 0.28);
+  color: rgba(248, 250, 252, 0.44);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.25;
+  letter-spacing: 0.01em;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.45);
+  transition: top 0.8s ease, bottom 0.8s ease, left 0.8s ease, right 0.8s ease;
+  max-width: 65%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.watermarkSub {
+  font-size: 10px;
+  font-weight: 500;
+  opacity: 0.85;
+}
+
+.wmTopLeft {
+  top: 12px;
+  left: 14px;
+}
+
+.wmTopRight {
+  top: 12px;
+  right: 14px;
+  text-align: right;
+}
+
+.wmBottomRight {
+  bottom: 66px;
+  right: 14px;
+  text-align: right;
+}
+
+.wmBottomLeft {
+  bottom: 66px;
+  left: 14px;
+}
+
+.controlsBar {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 5;
+  padding: 18px 12px 10px;
+  background: linear-gradient(
+    to top,
+    rgba(7, 11, 22, 0.92) 0%,
+    rgba(7, 11, 22, 0.64) 68%,
+    rgba(7, 11, 22, 0) 100%
+  );
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  transition: opacity 0.22s ease;
+}
+
+.controlsVisible {
+  opacity: 1;
+}
+
+.controlsHidden {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.seekRow {
+  width: 100%;
+  display: flex;
+  align-items: center;
+}
+
+.seekSlider {
+  width: 100%;
+  height: 5px;
+  border-radius: 999px;
+  appearance: none;
+  -webkit-appearance: none;
+  cursor: pointer;
+  outline: none;
+}
+
+.seekSlider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 13px;
+  height: 13px;
+  border-radius: 999px;
+  background: #ffffff;
+  border: 2px solid #3b82f6;
+  cursor: pointer;
+}
+
+.seekSlider::-moz-range-thumb {
+  width: 13px;
+  height: 13px;
+  border-radius: 999px;
+  background: #ffffff;
+  border: 2px solid #3b82f6;
+  cursor: pointer;
+}
+
+.controlsRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.controlsLeft,
+.controlsRight {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.ctrlBtn {
+  width: 30px;
+  height: 30px;
+  border-radius: 6px;
+  border: 0;
+  background: transparent;
+  color: #f8fafc;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: background-color 0.14s ease;
+}
+
+.ctrlBtn:hover {
+  background: rgba(255, 255, 255, 0.14);
+}
+
+.rateBtn {
+  height: 26px;
+  padding: 0 8px;
+  border-radius: 6px;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  background: rgba(255, 255, 255, 0.08);
+  color: #f8fafc;
+  font-size: 11.5px;
+  font-weight: 650;
+  cursor: pointer;
+}
+
+.rateBtn:hover {
+  background: rgba(255, 255, 255, 0.18);
+}
+
+.timeReadout {
+  font-size: 12px;
+  font-weight: 600;
+  color: rgba(248, 250, 252, 0.9);
+  font-variant-numeric: tabular-nums;
+  margin-left: 4px;
+}
+
+.volumeSlider {
+  width: 68px;
+  height: 4px;
+  accent-color: #3b82f6;
+  cursor: pointer;
+}
+
+.stateBox {
+  padding: 36px 20px;
+  border-radius: 10px;
+  border: 1px dashed var(--wise-border);
+  background: var(--wise-surface-alt);
+  color: var(--wise-text-secondary);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 8px;
+}
+
+.stateBox h4 {
+  margin: 0;
+  font-size: 15px;
+  color: var(--wise-navy);
+}
+
+.stateBox p {
+  margin: 0;
+  font-size: 13px;
+  max-width: 460px;
+  line-height: 1.5;
+}
+
+.stateLocked {
+  border-color: var(--wise-warning-border);
+  background: var(--wise-warning-bg);
+  color: var(--wise-warning-text);
+}
+
+.stateLocked h4 {
+  color: var(--wise-warning-text);
+}
+
+.stateError {
+  border-color: var(--wise-danger-border, var(--wise-border));
+}
+
+.spinner {
+  animation: wiseSpin 0.9s linear infinite;
+}
+
+@keyframes wiseSpin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.staffSecurityStrip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.securityBadgeStrong,
+.securityBadgeLegacy {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11.5px;
+  font-weight: 600;
+  padding: 4px 10px;
+  border-radius: 999px;
+}
+
+.securityBadgeStrong {
+  background: var(--wise-success-bg);
+  border: 1px solid var(--wise-success-border);
+  color: var(--wise-success-text);
+}
+
+.securityBadgeLegacy {
+  background: var(--wise-warning-bg);
+  border: 1px solid var(--wise-warning-border);
+  color: var(--wise-warning-text);
+}
+
+@media (max-width: 560px) {
+  .volumeSlider {
+    display: none;
+  }
+}

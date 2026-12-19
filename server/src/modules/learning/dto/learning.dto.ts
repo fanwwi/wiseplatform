@@ -605,6 +605,16 @@ export class WatchLessonProgressDto {
   completionSource?: VideoCompletionSource;
 }
 
+export class RequestVideoPlaybackDto {
+  @ApiPropertyOptional({
+    description:
+      'Specific LessonVideo ID to authorize for playback (defaults to the first unlocked part in the lesson)',
+  })
+  @IsOptional()
+  @IsUUID()
+  videoId?: string;
+}
+
 export class SubmitQuizAttemptDto {
   @ApiProperty({ type: [Number], example: [0, 2, 1] })
   @IsArray()

@@ -3,6 +3,7 @@ import {
   ForbiddenException,
   Injectable,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
 import {
   CuratorAssignmentRole,
@@ -21,6 +22,10 @@ import { OwnershipService } from '../../common/services/ownership.service';
 import { isSafeHttpUrl } from '../../common/validators/safe-url.validator';
 import { PrismaService } from '../../prisma/prisma.service';
 import {
+  CachedPlaybackAuthzDecision,
+  LearningAccessCacheService,
+} from '../../redis/learning-access-cache.service';
+import {
   CreateLearningModuleDto,
   CreateLearningStageDto,
   CreateVideoLessonDto,
@@ -29,6 +34,7 @@ import {
   LessonVideoInputDto,
   ListModulesQueryDto,
   ReorderLearningItemsDto,
+  RequestVideoPlaybackDto,
   SetStudentLearningAccessDto,
   StudentLearningAccessAction,
   SubmitQuizAttemptDto,
@@ -51,6 +57,8 @@ import {
   getMatchedGroupAccessRules,
   normalizeLessonVideos,
 } from './learning-access.util';
+import { VideoProviderRegistry } from './video-providers/video-provider.registry';
+import { PlaybackSessionResponse } from './video-providers/video-provider.types';
 
 const MODULE_ACCESS_INCLUDE = {
   groupAccess: {
@@ -101,10 +109,16 @@ const LESSON_ACCESS_INCLUDE = MODULE_ACCESS_INCLUDE;
 
 @Injectable()
 export class LearningService {
+  private readonly providers: VideoProviderRegistry;
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly ownership: OwnershipService,
-  ) {}
+    @Optional() videoProviders?: VideoProviderRegistry,
+    @Optional() private readonly accessCache?: LearningAccessCacheService,
+  ) {
+    this.providers = videoProviders ?? new VideoProviderRegistry();
+  }
 
   private async assertCanManageCurriculum(actor: AuthenticatedUser) {
     if (actor.role === UserRole.ADMIN) return;
@@ -859,7 +873,10 @@ export class LearningService {
       stages: (mod.stages ?? []).map((st: any) => ({
         ...st,
         lessons: (st.lessons ?? []).map((l: any) => {
-          const videos = normalizeLessonVideos(l);
+          const videos = normalizeLessonVideos(l).map((v) => ({
+            ...v,
+            security: this.providers.inspectVideoSecurity(v.externalVideoUrl),
+          }));
           return {
             ...l,
             accessMode: l.accessMode ?? LessonAccessMode.INHERIT_MODULE,
@@ -914,16 +931,14 @@ export class LearningService {
             prog,
             lockState.isLocked,
           );
-          const firstUnlockedVideo = videos.find((v) => !v.isLocked) ?? null;
 
           return {
             id: lesson.id,
             stageId: lesson.stageId,
             title: lesson.title,
             description: lesson.description,
-            externalVideoUrl: lockState.isLocked
-              ? null
-              : firstUnlockedVideo?.externalVideoUrl ?? lesson.externalVideoUrl,
+            hasVideo: videos.length > 0,
+            playbackProtected: true,
             durationMinutes: lesson.durationMinutes,
             sortOrder: lesson.sortOrder,
             isLocked: lockState.isLocked,
@@ -1127,7 +1142,10 @@ export class LearningService {
 
     if (actor.role !== UserRole.STUDENT) {
       const scope = await this.getCuratorAccessibleScope(actor);
-      const videos = normalizeLessonVideos(lesson);
+      const videos = normalizeLessonVideos(lesson).map((v) => ({
+        ...v,
+        security: this.providers.inspectVideoSecurity(v.externalVideoUrl),
+      }));
       return {
         ...lesson,
         accessMode: (lesson as any).accessMode ?? LessonAccessMode.INHERIT_MODULE,
@@ -1183,15 +1201,14 @@ export class LearningService {
       prog,
       false,
     );
-    const firstUnlockedVideo = videos.find((v) => !v.isLocked) ?? null;
 
     return {
       id: lesson.id,
       stageId: lesson.stageId,
       title: lesson.title,
       description: lesson.description,
-      externalVideoUrl:
-        firstUnlockedVideo?.externalVideoUrl ?? lesson.externalVideoUrl,
+      hasVideo: videos.length > 0,
+      playbackProtected: true,
       durationMinutes: lesson.durationMinutes,
       sortOrder: lesson.sortOrder,
       stage: {
@@ -1222,6 +1239,266 @@ export class LearningService {
         videoProgress.quizUnlocked,
       ),
     };
+  }
+
+  /**
+   * Authorizes video playback on the backend and issues a short-lived signed playback session.
+   *
+   * Security guarantees:
+   * - Never returns permanent original video URLs (`externalVideoUrl`) to students.
+   * - Enforces authentication, role, active student status, module/lesson group & individual
+   *   access rules, sequential lesson unlock, and sequential multi-video unlock.
+   * - Caches authorization decisions in Redis (with O(1) epoch invalidation on any access change
+   *   or revocation) so repeat playback starts are fast while revoked access is blocked immediately.
+   * - Preserves full ADMIN and active CURATOR preview capabilities.
+   */
+  async requestVideoPlayback(
+    actor: AuthenticatedUser,
+    lessonId: string,
+    dto: RequestVideoPlaybackDto = {},
+    requestOrigin?: string | null,
+  ): Promise<PlaybackSessionResponse> {
+    if (actor.role === UserRole.ADMIN || actor.role === UserRole.CURATOR) {
+      if (actor.role === UserRole.CURATOR) {
+        await this.assertCanManageCurriculum(actor);
+      }
+
+      const lesson = await this.prisma.videoLesson.findUnique({
+        where: { id: lessonId },
+        include: {
+          videos: {
+            orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }],
+          },
+        },
+      });
+      if (!lesson) {
+        throw new NotFoundException('Video lesson not found.');
+      }
+
+      const parts = normalizeLessonVideos(lesson);
+      if (parts.length === 0) {
+        throw new NotFoundException('No video is configured for this lesson.');
+      }
+
+      const targetPart = dto.videoId
+        ? parts.find((p) => p.id === dto.videoId)
+        : parts[0];
+      if (!targetPart) {
+        throw new BadRequestException(
+          'The specified videoId does not belong to this lesson.',
+        );
+      }
+
+      return this.providers.createPlaybackSession({
+        actor,
+        lessonId: lesson.id,
+        videoId: targetPart.id,
+        sourceUrl: targetPart.externalVideoUrl,
+        requestOrigin,
+      });
+    }
+
+    if (actor.role !== UserRole.STUDENT || !actor.studentProfileId) {
+      throw new ForbiddenException('Student profile is not linked.');
+    }
+
+    const studentId = actor.studentProfileId;
+    const videoKey = dto.videoId ?? 'default';
+
+    // 1. Check Redis/epoch-versioned authorization cache first (instant hit on repeat start, 0 DB queries)
+    const cachedLookup = this.accessCache
+      ? await this.accessCache.getDecision(studentId, lessonId, videoKey)
+      : null;
+
+    if (cachedLookup?.decision) {
+      const cached = cachedLookup.decision;
+      if (!cached.authorized) {
+        if (cached.statusCode === 404) {
+          throw new NotFoundException(
+            cached.reason || 'Video lesson is not available.',
+          );
+        }
+        throw new ForbiddenException(
+          cached.reason ||
+            'You do not have access to this learning module or video lesson.',
+        );
+      }
+      if (cached.sourceUrl && cached.videoId) {
+        return this.providers.createPlaybackSession({
+          actor,
+          lessonId: cached.lessonId,
+          videoId: cached.videoId,
+          sourceUrl: cached.sourceUrl,
+          requestOrigin,
+        });
+      }
+    }
+
+    const epochSnapshot = cachedLookup?.epoch ?? null;
+
+    const cacheAndDeny = async (
+      statusCode: 403 | 404,
+      reason: string,
+    ): Promise<never> => {
+      if (this.accessCache && epochSnapshot) {
+        const decision: CachedPlaybackAuthzDecision = {
+          authorized: false,
+          statusCode,
+          reason,
+          lessonId,
+          cachedAt: Date.now(),
+        };
+        await this.accessCache.setDecision(
+          studentId,
+          lessonId,
+          videoKey,
+          decision,
+          epochSnapshot,
+        );
+      }
+      if (statusCode === 404) {
+        throw new NotFoundException(reason);
+      }
+      throw new ForbiddenException(reason);
+    };
+
+    // 2. Verify active student status when studentProfile lookup is available
+    if (this.prisma.studentProfile?.findUnique) {
+      const studentProfile = await this.prisma.studentProfile.findUnique({
+        where: { id: studentId },
+        select: { id: true, status: true, archivedAt: true },
+      });
+      if (
+        studentProfile === null ||
+        (studentProfile &&
+          (studentProfile.archivedAt ||
+            studentProfile.status !== StudentStatus.ACTIVE))
+      ) {
+        await cacheAndDeny(
+          403,
+          'Active student account is required to watch video lessons.',
+        );
+      }
+    }
+
+    // 3. Load lesson, parent module/stage, and access rules
+    const lesson = await this.prisma.videoLesson.findUnique({
+      where: { id: lessonId },
+      include: {
+        ...LESSON_ACCESS_INCLUDE,
+        videos: {
+          orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }],
+        },
+        stage: {
+          include: {
+            module: {
+              include: {
+                ...MODULE_ACCESS_INCLUDE,
+              },
+            },
+          },
+        },
+      },
+    });
+
+    if (
+      !lesson ||
+      lesson.archivedAt ||
+      !lesson.isActive ||
+      lesson.stage.archivedAt ||
+      lesson.stage.module.archivedAt ||
+      !lesson.stage.module.isActive
+    ) {
+      await cacheAndDeny(404, 'Video lesson is not available.');
+    }
+
+    // 4. Verify module & lesson access (group, subgroup, individual ALLOW/DENY) and sequential unlock
+    const state = await this.getStudentLessonStateMap(studentId);
+    const accessCheck = evaluateLessonAccessForStudent(
+      state.studentCtx,
+      lesson! as unknown as LessonAccessRuleSource,
+      lesson!.stage.module as unknown as ModuleAccessRuleSource,
+    );
+    if (!accessCheck.hasAccess) {
+      await cacheAndDeny(
+        403,
+        'You do not have access to this learning module or video lesson.',
+      );
+    }
+
+    const lockState = state.lockMap.get(lesson!.id);
+    if (!lockState || lockState.isLocked) {
+      await cacheAndDeny(
+        403,
+        lockState?.lockReason ||
+          'This lesson is locked until you pass the previous lesson quiz.',
+      );
+    }
+
+    // 5. Verify requested video part exists and is sequentially unlocked
+    const rawParts = normalizeLessonVideos(lesson!);
+    if (rawParts.length === 0) {
+      await cacheAndDeny(404, 'No video is configured for this lesson.');
+    }
+
+    const prog = state.progressMap.get(lesson!.id) ?? null;
+    const { videos: partStates } = computeLessonVideoProgressState(
+      lesson!,
+      state.videoProgressMap,
+      prog,
+      false,
+    );
+
+    const targetPartState = dto.videoId
+      ? partStates.find((v) => v.id === dto.videoId)
+      : partStates.find((v) => !v.isLocked) ?? partStates[0];
+
+    if (!targetPartState) {
+      throw new BadRequestException(
+        'The specified videoId does not belong to this lesson.',
+      );
+    }
+
+    if (targetPartState.isLocked) {
+      await cacheAndDeny(
+        403,
+        targetPartState.lockReason ||
+          'Complete the previous video part to unlock this video.',
+      );
+    }
+
+    const rawPart = rawParts.find((p) => p.id === targetPartState.id);
+    if (!rawPart?.externalVideoUrl) {
+      await cacheAndDeny(404, 'No video source is available for this part.');
+    }
+
+    // 6. Store race-safe cached authorization decision in Redis/memory
+    if (this.accessCache && epochSnapshot) {
+      const decision: CachedPlaybackAuthzDecision = {
+        authorized: true,
+        lessonId: lesson!.id,
+        moduleId: lesson!.stage.module.id,
+        videoId: rawPart!.id,
+        sourceUrl: rawPart!.externalVideoUrl,
+        cachedAt: Date.now(),
+      };
+      await this.accessCache.setDecision(
+        studentId,
+        lesson!.id,
+        videoKey,
+        decision,
+        epochSnapshot,
+      );
+    }
+
+    // 7. Issue short-lived signed playback session (never includes raw permanent URL)
+    return this.providers.createPlaybackSession({
+      actor,
+      lessonId: lesson!.id,
+      videoId: rawPart!.id,
+      sourceUrl: rawPart!.externalVideoUrl,
+      requestOrigin,
+    });
   }
 
   // -------------------------------------------------------------------------
@@ -1328,6 +1605,7 @@ export class LearningService {
       return created;
     });
 
+    await this.accessCache?.invalidateGlobalAccess();
     const scope = await this.getCuratorAccessibleScope(actor);
     return {
       ...mod,
@@ -1503,6 +1781,7 @@ export class LearningService {
       return saved;
     });
 
+    await this.accessCache?.invalidateGlobalAccess();
     const scope = await this.getCuratorAccessibleScope(actor);
     return {
       ...updated,
@@ -1549,6 +1828,7 @@ export class LearningService {
       return saved;
     });
 
+    await this.accessCache?.invalidateGlobalAccess();
     const scope = await this.getCuratorAccessibleScope(actor);
     return {
       ...restored,
@@ -1662,6 +1942,7 @@ export class LearningService {
       });
     });
 
+    await this.accessCache?.invalidateGlobalAccess();
     return {
       deleted: true,
       id: moduleId,
@@ -1688,6 +1969,7 @@ export class LearningService {
         },
       });
     });
+    await this.accessCache?.invalidateGlobalAccess();
     return { reordered: dto.orderedIds.length };
   }
 
@@ -1720,6 +2002,9 @@ export class LearningService {
           entityId: created.id,
         },
       });
+      return created;
+    }).then(async (created) => {
+      await this.accessCache?.invalidateGlobalAccess();
       return created;
     });
   }
@@ -1764,6 +2049,9 @@ export class LearningService {
         },
       });
       return updated;
+    }).then(async (updated) => {
+      await this.accessCache?.invalidateGlobalAccess();
+      return updated;
     });
   }
 
@@ -1791,6 +2079,7 @@ export class LearningService {
         },
       });
     });
+    await this.accessCache?.invalidateGlobalAccess();
     return { reordered: dto.orderedIds.length };
   }
 
@@ -1921,6 +2210,9 @@ export class LearningService {
                 lessonId: created.id,
               })),
       };
+    }).then(async (res) => {
+      await this.accessCache?.invalidateGlobalAccess();
+      return res;
     });
   }
 
@@ -2169,6 +2461,9 @@ export class LearningService {
         ...updated,
         videos: finalVideos,
       };
+    }).then(async (res) => {
+      await this.accessCache?.invalidateGlobalAccess();
+      return res;
     });
   }
 
@@ -2196,6 +2491,7 @@ export class LearningService {
         },
       });
     });
+    await this.accessCache?.invalidateGlobalAccess();
     return { reordered: dto.orderedIds.length };
   }
 
@@ -2281,6 +2577,9 @@ export class LearningService {
           questions: { orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }] },
         },
       });
+    }).then(async (res) => {
+      await this.accessCache?.invalidateGlobalAccess();
+      return res;
     });
   }
 
@@ -2529,6 +2828,8 @@ export class LearningService {
       },
     });
 
+    await this.accessCache?.invalidateStudentAccess(studentId);
+
     return {
       ...savedLessonProg,
       partProgress: updatedPartProgress,
@@ -2749,6 +3050,8 @@ export class LearningService {
         ? state.activeLessons[currentIdx + 1]
         : null;
 
+    await this.accessCache?.invalidateStudentAccess(studentId);
+
     return {
       attempt,
       passed,
@@ -2796,6 +3099,7 @@ export class LearningService {
       return res.count;
     });
 
+    await this.accessCache?.invalidateStudentAccess(studentId);
     return { resetAttemptsCount: deleted };
   }
 
@@ -3643,6 +3947,7 @@ export class LearningService {
       });
     });
 
+    await this.accessCache?.invalidateStudentAccess(studentId);
     return this.getStudentLearningAccess(actor, studentId);
   }
 
@@ -3710,6 +4015,7 @@ export class LearningService {
       });
     });
 
+    await this.accessCache?.invalidateStudentAccess(studentId);
     return this.getStudentLearningAccess(actor, studentId);
   }
 
@@ -3885,6 +4191,7 @@ export class LearningService {
       });
     });
 
+    await this.accessCache?.invalidateGlobalAccess();
     return this.getGroupLearningAccess(actor, groupId);
   }
 }

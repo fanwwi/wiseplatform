@@ -29,11 +29,17 @@ test("parseVideoUrl and buildEmbedVideoUrl strictly whitelist YouTube, Vimeo, an
 
   const vimeo = parseVideoUrl("https://vimeo.com/987654321");
   assert.equal(vimeo?.provider, "vimeo");
-  assert.equal(vimeo?.embedUrl, "https://player.vimeo.com/video/987654321?api=1");
+  assert.match(
+    vimeo?.embedUrl || "",
+    /^https:\/\/player\.vimeo\.com\/video\/987654321\?.*dnt=1/,
+  );
 
   const loom = parseVideoUrl("https://www.loom.com/share/a1b2c3d4e5f6");
   assert.equal(loom?.provider, "loom");
-  assert.equal(loom?.embedUrl, "https://www.loom.com/embed/a1b2c3d4e5f6");
+  assert.match(
+    loom?.embedUrl || "",
+    /^https:\/\/www\.loom\.com\/embed\/a1b2c3d4e5f6\?.*hide_share=true/,
+  );
 
   // Arbitrary HTTPS domains MUST NOT become iframe embed sources
   const external = parseVideoUrl("https://cdn.example.org/videos/lesson1.mp4");
@@ -49,13 +55,12 @@ test("parseVideoUrl and buildEmbedVideoUrl strictly whitelist YouTube, Vimeo, an
 });
 
 test("parseVideoPlayerMessage parses trusted YouTube/Vimeo events and ignores untrusted origins", () => {
-  assert.deepEqual(
-    parseVideoPlayerMessage(
-      "https://www.youtube-nocookie.com",
-      JSON.stringify({ event: "infoDelivery", info: { playerState: 0, currentTime: 120.7 } }),
-    ),
-    { type: "ENDED", currentTime: 120 },
+  const ytEnded = parseVideoPlayerMessage(
+    "https://www.youtube-nocookie.com",
+    JSON.stringify({ event: "infoDelivery", info: { playerState: 0, currentTime: 120.7 } }),
   );
+  assert.equal(ytEnded?.type, "ENDED");
+  assert.equal(ytEnded?.currentTime, 120);
 
   assert.deepEqual(
     parseVideoPlayerMessage(

@@ -910,13 +910,16 @@ describe('Learning Library — Granular Module Access Control & Multi-Video Less
     it('enforces sequential video progression, blocks quiz until all video parts are watched, and unlocks next lesson on quiz pass', async () => {
       const { service } = createHarness();
 
-      // Opening the lesson does NOT mark any video watched; Part 2 & 3 are locked, quiz is locked with 0 questions exposed
+      // Opening the lesson does NOT mark any video watched; Part 2 & 3 are locked, quiz is locked with 0 questions exposed,
+      // and permanent externalVideoUrl is never exposed to students
       const initial: any = await service.getLessonById(stuA, 'lesson-multi');
       expect(initial.videos).toHaveLength(3);
+      expect(initial).not.toHaveProperty('externalVideoUrl');
       expect(initial.videos[0].isLocked).toBe(false);
-      expect(initial.videos[0].externalVideoUrl).toBe('https://www.youtube.com/watch?v=videoPart01');
+      expect(initial.videos[0]).not.toHaveProperty('externalVideoUrl');
+      expect(initial.videos[0].hasVideo).toBe(true);
       expect(initial.videos[1].isLocked).toBe(true);
-      expect(initial.videos[1].externalVideoUrl).toBeNull();
+      expect(initial.videos[1]).not.toHaveProperty('externalVideoUrl');
       expect(initial.videos[2].isLocked).toBe(true);
       expect(initial.videoProgress.completedParts).toBe(0);
       expect(initial.videoProgress.quizUnlocked).toBe(false);

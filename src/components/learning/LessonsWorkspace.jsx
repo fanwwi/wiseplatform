@@ -7,7 +7,7 @@ import { useAuth } from "../../app/providers/AuthProvider";
 import { useLanguage } from "../../i18n/LanguageContext";
 import { curatorsApi } from "../../lib/services/curatorsApi";
 import { learningApi } from "../../lib/services/learningApi";
-import { toSafeExternalUrl } from "../../lib/urlSafety";
+import { normalizeVideoInputUrl } from "../../lib/videoEmbed";
 import ArchivedModulesPanel from "./components/ArchivedModulesPanel/ArchivedModulesPanel";
 import AuthoringModals from "./components/AuthoringModals/AuthoringModals";
 import CurriculumGroupsPanel from "./components/CurriculumGroupsPanel/CurriculumGroupsPanel";
@@ -246,25 +246,29 @@ export default function LessonsWorkspace({ role = "STUDENT" }) {
     : "";
 
   // Student actions
+  const activeLessonId = activeLesson?.id ?? null;
+  const activeLessonDurationMinutes = activeLesson?.durationMinutes ?? null;
+  const activeLessonQuizRequired = Boolean(activeLesson?.quiz?.isRequired);
+
   const handleRecordVideoProgress = useCallback(
     async (videoPart, opts = {}) => {
-      if (!activeLesson?.id || !videoPart?.id) return false;
+      if (!activeLessonId || !videoPart?.id) return false;
       const isSilent = Boolean(opts.silent);
       if (!isSilent) {
         setBusy(true);
         setError("");
       }
       try {
-        const res = await learningApi.recordProgress(activeLesson.id, {
+        const res = await learningApi.recordProgress(activeLessonId, {
           videoId: videoPart.id,
           watchedSeconds:
-            opts.watchedSeconds ?? (videoPart.durationMinutes || activeLesson.durationMinutes || 5) * 60,
+            opts.watchedSeconds ?? (videoPart.durationMinutes || activeLessonDurationMinutes || 5) * 60,
           markCompleted: Boolean(opts.markCompleted),
           ...(opts.completionSource ? { completionSource: opts.completionSource } : {}),
         });
         if (!isSilent && opts.markCompleted) {
           const vp = res?.videoProgress;
-          if (vp?.allVideosCompleted && activeLesson.quiz?.isRequired) {
+          if (vp?.allVideosCompleted && activeLessonQuizRequired) {
             setNotice(
               tr(
                 "All video parts watched! The lesson quiz below is now unlocked.",
@@ -282,9 +286,9 @@ export default function LessonsWorkspace({ role = "STUDENT" }) {
             );
           }
         }
-        // Reload both active lesson detail (for newly unlocked video URLs & quiz questions) and curriculum
+        // Reload both active lesson detail (for newly unlocked video parts & quiz questions) and curriculum
         const [detail] = await Promise.all([
-          learningApi.getLesson(activeLesson.id).catch(() => null),
+          learningApi.getLesson(activeLessonId).catch(() => null),
           fetchCurriculum(),
         ]);
         if (detail) setActiveLessonDetail(detail);
@@ -298,7 +302,7 @@ export default function LessonsWorkspace({ role = "STUDENT" }) {
         if (!isSilent) setBusy(false);
       }
     },
-    [activeLesson?.durationMinutes, activeLesson?.id, activeLesson?.quiz?.isRequired, fetchCurriculum, tr],
+    [activeLessonDurationMinutes, activeLessonId, activeLessonQuizRequired, fetchCurriculum, tr],
   );
 
   const handleSubmitQuiz = async (e) => {
@@ -499,12 +503,12 @@ export default function LessonsWorkspace({ role = "STUDENT" }) {
     const sanitizedVideos = [];
     for (let i = 0; i < rawVideos.length; i++) {
       const item = rawVideos[i];
-      const safeUrl = toSafeExternalUrl(item.externalVideoUrl);
+      const safeUrl = normalizeVideoInputUrl(item.externalVideoUrl);
       if (!safeUrl) {
         setError(
           tr(
-            `Video #${i + 1}: Please enter a valid external http:// or https:// video URL.`,
-            `Видео #${i + 1}: укажите корректную внешнюю http:// или https:// ссылку.`,
+            `Video #${i + 1}: Please enter a valid Cloudflare Stream ID/URL or http(s) video URL.`,
+            `Видео #${i + 1}: укажите корректный ID/URL Cloudflare Stream или http(s) ссылку на видео.`,
           ),
         );
         return;

@@ -3,11 +3,13 @@ import {
   ForbiddenException,
   Injectable,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
 import { CuratorAssignmentRole, UserRole } from '@prisma/client';
 import { AuthenticatedUser } from '../../common/interfaces/authenticated-user.interface';
 import { calculateWeightedGoalProgress } from '../../common/utils/goal-progress.util';
 import { PrismaService } from '../../prisma/prisma.service';
+import { LearningAccessCacheService } from '../../redis/learning-access-cache.service';
 import { CuratorsService } from '../curators/curators.service';
 import { StudentsService } from '../students/students.service';
 
@@ -27,6 +29,7 @@ export class ArchiveService {
     private readonly prisma: PrismaService,
     private readonly studentsService: StudentsService,
     private readonly curatorsService: CuratorsService,
+    @Optional() private readonly learningAccessCache?: LearningAccessCacheService,
   ) {}
 
   private async recalculateStudentGoalProgress(studentId: string) {
@@ -347,15 +350,17 @@ export class ArchiveService {
         }
         const existing = await this.prisma.studentGroup.findUnique({ where: { id } });
         if (!existing) throw new NotFoundException('Student group not found.');
-        return this.prisma.studentGroup.update({
+        const restoredGroup = await this.prisma.studentGroup.update({
           where: { id },
           data: { archivedAt: null },
         });
+        await this.learningAccessCache?.invalidateGlobalAccess();
+        return restoredGroup;
       }
       case 'learningModules': {
         const existing = await this.prisma.learningModule.findUnique({ where: { id } });
         if (!existing) throw new NotFoundException('Learning module not found.');
-        return this.prisma.$transaction(async (tx) => {
+        const restoredMod = await this.prisma.$transaction(async (tx) => {
           const restored = await tx.learningModule.update({
             where: { id },
             data: { archivedAt: null },
@@ -372,6 +377,8 @@ export class ArchiveService {
           });
           return restored;
         });
+        await this.learningAccessCache?.invalidateGlobalAccess();
+        return restoredMod;
       }
       default:
         throw new BadRequestException(`Unsupported archive category "${category}".`);
@@ -480,6 +487,7 @@ export class ArchiveService {
           });
           await tx.studentGroup.delete({ where: { id } });
         });
+        await this.learningAccessCache?.invalidateGlobalAccess();
         return { deleted: true, id };
       }
       case 'learningModules': {
@@ -501,6 +509,7 @@ export class ArchiveService {
             },
           });
         });
+        await this.learningAccessCache?.invalidateGlobalAccess();
         return { deleted: true, id };
       }
       default:

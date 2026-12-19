@@ -410,7 +410,7 @@ export function computeLessonVideoProgressState(
       lessonId: part.lessonId,
       title: part.title,
       description: part.description,
-      externalVideoUrl: isPartLocked ? null : part.externalVideoUrl,
+      hasVideo: Boolean(part.externalVideoUrl),
       durationMinutes: part.durationMinutes,
       sortOrder: idx,
       isLocked: isPartLocked,

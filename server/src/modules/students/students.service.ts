@@ -33,6 +33,7 @@ import {
 } from '../../common/utils/password-generator.util';
 import { hashPasswordArgon2id } from '../../common/utils/password-hash.util';
 import { PrismaService } from '../../prisma/prisma.service';
+import { LearningAccessCacheService } from '../../redis/learning-access-cache.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { PresenceService } from '../presence/presence.service';
 import { StudentGroupsService } from './student-groups.service';
@@ -73,6 +74,7 @@ export class StudentsService {
     @Optional() private readonly groupsService?: StudentGroupsService,
     @Optional() private readonly presenceService?: PresenceService,
     @Optional() private readonly workTracker?: StudentWorkTrackerService,
+    @Optional() private readonly learningAccessCache?: LearningAccessCacheService,
   ) {}
 
   private normalizeCitizenships(
@@ -1232,6 +1234,11 @@ export class StudentsService {
       }
 
       return this.sanitizeStudentForRole(actor, updated);
+    }).then(async (res) => {
+      if (dto.groupId !== undefined || dto.status !== undefined) {
+        await this.learningAccessCache?.invalidateStudentAccess(studentId);
+      }
+      return res;
     });
   }
 
@@ -1340,6 +1347,9 @@ export class StudentsService {
         },
       });
 
+      return archived;
+    }).then(async (archived) => {
+      await this.learningAccessCache?.invalidateStudentAccess(studentId);
       return archived;
     });
   }
@@ -1710,6 +1720,9 @@ export class StudentsService {
         },
       });
       return restored;
+    }).then(async (restored) => {
+      await this.learningAccessCache?.invalidateStudentAccess(studentId);
+      return restored;
     });
   }
 
@@ -1822,6 +1835,9 @@ export class StudentsService {
       });
 
       return { deleted: true, id: studentId };
+    }).then(async (res) => {
+      await this.learningAccessCache?.invalidateStudentAccess(studentId);
+      return res;
     });
   }
 
