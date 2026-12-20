@@ -131,7 +131,11 @@ export default function LearningReports({
           <input
             type="text"
             className={styles.control}
-            placeholder={tr("Search student, group, or curator...", "Поиск студента, группы или куратора...")}
+            placeholder={
+              isAdmin
+                ? tr("Search student, group, or curator...", "Поиск студента, группы или куратора...")
+                : tr("Search student or group...", "Поиск студента или группы...")
+            }
             value={filter.search}
             onChange={(e) => onChangeFilter({ ...filter, search: e.target.value })}
           />

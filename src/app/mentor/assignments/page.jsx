@@ -24,6 +24,7 @@ import WiseSelect from "../../../components/common/WiseSelect";
 import AssignmentReviewModal from "../../../components/assignments/AssignmentReviewModal";
 import AssignmentHistoryModal from "../../../components/assignments/AssignmentHistoryModal";
 import AssignmentTemplateGrid from "../../../components/assignments/AssignmentTemplateGrid";
+import { useAuth } from "../../providers/AuthProvider";
 import { useLanguage } from "../../../i18n/LanguageContext";
 import { ASSIGNMENT_STATUS_OPTIONS } from "../../../lib/apiMappers";
 import { assignmentsApi } from "../../../lib/services/assignmentsApi";
@@ -33,6 +34,7 @@ import AssignmentDistributionWizard from "../../../components/phase5/AssignmentD
 const PAGE_SIZE = 20;
 
 export default function MentorAssignmentsPage() {
+  const { user } = useAuth();
   const { locale, tr, translateStatus } = useLanguage();
 
   const [activeTab, setActiveTab] = useState("tasks");
@@ -77,8 +79,13 @@ export default function MentorAssignmentsPage() {
 
   // Modals
   const [reviewTarget, setReviewTarget] = useState(null);
-  const [historyTarget, setHistoryTarget] = useState(null);
+  const [reviewFeedback, setReviewFeedback] = useState("");
+  const [commentBody, setCommentBody] = useState("");
+  const [modalError, setModalError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [historyModal, setHistoryModal] = useState(null);
   const [showDistributeWizard, setShowDistributeWizard] = useState(false);
+  const [wizardTemplate, setWizardTemplate] = useState(null);
 
   useEffect(() => {
     const t = setTimeout(() => {
@@ -174,6 +181,104 @@ export default function MentorAssignmentsPage() {
     [assignedRows],
   );
 
+  async function openReviewModal(item) {
+    setModalError("");
+    setReviewFeedback("");
+    setCommentBody("");
+    setReviewTarget(item);
+    try {
+      const detail = await assignmentsApi.getById(item.id);
+      setReviewTarget(detail);
+    } catch {
+      // keep snapshot
+    }
+  }
+
+  async function handleReviewDecision(decision) {
+    if (
+      !reviewTarget ||
+      reviewTarget.rawStatus === "APPROVED" ||
+      reviewTarget.status === "APPROVED"
+    ) {
+      return;
+    }
+    setBusy(true);
+    setModalError("");
+    try {
+      await assignmentsApi.createReview(reviewTarget.id, {
+        decision,
+        feedback: reviewFeedback,
+        submissionId: reviewTarget.latestSubmission?.id,
+      });
+      setReviewTarget(null);
+      setReviewFeedback("");
+      setFeedback(
+        decision === "APPROVED"
+          ? tr("Submission approved.", "Работа одобрена.")
+          : decision === "REVISION_REQUIRED"
+            ? tr("Revision requested.", "Отправлено на доработку.")
+            : tr("Marked under review.", "Статус: на проверке."),
+      );
+      reload();
+    } catch (err) {
+      setModalError(err instanceof Error ? err.message : tr("Failed to save review.", "Не удалось сохранить проверку."));
+      reload();
+      assignmentsApi.getById(reviewTarget.id).then(setReviewTarget).catch(() => {});
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handlePostComment(e) {
+    e.preventDefault();
+    if (!reviewTarget || !commentBody.trim()) return;
+    setBusy(true);
+    setModalError("");
+    try {
+      await assignmentsApi.addComment(reviewTarget.id, {
+        body: commentBody,
+        reviewId: reviewTarget.latestReview?.id,
+      });
+      setCommentBody("");
+      const detail = await assignmentsApi.getById(reviewTarget.id);
+      setReviewTarget(detail);
+      reload();
+    } catch (err) {
+      setModalError(err instanceof Error ? err.message : tr("Failed to add comment.", "Не удалось добавить комментарий."));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function openHistory(item) {
+    setHistoryModal({ item, data: null, loading: true });
+    try {
+      const data = await assignmentsApi.getHistory(item.id);
+      setHistoryModal({ item, data, loading: false });
+    } catch {
+      setHistoryModal({ item, data: null, loading: false });
+    }
+  }
+
+  async function handleDuplicateTemplate(tpl) {
+    try {
+      await assignmentsApi.duplicateTemplate(tpl.id);
+      setFeedback(
+        tr(
+          `Duplicated "${tpl.title}" so you can reuse it.`,
+          `Шаблон «${tpl.title}» скопирован для повторного использования.`,
+        ),
+      );
+      reload();
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : tr("Failed to duplicate template.", "Не удалось скопировать шаблон."),
+      );
+    }
+  }
+
   return (
     <div>
       <section className={styles.pageHeader}>
@@ -200,7 +305,10 @@ export default function MentorAssignmentsPage() {
             type="button"
             className={styles.primaryButton}
             disabled={assignedStudents.length === 0}
-            onClick={() => setShowDistributeWizard(true)}
+            onClick={() => {
+              setWizardTemplate(null);
+              setShowDistributeWizard(true);
+            }}
           >
             <Send size={15} />
             {tr("Assign Task", "Назначить задание")}
@@ -389,7 +497,7 @@ export default function MentorAssignmentsPage() {
                             <button
                               type="button"
                               className={styles.smallButton}
-                              onClick={() => setReviewTarget(task)}
+                              onClick={() => openReviewModal(task)}
                             >
                               <MessageSquare size={13} />
                               {tr("Review", "Проверить")}
@@ -398,7 +506,7 @@ export default function MentorAssignmentsPage() {
                               type="button"
                               className={styles.iconActionBtn}
                               title={tr("History", "История")}
-                              onClick={() => setHistoryTarget(task)}
+                              onClick={() => openHistory(task)}
                             >
                               <History size={14} />
                             </button>
@@ -456,10 +564,15 @@ export default function MentorAssignmentsPage() {
           </div>
           <AssignmentTemplateGrid
             templates={templates}
-            categories={categories}
-            locale={locale}
-            readOnly
-            onSelectTemplate={() => setShowDistributeWizard(true)}
+            mode="mentor"
+            currentUser={user}
+            canAssign={assignedStudents.length > 0}
+            onUseTemplate={(tpl) => {
+              setWizardTemplate(tpl);
+              setShowDistributeWizard(true);
+            }}
+            onDuplicate={handleDuplicateTemplate}
+            tr={tr}
           />
           {templatesMeta.totalPages > 1 && (
             <div className={styles.paginationBar} style={{ marginTop: 14 }}>
@@ -491,36 +604,52 @@ export default function MentorAssignmentsPage() {
 
       {reviewTarget && (
         <AssignmentReviewModal
-          assignment={reviewTarget}
+          target={reviewTarget}
           onClose={() => setReviewTarget(null)}
-          onReviewed={() => {
-            setReviewTarget(null);
-            setFeedback(tr("Review submitted.", "Проверка сохранена."));
-            reload();
-          }}
+          canReview
+          reviewFeedback={reviewFeedback}
+          setReviewFeedback={setReviewFeedback}
+          commentBody={commentBody}
+          setCommentBody={setCommentBody}
+          modalError={modalError}
+          busy={busy}
+          feedbackLabel={tr("Mentor Feedback", "Комментарий ментора")}
+          feedbackPlaceholder={tr("Provide mentor feedback or revision instructions...", "Введите отзыв ментора или правки...")}
+          onReviewDecision={handleReviewDecision}
+          onPostComment={handlePostComment}
+          locale={locale}
+          tr={tr}
         />
       )}
 
-      {historyTarget && (
+      {historyModal && (
         <AssignmentHistoryModal
-          assignment={historyTarget}
-          onClose={() => setHistoryTarget(null)}
+          historyModal={historyModal}
+          onClose={() => setHistoryModal(null)}
+          locale={locale}
+          tr={tr}
         />
       )}
 
-      {showDistributeWizard && (
-        <AssignmentDistributionWizard
-          open={showDistributeWizard}
-          role="CURATOR"
-          students={assignedStudents}
-          onClose={() => setShowDistributeWizard(false)}
-          onDistributed={() => {
-            setShowDistributeWizard(false);
-            setFeedback(tr("Assignment distributed to selected students.", "Задание назначено выбранным студентам."));
-            reload();
-          }}
-        />
-      )}
+      <AssignmentDistributionWizard
+        open={showDistributeWizard}
+        role="MENTOR"
+        templates={templates}
+        categories={categories}
+        students={assignedStudents}
+        initialTemplate={wizardTemplate}
+        onClose={() => setShowDistributeWizard(false)}
+        onSuccess={(res) => {
+          setShowDistributeWizard(false);
+          setFeedback(
+            tr(
+              `Distributed ${res?.assignedCount ?? 1} assignment(s) to your assigned students.`,
+              `Выдано заданий вашим студентам: ${res?.assignedCount ?? 1}.`,
+            ),
+          );
+          reload();
+        }}
+      />
     </div>
   );
 }

@@ -400,8 +400,8 @@ export default function ModuleAccessSelector({
             {hiddenStudentsCount > 0 && (
               <div className={styles.hiddenNote}>
                 {tr(
-                  `+${hiddenStudentsCount} additional student(s) outside your curator assignment retain individual access.`,
-                  `+${hiddenStudentsCount} других студентов вне вашего списка куратора сохраняют индивидуальный доступ.`,
+                  `+${hiddenStudentsCount} additional student(s) outside your assigned students retain individual access.`,
+                  `+${hiddenStudentsCount} других студентов вне списка ваших назначенных студентов сохраняют индивидуальный доступ.`,
                 )}
               </div>
             )}

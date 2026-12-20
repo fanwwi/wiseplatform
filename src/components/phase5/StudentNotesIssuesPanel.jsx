@@ -168,8 +168,8 @@ export default function StudentNotesIssuesPanel({
         wasPrivate
           ? isAdmin
             ? tr(
-                "Curator-only note saved — Curator has been notified (hidden from student).",
-                "Заметка только для куратора сохранена — куратор уведомлён (скрыто от студента).",
+                "Staff-only note saved — Curator & Mentor have been notified (hidden from student).",
+                "Заметка только для сотрудников сохранена — куратор и ментор уведомлены (скрыто от студента).",
               )
             : tr(
                 "Admin-only note saved — Admin has been notified (hidden from student).",
@@ -177,7 +177,7 @@ export default function StudentNotesIssuesPanel({
               )
           : tr(
               "Note saved — Student and staff have been notified.",
-              "Заметка сохранена — уведомления отправлены студенту и куратору/админу.",
+              "Заметка сохранена — уведомления отправлены студенту, куратору, ментору и админу.",
             ),
       );
       reload();
@@ -204,12 +204,12 @@ export default function StudentNotesIssuesPanel({
           <p>
             {isStudent
               ? tr(
-                  "Private notes written for you by your curator and admin. Only you, your curator, and admin can see these.",
-                  "Личные заметки вашего куратора и администратора. Их видите только вы, ваш куратор и админ.",
+                  "Private notes written for you by your curator, mentor, and admin. Only you, your curator, mentor, and admin can see these.",
+                  "Личные заметки вашего куратора, ментора и администратора. Их видите только вы, ваш куратор, ментор и админ.",
                 )
               : tr(
-                  "Individual notes for this student only (visible strictly to this student, their curator, and Admin). Posting notifies both Student & Admin.",
-                  "Индивидуальные заметки только для этого студента (видны только ему, куратору и админу). Новые заметки автоматически отправляют уведомления.",
+                  "Individual notes for this student only (visible strictly to this student, their curator, mentor, and Admin). Posting notifies Student and assigned staff.",
+                  "Индивидуальные заметки только для этого студента (видны только ему, куратору, ментору и админу). Новые заметки автоматически отправляют уведомления.",
                 )}
           </p>
         </div>
@@ -310,8 +310,8 @@ export default function StudentNotesIssuesPanel({
                 <Lock size={13} />
                 {isAdmin
                   ? tr(
-                      "Curator-only (notify curator, hidden from student)",
-                      "Только для куратора (уведомить куратора, скрыть от студента)",
+                      "Staff-only (notify curator & mentor, hidden from student)",
+                      "Только для куратора и ментора (скрыть от студента)",
                     )
                   : tr(
                       "Admin-only (notify admin, hidden from student)",
@@ -385,7 +385,7 @@ export default function StudentNotesIssuesPanel({
           <h3>{tr("No notes yet", "Заметок пока нет")}</h3>
           <p>
             {isStudent
-              ? tr("Notes from your curator and admin will appear here.", "Здесь появятся личные заметки от вашего куратора и админа.")
+              ? tr("Notes from your curator, mentor, and admin will appear here.", "Здесь появятся личные заметки от вашего куратора, ментора и админа.")
               : tr("Add a categorized note above to record attendance, progress, or feedback.", "Добавьте первую заметку выше — она автоматически сохранится в профиле студента.")}
           </p>
         </div>

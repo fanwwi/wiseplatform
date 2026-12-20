@@ -422,7 +422,7 @@ export const translations = {
       cycleLabel: "Fall 2027 admissions",
       journeyEyebrow: "YOUR ADMISSIONS JOURNEY",
       overallProgress: "Overall progress",
-      progressDesc: "Your progress is based on curator-approved goals.",
+      progressDesc: "Your progress is based on curator- and mentor-approved goals.",
       goalsDone: "3 of 5 major goals completed",
       viewPlan: "View your plan",
       completedTasks: "Completed tasks",
@@ -513,7 +513,7 @@ export const translations = {
       managedByAdmin: "Managed by Administration",
       assignmentsTitle: "Assignments",
       assignmentsSub:
-        "Track deadlines, submit multiple attachments or links, and review curator feedback.",
+        "Track deadlines, submit multiple attachments or links, and review feedback.",
       yourAssignments: "Your assignments",
       allAttemptsSaved:
         "All submission attempts are saved in history and never overwritten",
@@ -522,10 +522,10 @@ export const translations = {
       startTask: "Start Task",
       notificationsTitle: "Notifications & Updates",
       notificationsSub:
-        "One-way updates about new assignments, goals, deadlines, and curator feedback.",
+        "One-way updates about new assignments, goals, deadlines, and review feedback.",
       readOnlyTitle: "Read-only notifications",
       readOnlyDesc:
-        "Notifications provide real-time updates from your curator and administrators. Students can read and mark notifications as read without replying here.",
+        "Notifications provide real-time updates from your curator, mentor, and administrators. Students can read and mark notifications as read without replying here.",
       resourcesTitle: "Resources",
       resourcesSub: "Guides, PDFs, videos, articles, and links shared with you.",
       featuredResource: "FEATURED RESOURCE",
@@ -592,6 +592,7 @@ export const translations = {
       inProgress: "В процессе",
       student: "Студент",
       curator: "Куратор",
+      mentor: "Ментор",
       admin: "Администратор",
       workspace: "Кабинет",
       unassigned: "Не назначен",
@@ -612,6 +613,7 @@ export const translations = {
       students: "Студенты",
       myStudents: "Мои студенты",
       curators: "Кураторы",
+      mentors: "Менторы",
       assignments: "Задания",
       assignmentsReviews: "Задания и проверки",
       goalsPlans: "Цели и планы",
@@ -774,7 +776,7 @@ export const translations = {
       cycleLabel: "Поступление Fall 2027",
       journeyEyebrow: "ВАШ ПУТЬ ПОСТУПЛЕНИЯ",
       overallProgress: "Общий прогресс",
-      progressDesc: "Прогресс рассчитывается по целям, подтверждённым куратором.",
+      progressDesc: "Прогресс рассчитывается по целям, подтверждённым куратором или ментором.",
       goalsDone: "3 из 5 основных целей завершены",
       viewPlan: "Открыть план",
       completedTasks: "Выполнено задач",
@@ -865,7 +867,7 @@ export const translations = {
       managedByAdmin: "Назначается администрацией",
       assignmentsTitle: "Задания",
       assignmentsSub:
-        "Следите за дедлайнами, отправляйте файлы и ссылки, читайте комментарии куратора.",
+        "Следите за дедлайнами, отправляйте файлы и ссылки, читайте комментарии куратора и ментора.",
       yourAssignments: "Ваши задания",
       allAttemptsSaved:
         "Все попытки сдачи сохраняются в истории и не перезаписываются",
@@ -877,7 +879,7 @@ export const translations = {
         "Односторонние уведомления о новых заданиях, целях, дедлайнах и проверках.",
       readOnlyTitle: "Уведомления только для чтения",
       readOnlyDesc:
-        "Уведомления содержат обновления от куратора и администрации. Студент может читать и отмечать их прочитанными без ответа.",
+        "Уведомления содержат обновления от куратора, ментора и администрации. Студент может читать и отмечать их прочитанными без ответа.",
       resourcesTitle: "Ресурсы",
       resourcesSub: "Гайды, PDF, видео, статьи и полезные ссылки для поступления.",
       featuredResource: "РЕКОМЕНДУЕМЫЙ МАТЕРИАЛ",

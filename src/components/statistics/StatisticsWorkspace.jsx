@@ -25,7 +25,8 @@ export default function StatisticsWorkspace({ role = "STUDENT" }) {
   const timezone = user?.timezone || "UTC";
 
   const isAdmin = role === "ADMIN";
-  const isCurator = role === "CURATOR" || role === "MENTOR";
+  const isMentor = role === "MENTOR";
+  const isCurator = role === "CURATOR" || isMentor;
   const isStudent = role === "STUDENT";
 
   const [selectedStudent, setSelectedStudent] = useState(null);
@@ -124,9 +125,11 @@ export default function StatisticsWorkspace({ role = "STUDENT" }) {
           <h1 className={styles.title}>
             {isAdmin
               ? tr("Individual Statistics", "Индивидуальная статистика")
-              : isCurator
-                ? tr("Curator & Student Statistics", "Статистика куратора и студентов")
-                : tr("My Progress Statistics", "Моя статистика")}
+              : isMentor
+                ? tr("Mentor & Student Statistics", "Статистика ментора и студентов")
+                : isCurator
+                  ? tr("Curator & Student Statistics", "Статистика куратора и студентов")
+                  : tr("My Progress Statistics", "Моя статистика")}
           </h1>
           <p className={styles.subtitle}>
             {isAdmin
@@ -247,6 +250,7 @@ export default function StatisticsWorkspace({ role = "STUDENT" }) {
         <>
           <StatisticsOverview
             scope={stats.scope || (stats.student ? "STUDENT" : "CURATOR")}
+            role={role}
             student={stats.student}
             curator={stats.curator}
           />

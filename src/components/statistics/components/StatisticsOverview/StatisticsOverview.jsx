@@ -12,7 +12,7 @@ function fmtDate(iso) {
   return d.toISOString().slice(0, 10);
 }
 
-export default function StatisticsOverview({ scope, student, curator }) {
+export default function StatisticsOverview({ scope, role, student, curator }) {
   const { tr } = useLanguage();
 
   if (scope === "STUDENT" && student) {
@@ -126,7 +126,10 @@ export default function StatisticsOverview({ scope, student, curator }) {
       {
         label: tr("Active / Inactive (3d+)", "Активные / Неакт."),
         value: `${curator.students.activeStudents} / ${curator.students.inactiveStudents}`,
-        sub: tr("based on curator workflow", "по рабочей активности"),
+        sub:
+          role === "MENTOR"
+            ? tr("based on mentor workflow", "по рабочей активности")
+            : tr("based on curator workflow", "по рабочей активности"),
         tone: curator.students.inactiveStudents > 0 ? styles.toneOrange : styles.toneGreen,
       },
       {
@@ -144,7 +147,10 @@ export default function StatisticsOverview({ scope, student, curator }) {
       {
         label: tr("Revision / Overdue", "Доработка / Просроч."),
         value: `${curator.assignments.requiresRevision} / ${curator.assignments.overdue}`,
-        sub: tr("needs curator follow-up", "требует внимания"),
+        sub:
+          role === "MENTOR"
+            ? tr("needs mentor follow-up", "требует внимания")
+            : tr("needs curator follow-up", "требует внимания"),
         tone: curator.assignments.overdue > 0 ? styles.toneRed : styles.toneOrange,
       },
       {

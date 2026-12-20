@@ -81,6 +81,7 @@ export default function ArchiveCenterWorkspace({ role = "ADMIN" }) {
         setData({
           students: res?.students || [],
           curators: res?.curators || [],
+          mentors: res?.mentors || [],
           assignments: res?.assignments || [],
           deadlines: res?.deadlines || [],
           goals: res?.goals || [],

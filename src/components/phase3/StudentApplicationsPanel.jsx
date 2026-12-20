@@ -268,8 +268,8 @@ export default function StudentApplicationsPanel({
       setSubmitListNote("");
       notify(
         tr(
-          "College list submitted to your curator for approval.",
-          "Список университетов отправлен куратору на согласование.",
+          "College list submitted for approval.",
+          "Список университетов отправлен на согласование.",
         ),
       );
     } catch (err) {
@@ -409,7 +409,7 @@ export default function StudentApplicationsPanel({
       setSubmitReqNotes("");
       notify(
         tr(
-          `Submitted "${title}" for curator review.`,
+          `Submitted "${title}" for review.`,
           `Требование «${title}» отправлено на проверку.`,
         ),
       );
@@ -550,10 +550,15 @@ export default function StudentApplicationsPanel({
           }}
         >
           <Lock size={14} />
-          {tr(
-            "Secondary Curator view: student applications and requirements are read-only.",
-            "Режим второго куратора: заявки и чек-листы доступны только для чтения.",
-          )}
+          {mode === "secondary-curator"
+            ? tr(
+                "Secondary Curator view: student applications and requirements are read-only.",
+                "Режим второго куратора: заявки и чек-листы доступны только для чтения.",
+              )
+            : tr(
+                "Read-only view: student applications and requirements cannot be modified.",
+                "Режим только для чтения: заявки и чек-листы недоступны для редактирования.",
+              )}
         </div>
       )}
 
@@ -621,7 +626,7 @@ export default function StudentApplicationsPanel({
                 <Send size={14} />
                 {collegeListInfo?.collegeListStatus === "PENDING_REVIEW"
                   ? tr("Update Submitted List", "Обновить отправленный список")
-                  : tr("Submit List for Approval", "Отправить на проверку куратору")}
+                  : tr("Submit List for Approval", "Отправить список на проверку")}
               </button>
             )}
             {canManage &&
@@ -695,7 +700,7 @@ export default function StudentApplicationsPanel({
                     : collegeListInfo.collegeListStatus === "REVISION_REQUIRED"
                       ? tr("Revision Required", "Нужна доработка")
                       : collegeListInfo.collegeListStatus === "PENDING_REVIEW"
-                        ? tr("Pending Curator Review", "На проверке у куратора")
+                        ? tr("Pending Review", "На проверке")
                         : tr("Draft", "Черновик")}
                 </span>
               </div>
@@ -713,7 +718,7 @@ export default function StudentApplicationsPanel({
             )}
             {collegeListInfo.collegeListFeedback && (
               <div style={{ fontSize: 13, color: "var(--wise-text, #1e293b)" }}>
-                <strong>{tr("Curator feedback:", "Комментарий куратора:")}</strong>{" "}
+                <strong>{tr("Review feedback:", "Комментарий проверки:")}</strong>{" "}
                 {collegeListInfo.collegeListFeedback}
               </div>
             )}
@@ -727,10 +732,10 @@ export default function StudentApplicationsPanel({
             <p>
               {canManage || isStudent
                 ? tr(
-                    "Add universities to build the college list, then submit it for curator review.",
-                    "Добавьте университеты в список, а затем отправьте его на согласование куратору.",
+                    "Add universities to build the college list, then submit it for review.",
+                    "Добавьте университеты в список, а затем отправьте его на согласование.",
                   )
-                : tr("Your Primary Curator or Admin will add universities to your application list.", "Ваш основной куратор или администратор добавит вузы в список заявок.")}
+                : tr("Your Primary Curator, Mentor, or Admin will add universities to your application list.", "Ваш основной куратор, ментор или администратор добавит вузы в список заявок.")}
             </p>
           </div>
         ) : (
@@ -1386,8 +1391,8 @@ export default function StudentApplicationsPanel({
                 value={submitReqNotes}
                 onChange={(e) => setSubmitReqNotes(e.target.value)}
                 placeholder={tr(
-                  "Add notes or links for your curator...",
-                  "Добавьте пояснения для куратора...",
+                  "Add notes or links for review...",
+                  "Добавьте пояснения или ссылки...",
                 )}
               />
             </div>
@@ -1492,19 +1497,19 @@ export default function StudentApplicationsPanel({
       {/* Submit College List for Curator Approval Modal */}
       {submitListModal && (
         <Modal
-          title={tr("Submit College List for Curator Approval", "Отправить список вузов на проверку")}
+          title={tr("Submit College List for Approval", "Отправить список вузов на проверку")}
           onClose={() => setSubmitListModal(false)}
         >
           <form className={styles.formStack} onSubmit={handleSubmitCollegeList}>
             {modalError && <div style={{ color: "var(--wise-danger-text)", fontSize: 13 }}>{modalError}</div>}
             <p style={{ margin: 0, fontSize: 13.5, color: "var(--wise-muted, #475569)" }}>
               {tr(
-                `You are submitting ${applications.length} university choice(s) to your curator for review.`,
-                `Вы отправляете ${applications.length} выбранных университет(ов) куратору на согласование.`,
+                `You are submitting ${applications.length} university choice(s) for review.`,
+                `Вы отправляете ${applications.length} выбранных университет(ов) на согласование.`,
               )}
             </p>
             <div className={styles.formField}>
-              <label>{tr("Note for Curator (optional)", "Комментарий для куратора (опционально)")}</label>
+              <label>{tr("Note (optional)", "Комментарий (опционально)")}</label>
               <textarea
                 rows={3}
                 value={submitListNote}
@@ -1537,7 +1542,11 @@ export default function StudentApplicationsPanel({
           <form className={styles.formStack} onSubmit={handleReviewCollegeList}>
             {modalError && <div style={{ color: "var(--wise-danger-text)", fontSize: 13 }}>{modalError}</div>}
             <div className={styles.formField}>
-              <label>{tr("Curator Feedback / Comments", "Комментарий / Фидбек")}</label>
+              <label>
+                {mode === "mentor"
+                  ? tr("Mentor Feedback / Comments", "Комментарий ментора")
+                  : tr("Review Feedback / Comments", "Комментарий / Фидбек")}
+              </label>
               <textarea
                 rows={4}
                 required={reviewListModal.decision === "REVISION_REQUIRED"}

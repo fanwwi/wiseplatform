@@ -145,8 +145,8 @@ export default function StudentRoadmapSection({
           <p style={{ marginTop: 4 }}>
             {isStudentView
               ? tr(
-                  "Your personalized admissions roadmap managed by your curator and admin team.",
-                  "Ваш персональный план поступления, которым управляют куратор и администратор.",
+                  "Your personalized admissions roadmap managed by your curator, mentor, and admin team.",
+                  "Ваш персональный план поступления, которым управляют куратор, ментор и администратор.",
                 )
               : canEdit
                 ? tr(

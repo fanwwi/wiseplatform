@@ -508,10 +508,15 @@ export default function AcademicProfilePanel({
           }}
         >
           <Lock size={14} />
-          {tr(
-            "Secondary Curator view: academic records are read-only.",
-            "Режим второго куратора: академический профиль доступен только для чтения.",
-          )}
+          {mode === "secondary-curator"
+            ? tr(
+                "Secondary Curator view: academic records are read-only.",
+                "Режим второго куратора: академический профиль доступен только для чтения.",
+              )
+            : tr(
+                "Read-only view: academic records cannot be modified.",
+                "Режим только для чтения: академический профиль недоступен для редактирования.",
+              )}
         </div>
       )}
 

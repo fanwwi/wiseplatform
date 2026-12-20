@@ -147,10 +147,17 @@ test("Student self-profile page does not render parentPhone and staff profiles i
     "utf8",
   );
 
+  const fieldVisibilityBadge = fs.readFileSync(
+    path.join(root, "src/components/common/FieldVisibilityBadge.jsx"),
+    "utf8",
+  );
+  assert.match(fieldVisibilityBadge, /Visible only to curator, mentor & admin/);
+  assert.match(fieldVisibilityBadge, /Видно только куратору, ментору и администратору/);
+
   for (const content of [adminStudentProfile, curatorStudentProfile]) {
     assert.match(content, /FieldVisibilityBadge/);
+    assert.match(content, /visibility="staff_only"/);
     assert.match(content, /StudentColorTagPicker/);
     assert.match(content, /StudentLearningAccessPanel/);
-    assert.match(content, /Виден только куратору и администратору/);
   }
 });

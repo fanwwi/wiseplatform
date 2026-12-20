@@ -28,7 +28,7 @@ import { goalsApi } from "../../lib/services/goalsApi";
 import { studentsApi } from "../../lib/services/studentsApi";
 
 /**
- * Unified Assignment Creator & Distributor for Admin & Curator.
+ * Unified Assignment Creator & Distributor for Admin, Curator & Mentor.
  * Supports:
  * - Creating a brand new assignment from scratch OR selecting a ready task from the Unified Task Bank
  * - Assigning to Everyone (ALL), Selected Students (INDIVIDUAL), or Student Groups (GROUPS)
@@ -290,7 +290,7 @@ function DirectAssignModalInner({
       onClose={onClose}
       title={tr("Create & Assign Task", "Создать и назначить задание")}
       subtitle={
-        role === "CURATOR"
+        role === "CURATOR" || role === "MENTOR"
           ? tr(
               "Create from scratch or pick from the Unified Task Bank, then link to a Goal/Milestone or assign to groups/students.",
               "Создайте задание с нуля или выберите из единого банка заданий, привяжите к цели/этапу или назначьте группе.",

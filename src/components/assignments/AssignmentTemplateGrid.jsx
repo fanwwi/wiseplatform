@@ -17,7 +17,7 @@ import { StatusBadge } from "../../app/admin/components/AdminUI";
 import styles from "./AssignmentTemplateGrid.module.css";
 
 /**
- * Shared reusable assignment template bank card grid for Admin and Curator portals.
+ * Shared reusable assignment template bank card grid for Admin, Curator, and Mentor portals.
  */
 export default function AssignmentTemplateGrid({
   templates,
@@ -111,7 +111,9 @@ export default function AssignmentTemplateGrid({
                   ) : (
                     <span className={styles.lockedText}>
                       <Lock size={12} />
-                      {tr("Primary students required", "Нужны основные студенты")}
+                      {mode === "mentor"
+                        ? tr("Assigned students required", "Нужны назначенные студенты")
+                        : tr("Primary students required", "Нужны основные студенты")}
                     </span>
                   ))}
                 <button

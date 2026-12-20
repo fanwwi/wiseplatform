@@ -47,8 +47,8 @@ function buildEmptyForm(mode) {
     studentId: "",
     title: "",
     description: "",
-    stage: mode === "curator" ? "ESSAYS_DOCS" : "DISCOVERY",
-    priority: mode === "curator" ? "HIGH" : "MEDIUM",
+    stage: mode === "curator" || mode === "mentor" ? "ESSAYS_DOCS" : "DISCOVERY",
+    priority: mode === "curator" || mode === "mentor" ? "HIGH" : "MEDIUM",
     weight: 20,
     targetDate: "",
     status: "IN_PROGRESS",
@@ -223,10 +223,12 @@ export default function GoalsWorkspace({ mode = "admin" }) {
 
   const primaryStudents = useMemo(
     () =>
-      isCurator
-        ? students.filter((s) => s.assignmentRole === "PRIMARY")
-        : students,
-    [isCurator, students],
+      isMentor
+        ? students
+        : isCurator
+          ? students.filter((s) => s.assignmentRole === "PRIMARY")
+          : students,
+    [isCurator, isMentor, students],
   );
 
   const filteredGoals = useMemo(() => {
@@ -248,6 +250,7 @@ export default function GoalsWorkspace({ mode = "admin" }) {
   const inProgressCount = goals.filter((g) => g.rawStatus === "IN_PROGRESS").length;
 
   function canEditGoal(goal) {
+    if (isMentor) return true;
     return !isCurator || goal.assignmentRole === "PRIMARY";
   }
 
@@ -450,15 +453,20 @@ export default function GoalsWorkspace({ mode = "admin" }) {
           </div>
           <h1>{tr("Goals & Plans", "Цели и планы")}</h1>
           <p>
-            {isCurator
+            {isMentor
               ? tr(
-                  "Manage weighted goals for your Primary students; Secondary assignments are read-only.",
-                  "Управляйте целями ваших основных студентов; доп. назначения доступны только для чтения.",
+                  "Manage weighted admission goals and milestones for your assigned students.",
+                  "Управляйте взвешенными целями и этапами для ваших назначенных студентов.",
                 )
-              : tr(
-                  "Live PostgreSQL goals, weighted admission roadmaps, milestones, and completion approvals.",
-                  "Актуальные цели поступления, приоритеты, этапы и подтверждение выполнения.",
-                )}
+              : isCurator
+                ? tr(
+                    "Manage weighted goals for your Primary students; Secondary assignments are read-only.",
+                    "Управляйте целями ваших основных студентов; доп. назначения доступны только для чтения.",
+                  )
+                : tr(
+                    "Live PostgreSQL goals, weighted admission roadmaps, milestones, and completion approvals.",
+                    "Актуальные цели поступления, приоритеты, этапы и подтверждение выполнения.",
+                  )}
           </p>
         </div>
 
@@ -683,7 +691,11 @@ export default function GoalsWorkspace({ mode = "admin" }) {
               <thead>
                 <tr>
                   <th>{tr("Goal", "Цель")}</th>
-                  <th>{isCurator ? tr("Student & Role", "Студент и роль") : tr("Student", "Студент")}</th>
+                  <th>
+                    {isCurator && !isMentor
+                      ? tr("Student & Role", "Студент и роль")
+                      : tr("Student", "Студент")}
+                  </th>
                   <th>{tr("Stage & Weight", "Этап и вес")}</th>
                   {!isCurator && <th>{tr("Progress", "Прогресс")}</th>}
                   <th>{tr("Status", "Статус")}</th>
@@ -730,7 +742,7 @@ export default function GoalsWorkspace({ mode = "admin" }) {
                             {tr("Curator", "Куратор")}: {g.curatorName}
                           </div>
                         )}
-                        {isCurator && (
+                        {isCurator && !isMentor && (
                           <div className={styles.roleTagWrap}>
                             <span
                               className={`${adminStyles.badge} ${
@@ -927,11 +939,13 @@ export default function GoalsWorkspace({ mode = "admin" }) {
         open={milestoneDetail}
         mode={
           milestoneDetail?.goal
-            ? canEditGoal(milestoneDetail.goal)
-              ? isCurator
-                ? "primary-curator"
-                : "admin"
-              : "secondary-curator"
+            ? isMentor
+              ? "mentor"
+              : canEditGoal(milestoneDetail.goal)
+                ? isCurator
+                  ? "primary-curator"
+                  : "admin"
+                : "secondary-curator"
             : "admin"
         }
         onMutated={async () => {

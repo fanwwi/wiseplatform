@@ -322,8 +322,8 @@ export default function StudentRequestsPanel({
       setFeedback({
         type: "success",
         text: tr(
-          "Request sent to your curator with deadline notification.",
-          "Запрос отправлен куратору. Уведомление доставлено.",
+          "Request sent for review with deadline notification.",
+          "Запрос отправлен на проверку. Уведомление доставлено.",
         ),
       });
       setPage(1);
@@ -378,8 +378,8 @@ export default function StudentRequestsPanel({
       setFeedback({
         type: "success",
         text: tr(
-          "Updated request resubmitted to curator.",
-          "Обновлённый запрос повторно отправлен куратору.",
+          "Updated request resubmitted for review.",
+          "Обновлённый запрос отправлен на повторную проверку.",
         ),
       });
       reload();
@@ -413,7 +413,7 @@ export default function StudentRequestsPanel({
           reviewModal.decision === "APPROVED"
             ? tr("Request approved.", "Запрос утверждён.")
             : tr(
-                "Revision requested with curator feedback.",
+                "Revision requested with feedback.",
                 "Запрос отправлен на пересдачу с комментарием.",
               ),
       });
@@ -526,12 +526,18 @@ export default function StudentRequestsPanel({
       <div className={styles.panel}>
         <div className={styles.panelHeader}>
           <div>
-            <h2>{tr("Curator Review Requests", "Запросы куратору")}</h2>
+            <h2>
+              {mode === "mentor"
+                ? tr("Mentor Review Requests", "Запросы ментору")
+                : mode === "curator"
+                  ? tr("Curator Review Requests", "Запросы куратору")
+                  : tr("Student Review Requests", "Запросы на проверку")}
+            </h2>
             <p>
               {isStudent
                 ? tr(
-                    "Send shareable document links and questions with deadlines for curator feedback and approval.",
-                    "Отправляйте ссылки на документы и вопросы куратору с дедлайном на проверку и утверждение.",
+                    "Send shareable document links and questions with deadlines for curator or mentor feedback and approval.",
+                    "Отправляйте ссылки на документы и вопросы куратору или ментору с дедлайном на проверку и утверждение.",
                   )
                 : tr(
                     "Filter requests by category, status, date, or student, inspect shared links, and approve or request revisions.",
@@ -554,7 +560,7 @@ export default function StudentRequestsPanel({
                 onClick={openCreateModal}
               >
                 <Plus size={14} />{" "}
-                {tr("New Request to Curator", "Новый запрос куратору")}
+                {tr("New Review Request", "Новый запрос на проверку")}
               </button>
             )}
           </div>
@@ -923,7 +929,7 @@ export default function StudentRequestsPanel({
                     <MessageSquare size={15} style={{ marginTop: 2, flexShrink: 0 }} />
                     <div>
                       <strong>
-                        {tr("Curator Feedback:", "Комментарий куратора:")}
+                        {tr("Review Feedback:", "Комментарий проверки:")}
                       </strong>{" "}
                       {item.curatorFeedback}
                       {item.reviewedByName && (
@@ -979,7 +985,7 @@ export default function StudentRequestsPanel({
       {/* Create Request Modal (Student — Link-only + DB Category) */}
       {createModal && (
         <Modal
-          title={tr("New Request to Curator", "Новый запрос куратору")}
+          title={tr("New Review Request", "Новый запрос на проверку")}
           onClose={() => setCreateModal(false)}
           maxWidth={620}
         >
@@ -1046,7 +1052,7 @@ export default function StudentRequestsPanel({
                   setCreateForm((p) => ({ ...p, description: e.target.value }))
                 }
                 placeholder={tr(
-                  "Describe what you would like your curator to review...",
+                  "Describe what you would like your curator or mentor to review...",
                   "Опишите, на что обратить внимание при проверке...",
                 )}
               />

@@ -385,8 +385,8 @@ export default function CuratorStudentProfilePage() {
           <Lock size={16} />
           <span>
             {tr(
-              "Read-Only Advisory Access (Secondary Curator): You can view this student's profile and progress, but edit and review actions are restricted to the Primary Curator and Admin.",
-              "Режим только для чтения (дополнительный куратор): вы можете просматривать профиль и прогресс студента, но редактирование и проверки доступны только основному куратору и Администратору.",
+              "Read-Only Advisory Access (Secondary Curator): You can view this student's profile and progress, but edit and review actions are restricted to the Primary Curator, Mentor, and Admin.",
+              "Режим только для чтения (дополнительный куратор): вы можете просматривать профиль и прогресс студента, но редактирование и проверки доступны только основному куратору, ментору и Администратору.",
             )}
           </span>
         </div>
@@ -572,8 +572,6 @@ export default function CuratorStudentProfilePage() {
                   </span>
                   <FieldVisibilityBadge
                     visibility="staff_only"
-                    labelEn="Visible only to curator & admin"
-                    labelRu="Виден только куратору и администратору"
                     compact
                   />
                 </span>
@@ -876,8 +874,6 @@ export default function CuratorStudentProfilePage() {
                   <span>{tr("Parent / Guardian Phone", "Телефон родителя / опекуна")}</span>
                   <FieldVisibilityBadge
                     visibility="staff_only"
-                    labelEn="Visible only to curator & admin"
-                    labelRu="Виден только куратору и администратору"
                     compact
                   />
                 </label>

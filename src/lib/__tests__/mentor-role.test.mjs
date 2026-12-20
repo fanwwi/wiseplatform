@@ -12,10 +12,12 @@ import {
   normalizeRole,
 } from "../../app/admin/context/permissions.js";
 import {
+  mapMeeting,
   mapMentor,
   mapMentorAssignedStudentRow,
   mapStudentListItem,
 } from "../apiMappers.js";
+import { translations } from "../../i18n/translations.js";
 import { mentorsApi } from "../services/mentorsApi.js";
 import { studentsApi } from "../services/studentsApi.js";
 
@@ -216,4 +218,63 @@ test("Mentor routes, MentorShell guard, and Admin Mentor management pages are wi
     "utf8",
   );
   assert.match(adminShell, /\/admin\/mentors/);
+});
+
+test("Mentor UI terminology, privacy labels, EN/RU translations, and mapMeeting mentor host fields are consistent", () => {
+  const root = process.cwd();
+
+  // EN & RU translations include Mentor labels
+  assert.equal(translations.en.common.mentor, "Mentor");
+  assert.equal(translations.ru.common.mentor, "Ментор");
+  assert.equal(translations.en.nav.mentors, "Mentors");
+  assert.equal(translations.ru.nav.mentors, "Менторы");
+
+  // Privacy badge accurately includes Curator, Mentor & Admin
+  const badgeSrc = fs.readFileSync(
+    path.join(root, "src/components/common/FieldVisibilityBadge.jsx"),
+    "utf8",
+  );
+  assert.match(badgeSrc, /Visible only to curator, mentor & admin/);
+  assert.match(badgeSrc, /Видно только куратору, ментору и администратору/);
+
+  // Mentor assignments page passes role="MENTOR" and mode="mentor", never role="CURATOR"
+  const mentorAssignments = fs.readFileSync(
+    path.join(root, "src/app/mentor/assignments/page.jsx"),
+    "utf8",
+  );
+  assert.match(mentorAssignments, /role="MENTOR"/);
+  assert.match(mentorAssignments, /mode="mentor"/);
+  assert.doesNotMatch(mentorAssignments, /role="CURATOR"/);
+
+  // GoalsWorkspace passes mode="mentor" to MilestoneDetailModal when in mentor mode
+  const goalsWorkspace = fs.readFileSync(
+    path.join(root, "src/components/goals/GoalsWorkspace.jsx"),
+    "utf8",
+  );
+  assert.match(goalsWorkspace, /isMentor\s*\?\s*"mentor"/);
+
+  // StatisticsWorkspace renders Mentor title in EN & RU
+  const statsWorkspace = fs.readFileSync(
+    path.join(root, "src/components/statistics/StatisticsWorkspace.jsx"),
+    "utf8",
+  );
+  assert.match(statsWorkspace, /Mentor & Student Statistics/);
+  assert.match(statsWorkspace, /Статистика ментора и студентов/);
+
+  // mapMeeting preserves Mentor host metadata
+  const mappedMeeting = mapMeeting({
+    id: "mtg-1",
+    title: "Weekly Mentor Check-in",
+    mentorId: "men-1",
+    mentor: { id: "men-1", userId: "u-m1", user: { fullName: "Dr. Ada Mentor", timezone: "UTC" } },
+    studentId: "stu-1",
+    student: { id: "stu-1", userId: "u-s1", user: { fullName: "Alice Student", email: "alice@wise.edu" } },
+    scheduledStartAt: "2026-12-21T10:00:00.000Z",
+    durationMinutes: 30,
+    status: "SCHEDULED",
+  });
+  assert.equal(mappedMeeting.hostRole, "MENTOR");
+  assert.equal(mappedMeeting.mentorId, "men-1");
+  assert.equal(mappedMeeting.mentorName, "Dr. Ada Mentor");
+  assert.equal(mappedMeeting.hostName, "Dr. Ada Mentor");
 });

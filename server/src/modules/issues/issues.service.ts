@@ -56,7 +56,7 @@ export class IssuesService {
   async findSharedByStudent(actor: AuthenticatedUser, studentId: string) {
     if (actor.role === UserRole.STUDENT) {
       throw new ForbiddenException(
-        'Student issues are strictly restricted to Admin and assigned Curators.',
+        'Student issues are strictly restricted to Admin, assigned Curators, and assigned Mentors.',
       );
     }
     await this.ownershipService.assertCanAccessStaffOnlyStudentData(
@@ -74,7 +74,7 @@ export class IssuesService {
   async findAll(actor: AuthenticatedUser, query: ListIssuesQueryDto) {
     if (actor.role === UserRole.STUDENT) {
       throw new ForbiddenException(
-        'Student issues are strictly restricted to Admin and assigned Curators.',
+        'Student issues are strictly restricted to Admin, assigned Curators, and assigned Mentors.',
       );
     }
 

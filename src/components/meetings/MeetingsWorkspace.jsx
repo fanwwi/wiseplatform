@@ -616,7 +616,7 @@ export default function MeetingsWorkspace({ role = "STUDENT" }) {
                 <tr>
                   <th>{tr("Meeting", "Встреча")}</th>
                   {!isStudent && <th>{tr("Student", "Студент")}</th>}
-                  {!isCurator && <th>{tr("Curator", "Куратор")}</th>}
+                  {!isCurator && <th>{tr("Curator / Mentor", "Куратор / Ментор")}</th>}
                   <th>{tr("Date & Time", "Дата и время")}</th>
                   <th>{tr("Duration", "Длительность")}</th>
                   <th>{tr("Status", "Статус")}</th>
@@ -631,7 +631,7 @@ export default function MeetingsWorkspace({ role = "STUDENT" }) {
                       {m.topic && <div className={localStyles.curatorMeta}>{m.topic}</div>}
                     </td>
                     {!isStudent && <td>{m.studentName || "—"}</td>}
-                    {!isCurator && <td>{m.curatorName || "—"}</td>}
+                    {!isCurator && <td>{m.hostName || m.curatorName || m.mentorName || "—"}</td>}
                     <td>{formatDateTime(m.scheduledStartAt, userTz)}</td>
                     <td>{m.durationMinutes} min</td>
                     <td>
@@ -750,7 +750,9 @@ export default function MeetingsWorkspace({ role = "STUDENT" }) {
             {suggestedSlots.length > 0 && (
               <div>
                 <div className={localStyles.slotsLabel}>
-                  {tr("Available curator time slots:", "Свободные слоты куратора:")}
+                  {isMentor
+                    ? tr("Available mentor time slots:", "Свободные слоты ментора:")
+                    : tr("Available curator time slots:", "Свободные слоты куратора:")}
                 </div>
                 <div className={localStyles.slotsWrap}>
                   {suggestedSlots.map((slot) => (
@@ -821,6 +823,7 @@ export default function MeetingsWorkspace({ role = "STUDENT" }) {
         meeting={detailMeeting}
         userTz={userTz}
         isStudent={isStudent}
+        isMentor={isMentor}
         busy={busy}
         onClose={() => setDetailMeeting(null)}
         onEdit={openEditMeetingModal}

@@ -154,8 +154,8 @@ export default function StudentDocumentsPanel({
           </h3>
           <p style={{ margin: "3px 0 0", fontSize: 12.5, color: "var(--wise-muted)" }}>
             {tr(
-              "Upload real PDF, DOCX, or image files privately; curators and admins can download and verify them.",
-              "Загружайте реальные PDF, DOCX и изображения; кураторы и администраторы могут их скачивать и проверять.",
+              "Upload real PDF, DOCX, or image files privately; curators, mentors, and admins can download and verify them.",
+              "Загружайте реальные PDF, DOCX и изображения; кураторы, менторы и администраторы могут их скачивать и проверять.",
             )}
           </p>
         </div>

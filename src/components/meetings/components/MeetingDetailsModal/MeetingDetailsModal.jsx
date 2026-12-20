@@ -12,6 +12,7 @@ export default function MeetingDetailsModal({
   meeting,
   userTz,
   isStudent,
+  isMentor = false,
   busy,
   onClose,
   onEdit,
@@ -43,8 +44,16 @@ export default function MeetingDetailsModal({
             <span className={styles.infoValue}>{meeting.studentName || "—"}</span>
           </div>
           <div className={styles.infoItem}>
-            <span className={styles.infoLabel}>{tr("Curator", "Куратор")}</span>
-            <span className={styles.infoValue}>{meeting.curatorName || "—"}</span>
+            <span className={styles.infoLabel}>
+              {isMentor || meeting.hostRole === "MENTOR"
+                ? tr("Mentor", "Ментор")
+                : tr("Curator", "Куратор")}
+            </span>
+            <span className={styles.infoValue}>
+              {meeting.hostRole === "MENTOR" || isMentor
+                ? meeting.mentorName || meeting.hostName || meeting.curatorName || "—"
+                : meeting.curatorName || meeting.hostName || "—"}
+            </span>
           </div>
           <div className={styles.infoItem}>
             <span className={styles.infoLabel}>{tr("Date & Time", "Дата и время")}</span>

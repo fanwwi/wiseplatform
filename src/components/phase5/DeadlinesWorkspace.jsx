@@ -276,8 +276,8 @@ export default function DeadlinesWorkspace({ role = "ADMIN" }) {
           <p>
             {isStudent
               ? tr(
-                  "Track all your upcoming admission, assignment, and goal deadlines. Only your curator can reschedule dates.",
-                  "Отслеживайте все сроки по поступлению, заданиям и целям. Переносить сроки может только куратор.",
+                  "Track all your upcoming admission, assignment, and goal deadlines. Only your curator, mentor, or admin can reschedule dates.",
+                  "Отслеживайте все сроки по поступлению, заданиям и целям. Переносить сроки могут только куратор, ментор или администратор.",
                 )
               : tr(
                   "Monitor upcoming and overdue deadlines with mandatory reschedule reasons and full immutable audit history.",

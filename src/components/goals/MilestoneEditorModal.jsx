@@ -524,7 +524,7 @@ function MilestoneEditorForm({
             onChange={(e) => setIsCompleted(e.target.checked)}
           />
           <span>
-            {tr("Curator approved milestone", "Этап утверждён куратором")}
+            {tr("Approved milestone", "Этап утверждён")}
             {isGoalApproved
               ? ` (${tr("locked — goal approved", "цель уже утверждена")})`
               : ""}

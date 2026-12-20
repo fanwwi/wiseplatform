@@ -292,8 +292,8 @@ export default function StudentLearningAccessPanel({
           <Lock size={14} />
           <span>
             {tr(
-              "Read-only view: Only Admin and Primary Curator can modify learning access.",
-              "Только просмотр: изменять учебные доступы могут только администратор и основной куратор.",
+              "Read-only view: Only Admin, Primary Curator, and assigned Mentor can modify learning access.",
+              "Только просмотр: изменять учебные доступы могут только администратор, основной куратор и назначенный ментор.",
             )}
           </span>
         </div>

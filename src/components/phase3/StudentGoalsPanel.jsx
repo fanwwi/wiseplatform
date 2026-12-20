@@ -405,8 +405,8 @@ export default function StudentGoalsPanel({
       });
       notify(
         tr(
-          `Submitted "${goal.title}" for curator review.`,
-          `Цель «${goal.title}» отправлена куратору на проверку.`,
+          `Submitted "${goal.title}" for review.`,
+          `Цель «${goal.title}» отправлена на проверку.`,
         ),
       );
     } catch (err) {
@@ -467,10 +467,15 @@ export default function StudentGoalsPanel({
           }}
         >
           <Lock size={14} />
-          {tr(
-            "Secondary Curator view: goals and milestones are read-only.",
-            "Режим второго куратора: цели и этапы доступны только для чтения.",
-          )}
+          {mode === "secondary-curator"
+            ? tr(
+                "Secondary Curator view: goals and milestones are read-only.",
+                "Режим второго куратора: цели и этапы доступны только для чтения.",
+              )
+            : tr(
+                "Read-only view: goals and milestones cannot be modified.",
+                "Режим только для чтения: цели и этапы недоступны для редактирования.",
+              )}
         </div>
       )}
 
@@ -545,7 +550,7 @@ export default function StudentGoalsPanel({
             <p>
               {canManage
                 ? tr("Create the first weighted admission goal for this student.", "Создайте первую взвешенную цель поступления.")
-                : tr("Your curator will configure your admission goals and milestones.", "Ваш куратор настроит цели и план поступления.")}
+                : tr("Your curator or mentor will configure your admission goals and milestones.", "Ваш куратор или ментор настроит цели и план поступления.")}
             </p>
           </div>
         ) : (
@@ -692,7 +697,7 @@ export default function StudentGoalsPanel({
 
                 {goal.curatorFeedback && (
                   <div style={{ fontSize: 12.5, padding: "8px 11px", borderRadius: 8, background: "var(--wise-info-bg)", border: "1px solid var(--wise-info-border)", color: "var(--wise-info-text)" }}>
-                    <strong>{tr("Curator feedback:", "Отзыв куратора:")}</strong> {goal.curatorFeedback}
+                    <strong>{tr("Review feedback:", "Отзыв проверки:")}</strong> {goal.curatorFeedback}
                   </div>
                 )}
 
@@ -1039,7 +1044,7 @@ export default function StudentGoalsPanel({
               />
               <span>
                 {tr(
-                  "Require sequential milestone progression (unlock steps after curator approval)",
+                  "Require sequential milestone progression (unlock steps after approval)",
                   "Последовательное прохождение этапов (открывать следующий только после утверждения)",
                 )}
               </span>
@@ -1254,7 +1259,7 @@ export default function StudentGoalsPanel({
               <strong>{reviewModal.goal.title}</strong>
             </p>
             <div className={styles.formField}>
-              <label>{tr("Curator / Admin Feedback", "Комментарий проверки")}</label>
+              <label>{tr("Review Feedback", "Комментарий проверки")}</label>
               <textarea
                 rows={3}
                 value={reviewFeedback}
@@ -1445,8 +1450,8 @@ export default function StudentGoalsPanel({
             {modalError && <div style={{ color: "var(--wise-danger-text)", fontSize: 13 }}>{modalError}</div>}
             <p style={{ margin: 0, fontSize: 12.5, color: "var(--wise-muted)" }}>
               {tr(
-                "Goal progress increases automatically strictly when your curator approves milestones.",
-                "Прогресс цели увеличивается автоматически только после утверждения этапов куратором.",
+                "Goal progress increases automatically strictly when your curator or mentor approves milestones.",
+                "Прогресс цели увеличивается автоматически только после утверждения этапов куратором или ментором.",
               )}
             </p>
             <div className={styles.formField}>

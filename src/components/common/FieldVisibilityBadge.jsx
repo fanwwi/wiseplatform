@@ -6,8 +6,8 @@ import { useLanguage } from "../../i18n/LanguageContext";
 const CONFIG = {
   staff_only: {
     icon: Lock,
-    en: "Visible only to curator & admin",
-    ru: "Видно только куратору и администратору",
+    en: "Visible only to curator, mentor & admin",
+    ru: "Видно только куратору, ментору и администратору",
     bg: "var(--wise-warning-bg, #fffbeb)",
     border: "var(--wise-warning-border, #fde68a)",
     color: "var(--wise-warning-text, #92400e)",

@@ -827,8 +827,6 @@ export default function CuratorStudentsPage() {
                 <span>{tr("Parent / Guardian Phone", "Телефон родителя / опекуна")}</span>
                 <FieldVisibilityBadge
                   visibility="staff_only"
-                  labelEn="Visible only to curator & admin"
-                  labelRu="Виден только куратору и администратору"
                   compact
                 />
               </label>

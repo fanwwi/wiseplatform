@@ -449,8 +449,8 @@ export default function SecureVideoPlayer({
                 "Эта ссылка не поддерживает защищённое встраивание в WISE. Перенесите видео на Cloudflare Stream (рекомендуется).",
               )
             : tr(
-                "This video lesson cannot be played in the integrated WISE player yet. Please contact your curator.",
-                "Этот видеоурок пока недоступен во встроенном плеере WISE. Обратитесь к куратору.",
+                "This video lesson cannot be played in the integrated WISE player yet. Please contact your curator or mentor.",
+                "Этот видеоурок пока недоступен во встроенном плеере WISE. Обратитесь к куратору или ментору.",
               )}
         </p>
       </div>

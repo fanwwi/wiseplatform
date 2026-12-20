@@ -24,7 +24,8 @@ export class NotesService {
       // Students NEVER see adminOnly or curatorOnly notes
       return { adminOnly: false, curatorOnly: false };
     }
-    // Curators see normal notes, Admin's curatorOnly notes, and their own adminOnly notes sent to Admin
+    // Curators and Mentors see normal notes, Admin's staff-only (curatorOnly) notes,
+    // and their own adminOnly notes sent to Admin
     return {
       OR: [{ adminOnly: false }, { authorId: actor.id }],
     };
@@ -110,6 +111,7 @@ export class NotesService {
           actorUserId: actor.id,
           studentId,
           curatorId: actor.curatorProfileId,
+          mentorId: actor.mentorProfileId,
           category: 'feedback',
           actionType: 'INTERNAL_NOTE_CREATED',
           actionDescription: `${actor.fullName} added a note`,
@@ -138,6 +140,12 @@ export class NotesService {
               curator: { select: { userId: true } },
             },
           },
+          mentorAssignments: {
+            where: { isActive: true },
+            select: {
+              mentor: { select: { userId: true } },
+            },
+          },
         },
       }),
       this.prisma.user.findMany({
@@ -149,6 +157,9 @@ export class NotesService {
     const studentName = student?.user?.fullName || 'student';
     const curatorUserIds = (student?.curatorAssignments || [])
       .map((a) => a.curator?.userId)
+      .filter((id): id is string => Boolean(id));
+    const mentorUserIds = (student?.mentorAssignments || [])
+      .map((a) => a.mentor?.userId)
       .filter((id): id is string => Boolean(id));
     const catLabel =
       note.category && note.category !== 'General' ? note.category : '';
@@ -178,10 +189,13 @@ export class NotesService {
         );
       }
     } else if (note.curatorOnly) {
-      // Hidden from Student — notify assigned Curator(s) only
-      const prefix = catLabel
+      // Hidden from Student — notify assigned Curator(s) and Mentor(s)
+      const curatorPrefix = catLabel
         ? `[Curator-only · ${catLabel}] `
         : '[Curator-only] ';
+      const mentorPrefix = catLabel
+        ? `[Staff-only · ${catLabel}] `
+        : '[Staff-only] ';
       for (const curUserId of new Set(curatorUserIds)) {
         if (curUserId === actor.id) continue;
         dispatches.push(
@@ -189,7 +203,7 @@ export class NotesService {
             recipientUserId: curUserId,
             senderUserId: actor.id,
             eventType: NotificationEventType.NEW_FEEDBACK,
-            title: `${prefix}Note from ${actor.fullName} on ${studentName}`,
+            title: `${curatorPrefix}Note from ${actor.fullName} on ${studentName}`,
             message: preview,
             relatedEntityType: 'CuratorNote',
             relatedEntityId: note.id,
@@ -198,8 +212,24 @@ export class NotesService {
           }),
         );
       }
+      for (const mentorUserId of new Set(mentorUserIds)) {
+        if (mentorUserId === actor.id) continue;
+        dispatches.push(
+          this.notificationsService.dispatch({
+            recipientUserId: mentorUserId,
+            senderUserId: actor.id,
+            eventType: NotificationEventType.NEW_FEEDBACK,
+            title: `${mentorPrefix}Note from ${actor.fullName} on ${studentName}`,
+            message: preview,
+            relatedEntityType: 'CuratorNote',
+            relatedEntityId: note.id,
+            targetHref: `/mentor/students/${studentId}`,
+            adminHref: `/admin/students/${studentId}`,
+          }),
+        );
+      }
     } else {
-      // Shared individual student note — notify Student, plus Admin & Curator
+      // Shared individual student note — notify Student, plus Admin, Curator & Mentor
       if (student?.userId && student.userId !== actor.id) {
         dispatches.push(
           this.notificationsService.dispatch({
@@ -243,6 +273,22 @@ export class NotesService {
             relatedEntityType: 'CuratorNote',
             relatedEntityId: note.id,
             targetHref: `/curator/students/${studentId}`,
+            adminHref: `/admin/students/${studentId}`,
+          }),
+        );
+      }
+      for (const mentorUserId of new Set(mentorUserIds)) {
+        if (mentorUserId === actor.id) continue;
+        dispatches.push(
+          this.notificationsService.dispatch({
+            recipientUserId: mentorUserId,
+            senderUserId: actor.id,
+            eventType: NotificationEventType.NEW_FEEDBACK,
+            title: `${catTag}Note on ${studentName}`,
+            message: preview,
+            relatedEntityType: 'CuratorNote',
+            relatedEntityId: note.id,
+            targetHref: `/mentor/students/${studentId}`,
             adminHref: `/admin/students/${studentId}`,
           }),
         );

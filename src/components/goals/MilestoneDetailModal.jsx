@@ -385,8 +385,8 @@ export default function MilestoneDetailModal({
       setLinkUrl("");
       setNotice(
         tr(
-          "Milestone submitted for curator review.",
-          "Этап отправлен куратору на проверку.",
+          "Milestone submitted for review.",
+          "Этап отправлен на проверку.",
         ),
       );
       await loadDetail();
@@ -695,8 +695,8 @@ export default function MilestoneDetailModal({
               <Lock size={14} />
               <span>
                 {tr(
-                  "Sequential progression is enabled on this goal. Complete and get curator approval on earlier milestones first.",
-                  "В этой цели включено последовательное прохождение. Сначала получите утверждение куратора по предыдущим этапам.",
+                  "Sequential progression is enabled on this goal. Complete and get approval on earlier milestones first.",
+                  "В этой цели включено последовательное прохождение. Сначала получите утверждение по предыдущим этапам.",
                 )}
               </span>
             </div>
@@ -1265,8 +1265,8 @@ export default function MilestoneDetailModal({
                 <Info size={13} style={{ flexShrink: 0, marginTop: 2 }} />
                 <span>
                   {tr(
-                    "Tip: We recommend submitting files through a shareable link whenever possible. This makes it easier for your curator to access and review your work.",
-                    "Совет: по возможности рекомендуем прикреплять работы через общую ссылку (Google Drive, Google Docs, Notion). Это упрощает куратору доступ и проверку.",
+                    "Tip: We recommend submitting files through a shareable link whenever possible. This makes it easier for your curator or mentor to access and review your work.",
+                    "Совет: по возможности рекомендуем прикреплять работы через общую ссылку (Google Drive, Google Docs, Notion). Это упрощает куратору и ментору доступ и проверку.",
                   )}
                 </span>
               </div>
@@ -1287,7 +1287,12 @@ export default function MilestoneDetailModal({
           }}
         >
           <strong style={{ fontSize: 12, textTransform: "uppercase", letterSpacing: 0.5, color: "var(--wise-muted)" }}>
-            4. {isStudent ? tr("Submission Area", "Отправка на проверку") : tr("Submission & Curator Review", "Проверка и статус этапа")}
+            4.{" "}
+            {isStudent
+              ? tr("Submission Area", "Отправка на проверку")
+              : mode === "mentor"
+                ? tr("Submission & Mentor Review", "Проверка ментором и статус этапа")
+                : tr("Submission & Review", "Проверка и статус этапа")}
           </strong>
 
           {activeMs?.submissionNote && (
@@ -1327,14 +1332,14 @@ export default function MilestoneDetailModal({
             ["SUBMITTED", "UNDER_REVIEW"].includes(rawStatus) ? (
               <div style={{ fontSize: 13, color: "var(--wise-info-text, #1d4ed8)" }}>
                 {tr(
-                  "Your milestone submission has been sent and is waiting for curator review.",
-                  "Этап отправлен и ожидает проверки куратора.",
+                  "Your milestone submission has been sent and is waiting for review.",
+                  "Этап отправлен и ожидает проверки.",
                 )}
               </div>
             ) : (
               <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
                 <div className={adminStyles.formField}>
-                  <label>{tr("Submission Note for Curator", "Комментарий к отправке куратору")}</label>
+                  <label>{tr("Submission Note", "Комментарий к отправке")}</label>
                   <textarea
                     rows={2}
                     disabled={!canStudentSubmit}
@@ -1347,7 +1352,7 @@ export default function MilestoneDetailModal({
                   />
                 </div>
                 <div style={{ fontSize: 12, color: "var(--wise-muted)", padding: "8px 10px", borderRadius: 8, background: "var(--wise-surface)", border: "1px solid var(--wise-border)" }}>
-                  <strong>{tr("Included in submission:", "Будет отправлено куратору:")}</strong>{" "}
+                  <strong>{tr("Included in submission:", "Будет отправлено на проверку:")}</strong>{" "}
                   {draftLinks.length} {tr("link(s)", "ссылок")} · {resolvedAttachments.length} {tr("file(s)", "файл(ов)")} · {assignments.length} {tr("assignment(s)", "заданий")}
                 </div>
                 {confirmSubmit ? (
@@ -1366,8 +1371,8 @@ export default function MilestoneDetailModal({
                   >
                     <span style={{ fontSize: 13 }}>
                       {tr(
-                        "Confirm sending this milestone to your curator for review?",
-                        "Подтвердить отправку этого этапа куратору на проверку?",
+                        "Confirm sending this milestone for review?",
+                        "Подтвердить отправку этого этапа на проверку?",
                       )}
                     </span>
                     <div style={{ display: "flex", gap: 8 }}>
@@ -1408,7 +1413,11 @@ export default function MilestoneDetailModal({
           ) : canManage ? (
             <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
               <div className={adminStyles.formField}>
-                <label>{tr("Curator Review Feedback", "Комментарий куратора")}</label>
+                <label>
+                  {mode === "mentor"
+                    ? tr("Mentor Review Feedback", "Комментарий ментора")
+                    : tr("Review Feedback", "Комментарий проверки")}
+                </label>
                 <textarea
                   rows={2}
                   value={reviewFeedback}
@@ -1528,7 +1537,7 @@ export default function MilestoneDetailModal({
           }}
         >
           <strong style={{ fontSize: 12, textTransform: "uppercase", letterSpacing: 0.5, color: "var(--wise-muted)" }}>
-            5. {tr("Curator Feedback", "Отзыв куратора")}
+            5. {tr("Review Feedback", "Отзыв проверяющего")}
           </strong>
           {activeMs?.curatorFeedback ? (
             <div style={{ display: "flex", alignItems: "flex-start", gap: 8, fontSize: 13.5, color: "var(--wise-text)" }}>
@@ -1549,7 +1558,7 @@ export default function MilestoneDetailModal({
             </div>
           ) : (
             <p style={{ margin: 0, fontSize: 13, color: "var(--wise-muted)" }}>
-              {tr("No curator review feedback yet.", "Отзыва куратора пока нет.")}
+              {tr("No review feedback yet.", "Отзыва проверки пока нет.")}
             </p>
           )}
         </section>

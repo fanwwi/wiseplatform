@@ -879,10 +879,17 @@ export default function NotificationCenterWorkspace({ role = "ADMIN" }) {
       {showCompose && (
         <Modal
           title={tr("Send Announcement", "Новое объявление")}
-          subtitle={tr(
-            "Deliver a one-way notification to students, a group, an individual student, or curators.",
-            "Отправьте объявление студентам, группе, конкретному студенту или кураторам.",
-          )}
+          subtitle={
+            isAdmin
+              ? tr(
+                  "Deliver a one-way notification to students, a group, an individual student, curators, or mentors.",
+                  "Отправьте объявление студентам, группе, конкретному студенту, кураторам или менторам.",
+                )
+              : tr(
+                  "Deliver a one-way notification to your assigned students, a group, or an individual student.",
+                  "Отправьте объявление вашим студентам, группе или конкретному студенту.",
+                )
+          }
           onClose={() => setShowCompose(false)}
           maxWidth={540}
         >
@@ -897,7 +904,9 @@ export default function NotificationCenterWorkspace({ role = "ADMIN" }) {
                     value: "ALL_STUDENTS",
                     label: isAdmin
                       ? tr("All Active Students", "Все активные студенты")
-                      : tr("All My PRIMARY Students", "Все мои PRIMARY студенты"),
+                      : role === "MENTOR"
+                        ? tr("All My Assigned Students", "Все мои назначенные студенты")
+                        : tr("All My PRIMARY Students", "Все мои PRIMARY студенты"),
                   },
                   { value: "GROUP", label: tr("Student Group", "Группа студентов") },
                   { value: "INDIVIDUAL_STUDENT", label: tr("Individual Student", "Конкретный студент") },
