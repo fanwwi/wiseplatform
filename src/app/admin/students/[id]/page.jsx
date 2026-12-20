@@ -42,6 +42,12 @@ import StudentColorTagPicker, {
   StudentColorTagBadge,
 } from "../../../../components/common/StudentColorTagPicker";
 import PresenceBadge from "../../../../components/common/PresenceBadge";
+import {
+  RoadmapStatusBadge,
+  ViewRoadmapButton,
+} from "../../../../components/common/RoadmapBadge";
+import StudentRoadmapSection from "../../../../components/common/StudentRoadmapSection";
+import { toSafeExternalUrl } from "../../../../lib/urlSafety";
 import StudentLearningAccessPanel from "../../../../components/learning/components/StudentLearningAccessPanel/StudentLearningAccessPanel";
 import AcademicProfilePanel from "../../../../components/phase3/AcademicProfilePanel";
 import StudentGoalsPanel from "../../../../components/phase3/StudentGoalsPanel";
@@ -126,6 +132,7 @@ export default function AdminStudentProfilePage() {
     admissionCycleId: "",
     groupId: "",
     colorTag: "",
+    roadmapUrl: "",
     attentionReason: "",
   });
   const [colorBusy, setColorBusy] = useState(false);
@@ -220,9 +227,31 @@ export default function AdminStudentProfilePage() {
       admissionCycleId: student.admissionCycleId || "",
       groupId: student.groupId || "",
       colorTag: student.colorTag || "",
+      roadmapUrl: student.roadmapUrl || "",
       attentionReason: student.attentionReason || "",
     });
     setShowEditModal(true);
+  }
+
+  function handleRoadmapSaved(updated, actionType) {
+    setStudent((prev) =>
+      prev
+        ? {
+            ...prev,
+            roadmapUrl: updated?.roadmapUrl ?? null,
+            hasRoadmap: Boolean(updated?.roadmapUrl),
+          }
+        : prev,
+    );
+    setFeedback({
+      type: "success",
+      text:
+        actionType === "removed"
+          ? tr("Student Roadmap link removed.", "Ссылка на Roadmap удалена.")
+          : actionType === "updated"
+            ? tr("Student Roadmap link updated.", "Ссылка на Roadmap обновлена.")
+            : tr("Student Roadmap link added.", "Ссылка на Roadmap добавлена."),
+    });
   }
 
   async function handleQuickColorChange(nextColor) {
@@ -263,6 +292,16 @@ export default function AdminStudentProfilePage() {
       );
       return;
     }
+    const trimmedRoadmap = editForm.roadmapUrl.trim();
+    if (trimmedRoadmap && !toSafeExternalUrl(trimmedRoadmap)) {
+      setEditError(
+        tr(
+          "Roadmap URL must be a valid http:// or https:// URL.",
+          "Ссылка на Roadmap должна начинаться с http:// или https://.",
+        ),
+      );
+      return;
+    }
     const citizenships = editForm.citizenshipInput
       .split(",")
       .map((item) => item.trim())
@@ -275,6 +314,7 @@ export default function AdminStudentProfilePage() {
         citizenships,
         parentPhone: editForm.parentPhone.trim() || null,
         colorTag: editForm.colorTag || null,
+        roadmapUrl: trimmedRoadmap || null,
         programStartDate: editForm.programStartDate || null,
         programEndDate: editForm.programEndDate || null,
       });
@@ -472,6 +512,7 @@ export default function AdminStudentProfilePage() {
                   {student.name}
                 </h1>
                 <StatusBadge value={student.status} />
+                <RoadmapStatusBadge roadmapUrl={student.roadmapUrl} />
                 <StudentColorTagBadge colorTag={student.colorTag} />
                 <PresenceBadge presence={student.presence} lastSeenAt={student.lastSeenAt} />
                 {student.cycle && (
@@ -500,16 +541,21 @@ export default function AdminStudentProfilePage() {
             </div>
           </div>
 
-          {!student.isArchived && (
-            <div
-              style={{
-                display: "flex",
-                alignItems: "center",
-                gap: 10,
-                flexWrap: "wrap",
-                justifyContent: "flex-end",
-              }}
-            >
+          <div
+            style={{
+              display: "flex",
+              alignItems: "center",
+              gap: 10,
+              flexWrap: "wrap",
+              justifyContent: "flex-end",
+            }}
+          >
+            <ViewRoadmapButton
+              roadmapUrl={student.roadmapUrl}
+              className={styles.secondaryButton}
+            />
+            {!student.isArchived && (
+              <>
               <div style={{ width: 215 }}>
                 <WiseSelect
                   compact
@@ -578,8 +624,9 @@ export default function AdminStudentProfilePage() {
                 <Archive size={15} />
                 {tr("Archive", "Архив")}
               </button>
-            </div>
-          )}
+              </>
+            )}
+          </div>
         </div>
 
         <div className="wiseProgressSlider" style={{ marginTop: 16 }}>
@@ -628,6 +675,11 @@ export default function AdminStudentProfilePage() {
       {activeTab === "overview" && (
         <>
         <StudentDisciplineBar studentId={student.id} />
+        <StudentRoadmapSection
+          student={student}
+          canEdit={!student.isArchived}
+          onSaved={handleRoadmapSaved}
+        />
         <div className={styles.twoColGrid}>
           <section className={styles.panel}>
             <div className={styles.panelHeader}>
@@ -1186,6 +1238,20 @@ export default function AdminStudentProfilePage() {
                 onChange={(colorKey) =>
                   setEditForm((p) => ({ ...p, colorTag: colorKey || "" }))
                 }
+              />
+            </div>
+
+            <div className={styles.formField}>
+              <label style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+                <span>{tr("Roadmap URL (optional)", "Ссылка на Roadmap (опционально)")}</span>
+                <FieldVisibilityBadge visibility="student_visible" compact />
+              </label>
+              <input
+                type="text"
+                inputMode="url"
+                value={editForm.roadmapUrl}
+                onChange={(e) => setEditForm((p) => ({ ...p, roadmapUrl: e.target.value }))}
+                placeholder="https://docs.google.com/... or https://notion.so/..."
               />
             </div>
 

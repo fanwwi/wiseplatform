@@ -16,7 +16,7 @@ import {
   MaxLength,
   Min,
 } from 'class-validator';
-import { IsSafePhotoUrl } from '../../../common/validators/safe-url.validator';
+import { IsSafeHttpUrl, IsSafePhotoUrl } from '../../../common/validators/safe-url.validator';
 import { GROUP_COLOR_PALETTE, GroupColorKey } from './groups.dto';
 
 export class UpdateStudentDto {
@@ -169,6 +169,24 @@ export class UpdateStudentDto {
   )
   @IsIn(GROUP_COLOR_PALETTE)
   colorTag?: GroupColorKey | null;
+
+  @ApiPropertyOptional({
+    nullable: true,
+    description:
+      'Admin & Primary Curator only — external student Roadmap URL (http:// or https://; pass null or empty string to remove)',
+  })
+  @IsOptional()
+  @Transform(({ value }) => {
+    if (value === null || value === undefined) return value;
+    if (typeof value === 'string') {
+      const trimmed = value.trim();
+      return trimmed === '' ? null : trimmed;
+    }
+    return value;
+  })
+  @IsSafeHttpUrl()
+  @MaxLength(2000)
+  roadmapUrl?: string | null;
 
   @ApiPropertyOptional({ description: 'Admin & Primary Curator only' })
   @IsOptional()

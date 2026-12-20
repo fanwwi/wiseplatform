@@ -174,6 +174,8 @@ export const STATUS_SEMANTIC_GROUP = {
   "Has Access": "GREEN",
   "All Students": "GREEN",
   Restricted: "PURPLE",
+  "Roadmap Available": "GREEN",
+  "No Roadmap": "GRAY",
 };
 
 export function getSemanticColorForStatus(statusLabel) {

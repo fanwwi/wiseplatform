@@ -28,6 +28,11 @@ import { useLanguage } from "../../i18n/LanguageContext";
 import { studentsApi } from "../../lib/services/studentsApi";
 import TargetCountryPicker from "../../components/common/TargetCountryPicker";
 import GroupColorBadge from "../../components/common/GroupColorBadge";
+import {
+  RoadmapStatusBadge,
+  ViewRoadmapButton,
+} from "../../components/common/RoadmapBadge";
+import StudentRoadmapSection from "../../components/common/StudentRoadmapSection";
 import AcademicProfilePanel from "../../components/phase3/AcademicProfilePanel";
 import StudentGoalsPanel from "../../components/phase3/StudentGoalsPanel";
 import StudentApplicationsPanel from "../../components/phase3/StudentApplicationsPanel";
@@ -248,6 +253,7 @@ export default function StudentSelfProfilePage() {
                           {student.name}
                         </h1>
                         <StatusBadge value={student.status} />
+                        <RoadmapStatusBadge roadmapUrl={student.roadmapUrl} />
                         {student.subgroups?.map((sg) => (
                           <GroupColorBadge
                             key={sg.id}
@@ -291,6 +297,10 @@ export default function StudentSelfProfilePage() {
                   </div>
 
                   <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
+                    <ViewRoadmapButton
+                      roadmapUrl={student.roadmapUrl}
+                      className={adminStyles.secondaryButton}
+                    />
                     <button
                       type="button"
                       className={adminStyles.secondaryButton}
@@ -410,6 +420,12 @@ export default function StudentSelfProfilePage() {
                   </div>
                 </div>
               </section>
+
+              <StudentRoadmapSection
+                student={student}
+                canEdit={false}
+                isStudentView
+              />
 
               <StudentDisciplineBar studentId={student.id} />
 

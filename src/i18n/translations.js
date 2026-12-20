@@ -95,6 +95,8 @@ export const statusTranslations = {
     Shortlisting: "Shortlisting",
     "Essays & Docs": "Essays & Docs",
     Submission: "Submission",
+    "Roadmap Available": "Roadmap Available",
+    "No Roadmap": "No Roadmap",
   },
   ru: {
     Active: "Активен",
@@ -192,6 +194,8 @@ export const statusTranslations = {
     Shortlisting: "Подбор вузов",
     "Essays & Docs": "Эссе и документы",
     Submission: "Подача заявок",
+    "Roadmap Available": "Roadmap доступен",
+    "No Roadmap": "Нет Roadmap",
   },
 };
 

@@ -32,6 +32,7 @@ import {
   generateReadablePassword,
 } from '../../common/utils/password-generator.util';
 import { hashPasswordArgon2id } from '../../common/utils/password-hash.util';
+import { isSafeHttpUrl } from '../../common/validators/safe-url.validator';
 import { PrismaService } from '../../prisma/prisma.service';
 import { LearningAccessCacheService } from '../../redis/learning-access-cache.service';
 import { NotificationsService } from '../notifications/notifications.service';
@@ -76,6 +77,26 @@ export class StudentsService {
     @Optional() private readonly workTracker?: StudentWorkTrackerService,
     @Optional() private readonly learningAccessCache?: LearningAccessCacheService,
   ) {}
+
+  private normalizeRoadmapUrl(
+    value: string | null | undefined,
+  ): string | null | undefined {
+    if (value === undefined) return undefined;
+    if (value === null) return null;
+    if (typeof value !== 'string') {
+      throw new BadRequestException(
+        'roadmapUrl must be a valid http:// or https:// URL without embedded credentials.',
+      );
+    }
+    const trimmed = value.trim();
+    if (trimmed === '') return null;
+    if (!isSafeHttpUrl(trimmed)) {
+      throw new BadRequestException(
+        'roadmapUrl must be a valid http:// or https:// URL without embedded credentials.',
+      );
+    }
+    return trimmed;
+  }
 
   private normalizeCitizenships(
     citizenships?: string[],
@@ -185,6 +206,8 @@ export class StudentsService {
       throw new BadRequestException('Student full name (or first & last name) is required.');
     }
 
+    const normalizedRoadmapUrl = this.normalizeRoadmapUrl(dto.roadmapUrl);
+
     const hasCustomPassword = Boolean(dto.password && dto.password.trim().length > 0);
     const plainPassword =
       dto.password?.trim() || generateReadablePassword(dto.firstName || resolvedFullName);
@@ -280,6 +303,7 @@ export class StudentsService {
           programEndDate: resolvedEndDate,
           status: StudentStatus.ACTIVE,
           colorTag: dto.colorTag ?? null,
+          roadmapUrl: normalizedRoadmapUrl ?? null,
           attentionReason:
             dto.attentionReason ??
             (resolvedPrimaryCuratorId ? null : 'No curator assigned'),
@@ -1010,6 +1034,7 @@ export class StudentsService {
         if (
           dto.attentionReason !== undefined ||
           dto.colorTag !== undefined ||
+          dto.roadmapUrl !== undefined ||
           dto.programStartDate !== undefined ||
           dto.startDate !== undefined ||
           dto.programEndDate !== undefined ||
@@ -1024,11 +1049,13 @@ export class StudentsService {
           dto.toeflScore !== undefined
         ) {
           throw new ForbiddenException(
-            'Students cannot modify internal flags, program dates, citizenship, parent contact, or verified academic summary scores.',
+            'Students cannot modify internal flags, roadmap links, program dates, citizenship, parent contact, or verified academic summary scores.',
           );
         }
       }
     }
+
+    const normalizedRoadmapUrl = this.normalizeRoadmapUrl(dto.roadmapUrl);
 
     return this.prisma.$transaction(async (tx) => {
       const existing = await tx.studentProfile.findUnique({
@@ -1198,6 +1225,9 @@ export class StudentsService {
             : {}),
           ...(dto.status !== undefined ? { status: dto.status } : {}),
           ...(dto.colorTag !== undefined ? { colorTag: dto.colorTag } : {}),
+          ...(normalizedRoadmapUrl !== undefined
+            ? { roadmapUrl: normalizedRoadmapUrl }
+            : {}),
           ...(dto.attentionReason !== undefined
             ? { attentionReason: dto.attentionReason }
             : {}),

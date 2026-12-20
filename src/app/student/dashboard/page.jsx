@@ -21,6 +21,7 @@ import { useLanguage } from "../../../i18n/LanguageContext";
 import { studentsApi } from "../../../lib/services/studentsApi";
 import { goalsApi } from "../../../lib/services/goalsApi";
 import { applicationsApi } from "../../../lib/services/applicationsApi";
+import { RoadmapStatusBadge } from "../../../components/common/RoadmapBadge";
 
 export default function StudentDashboard() {
   const { user, isLoading: authLoading } = useAuth();
@@ -141,6 +142,13 @@ export default function StudentDashboard() {
               <span className={styles.statusBadge}>
                 {student?.status || tr("Active", "Активный")}
               </span>
+              {student && (
+                <RoadmapStatusBadge
+                  roadmapUrl={student.roadmapUrl}
+                  showAction
+                  compact
+                />
+              )}
               {student?.cycle && (
                 <span className={styles.cycleLabel}>
                   <GraduationCap size={16} />

@@ -18,6 +18,7 @@ import { useLanguage } from "../../../i18n/LanguageContext";
 import { curatorsApi } from "../../../lib/services/curatorsApi";
 import { goalsApi } from "../../../lib/services/goalsApi";
 import { applicationsApi } from "../../../lib/services/applicationsApi";
+import { RoadmapStatusBadge } from "../../../components/common/RoadmapBadge";
 
 export default function CuratorDashboardPage() {
   const { user, isLoading: authLoading } = useAuth();
@@ -247,7 +248,7 @@ export default function CuratorDashboardPage() {
                 return (
                   <div key={row.assignmentId} className={styles.listRow}>
                     <div>
-                      <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                      <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
                         <Link
                           href={`/curator/students/${s.id}`}
                           style={{ fontWeight: 600, color: "var(--wise-accent-text)" }}
@@ -263,6 +264,11 @@ export default function CuratorDashboardPage() {
                         >
                           {row.assignmentRole}
                         </span>
+                        <RoadmapStatusBadge
+                          roadmapUrl={s.roadmapUrl}
+                          showAction
+                          compact
+                        />
                       </div>
                       <div style={{ fontSize: 12, color: "var(--wise-muted)", marginTop: 2 }}>
                         {s.email} · {tr("Progress", "Прогресс")}: {s.progress}%

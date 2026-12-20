@@ -23,6 +23,7 @@ import { reportsApi } from "../../../lib/services/reportsApi";
 import AcademicProfilePanel from "../../../components/phase3/AcademicProfilePanel";
 import StudentGoalsPanel from "../../../components/phase3/StudentGoalsPanel";
 import StudentApplicationsPanel from "../../../components/phase3/StudentApplicationsPanel";
+import { RoadmapStatusBadge } from "../../../components/common/RoadmapBadge";
 
 const tabs = [
   { id: "overview", en: "Academic & Profile", ru: "Академический профиль", icon: BookOpen },
@@ -136,6 +137,9 @@ function StudentProfileContent() {
                     {tr("STUDENT ADMISSIONS PLAN", "ПЛАН ПОСТУПЛЕНИЯ СТУДЕНТА")}
                   </div>
                   <h1>{student.name}</h1>
+                  <div style={{ marginTop: 6, marginBottom: 4 }}>
+                    <RoadmapStatusBadge roadmapUrl={student.roadmapUrl} showAction />
+                  </div>
                   <p>
                     {tr(
                       `${student.email} · Confirmed goal progress: ${student.progress}%`,

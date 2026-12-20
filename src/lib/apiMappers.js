@@ -1,3 +1,5 @@
+import { toSafeExternalUrl } from "./urlSafety.js";
+
 const STUDENT_STATUS_TO_UI = {
   ACTIVE: "Active",
   ARCHIVED: "Archived",
@@ -395,6 +397,8 @@ export function mapStudentListItem(raw) {
     curatorAssignments: activeAssignments,
     progress,
     colorTag: raw.colorTag || null,
+    roadmapUrl: toSafeExternalUrl(raw.roadmapUrl),
+    hasRoadmap: Boolean(toSafeExternalUrl(raw.roadmapUrl)),
     attentionReason: raw.attentionReason || "",
     gpa: academic.gpa || "",
     gradingScale: academic.gradingScale || "",

@@ -539,6 +539,7 @@ model StudentProfile {
   joinedAt              DateTime      @default(now()) @map("joined_at") @db.Timestamptz(3)
   status                StudentStatus @default(ACTIVE)
   colorTag              String?       @map("color_tag")
+  roadmapUrl            String?       @map("roadmap_url")
   attentionReason       String?       @map("attention_reason")
   cachedProgressPercent Int               @default(0) @map("cached_progress_percent")
   collegeListStatus     CollegeListStatus @default(DRAFT) @map("college_list_status")

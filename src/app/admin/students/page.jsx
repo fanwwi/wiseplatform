@@ -36,9 +36,11 @@ import StudentColorTagPicker, {
   StudentColorTagBadge,
 } from "../../../components/common/StudentColorTagPicker";
 import PresenceBadge from "../../../components/common/PresenceBadge";
+import { RoadmapStatusBadge } from "../../../components/common/RoadmapBadge";
 import TargetCountryPicker from "../../../components/common/TargetCountryPicker";
 import WiseSelect from "../../../components/common/WiseSelect";
 import { GROUP_COLOR_OPTIONS } from "../../../lib/groupColors";
+import { toSafeExternalUrl } from "../../../lib/urlSafety";
 
 const DEFAULT_PAGE_LIMIT = 20;
 const PAGE_SIZE_OPTIONS = [10, 20, 50];
@@ -94,6 +96,7 @@ const emptyStudentForm = {
   admissionCycleId: "",
   groupId: "",
   primaryCuratorId: "",
+  roadmapUrl: "",
 };
 
 export default function AdminStudentsPage() {
@@ -345,6 +348,16 @@ function AdminStudentsContent() {
       );
       return;
     }
+    const trimmedRoadmap = form.roadmapUrl.trim();
+    if (trimmedRoadmap && !toSafeExternalUrl(trimmedRoadmap)) {
+      setModalError(
+        tr(
+          "Roadmap URL must be a valid http:// or https:// URL.",
+          "Ссылка на Roadmap должна начинаться с http:// или https://.",
+        ),
+      );
+      return;
+    }
     const citizenships = form.citizenshipInput
       .split(",")
       .map((item) => item.trim())
@@ -359,6 +372,7 @@ function AdminStudentsContent() {
         targetCountries: form.targetCountries?.length ? form.targetCountries : undefined,
         parentPhone: form.parentPhone.trim() || undefined,
         colorTag: form.colorTag || undefined,
+        roadmapUrl: trimmedRoadmap || undefined,
         citizenships: citizenships.length ? citizenships : undefined,
         programStartDate: form.programStartDate || undefined,
         programEndDate: form.programEndDate || undefined,
@@ -1016,7 +1030,14 @@ function AdminStudentsContent() {
                         />
                       </td>
                       <td>
-                        <StatusBadge value={student.status} />
+                        <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-start", gap: 6 }}>
+                          <StatusBadge value={student.status} />
+                          <RoadmapStatusBadge
+                            roadmapUrl={student.roadmapUrl}
+                            showAction
+                            compact
+                          />
+                        </div>
                       </td>
                       <td>
                         <div className={styles.rowActions}>
@@ -1404,6 +1425,22 @@ function AdminStudentsContent() {
                     label: `${c.name} (${c.workload.activePrimaryCount}/${c.capacity})`,
                   })),
                 ]}
+              />
+            </div>
+
+            <div className={styles.formField}>
+              <label style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+                <span>{tr("Roadmap URL (optional)", "Ссылка на Roadmap (опционально)")}</span>
+                <FieldVisibilityBadge visibility="student_visible" compact />
+              </label>
+              <input
+                type="text"
+                inputMode="url"
+                value={form.roadmapUrl}
+                onChange={(e) =>
+                  setForm((prev) => ({ ...prev, roadmapUrl: e.target.value }))
+                }
+                placeholder="https://docs.google.com/... or https://notion.so/..."
               />
             </div>
 

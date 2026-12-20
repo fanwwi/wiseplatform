@@ -108,6 +108,10 @@ export const studentsApi = {
       ieltsScore: payload.ieltsScore?.trim(),
       toeflScore: payload.toeflScore?.trim(),
       colorTag: payload.colorTag || undefined,
+      roadmapUrl:
+        payload.roadmapUrl === "" || payload.roadmapUrl === null
+          ? null
+          : payload.roadmapUrl?.trim(),
       attentionReason: payload.attentionReason?.trim(),
       initialNote: payload.initialNote?.trim(),
     });
@@ -160,6 +164,12 @@ export const studentsApi = {
         payload.colorTag === "" || payload.colorTag === null
           ? null
           : payload.colorTag || undefined,
+      roadmapUrl:
+        payload.roadmapUrl === undefined
+          ? undefined
+          : payload.roadmapUrl === null || String(payload.roadmapUrl).trim() === ""
+            ? null
+            : String(payload.roadmapUrl).trim(),
       attentionReason: payload.attentionReason?.trim(),
       gpa: payload.gpa?.trim(),
       gradingScale: payload.gradingScale?.trim(),

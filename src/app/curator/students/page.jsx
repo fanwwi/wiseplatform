@@ -35,9 +35,11 @@ import StudentColorTagPicker, {
   StudentColorTagBadge,
 } from "../../../components/common/StudentColorTagPicker";
 import PresenceBadge from "../../../components/common/PresenceBadge";
+import { RoadmapStatusBadge } from "../../../components/common/RoadmapBadge";
 import TargetCountryPicker from "../../../components/common/TargetCountryPicker";
 import WiseSelect from "../../../components/common/WiseSelect";
 import { GROUP_COLOR_OPTIONS } from "../../../lib/groupColors";
+import { toSafeExternalUrl } from "../../../lib/urlSafety";
 
 const PAGE_LIMIT = 20;
 
@@ -58,6 +60,7 @@ const EMPTY_ONBOARD_FORM = {
   programEndDate: "",
   admissionCycleId: "",
   groupId: "",
+  roadmapUrl: "",
   initialNote: "",
 };
 
@@ -275,6 +278,16 @@ export default function CuratorStudentsPage() {
       );
       return;
     }
+    const trimmedRoadmap = form.roadmapUrl.trim();
+    if (trimmedRoadmap && !toSafeExternalUrl(trimmedRoadmap)) {
+      setModalError(
+        tr(
+          "Roadmap URL must be a valid http:// or https:// URL.",
+          "Ссылка на Roadmap должна начинаться с http:// или https://.",
+        ),
+      );
+      return;
+    }
     const citizenships = form.citizenshipInput
       .split(",")
       .map((item) => item.trim())
@@ -301,6 +314,7 @@ export default function CuratorStudentsPage() {
         programEndDate: form.programEndDate || undefined,
         admissionCycleId: form.admissionCycleId || undefined,
         groupId: form.groupId || undefined,
+        roadmapUrl: trimmedRoadmap || undefined,
         initialNote: form.initialNote,
         autoGeneratePassword: true,
       });
@@ -646,7 +660,14 @@ export default function CuratorStudentsPage() {
                           />
                         </td>
                         <td>
-                          <StatusBadge value={stu.status} />
+                          <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-start", gap: 6 }}>
+                            <StatusBadge value={stu.status} />
+                            <RoadmapStatusBadge
+                              roadmapUrl={stu.roadmapUrl}
+                              showAction
+                              compact
+                            />
+                          </div>
                         </td>
                         <td style={{ textAlign: "right" }}>
                           <div className={styles.rowActions} style={{ justifyContent: "flex-end" }}>
@@ -933,6 +954,20 @@ export default function CuratorStudentsPage() {
                 ]}
               />
             </div>
+          </div>
+
+          <div className={styles.formGroup}>
+            <label style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+              <span>{tr("Roadmap URL (optional)", "Ссылка на Roadmap (опционально)")}</span>
+              <FieldVisibilityBadge visibility="student_visible" compact />
+            </label>
+            <input
+              type="text"
+              inputMode="url"
+              value={form.roadmapUrl}
+              onChange={(e) => setForm((f) => ({ ...f, roadmapUrl: e.target.value }))}
+              placeholder="https://docs.google.com/... or https://notion.so/..."
+            />
           </div>
 
           <div className={styles.formGroup}>

@@ -104,6 +104,8 @@ const badgeToneMap = {
   Published: "badgeSuccess",
   Resolved: "badgeSuccess",
   Read: "badgeSuccess",
+  "Roadmap Available": "badgeSuccess",
+  "No Roadmap": "badgeMuted",
   Applying: "badgeBlue",
   Submitted: "badgeBlue",
   Resubmitted: "badgeBlue",

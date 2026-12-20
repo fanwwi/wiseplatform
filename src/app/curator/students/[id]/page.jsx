@@ -41,6 +41,12 @@ import StudentColorTagPicker, {
   StudentColorTagBadge,
 } from "../../../../components/common/StudentColorTagPicker";
 import PresenceBadge from "../../../../components/common/PresenceBadge";
+import {
+  RoadmapStatusBadge,
+  ViewRoadmapButton,
+} from "../../../../components/common/RoadmapBadge";
+import StudentRoadmapSection from "../../../../components/common/StudentRoadmapSection";
+import { toSafeExternalUrl } from "../../../../lib/urlSafety";
 import TargetCountryPicker from "../../../../components/common/TargetCountryPicker";
 import StudentLearningAccessPanel from "../../../../components/learning/components/StudentLearningAccessPanel/StudentLearningAccessPanel";
 import AcademicProfilePanel from "../../../../components/phase3/AcademicProfilePanel";
@@ -121,6 +127,7 @@ export default function CuratorStudentProfilePage() {
     ieltsScore: "",
     toeflScore: "",
     colorTag: "",
+    roadmapUrl: "",
     attentionReason: "",
   });
   const [colorBusy, setColorBusy] = useState(false);
@@ -203,9 +210,31 @@ export default function CuratorStudentProfilePage() {
       ieltsScore: student.ieltsScore || "",
       toeflScore: student.toeflScore || "",
       colorTag: student.colorTag || "",
+      roadmapUrl: student.roadmapUrl || "",
       attentionReason: student.attentionReason || "",
     });
     setShowEditModal(true);
+  }
+
+  function handleRoadmapSaved(updated, actionType) {
+    setStudent((prev) =>
+      prev
+        ? {
+            ...prev,
+            roadmapUrl: updated?.roadmapUrl ?? null,
+            hasRoadmap: Boolean(updated?.roadmapUrl),
+          }
+        : prev,
+    );
+    setFeedback({
+      type: "success",
+      text:
+        actionType === "removed"
+          ? tr("Student Roadmap link removed.", "Ссылка на Roadmap удалена.")
+          : actionType === "updated"
+            ? tr("Student Roadmap link updated.", "Ссылка на Roadmap обновлена.")
+            : tr("Student Roadmap link added.", "Ссылка на Roadmap добавлена."),
+    });
   }
 
   async function handleQuickColorChange(nextColor) {
@@ -246,6 +275,16 @@ export default function CuratorStudentProfilePage() {
       );
       return;
     }
+    const trimmedRoadmap = editForm.roadmapUrl.trim();
+    if (trimmedRoadmap && !toSafeExternalUrl(trimmedRoadmap)) {
+      setEditError(
+        tr(
+          "Roadmap URL must be a valid http:// or https:// URL.",
+          "Ссылка на Roadmap должна начинаться с http:// или https://.",
+        ),
+      );
+      return;
+    }
     const citizenships = editForm.citizenshipInput
       .split(",")
       .map((item) => item.trim())
@@ -258,6 +297,7 @@ export default function CuratorStudentProfilePage() {
         citizenships,
         parentPhone: editForm.parentPhone.trim() || null,
         colorTag: editForm.colorTag || null,
+        roadmapUrl: trimmedRoadmap || null,
         programStartDate: editForm.programStartDate || null,
         programEndDate: editForm.programEndDate || null,
       });
@@ -397,6 +437,7 @@ export default function CuratorStudentProfilePage() {
                   {student.name}
                 </h1>
                 <StatusBadge value={student.status} />
+                <RoadmapStatusBadge roadmapUrl={student.roadmapUrl} />
                 <StudentColorTagBadge colorTag={student.colorTag} />
                 <PresenceBadge presence={student.presence} lastSeenAt={student.lastSeenAt} />
                 {student.cycle && (
@@ -424,6 +465,10 @@ export default function CuratorStudentProfilePage() {
           </div>
 
           <div style={{ display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
+            <ViewRoadmapButton
+              roadmapUrl={student.roadmapUrl}
+              className={styles.secondaryButton}
+            />
             {isPrimaryCurator && !student.isArchived && (
               <button
                 type="button"
@@ -481,6 +526,11 @@ export default function CuratorStudentProfilePage() {
       {activeTab === "overview" && (
         <>
         <StudentDisciplineBar studentId={student.id} />
+        <StudentRoadmapSection
+          student={student}
+          canEdit={isPrimaryCurator && !student.isArchived}
+          onSaved={handleRoadmapSaved}
+        />
         <div className={styles.twoColGrid}>
           <section className={styles.panel}>
             <div className={styles.panelHeader}>
@@ -927,6 +977,20 @@ export default function CuratorStudentProfilePage() {
                 onChange={(colorKey) =>
                   setEditForm((p) => ({ ...p, colorTag: colorKey || "" }))
                 }
+              />
+            </div>
+
+            <div className={styles.formField}>
+              <label style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+                <span>{tr("Roadmap URL (optional)", "Ссылка на Roadmap (опционально)")}</span>
+                <FieldVisibilityBadge visibility="student_visible" compact />
+              </label>
+              <input
+                type="text"
+                inputMode="url"
+                value={editForm.roadmapUrl}
+                onChange={(e) => setEditForm((p) => ({ ...p, roadmapUrl: e.target.value }))}
+                placeholder="https://docs.google.com/... or https://notion.so/..."
               />
             </div>
 

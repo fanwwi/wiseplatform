@@ -19,6 +19,7 @@ import {
   Min,
   MinLength,
 } from 'class-validator';
+import { IsSafeHttpUrl } from '../../../common/validators/safe-url.validator';
 import { GROUP_COLOR_PALETTE, GroupColorKey } from './groups.dto';
 
 export class CreateStudentDto {
@@ -231,6 +232,23 @@ export class CreateStudentDto {
   )
   @IsIn(GROUP_COLOR_PALETTE)
   colorTag?: GroupColorKey | null;
+
+  @ApiPropertyOptional({
+    nullable: true,
+    description: 'Optional external student Roadmap URL (http:// or https://)',
+  })
+  @IsOptional()
+  @Transform(({ value }) => {
+    if (value === null || value === undefined) return value;
+    if (typeof value === 'string') {
+      const trimmed = value.trim();
+      return trimmed === '' ? null : trimmed;
+    }
+    return value;
+  })
+  @IsSafeHttpUrl()
+  @MaxLength(2000)
+  roadmapUrl?: string | null;
 
   @ApiPropertyOptional()
   @IsOptional()
