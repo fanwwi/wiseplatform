@@ -49,7 +49,7 @@ export class GoalsController {
   constructor(private readonly goalsService: GoalsService) {}
 
   @Get()
-  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.STUDENT)
+  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.MENTOR, UserRole.STUDENT)
   @ApiOperation({
     summary:
       'List role-scoped goals & plans with pagination, curator/stage/status filters, and sorting',
@@ -63,7 +63,7 @@ export class GoalsController {
   }
 
   @Get('students/:studentId')
-  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.STUDENT)
+  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.MENTOR, UserRole.STUDENT)
   @StudentScopeParam('studentId', 'read')
   @UseGuards(StudentOwnershipGuard)
   @ApiParam({ name: 'studentId', description: 'StudentProfile UUID' })
@@ -87,7 +87,7 @@ export class GoalsController {
   }
 
   @Post('students/:studentId')
-  @Roles(UserRole.ADMIN, UserRole.CURATOR)
+  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.MENTOR)
   @StudentScopeParam('studentId', 'write')
   @UseGuards(StudentOwnershipGuard)
   @ApiParam({ name: 'studentId', description: 'StudentProfile UUID' })
@@ -105,7 +105,7 @@ export class GoalsController {
   }
 
   @Get(':goalId')
-  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.STUDENT)
+  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.MENTOR, UserRole.STUDENT)
   @ApiParam({ name: 'goalId', description: 'Goal UUID' })
   @ApiOperation({ summary: 'Get goal details with milestones and curator feedback' })
   @ApiResponse({ status: 200, description: 'Goal returned' })
@@ -119,7 +119,7 @@ export class GoalsController {
   }
 
   @Patch(':goalId')
-  @Roles(UserRole.ADMIN, UserRole.CURATOR)
+  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.MENTOR)
   @ApiParam({ name: 'goalId', description: 'Goal UUID' })
   @ApiOperation({
     summary: 'Edit goal details, weight, priority, or target date; increments planVersion and logs history (Admin & Primary Curator only)',
@@ -136,7 +136,7 @@ export class GoalsController {
 
   @Post(':goalId/archive')
   @HttpCode(HttpStatus.OK)
-  @Roles(UserRole.ADMIN, UserRole.CURATOR)
+  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.MENTOR)
   @ApiParam({ name: 'goalId', description: 'Goal UUID' })
   @ApiOperation({
     summary: 'Soft-archive a goal and recalculate student weighted progress (Admin & Primary Curator only)',
@@ -150,7 +150,7 @@ export class GoalsController {
   }
 
   @Patch(':goalId/student-progress')
-  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.STUDENT)
+  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.MENTOR, UserRole.STUDENT)
   @ApiParam({ name: 'goalId', description: 'Goal UUID' })
   @ApiOperation({
     summary: 'Update draft progress percentage and student note (does NOT self-approve goal)',
@@ -167,7 +167,7 @@ export class GoalsController {
 
   @Post(':goalId/submit-review')
   @HttpCode(HttpStatus.OK)
-  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.STUDENT)
+  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.MENTOR, UserRole.STUDENT)
   @ApiParam({ name: 'goalId', description: 'Goal UUID' })
   @ApiOperation({
     summary: 'Submit goal for curator review (transitions status to READY_FOR_REVIEW without self-confirming)',
@@ -183,7 +183,7 @@ export class GoalsController {
 
   @Post(':goalId/review')
   @HttpCode(HttpStatus.OK)
-  @Roles(UserRole.ADMIN, UserRole.CURATOR)
+  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.MENTOR)
   @ApiParam({ name: 'goalId', description: 'Goal UUID' })
   @ApiOperation({
     summary: 'Approve completed goal or request revision with feedback (Admin & Primary Curator only)',
@@ -199,7 +199,7 @@ export class GoalsController {
   }
 
   @Get(':goalId/history')
-  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.STUDENT)
+  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.MENTOR, UserRole.STUDENT)
   @ApiParam({ name: 'goalId', description: 'Goal UUID' })
   @ApiOperation({ summary: 'Get goal change history and plan version audit trail' })
   @ApiResponse({ status: 200, description: 'Goal history returned' })
@@ -213,7 +213,7 @@ export class GoalsController {
   // --- Milestones ---
 
   @Post(':goalId/milestones')
-  @Roles(UserRole.ADMIN, UserRole.CURATOR)
+  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.MENTOR)
   @ApiParam({ name: 'goalId', description: 'Goal UUID' })
   @ApiOperation({ summary: 'Add a milestone to a goal (Admin & Primary Curator only)' })
   @ApiResponse({ status: 201, description: 'Milestone created' })
@@ -226,7 +226,7 @@ export class GoalsController {
   }
 
   @Get(':goalId/milestones/:milestoneId')
-  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.STUDENT)
+  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.MENTOR, UserRole.STUDENT)
   @ApiParam({ name: 'goalId', description: 'Goal UUID' })
   @ApiParam({ name: 'milestoneId', description: 'Milestone UUID' })
   @ApiOperation({ summary: 'Get milestone details with assignments, checklist, resources, feedback, and review history' })
@@ -240,7 +240,7 @@ export class GoalsController {
   }
 
   @Patch(':goalId/milestones/:milestoneId')
-  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.STUDENT)
+  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.MENTOR, UserRole.STUDENT)
   @ApiParam({ name: 'goalId', description: 'Goal UUID' })
   @ApiParam({ name: 'milestoneId', description: 'Milestone UUID' })
   @ApiOperation({ summary: 'Update milestone details, links, documents, or completion status' })
@@ -256,7 +256,7 @@ export class GoalsController {
 
   @Post(':goalId/milestones/:milestoneId/submit')
   @HttpCode(HttpStatus.OK)
-  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.STUDENT)
+  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.MENTOR, UserRole.STUDENT)
   @ApiParam({ name: 'goalId', description: 'Goal UUID' })
   @ApiParam({ name: 'milestoneId', description: 'Milestone UUID' })
   @ApiOperation({ summary: 'Submit a milestone for curator review and notify assigned curator' })
@@ -273,7 +273,7 @@ export class GoalsController {
 
   @Post(':goalId/milestones/:milestoneId/review')
   @HttpCode(HttpStatus.OK)
-  @Roles(UserRole.ADMIN, UserRole.CURATOR)
+  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.MENTOR)
   @ApiParam({ name: 'goalId', description: 'Goal UUID' })
   @ApiParam({ name: 'milestoneId', description: 'Milestone UUID' })
   @ApiOperation({ summary: 'Approve, mark under review, or request revision on a milestone (Admin & Primary Curator only)' })
@@ -290,7 +290,7 @@ export class GoalsController {
   }
 
   @Get(':goalId/milestones/:milestoneId/reviews')
-  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.STUDENT)
+  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.MENTOR, UserRole.STUDENT)
   @ApiParam({ name: 'goalId', description: 'Goal UUID' })
   @ApiParam({ name: 'milestoneId', description: 'Milestone UUID' })
   @ApiOperation({ summary: 'Get chronological review history for a milestone' })
@@ -305,7 +305,7 @@ export class GoalsController {
 
   @Post(':goalId/milestones/:milestoneId/assignments')
   @HttpCode(HttpStatus.OK)
-  @Roles(UserRole.ADMIN, UserRole.CURATOR)
+  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.MENTOR)
   @ApiParam({ name: 'goalId', description: 'Goal UUID' })
   @ApiParam({ name: 'milestoneId', description: 'Milestone UUID' })
   @ApiOperation({ summary: 'Attach existing assignments/templates or create new assignments inside a milestone' })
@@ -320,7 +320,7 @@ export class GoalsController {
   }
 
   @Delete(':goalId/milestones/:milestoneId/assignments/:assignmentId')
-  @Roles(UserRole.ADMIN, UserRole.CURATOR)
+  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.MENTOR)
   @ApiParam({ name: 'goalId', description: 'Goal UUID' })
   @ApiParam({ name: 'milestoneId', description: 'Milestone UUID' })
   @ApiParam({ name: 'assignmentId', description: 'Assignment UUID' })
@@ -341,7 +341,7 @@ export class GoalsController {
   }
 
   @Delete(':goalId/milestones/:milestoneId')
-  @Roles(UserRole.ADMIN, UserRole.CURATOR)
+  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.MENTOR)
   @ApiParam({ name: 'goalId', description: 'Goal UUID' })
   @ApiParam({ name: 'milestoneId', description: 'Milestone UUID' })
   @ApiOperation({ summary: 'Soft-archive a milestone (Admin & Primary Curator only)' })

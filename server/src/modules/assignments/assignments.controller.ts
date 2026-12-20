@@ -66,7 +66,7 @@ export class AssignmentsController {
   // ===========================================================================
 
   @Get()
-  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.STUDENT)
+  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.MENTOR, UserRole.STUDENT)
   @ApiOperation({
     summary:
       'List role-scoped assignments with pagination, filtering, sorting, and summary counts',
@@ -83,7 +83,7 @@ export class AssignmentsController {
   // ===========================================================================
 
   @Get('categories')
-  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.STUDENT)
+  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.MENTOR, UserRole.STUDENT)
   @ApiOperation({ summary: 'List assignment categories' })
   findCategories(
     @CurrentUser() user: AuthenticatedUser,
@@ -95,7 +95,7 @@ export class AssignmentsController {
   }
 
   @Post('categories')
-  @Roles(UserRole.ADMIN, UserRole.CURATOR)
+  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.MENTOR)
   @ApiOperation({ summary: 'Create an assignment category (Admin & Curator)' })
   createCategory(
     @CurrentUser() user: AuthenticatedUser,
@@ -131,7 +131,7 @@ export class AssignmentsController {
   // ===========================================================================
 
   @Get('templates')
-  @Roles(UserRole.ADMIN, UserRole.CURATOR)
+  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.MENTOR)
   @ApiOperation({
     summary: 'List assignment templates with pagination and filters (Admin & Curator)',
   })
@@ -143,7 +143,7 @@ export class AssignmentsController {
   }
 
   @Post('templates')
-  @Roles(UserRole.ADMIN, UserRole.CURATOR)
+  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.MENTOR)
   @ApiOperation({
     summary: 'Create a versioned assignment template (Admin & authorized Curator)',
   })
@@ -155,7 +155,7 @@ export class AssignmentsController {
   }
 
   @Get('templates/:templateId')
-  @Roles(UserRole.ADMIN, UserRole.CURATOR)
+  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.MENTOR)
   @ApiOperation({ summary: 'Get assignment template detail and version history' })
   findTemplateById(
     @CurrentUser() user: AuthenticatedUser,
@@ -165,7 +165,7 @@ export class AssignmentsController {
   }
 
   @Patch('templates/:templateId')
-  @Roles(UserRole.ADMIN, UserRole.CURATOR)
+  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.MENTOR)
   @ApiOperation({
     summary:
       'Update assignment template and append new immutable version snapshot (Admin or template creator Curator)',
@@ -179,7 +179,7 @@ export class AssignmentsController {
   }
 
   @Post('templates/:templateId/duplicate')
-  @Roles(UserRole.ADMIN, UserRole.CURATOR)
+  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.MENTOR)
   @ApiOperation({ summary: 'Duplicate an assignment template from the shared bank (Admin & Curator)' })
   duplicateTemplate(
     @CurrentUser() user: AuthenticatedUser,
@@ -190,7 +190,7 @@ export class AssignmentsController {
 
   @Post('templates/:templateId/archive')
   @HttpCode(HttpStatus.OK)
-  @Roles(UserRole.ADMIN, UserRole.CURATOR)
+  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.MENTOR)
   @ApiOperation({ summary: 'Soft-archive an assignment template (Admin or template creator Curator)' })
   archiveTemplate(
     @CurrentUser() user: AuthenticatedUser,
@@ -200,7 +200,7 @@ export class AssignmentsController {
   }
 
   @Delete('templates/:templateId')
-  @Roles(UserRole.ADMIN, UserRole.CURATOR)
+  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.MENTOR)
   @ApiOperation({ summary: 'Delete/soft-archive an assignment template (Admin or template creator Curator)' })
   deleteTemplate(
     @CurrentUser() user: AuthenticatedUser,
@@ -225,7 +225,7 @@ export class AssignmentsController {
   // ===========================================================================
 
   @Get('distributions')
-  @Roles(UserRole.ADMIN, UserRole.CURATOR)
+  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.MENTOR)
   @ApiOperation({ summary: 'List assignment distribution batch audit history' })
   findDistributions(
     @CurrentUser() user: AuthenticatedUser,
@@ -236,7 +236,7 @@ export class AssignmentsController {
 
   @Post('distribute/preview')
   @HttpCode(HttpStatus.OK)
-  @Roles(UserRole.ADMIN, UserRole.CURATOR)
+  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.MENTOR)
   @ApiOperation({
     summary:
       'Preview distribution across Mode A (ALL), Mode B (GROUPS), or Mode C (INDIVIDUAL) with duplicate & exclusion summary',
@@ -249,7 +249,7 @@ export class AssignmentsController {
   }
 
   @Post('distribute')
-  @Roles(UserRole.ADMIN, UserRole.CURATOR)
+  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.MENTOR)
   @ApiOperation({
     summary:
       'Distribute an assignment to one or multiple students or a group (Admin or Primary Curator for all targets)',
@@ -262,7 +262,7 @@ export class AssignmentsController {
   }
 
   @Get('students/:studentId')
-  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.STUDENT)
+  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.MENTOR, UserRole.STUDENT)
   @StudentScopeParam('studentId', 'read')
   @UseGuards(StudentOwnershipGuard)
   @ApiOperation({
@@ -277,7 +277,7 @@ export class AssignmentsController {
   }
 
   @Post('students/:studentId')
-  @Roles(UserRole.ADMIN, UserRole.CURATOR)
+  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.MENTOR)
   @StudentScopeParam('studentId', 'write')
   @UseGuards(StudentOwnershipGuard)
   @ApiOperation({
@@ -297,7 +297,7 @@ export class AssignmentsController {
   // ===========================================================================
 
   @Get(':assignmentId')
-  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.STUDENT)
+  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.MENTOR, UserRole.STUDENT)
   @ApiOperation({
     summary: 'Get full assignment detail with submissions, reviews, comments, and deadline history',
   })
@@ -309,7 +309,7 @@ export class AssignmentsController {
   }
 
   @Patch(':assignmentId')
-  @Roles(UserRole.ADMIN, UserRole.CURATOR)
+  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.MENTOR)
   @ApiOperation({
     summary:
       'Update an individual student assignment (Admin or active Primary Curator only)',
@@ -324,7 +324,7 @@ export class AssignmentsController {
 
   @Post(':assignmentId/start')
   @HttpCode(HttpStatus.OK)
-  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.STUDENT)
+  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.MENTOR, UserRole.STUDENT)
   @ApiOperation({
     summary:
       'Mark an ASSIGNED task as IN_PROGRESS (Student self, Primary Curator, or Admin; Secondary Curator blocked)',
@@ -337,7 +337,7 @@ export class AssignmentsController {
   }
 
   @Patch(':assignmentId/checklist/:itemId')
-  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.STUDENT)
+  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.MENTOR, UserRole.STUDENT)
   @ApiOperation({
     summary:
       'Toggle an assignment checklist item in the database (does not auto-approve assignment or milestone)',
@@ -358,7 +358,7 @@ export class AssignmentsController {
 
   @Post(':assignmentId/archive')
   @HttpCode(HttpStatus.OK)
-  @Roles(UserRole.ADMIN, UserRole.CURATOR)
+  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.MENTOR)
   @ApiOperation({
     summary: 'Soft-archive a student assignment (Admin or active Primary Curator only)',
   })
@@ -371,7 +371,7 @@ export class AssignmentsController {
 
   @Post(':assignmentId/restore')
   @HttpCode(HttpStatus.OK)
-  @Roles(UserRole.ADMIN, UserRole.CURATOR)
+  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.MENTOR)
   @ApiOperation({
     summary: 'Restore an archived student assignment (Admin or active Primary Curator only)',
   })
@@ -383,7 +383,7 @@ export class AssignmentsController {
   }
 
   @Get(':assignmentId/history')
-  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.STUDENT)
+  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.MENTOR, UserRole.STUDENT)
   @ApiOperation({ summary: 'Get chronological audit history for an assignment' })
   getHistory(
     @CurrentUser() user: AuthenticatedUser,
@@ -393,7 +393,7 @@ export class AssignmentsController {
   }
 
   @Get(':assignmentId/submissions')
-  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.STUDENT)
+  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.MENTOR, UserRole.STUDENT)
   @ApiOperation({
     summary: 'List all preserved submission attempts for an assignment',
   })
@@ -419,7 +419,7 @@ export class AssignmentsController {
   }
 
   @Get(':assignmentId/reviews')
-  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.STUDENT)
+  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.MENTOR, UserRole.STUDENT)
   @ApiOperation({ summary: 'List preserved review history for an assignment' })
   findReviews(
     @CurrentUser() user: AuthenticatedUser,
@@ -429,7 +429,7 @@ export class AssignmentsController {
   }
 
   @Post(':assignmentId/reviews')
-  @Roles(UserRole.ADMIN, UserRole.CURATOR)
+  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.MENTOR)
   @ApiOperation({
     summary:
       'Submit a review decision (UNDER_REVIEW, APPROVED, REVISION_REQUIRED) with feedback (Admin or active Primary Curator only)',
@@ -443,7 +443,7 @@ export class AssignmentsController {
   }
 
   @Get(':assignmentId/comments')
-  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.STUDENT)
+  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.MENTOR, UserRole.STUDENT)
   @ApiOperation({ summary: 'List non-archived comments on an assignment' })
   findComments(
     @CurrentUser() user: AuthenticatedUser,
@@ -453,7 +453,7 @@ export class AssignmentsController {
   }
 
   @Post(':assignmentId/comments')
-  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.STUDENT)
+  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.MENTOR, UserRole.STUDENT)
   @ApiOperation({
     summary:
       'Add a comment on an assignment/review (Admin, active Primary Curator, or self Student; Secondary Curator blocked)',
@@ -467,7 +467,7 @@ export class AssignmentsController {
   }
 
   @Delete(':assignmentId/comments/:commentId')
-  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.STUDENT)
+  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.MENTOR, UserRole.STUDENT)
   @ApiOperation({ summary: 'Soft-archive a review comment (author or Admin only)' })
   archiveComment(
     @CurrentUser() user: AuthenticatedUser,

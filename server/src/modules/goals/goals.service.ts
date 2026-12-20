@@ -714,17 +714,24 @@ export class GoalsService {
         throw new ForbiddenException('Students cannot filter goals by curator.');
       }
       where.studentId = actor.studentProfileId;
-    } else if (actor.role === UserRole.CURATOR) {
-      if (!actor.curatorProfileId) {
+    } else if (actor.role === UserRole.CURATOR || actor.role === UserRole.MENTOR) {
+      if (actor.role === UserRole.CURATOR && !actor.curatorProfileId) {
         return buildPaginatedResponse([], 0, page, limit);
       }
-      if (query.curatorId && query.curatorId !== actor.curatorProfileId) {
+      if (actor.role === UserRole.MENTOR && !actor.mentorProfileId) {
+        return buildPaginatedResponse([], 0, page, limit);
+      }
+      if (
+        actor.role === UserRole.CURATOR &&
+        query.curatorId &&
+        query.curatorId !== actor.curatorProfileId
+      ) {
         throw new ForbiddenException(
           'You cannot query goals belonging to another curator.',
         );
       }
-      const assignedIds = await this.ownershipService.getAssignedStudentIds(
-        actor.curatorProfileId,
+      const assignedIds = await this.ownershipService.getAccessibleStudentIds(
+        actor,
         false,
       );
       if (assignedIds.length === 0) {
@@ -2130,7 +2137,11 @@ export class GoalsService {
         include: MILESTONE_INCLUDE,
       });
 
-      if (actor.role === UserRole.ADMIN || actor.role === UserRole.CURATOR) {
+      if (
+        actor.role === UserRole.ADMIN ||
+        actor.role === UserRole.CURATOR ||
+        actor.role === UserRole.MENTOR
+      ) {
         await tx.studentProfile.update({
           where: { id: existingGoal.studentId },
           data: { lastCuratorActivityAt: new Date() },

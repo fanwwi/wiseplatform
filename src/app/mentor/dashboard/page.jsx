@@ -1,0 +1,276 @@
+"use client";
+
+import { useCallback, useEffect, useState } from "react";
+import Link from "next/link";
+import {
+  ArrowUpRight,
+  Clock3,
+  GraduationCap,
+  RefreshCw,
+  Target,
+  TrendingUp,
+  Users,
+} from "lucide-react";
+
+import styles from "../../admin/Admin.module.css";
+import { useAuth } from "../../providers/AuthProvider";
+import { useLanguage } from "../../../i18n/LanguageContext";
+import { mentorsApi } from "../../../lib/services/mentorsApi";
+import { goalsApi } from "../../../lib/services/goalsApi";
+import { applicationsApi } from "../../../lib/services/applicationsApi";
+import { RoadmapStatusBadge } from "../../../components/common/RoadmapBadge";
+
+export default function MentorDashboardPage() {
+  const { user, isLoading: authLoading } = useAuth();
+  const { tr } = useLanguage();
+  const mentorId = user?.mentorProfileId || null;
+
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  const [reloadTick, setReloadTick] = useState(0);
+
+  const [mentor, setMentor] = useState(null);
+  const [workload, setWorkload] = useState(null);
+  const [assignedRows, setAssignedRows] = useState([]);
+  const [goalStats, setGoalStats] = useState({ total: 0, readyForReview: 0, approved: 0 });
+  const [appCount, setAppCount] = useState(0);
+
+  const reload = useCallback(() => {
+    setLoading(true);
+    setReloadTick((n) => n + 1);
+  }, []);
+
+  useEffect(() => {
+    if (authLoading || !mentorId) return;
+    let active = true;
+
+    async function load() {
+      try {
+        const [profileData, workloadData, studentsRes] = await Promise.all([
+          mentorsApi.getById(mentorId),
+          mentorsApi.getMyWorkload(),
+          mentorsApi.getMyStudents({ page: 1, limit: 50 }),
+        ]);
+        if (!active) return;
+
+        setMentor(profileData);
+        setWorkload(workloadData);
+        const rows = (studentsRes.data || []).filter((r) => r.student);
+        setAssignedRows(rows);
+
+        if (rows.length > 0) {
+          const [goalSets, appSets] = await Promise.all([
+            Promise.allSettled(rows.map((r) => goalsApi.listByStudent(r.student.id))),
+            Promise.allSettled(rows.map((r) => applicationsApi.listByStudent(r.student.id))),
+          ]);
+          if (!active) return;
+
+          let total = 0;
+          let readyForReview = 0;
+          let approved = 0;
+          for (const g of goalSets) {
+            if (g.status === "fulfilled") {
+              total += g.value.goals.length;
+              readyForReview += g.value.goals.filter(
+                (item) => item.rawStatus === "READY_FOR_REVIEW",
+              ).length;
+              approved += g.value.goals.filter(
+                (item) => item.rawStatus === "COMPLETED",
+              ).length;
+            }
+          }
+          setGoalStats({ total, readyForReview, approved });
+
+          let apps = 0;
+          for (const a of appSets) {
+            if (a.status === "fulfilled") apps += a.value.length;
+          }
+          setAppCount(apps);
+        } else {
+          setGoalStats({ total: 0, readyForReview: 0, approved: 0 });
+          setAppCount(0);
+        }
+
+        setError("");
+      } catch (err) {
+        if (!active) return;
+        setError(
+          err instanceof Error
+            ? err.message
+            : tr("Failed to load mentor dashboard.", "Не удалось загрузить дашборд ментора."),
+        );
+      } finally {
+        if (active) setLoading(false);
+      }
+    }
+
+    void load();
+    return () => {
+      active = false;
+    };
+  }, [authLoading, mentorId, reloadTick, tr]);
+
+  const effectiveLoading = authLoading || (Boolean(mentorId) && loading);
+
+  return (
+    <div>
+      <section className={styles.pageHeader}>
+        <div>
+          <div className={styles.eyebrow}>
+            <span className={styles.eyebrowDot} />
+            {tr("MENTOR WORKSPACE", "РАБОЧЕЕ ПРОСТРАНСТВО МЕНТОРА")}
+          </div>
+          <h1>
+            {tr(
+              `Welcome back, ${mentor?.name || user?.fullName || "Mentor"}`,
+              `С возвращением, ${mentor?.name || user?.fullName || "Ментор"}`,
+            )}
+          </h1>
+          <p>
+            {tr(
+              `Mentoring ${workload?.activeStudentCount ?? 0} assigned student(s) · ${workload?.pendingReviewsCount ?? 0} pending review(s) · ${workload?.upcomingMeetingsCount ?? 0} upcoming meeting(s).`,
+              `Назначено студентов: ${workload?.activeStudentCount ?? 0} · На проверке: ${workload?.pendingReviewsCount ?? 0} · Предстоящих встреч: ${workload?.upcomingMeetingsCount ?? 0}.`,
+            )}
+          </p>
+        </div>
+
+        <div className={styles.headerActions}>
+          <button
+            type="button"
+            className={styles.secondaryButton}
+            onClick={reload}
+            disabled={effectiveLoading}
+          >
+            <RefreshCw size={14} />
+            {tr("Refresh", "Обновить")}
+          </button>
+          <Link href="/mentor/students" className={styles.secondaryButton}>
+            <Users size={15} />
+            {tr("My Students", "Мои студенты")}
+          </Link>
+          <Link href="/mentor/goals" className={styles.primaryButton}>
+            <Target size={15} />
+            {tr(`Goals (${goalStats.readyForReview} review)`, `Цели (${goalStats.readyForReview} на проверке)`)}
+          </Link>
+        </div>
+      </section>
+
+      {error && (
+        <div className={styles.panel} style={{ marginBottom: 18 }}>
+          <div className={styles.emptyState}>
+            <h3>{tr("Could not load dashboard", "Ошибка загрузки")}</h3>
+            <p>{error}</p>
+            <button type="button" className={styles.secondaryButton} onClick={reload}>
+              {tr("Retry", "Повторить")}
+            </button>
+          </div>
+        </div>
+      )}
+
+      <section className={styles.statsGrid4}>
+        <Link href="/mentor/students" className={styles.statCard}>
+          <div className={`${styles.statIcon} ${styles.primary}`}>
+            <Users size={20} />
+          </div>
+          <div className={styles.statInfo}>
+            <span>{tr("Assigned Students", "Назначенные студенты")}</span>
+            <strong>{effectiveLoading ? "…" : workload?.activeStudentCount ?? 0}</strong>
+            <small style={{ color: "var(--wise-muted)", fontSize: 11.5 }}>
+              {tr("Utilization", "Загрузка")}: {workload?.workloadUtilizationPercent ?? 0}%
+            </small>
+          </div>
+        </Link>
+
+        <Link href="/mentor/goals" className={styles.statCard}>
+          <div className={`${styles.statIcon} ${styles.warning}`}>
+            <Clock3 size={20} />
+          </div>
+          <div className={styles.statInfo}>
+            <span>{tr("Goals / Pending Review", "Цели / На проверке")}</span>
+            <strong>
+              {effectiveLoading ? "…" : `${goalStats.total} / ${goalStats.readyForReview}`}
+            </strong>
+          </div>
+        </Link>
+
+        <div className={styles.statCard}>
+          <div className={`${styles.statIcon} ${styles.success}`}>
+            <TrendingUp size={20} />
+          </div>
+          <div className={styles.statInfo}>
+            <span>{tr("Avg. Student Progress", "Средний прогресс")}</span>
+            <strong>
+              {effectiveLoading ? "…" : `${workload?.averageStudentProgressPercent ?? 0}%`}
+            </strong>
+          </div>
+        </div>
+
+        <div className={styles.statCard}>
+          <div className={`${styles.statIcon} ${styles.purple}`}>
+            <GraduationCap size={20} />
+          </div>
+          <div className={styles.statInfo}>
+            <span>{tr("Tracked Applications", "Заявки в вузы")}</span>
+            <strong>{effectiveLoading ? "…" : appCount}</strong>
+            <small style={{ color: "var(--wise-muted)", fontSize: 11.5 }}>
+              {tr("Overdue tasks", "Просрочено")}: {workload?.overdueAssignmentsCount ?? 0}
+            </small>
+          </div>
+        </div>
+      </section>
+
+      <div style={{ marginTop: 18 }}>
+        <section className={styles.panel}>
+          <div className={styles.panelHeader}>
+            <div>
+              <h2>{tr("My Assigned Students", "Мои назначенные студенты")}</h2>
+              <p>
+                {tr(
+                  "Students assigned to your mentorship roster. Open a profile to manage goals, assignments, and Roadmaps.",
+                  "Студенты, закреплённые за вами. Откройте профиль для работы с целями, заданиями и Roadmap.",
+                )}
+              </p>
+            </div>
+            <Link href="/profile/mentor" className={styles.smallButton}>
+              {tr("My Profile", "Мой профиль")}
+            </Link>
+          </div>
+
+          {assignedRows.length === 0 ? (
+            <div className={styles.emptyState}>
+              <Users size={24} />
+              <p>{tr("No students currently assigned to you.", "За вами пока не закреплено ни одного студента.")}</p>
+            </div>
+          ) : (
+            <div className={styles.listStack}>
+              {assignedRows.map((row) => {
+                const s = row.student;
+                return (
+                  <div key={row.assignmentId} className={styles.listRow}>
+                    <div>
+                      <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                        <Link
+                          href={`/mentor/students/${s.id}`}
+                          style={{ fontWeight: 600, color: "var(--wise-accent-text)", textDecoration: "none" }}
+                        >
+                          {s.name}
+                        </Link>
+                        <RoadmapStatusBadge roadmapUrl={s.roadmapUrl} showAction compact />
+                      </div>
+                      <div style={{ fontSize: 12, color: "var(--wise-muted)", marginTop: 2 }}>
+                        {s.email} · {tr("Progress", "Прогресс")}: {s.progress}%
+                      </div>
+                    </div>
+                    <Link href={`/mentor/students/${s.id}`} className={styles.smallButton}>
+                      {tr("Open", "Открыть")} <ArrowUpRight size={13} />
+                    </Link>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </section>
+      </div>
+    </div>
+  );
+}

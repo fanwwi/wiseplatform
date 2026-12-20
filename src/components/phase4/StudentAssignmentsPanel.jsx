@@ -49,7 +49,7 @@ export default function StudentAssignmentsPanel({
   const isRu = lang === "ru";
   const isReadOnly = readOnly || mode === "secondary-curator";
   const canManage =
-    !isReadOnly && (mode === "admin" || mode === "primary-curator");
+    !isReadOnly && (mode === "admin" || mode === "primary-curator" || mode === "mentor");
 
   const [assignments, setAssignments] = useState([]);
   const [categories, setCategories] = useState([]);

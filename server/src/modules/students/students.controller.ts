@@ -32,6 +32,7 @@ import {
   AssignSecondaryCuratorDto,
   UnassignCuratorDto,
 } from './dto/assign-curator.dto';
+import { AssignMentorDto, UnassignMentorDto } from './dto/assign-mentor.dto';
 import { CreateStudentDto } from './dto/create-student.dto';
 import {
   CreateStudentGroupDto,
@@ -71,7 +72,7 @@ export class StudentsController {
   }
 
   @Get()
-  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.STUDENT)
+  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.MENTOR, UserRole.STUDENT)
   @ApiOperation({
     summary: 'List students visible to the authenticated user with pagination, search, filters, and sorting',
   })
@@ -87,10 +88,10 @@ export class StudentsController {
   // =========================================================================
 
   @Get('groups')
-  @Roles(UserRole.ADMIN, UserRole.CURATOR)
+  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.MENTOR)
   @ApiOperation({
     summary:
-      'List active student groups with role-scoped active members (Admin: all; Curator: own assigned students)',
+      'List active student groups with role-scoped active members (Admin: all; Curator/Mentor: own assigned students)',
   })
   listGroups(
     @CurrentUser() user: AuthenticatedUser,
@@ -100,8 +101,8 @@ export class StudentsController {
   }
 
   @Post('groups')
-  @Roles(UserRole.ADMIN, UserRole.CURATOR)
-  @ApiOperation({ summary: 'Create a student group (Admin & Curator)' })
+  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.MENTOR)
+  @ApiOperation({ summary: 'Create a student group (Admin, Curator & Mentor)' })
   createGroup(
     @CurrentUser() user: AuthenticatedUser,
     @Body() dto: CreateStudentGroupDto,
@@ -110,7 +111,7 @@ export class StudentsController {
   }
 
   @Patch('groups/:groupId')
-  @Roles(UserRole.ADMIN, UserRole.CURATOR)
+  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.MENTOR)
   @ApiOperation({ summary: 'Update a student group name or description' })
   updateGroup(
     @CurrentUser() user: AuthenticatedUser,
@@ -133,10 +134,10 @@ export class StudentsController {
 
   @Post('groups/:groupId/members')
   @HttpCode(HttpStatus.OK)
-  @Roles(UserRole.ADMIN, UserRole.CURATOR)
+  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.MENTOR)
   @ApiOperation({
     summary:
-      'Add students to a group (Admin: any active student; Curator: own Primary assigned students only)',
+      'Add students to a group (Admin: any active student; Curator/Mentor: own assigned students only)',
   })
   addGroupMembers(
     @CurrentUser() user: AuthenticatedUser,
@@ -147,10 +148,10 @@ export class StudentsController {
   }
 
   @Delete('groups/:groupId/members/:studentId')
-  @Roles(UserRole.ADMIN, UserRole.CURATOR)
+  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.MENTOR)
   @ApiOperation({
     summary:
-      'Remove a student from a group while preserving membership history (Admin or Primary Curator)',
+      'Remove a student from a group while preserving membership history (Admin, Primary Curator, or assigned Mentor)',
   })
   removeGroupMember(
     @CurrentUser() user: AuthenticatedUser,
@@ -161,7 +162,7 @@ export class StudentsController {
   }
 
   @Get('groups/:groupId/history')
-  @Roles(UserRole.ADMIN, UserRole.CURATOR)
+  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.MENTOR)
   @ApiOperation({
     summary: 'Get student group membership history (role-scoped)',
   })
@@ -173,7 +174,7 @@ export class StudentsController {
   }
 
   @Get(':studentId')
-  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.STUDENT)
+  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.MENTOR, UserRole.STUDENT)
   @StudentScopeParam('studentId', 'read')
   @UseGuards(StudentOwnershipGuard)
   @ApiOperation({
@@ -187,7 +188,7 @@ export class StudentsController {
   }
 
   @Get(':studentId/discipline')
-  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.STUDENT)
+  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.MENTOR, UserRole.STUDENT)
   @StudentScopeParam('studentId', 'read')
   @UseGuards(StudentOwnershipGuard)
   @ApiOperation({
@@ -201,11 +202,11 @@ export class StudentsController {
   }
 
   @Patch(':studentId')
-  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.STUDENT)
+  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.MENTOR, UserRole.STUDENT)
   @StudentScopeParam('studentId', 'write-or-self')
   @UseGuards(StudentOwnershipGuard)
   @ApiOperation({
-    summary: 'Update student information (Admin, active Primary Curator, or self Student; Secondary Curator read-only)',
+    summary: 'Update student information (Admin, active Primary Curator, assigned Mentor, or self Student; Secondary Curator read-only)',
   })
   update(
     @CurrentUser() user: AuthenticatedUser,
@@ -229,9 +230,9 @@ export class StudentsController {
 
   @Post(':studentId/archive')
   @HttpCode(HttpStatus.OK)
-  @Roles(UserRole.ADMIN, UserRole.CURATOR)
+  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.MENTOR)
   @ApiOperation({
-    summary: 'Archive a student account and revoke active tokens (Admin or assigned Curator)',
+    summary: 'Archive a student account and revoke active tokens (Admin, assigned Curator, or assigned Mentor)',
   })
   archive(
     @CurrentUser() user: AuthenticatedUser,
@@ -242,8 +243,8 @@ export class StudentsController {
 
   @Post(':studentId/restore')
   @HttpCode(HttpStatus.OK)
-  @Roles(UserRole.ADMIN, UserRole.CURATOR)
-  @ApiOperation({ summary: 'Restore an archived student account (Admin or assigned Curator)' })
+  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.MENTOR)
+  @ApiOperation({ summary: 'Restore an archived student account (Admin, assigned Curator, or assigned Mentor)' })
   restore(
     @CurrentUser() user: AuthenticatedUser,
     @Param('studentId', ParseUUIDPipe) studentId: string,
@@ -309,16 +310,56 @@ export class StudentsController {
   }
 
   @Get(':studentId/curator-history')
-  @Roles(UserRole.ADMIN, UserRole.CURATOR)
+  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.MENTOR)
   @StudentScopeParam('studentId', 'staff-read')
   @UseGuards(StudentOwnershipGuard)
   @ApiOperation({
-    summary: 'View active and historical curator assignments for a student (Admin & assigned Curators)',
+    summary: 'View active and historical curator assignments for a student (Admin, assigned Curators & assigned Mentors)',
   })
   getCuratorHistory(
     @CurrentUser() user: AuthenticatedUser,
     @Param('studentId', ParseUUIDPipe) studentId: string,
   ) {
     return this.studentsService.getCuratorAssignmentHistory(user, studentId);
+  }
+
+  @Put(':studentId/mentor')
+  @Roles(UserRole.ADMIN)
+  @ApiOperation({
+    summary: 'Assign or reassign a student Mentor while preserving history and Curator assignments (Admin only)',
+  })
+  assignMentor(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('studentId', ParseUUIDPipe) studentId: string,
+    @Body() dto: AssignMentorDto,
+  ) {
+    return this.studentsService.assignMentor(user, studentId, dto);
+  }
+
+  @Delete(':studentId/mentor')
+  @Roles(UserRole.ADMIN)
+  @ApiOperation({
+    summary: 'Remove the active Mentor from a student while preserving history and Curator assignments (Admin only)',
+  })
+  removeMentor(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('studentId', ParseUUIDPipe) studentId: string,
+    @Body() dto?: UnassignMentorDto,
+  ) {
+    return this.studentsService.removeMentor(user, studentId, dto?.reason);
+  }
+
+  @Get(':studentId/mentor-history')
+  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.MENTOR)
+  @StudentScopeParam('studentId', 'staff-read')
+  @UseGuards(StudentOwnershipGuard)
+  @ApiOperation({
+    summary: 'View active and historical mentor assignments for a student (Admin, assigned Curators & assigned Mentors)',
+  })
+  getMentorHistory(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('studentId', ParseUUIDPipe) studentId: string,
+  ) {
+    return this.studentsService.getMentorAssignmentHistory(user, studentId);
   }
 }

@@ -43,7 +43,7 @@ export class MeetingsController {
   constructor(private readonly meetingsService: MeetingsService) {}
 
   @Get()
-  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.STUDENT)
+  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.MENTOR, UserRole.STUDENT)
   @ApiOperation({ summary: 'List meetings scoped to the current user role' })
   findAll(
     @CurrentUser() user: AuthenticatedUser,
@@ -53,7 +53,7 @@ export class MeetingsController {
   }
 
   @Get('availability')
-  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.STUDENT)
+  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.MENTOR, UserRole.STUDENT)
   @ApiOperation({
     summary:
       'Get curator availability windows and privacy-safe busy intervals for booking',
@@ -66,7 +66,7 @@ export class MeetingsController {
   }
 
   @Put('availability')
-  @Roles(UserRole.ADMIN, UserRole.CURATOR)
+  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.MENTOR)
   @ApiOperation({ summary: 'Configure curator weekly availability windows' })
   updateAvailability(
     @CurrentUser() user: AuthenticatedUser,
@@ -76,7 +76,7 @@ export class MeetingsController {
   }
 
   @Post()
-  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.STUDENT)
+  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.MENTOR, UserRole.STUDENT)
   @ApiOperation({
     summary:
       'Book a new meeting with server-side conflict & availability validation',
@@ -89,7 +89,7 @@ export class MeetingsController {
   }
 
   @Get(':id')
-  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.STUDENT)
+  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.MENTOR, UserRole.STUDENT)
   @ApiOperation({ summary: 'Get meeting details by ID' })
   findOne(
     @CurrentUser() user: AuthenticatedUser,
@@ -99,7 +99,7 @@ export class MeetingsController {
   }
 
   @Patch(':id')
-  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.STUDENT)
+  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.MENTOR, UserRole.STUDENT)
   @ApiOperation({ summary: 'Edit or reschedule an authorized meeting' })
   update(
     @CurrentUser() user: AuthenticatedUser,
@@ -111,7 +111,7 @@ export class MeetingsController {
 
   @Post(':id/cancel')
   @HttpCode(HttpStatus.OK)
-  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.STUDENT)
+  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.MENTOR, UserRole.STUDENT)
   @ApiOperation({ summary: 'Cancel a scheduled or rescheduled meeting' })
   cancel(
     @CurrentUser() user: AuthenticatedUser,

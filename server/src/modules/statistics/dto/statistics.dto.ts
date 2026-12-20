@@ -26,4 +26,9 @@ export class StatisticsQueryDto {
   @IsOptional()
   @IsUUID()
   curatorId?: string;
+
+  @ApiPropertyOptional({ description: 'Target individual mentor UUID (Admin only)' })
+  @IsOptional()
+  @IsUUID()
+  mentorId?: string;
 }

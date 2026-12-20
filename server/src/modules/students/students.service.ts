@@ -11,6 +11,7 @@ import {
   CuratorAssignmentRole,
   CuratorStatus,
   DigestFrequency,
+  MentorStatus,
   NotificationEventType,
   Prisma,
   StudentStatus,
@@ -42,6 +43,7 @@ import {
   AssignPrimaryCuratorDto,
   AssignSecondaryCuratorDto,
 } from './dto/assign-curator.dto';
+import { AssignMentorDto } from './dto/assign-mentor.dto';
 import { CreateStudentDto } from './dto/create-student.dto';
 import {
   ListStudentsQueryDto,
@@ -561,6 +563,17 @@ export class StudentsService {
           },
         };
       }
+      if (query.mentorId) {
+        where.mentorAssignments = {
+          some: { mentorId: query.mentorId, isActive: true },
+        };
+      } else if (query.unassignedMentorOnly) {
+        where.mentorAssignments = {
+          none: {
+            isActive: true,
+          },
+        };
+      }
     } else if (actor.role === UserRole.CURATOR) {
       if (!actor.curatorProfileId) {
         return buildPaginatedResponse([], 0, page, limit);
@@ -568,6 +581,16 @@ export class StudentsService {
       where.curatorAssignments = {
         some: {
           curatorId: actor.curatorProfileId,
+          isActive: true,
+        },
+      };
+    } else if (actor.role === UserRole.MENTOR) {
+      if (!actor.mentorProfileId) {
+        return buildPaginatedResponse([], 0, page, limit);
+      }
+      where.mentorAssignments = {
+        some: {
+          mentorId: actor.mentorProfileId,
           isActive: true,
         },
       };
@@ -624,6 +647,16 @@ export class StudentsService {
               },
             },
           },
+          mentorAssignments: {
+            where: { isActive: true },
+            include: {
+              mentor: {
+                include: {
+                  user: { select: { id: true, fullName: true, email: true } },
+                },
+              },
+            },
+          },
           goals: {
             where: { archivedAt: null },
             select: {
@@ -650,7 +683,9 @@ export class StudentsService {
     ]);
 
     const canViewPresence =
-      actor.role === UserRole.ADMIN || actor.role === UserRole.CURATOR;
+      actor.role === UserRole.ADMIN ||
+      actor.role === UserRole.CURATOR ||
+      actor.role === UserRole.MENTOR;
     const presenceMap =
       canViewPresence && this.presenceService
         ? await this.presenceService.computePresenceMap(items.map((s) => s.user))
@@ -677,7 +712,9 @@ export class StudentsService {
     await this.ownershipService.assertCanReadStudent(actor, studentId);
 
     const isStaff =
-      actor.role === UserRole.ADMIN || actor.role === UserRole.CURATOR;
+      actor.role === UserRole.ADMIN ||
+      actor.role === UserRole.CURATOR ||
+      actor.role === UserRole.MENTOR;
 
     const student = await this.prisma.studentProfile.findUnique({
       where: { id: studentId },
@@ -729,6 +766,17 @@ export class StudentsService {
           where: { isActive: true },
           include: {
             curator: {
+              include: {
+                user: { select: { id: true, fullName: true, email: true, phone: true } },
+              },
+            },
+          },
+          orderBy: { assignedAt: 'desc' },
+        },
+        mentorAssignments: {
+          where: { isActive: true },
+          include: {
+            mentor: {
               include: {
                 user: { select: { id: true, fullName: true, email: true, phone: true } },
               },
@@ -1256,6 +1304,7 @@ export class StudentsService {
           actorUserId: actor.id,
           studentId,
           curatorId: actor.curatorProfileId,
+          mentorId: actor.mentorProfileId ?? null,
           category: 'student',
           actionType: 'STUDENT_UPDATED',
           actionDescription: `${actor.fullName} updated student profile for ${updated.user.fullName}`,
@@ -1264,7 +1313,11 @@ export class StudentsService {
         },
       });
 
-      if (actor.role === UserRole.ADMIN || actor.role === UserRole.CURATOR) {
+      if (
+        actor.role === UserRole.ADMIN ||
+        actor.role === UserRole.CURATOR ||
+        actor.role === UserRole.MENTOR
+      ) {
         await tx.studentProfile.update({
           where: { id: studentId },
           data: { lastCuratorActivityAt: new Date() },
@@ -1325,10 +1378,10 @@ export class StudentsService {
   }
 
   async archiveStudent(actor: AuthenticatedUser, studentId: string) {
-    if (actor.role === UserRole.CURATOR) {
+    if (actor.role === UserRole.CURATOR || actor.role === UserRole.MENTOR) {
       await this.ownershipService.assertCanWriteStudent(actor, studentId, false);
     } else if (actor.role !== UserRole.ADMIN) {
-      throw new ForbiddenException('Only Admin or assigned Curator can archive students.');
+      throw new ForbiddenException('Only Admin or assigned Curator/Mentor can archive students.');
     }
 
     const now = new Date();
@@ -1705,6 +1758,213 @@ export class StudentsService {
     });
   }
 
+  async assignMentor(
+    actor: AuthenticatedUser,
+    studentId: string,
+    dto: AssignMentorDto,
+  ) {
+    if (actor.role !== UserRole.ADMIN) {
+      throw new ForbiddenException('Only Admin can assign a Mentor.');
+    }
+
+    const now = new Date();
+    const { assignment, mentorUserId, studentName } =
+      await this.prisma.$transaction(async (tx) => {
+        const student = await tx.studentProfile.findUnique({
+          where: { id: studentId },
+          include: { user: { select: { id: true, fullName: true } } },
+        });
+
+        if (!student || student.archivedAt) {
+          throw new NotFoundException(`Active student "${studentId}" not found.`);
+        }
+
+        const mentor = await tx.mentorProfile.findUnique({
+          where: { id: dto.mentorId },
+          include: {
+            user: { select: { id: true, fullName: true, isActive: true } },
+          },
+        });
+
+        if (
+          !mentor ||
+          mentor.archivedAt ||
+          mentor.status === MentorStatus.INACTIVE ||
+          mentor.status === MentorStatus.PENDING ||
+          !mentor.user.isActive
+        ) {
+          if (mentor && mentor.status === MentorStatus.PENDING) {
+            throw new ConflictException(
+              'Mentor profile is PENDING activation and cannot be assigned students.',
+            );
+          }
+          throw new NotFoundException(
+            `Active mentor "${dto.mentorId}" not found.`,
+          );
+        }
+
+        const existingSameActive = await tx.mentorStudentAssignment.findFirst({
+          where: { studentId, mentorId: dto.mentorId, isActive: true },
+        });
+        if (existingSameActive) {
+          throw new ConflictException(
+            'This mentor is already actively assigned to this student.',
+          );
+        }
+
+        const currentActiveCount = await tx.mentorStudentAssignment.count({
+          where: {
+            mentorId: dto.mentorId,
+            isActive: true,
+            student: { archivedAt: null },
+          },
+        });
+        if (currentActiveCount >= mentor.capacity) {
+          throw new ConflictException(
+            `Mentor has reached maximum student capacity (${currentActiveCount}/${mentor.capacity}).`,
+          );
+        }
+
+        // Deactivate any previous active mentor assignment (preserving history).
+        // Curator assignments are completely independent and NEVER touched.
+        await tx.mentorStudentAssignment.updateMany({
+          where: { studentId, isActive: true },
+          data: {
+            isActive: false,
+            unassignedAt: now,
+            unassignReason: dto.reason || 'Mentor changed',
+          },
+        });
+
+        const created = await tx.mentorStudentAssignment.create({
+          data: {
+            studentId,
+            mentorId: dto.mentorId,
+            isActive: true,
+            assignedAt: now,
+            assignedById: actor.id,
+          },
+          include: {
+            mentor: {
+              include: {
+                user: { select: { id: true, fullName: true, email: true } },
+              },
+            },
+          },
+        });
+
+        await tx.activityLog.create({
+          data: {
+            actorUserId: actor.id,
+            studentId,
+            mentorId: dto.mentorId,
+            category: 'mentor',
+            actionType: 'MENTOR_ASSIGNED',
+            actionDescription: `${actor.fullName} assigned ${mentor.user.fullName} as Mentor for ${student.user.fullName}`,
+            entityType: 'mentor_student_assignment',
+            entityId: created.id,
+          },
+        });
+
+        return {
+          assignment: created,
+          mentorUserId: mentor.userId,
+          studentName: student.user.fullName,
+        };
+      });
+
+    await this.notificationsService.dispatch({
+      recipientUserId: mentorUserId,
+      senderUserId: actor.id,
+      eventType: NotificationEventType.NEW_PLAN_VERSION,
+      title: `New student assigned: ${studentName}`,
+      message: `${actor.fullName} assigned ${studentName} to you as Mentor.`,
+      relatedEntityType: 'StudentProfile',
+      relatedEntityId: studentId,
+      targetHref: `/mentor/students/${studentId}`,
+      adminHref: `/admin/students/${studentId}`,
+    });
+
+    return { assignment };
+  }
+
+  async removeMentor(
+    actor: AuthenticatedUser,
+    studentId: string,
+    reason?: string,
+  ) {
+    if (actor.role !== UserRole.ADMIN) {
+      throw new ForbiddenException('Only Admin can remove a student Mentor.');
+    }
+
+    const now = new Date();
+    return this.prisma.$transaction(async (tx) => {
+      const active = await tx.mentorStudentAssignment.findFirst({
+        where: { studentId, isActive: true },
+        include: {
+          mentor: { include: { user: { select: { fullName: true } } } },
+          student: { include: { user: { select: { fullName: true } } } },
+        },
+      });
+
+      if (!active) {
+        throw new NotFoundException(
+          'No active Mentor assignment found for this student.',
+        );
+      }
+
+      const updated = await tx.mentorStudentAssignment.update({
+        where: { id: active.id },
+        data: {
+          isActive: false,
+          unassignedAt: now,
+          unassignReason: reason || 'Mentor removed by Admin',
+        },
+      });
+
+      await tx.activityLog.create({
+        data: {
+          actorUserId: actor.id,
+          studentId,
+          mentorId: active.mentorId,
+          category: 'mentor',
+          actionType: 'MENTOR_UNASSIGNED',
+          actionDescription: `${actor.fullName} removed Mentor ${active.mentor.user.fullName} from ${active.student.user.fullName}`,
+          entityType: 'mentor_student_assignment',
+          entityId: active.id,
+        },
+      });
+
+      return updated;
+    });
+  }
+
+  async getMentorAssignmentHistory(
+    actor: AuthenticatedUser,
+    studentId: string,
+  ) {
+    await this.ownershipService.assertCanAccessStaffOnlyStudentData(
+      actor,
+      studentId,
+      false,
+    );
+
+    return this.prisma.mentorStudentAssignment.findMany({
+      where: { studentId },
+      include: {
+        mentor: {
+          include: {
+            user: { select: { id: true, fullName: true, email: true } },
+          },
+        },
+        assignedBy: {
+          select: { id: true, fullName: true, email: true },
+        },
+      },
+      orderBy: [{ isActive: 'desc' }, { assignedAt: 'desc' }],
+    });
+  }
+
   async restoreStudent(actor: AuthenticatedUser, studentId: string) {
     if (actor.role === UserRole.CURATOR) {
       if (!actor.curatorProfileId) {
@@ -1722,8 +1982,23 @@ export class StudentsService {
       if (!linked) {
         throw new ForbiddenException('You can only restore your own assigned students.');
       }
+    } else if (actor.role === UserRole.MENTOR) {
+      if (!actor.mentorProfileId) {
+        throw new ForbiddenException('Mentor profile is not linked.');
+      }
+      const linked = await this.prisma.mentorStudentAssignment.findFirst({
+        where: {
+          studentId,
+          mentorId: actor.mentorProfileId,
+          isActive: true,
+        },
+        select: { id: true },
+      });
+      if (!linked) {
+        throw new ForbiddenException('You can only restore your own assigned students.');
+      }
     } else if (actor.role !== UserRole.ADMIN) {
-      throw new ForbiddenException('Only Admin or assigned Curator can restore archived students.');
+      throw new ForbiddenException('Only Admin or assigned Curator/Mentor can restore archived students.');
     }
     const existing = await this.prisma.studentProfile.findUnique({
       where: { id: studentId },
@@ -1849,6 +2124,7 @@ export class StudentsService {
       await tx.studentGroupMembership.deleteMany({ where: { studentId } });
       await tx.studentRequest.deleteMany({ where: { studentId } });
       await tx.curatorStudentAssignment.deleteMany({ where: { studentId } });
+      await tx.mentorStudentAssignment.deleteMany({ where: { studentId } });
       await tx.notification.deleteMany({
         where: { OR: [{ recipientUserId: uid }, { senderUserId: uid }] },
       });

@@ -84,7 +84,7 @@ export class AuthController {
 
   @Post('logout')
   @HttpCode(HttpStatus.OK)
-  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.STUDENT)
+  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.MENTOR, UserRole.STUDENT)
   @AllowPendingCurator()
   @ApiCookieAuth(AUTH_COOKIE_NAMES.ACCESS_TOKEN)
   @ApiOperation({ summary: 'Revoke refresh token session(s) and clear auth cookies' })
@@ -105,7 +105,7 @@ export class AuthController {
 
   @Post('change-password')
   @HttpCode(HttpStatus.OK)
-  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.STUDENT)
+  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.MENTOR, UserRole.STUDENT)
   @AllowPendingCurator()
   @ApiCookieAuth(AUTH_COOKIE_NAMES.ACCESS_TOKEN)
   @ApiOperation({
@@ -127,7 +127,7 @@ export class AuthController {
   }
 
   @Get('me')
-  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.STUDENT)
+  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.MENTOR, UserRole.STUDENT)
   @AllowPendingCurator()
   @ApiCookieAuth(AUTH_COOKIE_NAMES.ACCESS_TOKEN)
   @ApiOperation({ summary: 'Get the currently authenticated user profile' })
@@ -138,7 +138,7 @@ export class AuthController {
   }
 
   @Patch('me/preferences')
-  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.STUDENT)
+  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.MENTOR, UserRole.STUDENT)
   @AllowPendingCurator()
   @ApiCookieAuth(AUTH_COOKIE_NAMES.ACCESS_TOKEN)
   @ApiOperation({ summary: 'Update current user language (EN/RU) and timezone preferences (TZ §3.3)' })

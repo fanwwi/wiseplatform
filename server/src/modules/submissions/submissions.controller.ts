@@ -34,7 +34,7 @@ export class SubmissionsController {
   constructor(private readonly submissionsService: SubmissionsService) {}
 
   @Get('students/:studentId')
-  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.STUDENT)
+  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.MENTOR, UserRole.STUDENT)
   @StudentScopeParam('studentId', 'read')
   @UseGuards(StudentOwnershipGuard)
   @ApiOperation({
@@ -49,7 +49,7 @@ export class SubmissionsController {
   }
 
   @Get('assignments/:assignmentId')
-  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.STUDENT)
+  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.MENTOR, UserRole.STUDENT)
   @ApiOperation({
     summary: 'List all preserved submission attempts for an assignment',
   })
@@ -75,7 +75,7 @@ export class SubmissionsController {
   }
 
   @Get(':submissionId')
-  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.STUDENT)
+  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.MENTOR, UserRole.STUDENT)
   @ApiOperation({ summary: 'Get single submission attempt detail' })
   findById(
     @CurrentUser() user: AuthenticatedUser,

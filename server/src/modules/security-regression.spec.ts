@@ -382,14 +382,17 @@ describe('Service-Layer Security Regression Suite (Mocked DB / No PostgreSQL Mut
       ).rejects.toThrow(ForbiddenException);
 
       const findManyLogs = jest.fn().mockResolvedValue([]);
-      const ownershipMock = { getAssignedStudentIds: jest.fn().mockResolvedValue(['stu-active']) };
+      const ownershipMock = {
+        getAssignedStudentIds: jest.fn().mockResolvedValue(['stu-active']),
+        getAccessibleStudentIds: jest.fn().mockResolvedValue(['stu-active']),
+      };
       const activityService = new ActivityLogsService(
         { activityLog: { findMany: findManyLogs } } as any,
         ownershipMock as any,
       );
 
       await activityService.findRecent(curatorActor, 20);
-      expect(ownershipMock.getAssignedStudentIds).toHaveBeenCalledWith(curatorActor.curatorProfileId, false);
+      expect(ownershipMock.getAccessibleStudentIds).toHaveBeenCalledWith(curatorActor, false);
       expect(findManyLogs.mock.calls[0][0].where).toEqual({
         OR: [
           { actorUserId: curatorActor.id, studentId: null },
@@ -416,7 +419,10 @@ describe('Service-Layer Security Regression Suite (Mocked DB / No PostgreSQL Mut
         assignmentCategory: { findMany: jest.fn().mockResolvedValue([]) },
         resourceCategory: { findMany: jest.fn().mockResolvedValue([]) },
       };
-      const ownershipSettingsMock = { getAssignedStudentIds: jest.fn().mockResolvedValue([]) };
+      const ownershipSettingsMock = {
+        getAssignedStudentIds: jest.fn().mockResolvedValue([]),
+        getAccessibleStudentIds: jest.fn().mockResolvedValue([]),
+      };
       const settingsService = new SettingsService(
         prismaSettingsMock as any,
         new ConfigService({}),

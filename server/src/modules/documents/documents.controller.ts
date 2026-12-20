@@ -51,7 +51,7 @@ export class DocumentsController {
   constructor(private readonly documentsService: DocumentsService) {}
 
   @Get('storage-status')
-  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.STUDENT)
+  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.MENTOR, UserRole.STUDENT)
   @ApiOperation({
     summary: 'Inspect private object storage readiness and upload constraints',
   })
@@ -60,7 +60,7 @@ export class DocumentsController {
   }
 
   @Get()
-  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.STUDENT)
+  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.MENTOR, UserRole.STUDENT)
   @ApiOperation({
     summary: 'List role-scoped documents with pagination and filters',
   })
@@ -72,7 +72,7 @@ export class DocumentsController {
   }
 
   @Get('students/:studentId')
-  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.STUDENT)
+  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.MENTOR, UserRole.STUDENT)
   @StudentScopeParam('studentId', 'read')
   @UseGuards(StudentOwnershipGuard)
   @ApiOperation({
@@ -86,7 +86,7 @@ export class DocumentsController {
   }
 
   @Post('upload')
-  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.STUDENT)
+  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.MENTOR, UserRole.STUDENT)
   @UseInterceptors(
     FileInterceptor('file', {
       limits: { fileSize: MAX_DOCUMENT_SIZE_BYTES },
@@ -113,7 +113,7 @@ export class DocumentsController {
   }
 
   @Post('presign-upload')
-  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.STUDENT)
+  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.MENTOR, UserRole.STUDENT)
   @ApiOperation({
     summary: 'Generate a short-lived private S3 presigned upload URL (ownership & MIME enforced)',
   })
@@ -125,7 +125,7 @@ export class DocumentsController {
   }
 
   @Post()
-  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.STUDENT)
+  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.MENTOR, UserRole.STUDENT)
   @ApiOperation({
     summary: 'Register a new document record after upload or as metadata',
   })
@@ -137,7 +137,7 @@ export class DocumentsController {
   }
 
   @Get(':documentId/download')
-  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.STUDENT)
+  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.MENTOR, UserRole.STUDENT)
   @ApiOperation({
     summary:
       'Stream private document binary file directly after server-side ownership verification',
@@ -174,7 +174,7 @@ export class DocumentsController {
   }
 
   @Get(':documentId/download-url')
-  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.STUDENT)
+  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.MENTOR, UserRole.STUDENT)
   @ApiOperation({
     summary: 'Generate a short-lived private S3 presigned download URL (ownership enforced)',
   })
@@ -186,7 +186,7 @@ export class DocumentsController {
   }
 
   @Patch(':documentId')
-  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.STUDENT)
+  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.MENTOR, UserRole.STUDENT)
   @ApiOperation({
     summary: 'Update document metadata or verification status (verification restricted to Admin & Primary Curator)',
   })
@@ -199,7 +199,7 @@ export class DocumentsController {
   }
 
   @Delete(':documentId')
-  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.STUDENT)
+  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.MENTOR, UserRole.STUDENT)
   @ApiOperation({ summary: 'Soft-archive a document' })
   archive(
     @CurrentUser() user: AuthenticatedUser,

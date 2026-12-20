@@ -12,6 +12,7 @@ import {
   LearningModuleAccessMode,
   LessonAccessMode,
   LessonProgressStatus,
+  MentorStatus,
   Prisma,
   StudentStatus,
   UserRole,
@@ -141,8 +142,27 @@ export class LearningService {
       }
       return;
     }
+    if (actor.role === UserRole.MENTOR) {
+      if (!actor.mentorProfileId) {
+        throw new ForbiddenException('Mentor profile is not linked.');
+      }
+      const mentor = await this.prisma.mentorProfile.findUnique({
+        where: { id: actor.mentorProfileId },
+        select: { id: true, status: true, archivedAt: true },
+      });
+      if (
+        !mentor ||
+        mentor.archivedAt ||
+        mentor.status !== MentorStatus.ACTIVE
+      ) {
+        throw new ForbiddenException(
+          'Pending or archived mentors cannot manage curriculum.',
+        );
+      }
+      return;
+    }
     throw new ForbiddenException(
-      'Only administrators and active curators can manage video lessons and quizzes.',
+      'Only administrators, active curators, and active mentors can manage video lessons and quizzes.',
     );
   }
 
@@ -219,16 +239,28 @@ export class LearningService {
   }
 
   private async getCuratorAccessibleScope(actor: AuthenticatedUser) {
-    if (actor.role !== UserRole.CURATOR || !actor.curatorProfileId) {
-      return {
-        assignedStudentIds: null as Set<string> | null,
-        accessibleGroupIds: null as Set<string> | null,
-      };
+    if (actor.role === UserRole.CURATOR && actor.curatorProfileId) {
+      const assignedList = this.ownership?.getAssignedStudentIds
+        ? await this.ownership.getAssignedStudentIds(actor.curatorProfileId, false)
+        : [];
+      return this.buildStaffGroupScope(actor, assignedList);
     }
+    if (actor.role === UserRole.MENTOR && actor.mentorProfileId) {
+      const assignedList = this.ownership?.getMentorAssignedStudentIds
+        ? await this.ownership.getMentorAssignedStudentIds(actor.mentorProfileId)
+        : [];
+      return this.buildStaffGroupScope(actor, assignedList);
+    }
+    return {
+      assignedStudentIds: null as Set<string> | null,
+      accessibleGroupIds: null as Set<string> | null,
+    };
+  }
 
-    const assignedList = this.ownership?.getAssignedStudentIds
-      ? await this.ownership.getAssignedStudentIds(actor.curatorProfileId, false)
-      : [];
+  private async buildStaffGroupScope(
+    actor: AuthenticatedUser,
+    assignedList: string[],
+  ) {
     const assignedStudentIds = new Set(assignedList);
 
     const [memberGroups, createdLogs] = await Promise.all([
@@ -440,7 +472,7 @@ export class LearningService {
     ]);
     const existingStudentSet = new Set(existing?.studentIds ?? []);
 
-    if (actor.role === UserRole.CURATOR) {
+    if (actor.role === UserRole.CURATOR || actor.role === UserRole.MENTOR) {
       const { assignedStudentIds, accessibleGroupIds } =
         await this.getCuratorAccessibleScope(actor);
 
@@ -1258,8 +1290,12 @@ export class LearningService {
     dto: RequestVideoPlaybackDto = {},
     requestOrigin?: string | null,
   ): Promise<PlaybackSessionResponse> {
-    if (actor.role === UserRole.ADMIN || actor.role === UserRole.CURATOR) {
-      if (actor.role === UserRole.CURATOR) {
+    if (
+      actor.role === UserRole.ADMIN ||
+      actor.role === UserRole.CURATOR ||
+      actor.role === UserRole.MENTOR
+    ) {
+      if (actor.role === UserRole.CURATOR || actor.role === UserRole.MENTOR) {
         await this.assertCanManageCurriculum(actor);
       }
 
@@ -3189,7 +3225,10 @@ export class LearningService {
       throw new ForbiddenException('Students cannot access cohort reports.');
     }
 
-    if (actor.role === UserRole.CURATOR && query.studentId) {
+    if (
+      (actor.role === UserRole.CURATOR || actor.role === UserRole.MENTOR) &&
+      query.studentId
+    ) {
       await this.ownership.assertCanReadStudent(actor, query.studentId);
     }
 
@@ -3268,6 +3307,27 @@ export class LearningService {
       }
       studentWhere.curatorAssignments = {
         some: { curatorId: actor.curatorProfileId, isActive: true },
+      };
+    } else if (actor.role === UserRole.MENTOR) {
+      if (!actor.mentorProfileId) {
+        return {
+          summary: {
+            totalStudents: 0,
+            studentsWithAccess: 0,
+            studentsWithoutAccess: 0,
+            startedStudents: 0,
+            totalLessons: lessonsFlat.length,
+            notStartedStudents: 0,
+            fallingBehindStudents: 0,
+            completedStudents: 0,
+            averageCompletionPercent: 0,
+          },
+          students: [],
+          lessons: [],
+        };
+      }
+      studentWhere.mentorAssignments = {
+        some: { mentorId: actor.mentorProfileId, isActive: true },
       };
     } else if (query.curatorId) {
       studentWhere.curatorAssignments = {
@@ -3718,6 +3778,7 @@ export class LearningService {
         : null;
     const canManage =
       actor.role === UserRole.ADMIN ||
+      actor.role === UserRole.MENTOR ||
       (actor.role === UserRole.CURATOR &&
         curatorAssignmentRole === CuratorAssignmentRole.PRIMARY);
 
@@ -4033,11 +4094,11 @@ export class LearningService {
     if (!group) {
       throw new NotFoundException('Student group not found.');
     }
-    if (actor.role === UserRole.CURATOR) {
+    if (actor.role === UserRole.CURATOR || actor.role === UserRole.MENTOR) {
       const { accessibleGroupIds } = await this.getCuratorAccessibleScope(actor);
       if (!accessibleGroupIds || !accessibleGroupIds.has(groupId)) {
         throw new ForbiddenException(
-          'Curators can only manage curriculum access for groups within their scope.',
+          'You can only manage curriculum access for groups within your scope.',
         );
       }
     }

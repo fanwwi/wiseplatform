@@ -26,6 +26,7 @@ import { ArchiveCategory, ArchiveService } from './archive.service';
 enum ArchiveCategoryEnum {
   students = 'students',
   curators = 'curators',
+  mentors = 'mentors',
   assignments = 'assignments',
   deadlines = 'deadlines',
   goals = 'goals',
@@ -44,7 +45,7 @@ export class ArchiveController {
   constructor(private readonly archiveService: ArchiveService) {}
 
   @Get()
-  @Roles(UserRole.ADMIN, UserRole.CURATOR)
+  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.MENTOR)
   @ApiOperation({
     summary: 'List archived entities grouped by category (role-scoped for Curators; global for Admin)',
   })
@@ -54,7 +55,7 @@ export class ArchiveController {
 
   @Post(':category/:id/restore')
   @HttpCode(HttpStatus.OK)
-  @Roles(UserRole.ADMIN, UserRole.CURATOR)
+  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.MENTOR)
   @ApiOperation({ summary: 'Restore an archived item by category' })
   restore(
     @CurrentUser() user: AuthenticatedUser,

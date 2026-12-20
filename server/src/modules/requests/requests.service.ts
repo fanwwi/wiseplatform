@@ -357,12 +357,15 @@ export class RequestsService {
         return buildPaginatedResponse([], 0, page, limit);
       }
       where.studentId = actor.studentProfileId;
-    } else if (actor.role === UserRole.CURATOR) {
-      if (!actor.curatorProfileId) {
+    } else if (actor.role === UserRole.CURATOR || actor.role === UserRole.MENTOR) {
+      if (actor.role === UserRole.CURATOR && !actor.curatorProfileId) {
         return buildPaginatedResponse([], 0, page, limit);
       }
-      const assignedIds = await this.ownershipService.getAssignedStudentIds(
-        actor.curatorProfileId,
+      if (actor.role === UserRole.MENTOR && !actor.mentorProfileId) {
+        return buildPaginatedResponse([], 0, page, limit);
+      }
+      const assignedIds = await this.ownershipService.getAccessibleStudentIds(
+        actor,
         false,
       );
       if (assignedIds.length === 0) {

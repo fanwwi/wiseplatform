@@ -227,6 +227,46 @@ export class AssignmentsService {
       } else {
         scopeWhere.studentId = { in: assignedIds };
       }
+    } else if (actor.role === UserRole.MENTOR) {
+      if (!actor.mentorProfileId) {
+        return {
+          ...buildPaginatedResponse([], 0, query.page ?? 1, query.limit ?? 20),
+          summary: {
+            total: 0,
+            assigned: 0,
+            inProgress: 0,
+            pendingReview: 0,
+            approved: 0,
+            overdue: 0,
+          },
+        };
+      }
+      const assignedIds = await this.ownershipService.getMentorAssignedStudentIds(
+        actor.mentorProfileId,
+      );
+      if (assignedIds.length === 0) {
+        return {
+          ...buildPaginatedResponse([], 0, query.page ?? 1, query.limit ?? 20),
+          summary: {
+            total: 0,
+            assigned: 0,
+            inProgress: 0,
+            pendingReview: 0,
+            approved: 0,
+            overdue: 0,
+          },
+        };
+      }
+      if (query.studentId) {
+        if (!assignedIds.includes(query.studentId)) {
+          throw new ForbiddenException(
+            'You do not have permission to access assignments for this student.',
+          );
+        }
+        scopeWhere.studentId = query.studentId;
+      } else {
+        scopeWhere.studentId = { in: assignedIds };
+      }
     } else if (query.studentId) {
       scopeWhere.studentId = query.studentId;
     }
@@ -844,7 +884,7 @@ export class AssignmentsService {
       }
     >();
 
-    // Determine Curator PRIMARY scope when actor is CURATOR
+    // Determine Curator PRIMARY / Mentor scope when actor is CURATOR or MENTOR
     let curatorPrimaryIds: string[] | null = null;
     if (actor.role === UserRole.CURATOR) {
       if (!actor.curatorProfileId) {
@@ -853,6 +893,13 @@ export class AssignmentsService {
       curatorPrimaryIds = await this.ownershipService.getAssignedStudentIds(
         actor.curatorProfileId,
         true,
+      );
+    } else if (actor.role === UserRole.MENTOR) {
+      if (!actor.mentorProfileId) {
+        throw new ForbiddenException('Mentor profile is not linked.');
+      }
+      curatorPrimaryIds = await this.ownershipService.getMentorAssignedStudentIds(
+        actor.mentorProfileId,
       );
     }
 
@@ -936,7 +983,7 @@ export class AssignmentsService {
       );
     }
 
-    // Enforce RBAC for EVERY target student (single role-map query for Curators)
+    // Enforce RBAC for EVERY target student
     if (actor.role === UserRole.CURATOR) {
       if (!actor.curatorProfileId) {
         throw new ForbiddenException('Curator profile is not linked.');
@@ -951,9 +998,25 @@ export class AssignmentsService {
           );
         }
       }
+    } else if (actor.role === UserRole.MENTOR) {
+      if (!actor.mentorProfileId) {
+        throw new ForbiddenException('Mentor profile is not linked.');
+      }
+      const allowedSet = new Set(
+        await this.ownershipService.getMentorAssignedStudentIds(
+          actor.mentorProfileId,
+        ),
+      );
+      for (const studentId of candidateIds) {
+        if (!allowedSet.has(studentId)) {
+          throw new ForbiddenException(
+            'Mentors can only distribute assignments to their actively assigned students.',
+          );
+        }
+      }
     } else if (actor.role !== UserRole.ADMIN) {
       throw new ForbiddenException(
-        'Only Admin and active Primary Curators can distribute assignments.',
+        'Only Admin, active Primary Curators, and assigned Mentors can distribute assignments.',
       );
     }
 
@@ -1455,12 +1518,15 @@ export class AssignmentsService {
     let where: Prisma.AssignmentDistributionBatchWhereInput = {};
 
     let curatorAssignedSet: Set<string> | null = null;
-    if (actor.role === UserRole.CURATOR) {
-      if (!actor.curatorProfileId) {
+    if (actor.role === UserRole.CURATOR || actor.role === UserRole.MENTOR) {
+      if (actor.role === UserRole.CURATOR && !actor.curatorProfileId) {
         return buildPaginatedResponse([], 0, page, limit);
       }
-      const assignedIds = await this.ownershipService.getAssignedStudentIds(
-        actor.curatorProfileId,
+      if (actor.role === UserRole.MENTOR && !actor.mentorProfileId) {
+        return buildPaginatedResponse([], 0, page, limit);
+      }
+      const assignedIds = await this.ownershipService.getAccessibleStudentIds(
+        actor,
         false,
       );
       curatorAssignedSet = new Set(assignedIds);
@@ -2293,7 +2359,11 @@ export class AssignmentsService {
         },
       });
 
-      if (actor.role === UserRole.ADMIN || actor.role === UserRole.CURATOR) {
+      if (
+        actor.role === UserRole.ADMIN ||
+        actor.role === UserRole.CURATOR ||
+        actor.role === UserRole.MENTOR
+      ) {
         await tx.studentProfile.update({
           where: { id: access.studentId },
           data: { lastCuratorActivityAt: new Date() },

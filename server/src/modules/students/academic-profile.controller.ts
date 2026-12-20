@@ -45,7 +45,7 @@ export class AcademicProfileController {
   ) {}
 
   @Get()
-  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.STUDENT)
+  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.MENTOR, UserRole.STUDENT)
   @StudentScopeParam('studentId', 'read')
   @UseGuards(StudentOwnershipGuard)
   @ApiParam({ name: 'studentId', description: 'StudentProfile UUID' })
@@ -63,7 +63,7 @@ export class AcademicProfileController {
   }
 
   @Patch()
-  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.STUDENT)
+  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.MENTOR, UserRole.STUDENT)
   @StudentScopeParam('studentId', 'write-or-self')
   @UseGuards(StudentOwnershipGuard)
   @ApiParam({ name: 'studentId', description: 'StudentProfile UUID' })
@@ -87,7 +87,7 @@ export class AcademicProfileController {
   // --- Schools ---
 
   @Post('schools')
-  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.STUDENT)
+  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.MENTOR, UserRole.STUDENT)
   @StudentScopeParam('studentId', 'write-or-self')
   @UseGuards(StudentOwnershipGuard)
   @ApiOperation({ summary: 'Add a current or previous school to school history' })
@@ -101,7 +101,7 @@ export class AcademicProfileController {
   }
 
   @Patch('schools/:schoolId')
-  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.STUDENT)
+  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.MENTOR, UserRole.STUDENT)
   @StudentScopeParam('studentId', 'write-or-self')
   @UseGuards(StudentOwnershipGuard)
   @ApiOperation({ summary: 'Update a school record' })
@@ -121,7 +121,7 @@ export class AcademicProfileController {
   }
 
   @Delete('schools/:schoolId')
-  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.STUDENT)
+  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.MENTOR, UserRole.STUDENT)
   @StudentScopeParam('studentId', 'write-or-self')
   @UseGuards(StudentOwnershipGuard)
   @ApiOperation({ summary: 'Soft-archive a school from active view while preserving history' })
@@ -137,7 +137,7 @@ export class AcademicProfileController {
   // --- Academic Records ---
 
   @Post('records')
-  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.STUDENT)
+  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.MENTOR, UserRole.STUDENT)
   @StudentScopeParam('studentId', 'write-or-self')
   @UseGuards(StudentOwnershipGuard)
   @ApiOperation({
@@ -154,7 +154,7 @@ export class AcademicProfileController {
   }
 
   @Patch('records/:recordId')
-  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.STUDENT)
+  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.MENTOR, UserRole.STUDENT)
   @StudentScopeParam('studentId', 'write-or-self')
   @UseGuards(StudentOwnershipGuard)
   @ApiOperation({
@@ -176,7 +176,7 @@ export class AcademicProfileController {
   }
 
   @Get('records/:recordId/history')
-  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.STUDENT)
+  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.MENTOR, UserRole.STUDENT)
   @StudentScopeParam('studentId', 'read')
   @UseGuards(StudentOwnershipGuard)
   @ApiOperation({ summary: 'View preserved historical snapshots of an academic record' })
@@ -194,7 +194,7 @@ export class AcademicProfileController {
   }
 
   @Delete('records/:recordId')
-  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.STUDENT)
+  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.MENTOR, UserRole.STUDENT)
   @StudentScopeParam('studentId', 'write-or-self')
   @UseGuards(StudentOwnershipGuard)
   @ApiOperation({ summary: 'Soft-archive an academic record' })
@@ -214,7 +214,7 @@ export class AcademicProfileController {
   // --- Test Scores ---
 
   @Post('test-scores')
-  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.STUDENT)
+  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.MENTOR, UserRole.STUDENT)
   @StudentScopeParam('studentId', 'write-or-self')
   @UseGuards(StudentOwnershipGuard)
   @ApiOperation({
@@ -231,7 +231,7 @@ export class AcademicProfileController {
   }
 
   @Patch('test-scores/:testScoreId')
-  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.STUDENT)
+  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.MENTOR, UserRole.STUDENT)
   @StudentScopeParam('studentId', 'write-or-self')
   @UseGuards(StudentOwnershipGuard)
   @ApiOperation({ summary: 'Update a standardized test score' })
@@ -251,7 +251,7 @@ export class AcademicProfileController {
   }
 
   @Delete('test-scores/:testScoreId')
-  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.STUDENT)
+  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.MENTOR, UserRole.STUDENT)
   @StudentScopeParam('studentId', 'write-or-self')
   @UseGuards(StudentOwnershipGuard)
   @ApiOperation({ summary: 'Soft-archive a standardized test score' })
@@ -271,7 +271,7 @@ export class AcademicProfileController {
   // --- Extracurricular Activities, Honors & Awards ---
 
   @Post('activities')
-  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.STUDENT)
+  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.MENTOR, UserRole.STUDENT)
   @StudentScopeParam('studentId', 'write-or-self')
   @UseGuards(StudentOwnershipGuard)
   @ApiOperation({ summary: 'Add an extracurricular activity, honor, award, research, or project' })
@@ -285,7 +285,7 @@ export class AcademicProfileController {
   }
 
   @Patch('activities/:activityId')
-  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.STUDENT)
+  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.MENTOR, UserRole.STUDENT)
   @StudentScopeParam('studentId', 'write-or-self')
   @UseGuards(StudentOwnershipGuard)
   @ApiOperation({ summary: 'Update an activity, honor, or achievement' })
@@ -305,7 +305,7 @@ export class AcademicProfileController {
   }
 
   @Delete('activities/:activityId')
-  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.STUDENT)
+  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.MENTOR, UserRole.STUDENT)
   @StudentScopeParam('studentId', 'write-or-self')
   @UseGuards(StudentOwnershipGuard)
   @ApiOperation({ summary: 'Soft-archive an activity, honor, or achievement' })

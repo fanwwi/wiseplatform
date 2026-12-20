@@ -22,7 +22,8 @@ export class StudentWorkTrackerService {
     if (
       actorRole !== undefined &&
       actorRole !== UserRole.ADMIN &&
-      actorRole !== UserRole.CURATOR
+      actorRole !== UserRole.CURATOR &&
+      actorRole !== UserRole.MENTOR
     ) {
       return;
     }

@@ -39,7 +39,7 @@ export class GoogleCalendarController {
   @Get('status')
   @ApiCookieAuth(AUTH_COOKIE_NAMES.ACCESS_TOKEN)
   @ApiBearerAuth()
-  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.STUDENT)
+  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.MENTOR, UserRole.STUDENT)
   @ApiOperation({ summary: 'Get Google Calendar connection status (no tokens returned)' })
   getStatus(@CurrentUser() user: AuthenticatedUser) {
     return this.calendarService.getConnectionStatus(user);
@@ -48,7 +48,7 @@ export class GoogleCalendarController {
   @Get('connect')
   @ApiCookieAuth(AUTH_COOKIE_NAMES.ACCESS_TOKEN)
   @ApiBearerAuth()
-  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.STUDENT)
+  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.MENTOR, UserRole.STUDENT)
   @ApiOperation({ summary: 'Get Google OAuth 2.0 consent URL with signed CSRF state' })
   connect(@CurrentUser() user: AuthenticatedUser, @Req() req?: Request) {
     const rawOrigin =
@@ -80,7 +80,7 @@ export class GoogleCalendarController {
   @Patch('settings')
   @ApiCookieAuth(AUTH_COOKIE_NAMES.ACCESS_TOKEN)
   @ApiBearerAuth()
-  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.STUDENT)
+  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.MENTOR, UserRole.STUDENT)
   @ApiOperation({ summary: 'Enable or pause Google Calendar event synchronization' })
   updateSettings(
     @CurrentUser() user: AuthenticatedUser,
@@ -92,7 +92,7 @@ export class GoogleCalendarController {
   @Post('sync')
   @ApiCookieAuth(AUTH_COOKIE_NAMES.ACCESS_TOKEN)
   @ApiBearerAuth()
-  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.STUDENT)
+  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.MENTOR, UserRole.STUDENT)
   @ApiOperation({ summary: 'Manually synchronize WISE events to Google Calendar' })
   sync(@CurrentUser() user: AuthenticatedUser) {
     return this.calendarService.syncUserEvents(user);
@@ -101,7 +101,7 @@ export class GoogleCalendarController {
   @Delete('disconnect')
   @ApiCookieAuth(AUTH_COOKIE_NAMES.ACCESS_TOKEN)
   @ApiBearerAuth()
-  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.STUDENT)
+  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.MENTOR, UserRole.STUDENT)
   @ApiOperation({ summary: 'Revoke and remove Google Calendar connection' })
   disconnect(@CurrentUser() user: AuthenticatedUser) {
     return this.calendarService.disconnect(user);

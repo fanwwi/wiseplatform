@@ -45,7 +45,7 @@ export class AssignmentTemplatesService {
       actor.role === UserRole.ADMIN ? Boolean(query.includeArchived) : false;
 
     const andClauses: Prisma.AssignmentTemplateWhereInput[] = [];
-    if (actor.role === UserRole.CURATOR) {
+    if (actor.role === UserRole.CURATOR || actor.role === UserRole.MENTOR) {
       andClauses.push({
         OR: [
           { visibility: ResourceVisibility.PUBLISHED },

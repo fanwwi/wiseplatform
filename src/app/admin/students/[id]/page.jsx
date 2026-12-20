@@ -35,6 +35,7 @@ import TargetCountryPicker from "../../../../components/common/TargetCountryPick
 import { useLanguage } from "../../../../i18n/LanguageContext";
 import { studentsApi } from "../../../../lib/services/studentsApi";
 import { curatorsApi } from "../../../../lib/services/curatorsApi";
+import { mentorsApi } from "../../../../lib/services/mentorsApi";
 import CredentialsRevealModal from "../../../../components/common/CredentialsRevealModal";
 import GroupColorBadge from "../../../../components/common/GroupColorBadge";
 import FieldVisibilityBadge from "../../../../components/common/FieldVisibilityBadge";
@@ -63,7 +64,7 @@ const profileTabs = [
   { id: "overview", en: "Overview", ru: "Обзор", icon: UserRound },
   { id: "access", en: "Learning Access", ru: "Учебные доступы", icon: Shield },
   { id: "academic", en: "Academic Profile", ru: "Академический профиль", icon: BookOpen },
-  { id: "curators", en: "Curators & History", ru: "Кураторы и история", icon: UserCheck },
+  { id: "curators", en: "Curators & Mentors", ru: "Кураторы и менторы", icon: UserCheck },
   { id: "goals", en: "Goals & Plan", ru: "Цели и план", icon: Target },
   { id: "assignments", en: "Assignments", ru: "Задания", icon: ClipboardList },
   { id: "deadlines", en: "Deadlines", ru: "Дедлайны", icon: CalendarClock },
@@ -80,10 +81,12 @@ export default function AdminStudentProfilePage() {
 
   const [student, setStudent] = useState(null);
   const [curators, setCurators] = useState([]);
+  const [mentors, setMentors] = useState([]);
   const [cycles, setCycles] = useState([]);
   const [groups, setGroups] = useState([]);
   const [targetCountries, setTargetCountries] = useState([]);
   const [curatorHistory, setCuratorHistory] = useState([]);
+  const [mentorHistory, setMentorHistory] = useState([]);
 
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -137,10 +140,13 @@ export default function AdminStudentProfilePage() {
   });
   const [colorBusy, setColorBusy] = useState(false);
 
-  // Curator assignment state
+  // Curator & Mentor assignment state
   const [primarySelect, setPrimarySelect] = useState("");
   const [primaryReason, setPrimaryReason] = useState("");
   const [curatorBusy, setCuratorBusy] = useState(false);
+  const [mentorSelect, setMentorSelect] = useState("");
+  const [mentorReason, setMentorReason] = useState("");
+  const [mentorBusy, setMentorBusy] = useState(false);
   const [revealedCredentials, setRevealedCredentials] = useState(null);
 
   // Archive confirm
@@ -162,21 +168,26 @@ export default function AdminStudentProfilePage() {
     let active = true;
     async function fetchAll() {
       try {
-        const [detail, curatorsRes, settingsRes, historyRes] =
+        const [detail, curatorsRes, mentorsRes, settingsRes, historyRes, mentorHistRes] =
           await Promise.all([
             studentsApi.getById(studentId),
             curatorsApi.list({ limit: 100, includeArchived: false }),
+            mentorsApi.list({ limit: 100, includeArchived: false }),
             studentsApi.getSettingsReference(),
             studentsApi.getCuratorHistory(studentId),
+            studentsApi.getMentorHistory(studentId),
           ]);
         if (!active) return;
         setStudent(detail);
         setPrimarySelect(detail.curatorId || "");
+        setMentorSelect(detail.mentorId || "");
         setCurators(curatorsRes.data || []);
+        setMentors(mentorsRes.data || []);
         setCycles(settingsRes?.cycles || []);
         setGroups(settingsRes?.groups || []);
         setTargetCountries(settingsRes?.targetCountries || []);
         setCuratorHistory(historyRes || []);
+        setMentorHistory(mentorHistRes || []);
         setError("");
       } catch (err) {
         if (!active) return;
@@ -364,6 +375,65 @@ export default function AdminStudentProfilePage() {
     }
   }
 
+  async function handleAssignMentor(mentorIdOverride) {
+    if (!student) return;
+    const targetId = mentorIdOverride ?? mentorSelect;
+    if (!targetId) return;
+    setMentorBusy(true);
+    try {
+      await studentsApi.assignMentor(student.id, {
+        mentorId: targetId,
+        reason: mentorReason || undefined,
+      });
+      setMentorReason("");
+      setFeedback({
+        type: "success",
+        text: tr(
+          "Mentor updated. Student Curator assignment preserved.",
+          "Ментор обновлён. Назначение куратора сохранено.",
+        ),
+      });
+      await loadAll();
+    } catch (err) {
+      setFeedback({
+        type: "error",
+        text:
+          err instanceof Error
+            ? err.message
+            : tr("Failed to assign mentor.", "Не удалось назначить ментора."),
+      });
+    } finally {
+      setMentorBusy(false);
+    }
+  }
+
+  async function handleRemoveMentor() {
+    if (!student || !student.mentorId) return;
+    setMentorBusy(true);
+    try {
+      await studentsApi.removeMentor(
+        student.id,
+        mentorReason || "Removed by Admin",
+      );
+      setMentorReason("");
+      setFeedback({
+        type: "success",
+        text: tr("Mentor removed from student.", "Ментор откреплён от студента."),
+      });
+      await loadAll();
+    } catch (err) {
+      setFeedback({
+        type: "error",
+        text:
+          err instanceof Error
+            ? err.message
+            : tr("Failed to remove mentor.", "Не удалось открепить ментора."),
+      });
+    } finally {
+      setMentorBusy(false);
+    }
+  }
+
   async function handleConfirmArchive() {
     if (!student) return;
     try {
@@ -420,6 +490,7 @@ export default function AdminStudentProfilePage() {
   }
 
   const activeCurators = curators.filter((c) => c.rawStatus === "ACTIVE" && !c.isArchived);
+  const activeMentors = mentors.filter((m) => m.rawStatus === "ACTIVE" && !m.isArchived);
   const activeIssues = (student.issues || []).filter(
     (iss) => iss.status === "Open" || iss.status === "In Progress",
   );
@@ -785,6 +856,21 @@ export default function AdminStudentProfilePage() {
                 )}
               </div>
               <div className={styles.listRow}>
+                <span style={{ color: "#7d8ba0", fontSize: 13 }}>{tr("Mentor", "Ментор")}</span>
+                {student.assignedMentor ? (
+                  <Link
+                    href={`/admin/mentors/${student.assignedMentor.mentorId}`}
+                    style={{ fontSize: 13, fontWeight: 700, color: "var(--wise-purple-text)", textDecoration: "none" }}
+                  >
+                    {student.assignedMentor.mentorName}
+                  </Link>
+                ) : (
+                  <strong style={{ fontSize: 13, color: "var(--wise-muted)" }}>
+                    {tr("Not assigned", "Не назначен")}
+                  </strong>
+                )}
+              </div>
+              <div className={styles.listRow}>
                 <span style={{ color: "#7d8ba0", fontSize: 13 }}>{tr("Account Status", "Статус аккаунта")}</span>
                 <strong style={{ fontSize: 13 }}>
                   {student.isArchived
@@ -856,8 +942,9 @@ export default function AdminStudentProfilePage() {
         />
       )}
 
-      {/* TAB: CURATORS & HISTORY */}
+      {/* TAB: CURATORS, MENTORS & HISTORY */}
       {activeTab === "curators" && (
+        <div style={{ display: "flex", flexDirection: "column", gap: 18 }}>
         <div className={styles.twoColGrid}>
           <section className={styles.panel}>
             <div className={styles.panelHeader}>
@@ -907,6 +994,71 @@ export default function AdminStudentProfilePage() {
           <section className={styles.panel}>
             <div className={styles.panelHeader}>
               <div>
+                <h2>{tr("Mentor Assignment", "Назначение ментора")}</h2>
+                <p>
+                  {tr(
+                    "Assign, change, or remove a Mentor independently of the student's Curator.",
+                    "Назначьте, смените или открепите ментора независимо от куратора.",
+                  )}
+                </p>
+              </div>
+            </div>
+
+            {!student.isArchived && (
+              <>
+                <div className={styles.formField}>
+                  <label>{tr("Mentor", "Ментор")}</label>
+                  <WiseSelect
+                    value={mentorSelect}
+                    onChange={setMentorSelect}
+                    disabled={mentorBusy}
+                    options={[
+                      { value: "", label: tr("Select active mentor...", "Выберите активного ментора...") },
+                      ...activeMentors.map((m) => ({
+                        value: m.id,
+                        label: `${m.name} (${m.workload?.activeStudentCount ?? 0}/${m.capacity})`,
+                      })),
+                    ]}
+                  />
+                </div>
+                <div className={styles.formField}>
+                  <label>{tr("Reason (optional)", "Причина (необязательно)")}</label>
+                  <input
+                    value={mentorReason}
+                    onChange={(e) => setMentorReason(e.target.value)}
+                    placeholder={tr("e.g. STEM essay mentoring", "напр. Менторство по эссе")}
+                  />
+                </div>
+                <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                  <button
+                    type="button"
+                    className={styles.primaryButton}
+                    disabled={mentorBusy || !mentorSelect || mentorSelect === student.mentorId}
+                    onClick={() => handleAssignMentor(mentorSelect)}
+                  >
+                    {tr("Assign Mentor", "Назначить ментора")}
+                  </button>
+                  {student.mentorId && (
+                    <button
+                      type="button"
+                      className={styles.secondaryButton}
+                      disabled={mentorBusy}
+                      style={{ color: "var(--wise-danger-text)" }}
+                      onClick={handleRemoveMentor}
+                    >
+                      {tr("Remove Mentor", "Открепить ментора")}
+                    </button>
+                  )}
+                </div>
+              </>
+            )}
+          </section>
+        </div>
+
+        <div className={styles.twoColGrid}>
+          <section className={styles.panel}>
+            <div className={styles.panelHeader}>
+              <div>
                 <h2>
                   <History size={16} style={{ verticalAlign: "-3px", marginRight: 6 }} />
                   {tr("Curator Assignment History", "История назначений кураторов")}
@@ -947,6 +1099,49 @@ export default function AdminStudentProfilePage() {
               </div>
             )}
           </section>
+
+          <section className={styles.panel}>
+            <div className={styles.panelHeader}>
+              <div>
+                <h2>
+                  <History size={16} style={{ verticalAlign: "-3px", marginRight: 6 }} />
+                  {tr("Mentor Assignment History", "История назначений менторов")}
+                </h2>
+                <p>{tr("Full audit trail of active and past mentor assignments", "Полная история активных и завершённых менторских назначений")}</p>
+              </div>
+            </div>
+
+            {mentorHistory.length === 0 ? (
+              <p style={{ fontSize: 13, color: "#7d8ba0" }}>
+                {tr("No mentor assignments recorded yet.", "Назначений менторов ещё не было.")}
+              </p>
+            ) : (
+              <div className={styles.listStack}>
+                {mentorHistory.map((item) => (
+                  <div className={styles.listRow} key={item.id} style={{ alignItems: "flex-start" }}>
+                    <div>
+                      <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                        <strong style={{ fontSize: 13 }}>{item.mentorName}</strong>
+                        <span className={`${styles.badge} ${styles.badgePurple}`}>MENTOR</span>
+                        <span className={`${styles.badge} ${item.isActive ? styles.badgeSuccess : styles.badgeMuted}`}>
+                          {item.isActive ? tr("Active", "Активно") : tr("Ended", "Завершено")}
+                        </span>
+                      </div>
+                      {item.unassignReason && (
+                        <div style={{ fontSize: 12, color: "#64748b", marginTop: 4 }}>
+                          {item.unassignReason}
+                        </div>
+                      )}
+                    </div>
+                    <span style={{ fontSize: 12, color: "#64748b", whiteSpace: "nowrap" }}>
+                      {item.assignedAt ? String(item.assignedAt).slice(0, 10) : "—"}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            )}
+          </section>
+        </div>
         </div>
       )}
 

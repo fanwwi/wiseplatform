@@ -14,6 +14,7 @@ datasource db {
 enum UserRole {
   ADMIN
   CURATOR
+  MENTOR
   STUDENT
 }
 
@@ -24,6 +25,13 @@ enum SupportedLocale {
 }
 
 enum CuratorStatus {
+  PENDING
+  ACTIVE
+  ON_LEAVE
+  INACTIVE
+}
+
+enum MentorStatus {
   PENDING
   ACTIVE
   ON_LEAVE
@@ -266,6 +274,7 @@ enum NotificationRecipientScope {
   GROUP
   INDIVIDUAL_STUDENT
   ALL_CURATORS
+  ALL_MENTORS
 }
 
 enum DigestFrequency {
@@ -348,6 +357,7 @@ model User {
 
   // Profiles
   curatorProfile         CuratorProfile?
+  mentorProfile          MentorProfile?
   studentProfile         StudentProfile?
   notificationPreference NotificationPreference?
 
@@ -357,6 +367,7 @@ model User {
 
   // Authored / acted relations
   assignedCuratorLinks        CuratorStudentAssignment[]    @relation("CuratorAssignmentAssignedBy")
+  assignedMentorLinks         MentorStudentAssignment[]     @relation("MentorAssignmentAssignedBy")
   createdGoals                Goal[]                        @relation("GoalCreatedBy")
   confirmedGoals              Goal[]                        @relation("GoalConfirmedBy")
   createdAssignmentTemplates  AssignmentTemplate[]          @relation("TemplateCreatedBy")
@@ -556,6 +567,7 @@ model StudentProfile {
   admissionCycle         AdmissionCycle?            @relation(fields: [admissionCycleId], references: [id], onDelete: SetNull)
   collegeListReviewedBy  User?                      @relation("StudentCollegeListReviewedBy", fields: [collegeListReviewedById], references: [id], onDelete: SetNull)
   curatorAssignments     CuratorStudentAssignment[]
+  mentorAssignments      MentorStudentAssignment[]
   groupMemberships       StudentGroupMembership[]
   academicProfile        AcademicProfile?
   schools                StudentSchool[]
@@ -629,6 +641,53 @@ model CuratorStudentAssignment {
   @@index([studentId, isActive])
   @@index([studentId, assignedAt])
   @@map("curator_student_assignments")
+}
+
+model MentorProfile {
+  id             String       @id @default(uuid()) @db.Uuid
+  userId         String       @unique @map("user_id") @db.Uuid
+  specialization String?
+  region         String?
+  capacity       Int          @default(50)
+  status         MentorStatus @default(PENDING)
+  activatedAt    DateTime?    @map("activated_at") @db.Timestamptz(3)
+  joinedAt       DateTime     @default(now()) @map("joined_at") @db.Timestamptz(3)
+  rating         Decimal?     @db.Decimal(3, 2)
+  bio            String?
+  archivedAt     DateTime?    @map("archived_at") @db.Timestamptz(3)
+  createdAt      DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime     @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  user               User                      @relation(fields: [userId], references: [id], onDelete: Restrict)
+  studentAssignments MentorStudentAssignment[]
+  activityLogs       ActivityLog[]
+  availabilities     MentorAvailability[]
+  meetings           Meeting[]
+
+  @@index([status, archivedAt])
+  @@map("mentor_profiles")
+}
+
+model MentorStudentAssignment {
+  id             String    @id @default(uuid()) @db.Uuid
+  mentorId       String    @map("mentor_id") @db.Uuid
+  studentId      String    @map("student_id") @db.Uuid
+  isActive       Boolean   @default(true) @map("is_active")
+  assignedAt     DateTime  @default(now()) @map("assigned_at") @db.Timestamptz(3)
+  unassignedAt   DateTime? @map("unassigned_at") @db.Timestamptz(3)
+  assignedById   String?   @map("assigned_by_id") @db.Uuid
+  unassignReason String?   @map("unassign_reason")
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  mentor     MentorProfile  @relation(fields: [mentorId], references: [id], onDelete: Restrict)
+  student    StudentProfile @relation(fields: [studentId], references: [id], onDelete: Restrict)
+  assignedBy User?          @relation("MentorAssignmentAssignedBy", fields: [assignedById], references: [id], onDelete: SetNull)
+
+  @@index([mentorId, isActive])
+  @@index([studentId, isActive])
+  @@index([studentId, assignedAt])
+  @@map("mentor_student_assignments")
 }
 
 // =============================================================================
@@ -1612,6 +1671,7 @@ model ActivityLog {
   actorUserId       String?  @map("actor_user_id") @db.Uuid
   studentId         String?  @map("student_id") @db.Uuid
   curatorId         String?  @map("curator_id") @db.Uuid
+  mentorId          String?  @map("mentor_id") @db.Uuid
   category          String
   actionType        String   @map("action_type")
   actionDescription String   @map("action_description")
@@ -1624,9 +1684,11 @@ model ActivityLog {
   actor   User?           @relation("ActivityLogActor", fields: [actorUserId], references: [id], onDelete: SetNull)
   student StudentProfile? @relation(fields: [studentId], references: [id], onDelete: SetNull)
   curator CuratorProfile? @relation(fields: [curatorId], references: [id], onDelete: SetNull)
+  mentor  MentorProfile?  @relation(fields: [mentorId], references: [id], onDelete: SetNull)
 
   @@index([studentId, createdAt])
   @@index([curatorId, createdAt])
+  @@index([mentorId, createdAt])
   @@index([category, createdAt])
   @@index([actorUserId, createdAt])
   @@map("activity_logs")
@@ -1764,9 +1826,27 @@ model CuratorAvailability {
   @@map("curator_availabilities")
 }
 
+model MentorAvailability {
+  id                  String   @id @default(uuid()) @db.Uuid
+  mentorId            String   @map("mentor_id") @db.Uuid
+  dayOfWeek           Int      @map("day_of_week")
+  startMinute         Int      @map("start_minute")
+  endMinute           Int      @map("end_minute")
+  slotDurationMinutes Int      @default(30) @map("slot_duration_minutes")
+  isActive            Boolean  @default(true) @map("is_active")
+  createdAt           DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt           DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  mentor MentorProfile @relation(fields: [mentorId], references: [id], onDelete: Cascade)
+
+  @@index([mentorId, dayOfWeek, isActive])
+  @@map("mentor_availabilities")
+}
+
 model Meeting {
   id               String        @id @default(uuid()) @db.Uuid
-  curatorId        String        @map("curator_id") @db.Uuid
+  curatorId        String?       @map("curator_id") @db.Uuid
+  mentorId         String?       @map("mentor_id") @db.Uuid
   studentId        String        @map("student_id") @db.Uuid
   createdById      String        @map("created_by_id") @db.Uuid
   title            String
@@ -1784,12 +1864,14 @@ model Meeting {
   createdAt        DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt        DateTime      @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  curator     CuratorProfile @relation(fields: [curatorId], references: [id], onDelete: Restrict)
-  student     StudentProfile @relation(fields: [studentId], references: [id], onDelete: Restrict)
-  createdBy   User           @relation("MeetingCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
-  cancelledBy User?          @relation("MeetingCancelledBy", fields: [cancelledById], references: [id], onDelete: SetNull)
+  curator     CuratorProfile? @relation(fields: [curatorId], references: [id], onDelete: Restrict)
+  mentor      MentorProfile?  @relation(fields: [mentorId], references: [id], onDelete: Restrict)
+  student     StudentProfile  @relation(fields: [studentId], references: [id], onDelete: Restrict)
+  createdBy   User            @relation("MeetingCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
+  cancelledBy User?           @relation("MeetingCancelledBy", fields: [cancelledById], references: [id], onDelete: SetNull)
 
   @@index([curatorId, scheduledStartAt])
+  @@index([mentorId, scheduledStartAt])
   @@index([studentId, scheduledStartAt])
   @@index([status, scheduledStartAt])
   @@map("meetings")

@@ -136,6 +136,32 @@ export class DeadlinesService {
       } else {
         scopeWhere.studentId = { in: assignedIds };
       }
+    } else if (actor.role === UserRole.MENTOR) {
+      if (!actor.mentorProfileId) {
+        return {
+          ...buildPaginatedResponse([], 0, query.page ?? 1, query.limit ?? 20),
+          summary: { total: 0, overdue: 0, upcoming7d: 0, completed: 0 },
+        };
+      }
+      const assignedIds = await this.ownershipService.getMentorAssignedStudentIds(
+        actor.mentorProfileId,
+      );
+      if (assignedIds.length === 0) {
+        return {
+          ...buildPaginatedResponse([], 0, query.page ?? 1, query.limit ?? 20),
+          summary: { total: 0, overdue: 0, upcoming7d: 0, completed: 0 },
+        };
+      }
+      if (query.studentId) {
+        if (!assignedIds.includes(query.studentId)) {
+          throw new ForbiddenException(
+            'You do not have permission to view deadlines for this student.',
+          );
+        }
+        scopeWhere.studentId = query.studentId;
+      } else {
+        scopeWhere.studentId = { in: assignedIds };
+      }
     } else if (query.studentId) {
       scopeWhere.studentId = query.studentId;
     }

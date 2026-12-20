@@ -15,6 +15,7 @@ import { ArchiveModule } from './modules/archive/archive.module';
 import { AssignmentsModule } from './modules/assignments/assignments.module';
 import { AuthModule } from './modules/auth/auth.module';
 import { CuratorsModule } from './modules/curators/curators.module';
+import { MentorsModule } from './modules/mentors/mentors.module';
 import { DeadlinesModule } from './modules/deadlines/deadlines.module';
 import { DocumentsModule } from './modules/documents/documents.module';
 import { GoalsModule } from './modules/goals/goals.module';
@@ -56,6 +57,7 @@ import { StorageModule } from './storage/storage.module';
     UsersModule,
     StudentsModule,
     CuratorsModule,
+    MentorsModule,
     AssignmentsModule,
     SubmissionsModule,
     GoalsModule,

@@ -23,6 +23,7 @@ import { resourcesApi } from "../../lib/services/resourcesApi";
 import { settingsApi } from "../../lib/services/settingsApi";
 import { studentsApi } from "../../lib/services/studentsApi";
 import { curatorsApi } from "../../lib/services/curatorsApi";
+import { mentorsApi } from "../../lib/services/mentorsApi";
 
 const RESOURCE_TYPES = ["GUIDE", "ARTICLE", "VIDEO", "PDF", "LINK"];
 
@@ -32,7 +33,7 @@ const RESOURCE_TYPES = ["GUIDE", "ARTICLE", "VIDEO", "PDF", "LINK"];
 export default function ResourcesWorkspace({ role = "ADMIN" }) {
   const { tr } = useLanguage();
   const isStudent = role === "STUDENT";
-  const canManage = role === "ADMIN" || role === "CURATOR";
+  const canManage = role === "ADMIN" || role === "CURATOR" || role === "MENTOR";
 
   const [items, setItems] = useState([]);
   const [categories, setCategories] = useState([]);
@@ -114,6 +115,13 @@ export default function ResourcesWorkspace({ role = "ADMIN" }) {
         if (role === "ADMIN") {
           const st = await studentsApi.list({ limit: 100, status: "ACTIVE" });
           if (active) setStudents(st.data || []);
+        } else if (role === "MENTOR") {
+          const st = await mentorsApi.getMyStudents({ limit: 100 });
+          if (active) {
+            setStudents(
+              (st.data || []).filter((r) => r.student).map((r) => r.student),
+            );
+          }
         } else {
           const st = await curatorsApi.getMyStudents({ limit: 100 });
           if (active) {

@@ -96,12 +96,15 @@ export class SettingsService {
     let curatorAssignedIds: string[] | null = null;
     let groupWhere: Prisma.StudentGroupWhereInput = { archivedAt: null };
 
-    if (actor.role === UserRole.CURATOR) {
-      if (!actor.curatorProfileId) {
+    if (actor.role === UserRole.CURATOR || actor.role === UserRole.MENTOR) {
+      if (
+        (actor.role === UserRole.CURATOR && !actor.curatorProfileId) ||
+        (actor.role === UserRole.MENTOR && !actor.mentorProfileId)
+      ) {
         groupWhere = { id: { in: [] } };
       } else {
-        curatorAssignedIds = await this.ownershipService.getAssignedStudentIds(
-          actor.curatorProfileId,
+        curatorAssignedIds = await this.ownershipService.getAccessibleStudentIds(
+          actor,
           false,
         );
         const createdLogs = await this.prisma.activityLog.findMany({
@@ -149,7 +152,7 @@ export class SettingsService {
     const membershipCountWhere =
       actor.role === UserRole.ADMIN
         ? { leftAt: null }
-        : actor.role === UserRole.CURATOR
+        : actor.role === UserRole.CURATOR || actor.role === UserRole.MENTOR
           ? {
               leftAt: null,
               studentId: { in: curatorAssignedIds ?? [] },

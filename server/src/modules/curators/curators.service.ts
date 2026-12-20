@@ -934,6 +934,16 @@ export class CuratorsService {
                 },
                 orderBy: [{ isPrimary: 'desc' }, { joinedAt: 'asc' }],
               },
+              mentorAssignments: {
+                where: { isActive: true },
+                include: {
+                  mentor: {
+                    include: {
+                      user: { select: { id: true, fullName: true, email: true } },
+                    },
+                  },
+                },
+              },
               goals: {
                 where: { archivedAt: null },
                 select: {

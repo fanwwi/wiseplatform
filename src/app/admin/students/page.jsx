@@ -12,6 +12,7 @@ import {
   Plus,
   Eye,
   UserCheck,
+  UserCog,
   ChevronLeft,
   ChevronRight,
   RefreshCw,
@@ -27,6 +28,7 @@ import { ConfirmDialog, Modal, StatusBadge } from "../components/AdminUI";
 import { useLanguage } from "../../../i18n/LanguageContext";
 import { studentsApi } from "../../../lib/services/studentsApi";
 import { curatorsApi } from "../../../lib/services/curatorsApi";
+import { mentorsApi } from "../../../lib/services/mentorsApi";
 import { mapUiStatusToStudentEnum } from "../../../lib/apiMappers";
 import StudentGroupsManager from "../../../components/phase5/StudentGroupsManager";
 import CredentialsRevealModal from "../../../components/common/CredentialsRevealModal";
@@ -125,6 +127,7 @@ function AdminStudentsContent() {
   const [curatorFilter, setCuratorFilter] = useState(
     curatorParam === "unassigned" ? "unassigned" : "all",
   );
+  const [mentorFilter, setMentorFilter] = useState("all");
   const [groupCategoryFilter, setGroupCategoryFilter] = useState("all");
   const [mainGroupFilter, setMainGroupFilter] = useState("all");
   const [groupFilter, setGroupFilter] = useState("all");
@@ -148,6 +151,7 @@ function AdminStudentsContent() {
   });
   const [counts, setCounts] = useState({ total: 0, active: 0, archived: 0, unassigned: 0 });
   const [curators, setCurators] = useState([]);
+  const [mentors, setMentors] = useState([]);
   const [cycles, setCycles] = useState([]);
   const [groups, setGroups] = useState([]);
   const [targetCountries, setTargetCountries] = useState([]);
@@ -169,6 +173,11 @@ function AdminStudentsContent() {
   const [selectedPrimaryId, setSelectedPrimaryId] = useState("");
   const [assignReason, setAssignReason] = useState("");
   const [assignBusy, setAssignBusy] = useState(false);
+
+  const [assignMentorStudent, setAssignMentorStudent] = useState(null);
+  const [selectedMentorId, setSelectedMentorId] = useState("");
+  const [mentorAssignReason, setMentorAssignReason] = useState("");
+  const [mentorAssignBusy, setMentorAssignBusy] = useState(false);
 
   const [archiveConfirm, setArchiveConfirm] = useState(null);
   const [deleteConfirm, setDeleteConfirm] = useState(null);
@@ -197,9 +206,10 @@ function AdminStudentsContent() {
   useEffect(() => {
     let active = true;
     async function fetchRefsAndCounts() {
-      const [curatorsResult, settingsResult, allRes, activeRes, archivedRes, unassignedRes] =
+      const [curatorsResult, mentorsResult, settingsResult, allRes, activeRes, archivedRes, unassignedRes] =
         await Promise.allSettled([
           curatorsApi.list({ limit: 100, includeArchived: false }),
+          mentorsApi.list({ limit: 100, includeArchived: false }),
           studentsApi.getSettingsReference(),
           studentsApi.list({ page: 1, limit: 1, includeArchived: true }),
           studentsApi.list({ page: 1, limit: 1, status: "ACTIVE" }),
@@ -209,6 +219,9 @@ function AdminStudentsContent() {
       if (!active) return;
       if (curatorsResult.status === "fulfilled") {
         setCurators(curatorsResult.value.data || []);
+      }
+      if (mentorsResult.status === "fulfilled") {
+        setMentors(mentorsResult.value.data || []);
       }
       if (settingsResult.status === "fulfilled") {
         setCycles(settingsResult.value?.cycles || []);
@@ -255,6 +268,11 @@ function AdminStudentsContent() {
                 ? curatorFilter
                 : undefined,
             unassignedOnly: curatorFilter === "unassigned" ? true : undefined,
+            mentorId:
+              mentorFilter !== "all" && mentorFilter !== "unassigned"
+                ? mentorFilter
+                : undefined,
+            unassignedMentorOnly: mentorFilter === "unassigned" ? true : undefined,
             groupCategory:
               groupCategoryFilter !== "all" ? groupCategoryFilter : undefined,
             mainGroupId: mainGroupFilter !== "all" ? mainGroupFilter : undefined,
@@ -296,7 +314,7 @@ function AdminStudentsContent() {
       active = false;
       controller.abort();
     };
-  }, [page, limit, statusFilter, debouncedSearch, curatorFilter, groupCategoryFilter, mainGroupFilter, groupFilter, subgroupColorFilter, sortBy, sortOrder, reloadTick, tr]);
+  }, [page, limit, statusFilter, debouncedSearch, curatorFilter, mentorFilter, groupCategoryFilter, mainGroupFilter, groupFilter, subgroupColorFilter, sortBy, sortOrder, reloadTick, tr]);
 
   const goToPage = useCallback(
     (nextPage) => {
@@ -411,6 +429,57 @@ function AdminStudentsContent() {
     setAssignModalStudent(student);
     setSelectedPrimaryId(student.curatorId || "");
     setAssignReason("");
+  }
+
+  function openAssignMentorModal(student) {
+    setModalError("");
+    setAssignMentorStudent(student);
+    setSelectedMentorId(student.mentorId || "");
+    setMentorAssignReason("");
+  }
+
+  async function handleSaveMentorAssignment(e) {
+    e.preventDefault();
+    if (!assignMentorStudent) return;
+    setMentorAssignBusy(true);
+    setModalError("");
+    try {
+      if (!selectedMentorId) {
+        await studentsApi.removeMentor(
+          assignMentorStudent.id,
+          mentorAssignReason || "Removed by Admin",
+        );
+        setFeedback({
+          type: "success",
+          text: tr(
+            `Mentor removed from ${assignMentorStudent.name}.`,
+            `Ментор откреплён от ${assignMentorStudent.name}.`,
+          ),
+        });
+      } else {
+        await studentsApi.assignMentor(assignMentorStudent.id, {
+          mentorId: selectedMentorId,
+          reason: mentorAssignReason || undefined,
+        });
+        setFeedback({
+          type: "success",
+          text: tr(
+            `Mentor updated for ${assignMentorStudent.name}. Curator assignment preserved.`,
+            `Ментор обновлён для ${assignMentorStudent.name}. Назначение куратора сохранено.`,
+          ),
+        });
+      }
+      setAssignMentorStudent(null);
+      refreshAll();
+    } catch (err) {
+      setModalError(
+        err instanceof Error
+          ? err.message
+          : tr("Could not update mentor assignment.", "Не удалось обновить назначение ментора."),
+      );
+    } finally {
+      setMentorAssignBusy(false);
+    }
   }
 
   async function handlePrimaryAssignSubmit(e) {
@@ -823,6 +892,22 @@ function AdminStudentsContent() {
             />
 
             <WiseSelect
+              ariaLabel={tr("Filter by mentor", "Фильтр по ментору")}
+              value={mentorFilter}
+              onChange={(val) => {
+                setLoading(true);
+                setMentorFilter(val);
+                setPage(1);
+              }}
+              options={[
+                { value: "all", label: tr("All mentors", "Все менторы") },
+                { value: "unassigned", label: tr("Without mentor", "Без ментора") },
+                ...mentors.map((m) => ({ value: m.id, label: m.name })),
+              ]}
+              style={{ minWidth: 150 }}
+            />
+
+            <WiseSelect
               ariaLabel={tr("Sort students", "Сортировка")}
               value={`${sortBy}:${sortOrder}`}
               onChange={(val) => {
@@ -923,7 +1008,7 @@ function AdminStudentsContent() {
                   <tr>
                     <th>{tr("Student", "Студент")}</th>
                     <th>{tr("Academic & Target", "Обучение и цель")}</th>
-                    <th>{tr("Curator", "Куратор")}</th>
+                    <th>{tr("Curator & Mentor", "Куратор и ментор")}</th>
                     <th>{tr("Progress", "Прогресс")}</th>
                     <th>{tr("Presence", "Присутствие")}</th>
                     <th>{tr("Status", "Статус")}</th>
@@ -1005,6 +1090,50 @@ function AdminStudentsContent() {
                               onClick={() => openAssignModal(student)}
                             >
                               {tr("Assign curator", "Назначить куратора")}
+                            </button>
+                          )}
+
+                          {student.assignedMentor ? (
+                            <button
+                              type="button"
+                              disabled={student.isArchived}
+                              onClick={() => openAssignMentorModal(student)}
+                              style={{
+                                display: "inline-flex",
+                                alignItems: "center",
+                                gap: 5,
+                                fontSize: 12,
+                                fontWeight: 600,
+                                color: "var(--wise-purple-text)",
+                                background: "transparent",
+                                border: 0,
+                                cursor: student.isArchived ? "default" : "pointer",
+                                padding: 0,
+                              }}
+                            >
+                              <UserCog size={13} color="var(--wise-purple-text)" />
+                              {student.assignedMentor.mentorName}
+                            </button>
+                          ) : (
+                            <button
+                              type="button"
+                              disabled={student.isArchived}
+                              onClick={() => openAssignMentorModal(student)}
+                              style={{
+                                display: "inline-flex",
+                                alignItems: "center",
+                                gap: 4,
+                                fontSize: 11.5,
+                                fontWeight: 500,
+                                color: "var(--wise-muted)",
+                                background: "transparent",
+                                border: 0,
+                                cursor: student.isArchived ? "default" : "pointer",
+                                padding: 0,
+                              }}
+                            >
+                              <UserCog size={12} />
+                              {tr("+ Assign mentor", "+ Назначить ментора")}
                             </button>
                           )}
                         </div>
@@ -1556,6 +1685,84 @@ function AdminStudentsContent() {
                 {assignBusy
                   ? tr("Saving...", "Сохранение...")
                   : tr("Save Curator", "Сохранить куратора")}
+              </button>
+            </div>
+          </form>
+        </Modal>
+      )}
+
+      {assignMentorStudent && (
+        <Modal
+          title={tr(`Assign Mentor — ${assignMentorStudent.name}`, `Назначить ментора — ${assignMentorStudent.name}`)}
+          subtitle={tr(
+            "Assign, change, or remove this student's Mentor independently of their Curator.",
+            "Назначьте, смените или открепите ментора студента независимо от куратора.",
+          )}
+          onClose={() => setAssignMentorStudent(null)}
+        >
+          <form onSubmit={handleSaveMentorAssignment}>
+            {modalError && (
+              <div
+                style={{
+                  marginBottom: 14,
+                  padding: "10px 12px",
+                  borderRadius: 10,
+                  background: "var(--wise-danger-bg)",
+                  border: "1px solid var(--wise-danger-border)",
+                  color: "var(--wise-danger-text)",
+                  fontSize: 13,
+                }}
+              >
+                {modalError}
+              </div>
+            )}
+            <div className={styles.formField}>
+              <label>{tr("Mentor", "Ментор")}</label>
+              <WiseSelect
+                value={selectedMentorId}
+                onChange={setSelectedMentorId}
+                options={[
+                  ...(assignMentorStudent.mentorId
+                    ? [{ value: "", label: tr("Remove Mentor (unassign)", "Открепить ментора") }]
+                    : [{ value: "", label: tr("Select active mentor...", "Выберите активного ментора...") }]),
+                  ...mentors
+                    .filter((m) => m.rawStatus === "ACTIVE" && !m.isArchived)
+                    .map((m) => ({
+                      value: m.id,
+                      label: `${m.name} (${m.workload?.activeStudentCount ?? 0}/${m.capacity})`,
+                    })),
+                ]}
+              />
+            </div>
+            <div className={styles.formField}>
+              <label>{tr("Reason (optional)", "Причина (опционально)")}</label>
+              <input
+                value={mentorAssignReason}
+                onChange={(e) => setMentorAssignReason(e.target.value)}
+                placeholder={tr("e.g. STEM mentorship support", "напр. Менторская поддержка по STEM")}
+              />
+            </div>
+            <div className={styles.modalActions}>
+              <button
+                type="button"
+                className={styles.secondaryButton}
+                onClick={() => setAssignMentorStudent(null)}
+              >
+                {tr("Cancel", "Отмена")}
+              </button>
+              <button
+                type="submit"
+                className={styles.primaryButton}
+                disabled={
+                  mentorAssignBusy ||
+                  (!selectedMentorId && !assignMentorStudent.mentorId)
+                }
+              >
+                {mentorAssignBusy
+                  ? tr("Saving...", "Сохранение...")
+                  : !selectedMentorId && assignMentorStudent.mentorId
+                    ? tr("Remove Mentor", "Открепить ментора")
+                    : tr("Save Mentor", "Сохранить ментора")}
               </button>
             </div>
           </form>

@@ -14,6 +14,7 @@ import {
   CuratorStatus,
   DigestFrequency,
   MeetingStatus,
+  MentorStatus,
   NotificationEventType,
   NotificationRecipientScope,
   Prisma,
@@ -426,16 +427,16 @@ export class NotificationsService implements OnModuleInit, OnModuleDestroy {
 
   async createBroadcast(actor: AuthenticatedUser, dto: CreateBroadcastDto) {
     const isAdmin = actor.role === UserRole.ADMIN;
-    if (!isAdmin && actor.role !== UserRole.CURATOR) {
+    if (!isAdmin && actor.role !== UserRole.CURATOR && actor.role !== UserRole.MENTOR) {
       throw new ForbiddenException(
-        'Only Admin and Curators can send notification broadcasts.',
+        'Only Admin, Curators, and Mentors can send notification broadcasts.',
       );
     }
 
     if (!isAdmin) {
       await this.ownershipService.assertHasActivePrimaryStudents(
         actor,
-        'Only Admin or active Primary Curators can send notification broadcasts.',
+        'Only Admin, active Primary Curators, or assigned Mentors can send notification broadcasts.',
       );
     }
 
@@ -450,6 +451,15 @@ export class NotificationsService implements OnModuleInit, OnModuleDestroy {
         select: { userId: true },
       });
       recipientUserIds = curators.map((c) => c.userId);
+    } else if (dto.recipientScope === NotificationRecipientScope.ALL_MENTORS) {
+      if (!isAdmin) {
+        throw new ForbiddenException('Only Admin can broadcast to all mentors.');
+      }
+      const mentors = await this.prisma.mentorProfile.findMany({
+        where: { archivedAt: null, status: { not: MentorStatus.INACTIVE } },
+        select: { userId: true },
+      });
+      recipientUserIds = mentors.map((m) => m.userId);
     } else if (dto.recipientScope === NotificationRecipientScope.INDIVIDUAL_STUDENT) {
       if (!dto.targetStudentId) {
         throw new BadRequestException(
@@ -481,11 +491,14 @@ export class NotificationsService implements OnModuleInit, OnModuleDestroy {
       }
       let primaryStudentIds: string[] | null = null;
       if (!isAdmin) {
-        if (!actor.curatorProfileId) {
+        if (actor.role === UserRole.CURATOR && !actor.curatorProfileId) {
           throw new ForbiddenException('Curator profile is not linked.');
         }
-        primaryStudentIds = await this.ownershipService.getAssignedStudentIds(
-          actor.curatorProfileId,
+        if (actor.role === UserRole.MENTOR && !actor.mentorProfileId) {
+          throw new ForbiddenException('Mentor profile is not linked.');
+        }
+        primaryStudentIds = await this.ownershipService.getAccessibleStudentIds(
+          actor,
           true,
         );
       }
@@ -506,11 +519,14 @@ export class NotificationsService implements OnModuleInit, OnModuleDestroy {
       // ALL_STUDENTS (Admin: all active students; Curator: own PRIMARY students)
       let primaryStudentIds: string[] | null = null;
       if (!isAdmin) {
-        if (!actor.curatorProfileId) {
+        if (actor.role === UserRole.CURATOR && !actor.curatorProfileId) {
           throw new ForbiddenException('Curator profile is not linked.');
         }
-        primaryStudentIds = await this.ownershipService.getAssignedStudentIds(
-          actor.curatorProfileId,
+        if (actor.role === UserRole.MENTOR && !actor.mentorProfileId) {
+          throw new ForbiddenException('Mentor profile is not linked.');
+        }
+        primaryStudentIds = await this.ownershipService.getAccessibleStudentIds(
+          actor,
           true,
         );
       }
@@ -926,6 +942,12 @@ export class NotificationsService implements OnModuleInit, OnModuleDestroy {
                 user: { select: { fullName: true, timezone: true } },
               },
             },
+            mentor: {
+              select: {
+                userId: true,
+                user: { select: { fullName: true, timezone: true } },
+              },
+            },
           },
         })
       : [];
@@ -943,18 +965,27 @@ export class NotificationsService implements OnModuleInit, OnModuleDestroy {
             : 'in 3 days';
       const startStamp = mtg.scheduledStartAt.toISOString();
 
-      const participants = [
+      const participants: Array<{ userId: string; tz?: string | null; href: string }> = [
         {
           userId: mtg.student.userId,
           tz: mtg.student.user?.timezone,
           href: '/student/meetings',
         },
-        {
+      ];
+      if (mtg.curator) {
+        participants.push({
           userId: mtg.curator.userId,
           tz: mtg.curator.user?.timezone,
           href: '/curator/meetings',
-        },
-      ];
+        });
+      }
+      if (mtg.mentor) {
+        participants.push({
+          userId: mtg.mentor.userId,
+          tz: mtg.mentor.user?.timezone,
+          href: '/mentor/meetings',
+        });
+      }
 
       for (const p of participants) {
         const res = await this.dispatch({

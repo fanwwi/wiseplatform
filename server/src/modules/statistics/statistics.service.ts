@@ -169,6 +169,63 @@ export class StatisticsService {
       };
     }
 
+    if (actor.role === UserRole.MENTOR) {
+      if (!actor.mentorProfileId) {
+        throw new ForbiddenException('Mentor profile is not linked.');
+      }
+      if (query.curatorId || (query.mentorId && query.mentorId !== actor.mentorProfileId)) {
+        throw new ForbiddenException(
+          'Mentors can only view their own workload statistics.',
+        );
+      }
+      if (query.studentId) {
+        if (this.ownershipService) {
+          await this.ownershipService.assertCanReadStudent(actor, query.studentId);
+        } else {
+          const link = await this.prisma.mentorStudentAssignment?.findFirst?.({
+            where: {
+              mentorId: actor.mentorProfileId,
+              studentId: query.studentId,
+              isActive: true,
+            },
+            select: { id: true },
+          });
+          if (!link) {
+            throw new ForbiddenException(
+              'You are not authorized to view statistics for this student.',
+            );
+          }
+        }
+        const data = await this.buildStudentStats(
+          query.studentId,
+          window.createdRange,
+        );
+        return {
+          role: UserRole.MENTOR,
+          scope: 'STUDENT' as const,
+          subjectId: query.studentId,
+          subjectName: data.profile?.fullName || 'Student',
+          generatedAt: new Date().toISOString(),
+          periodLabel,
+          student: data,
+        };
+      }
+
+      const data = await this.buildMentorStats(
+        actor.mentorProfileId,
+        window.createdRange,
+      );
+      return {
+        role: UserRole.MENTOR,
+        scope: 'CURATOR' as const,
+        subjectId: actor.mentorProfileId,
+        subjectName: data.profile?.fullName || actor.fullName,
+        generatedAt: new Date().toISOString(),
+        periodLabel,
+        curator: data,
+      };
+    }
+
     // ADMIN
     if (query.studentId) {
       if (this.prisma.studentProfile?.findUnique) {
@@ -214,6 +271,31 @@ export class StatisticsService {
         scope: 'CURATOR' as const,
         subjectId: query.curatorId,
         subjectName: data.profile?.fullName || 'Curator',
+        generatedAt: new Date().toISOString(),
+        periodLabel,
+        curator: data,
+      };
+    }
+
+    if (query.mentorId) {
+      if (this.prisma.mentorProfile?.findUnique) {
+        const exists = await this.prisma.mentorProfile.findUnique({
+          where: { id: query.mentorId },
+          select: { id: true },
+        });
+        if (!exists) {
+          throw new NotFoundException(`Mentor "${query.mentorId}" not found.`);
+        }
+      }
+      const data = await this.buildMentorStats(
+        query.mentorId,
+        window.createdRange,
+      );
+      return {
+        role: UserRole.ADMIN,
+        scope: 'CURATOR' as const,
+        subjectId: query.mentorId,
+        subjectName: data.profile?.fullName || 'Mentor',
         generatedAt: new Date().toISOString(),
         periodLabel,
         curator: data,
@@ -853,6 +935,298 @@ export class StatisticsService {
             specialization: curatorProfile.specialization ?? null,
             region: curatorProfile.region ?? null,
             onlineStatus: curatorPresence?.status ?? 'OFFLINE',
+          }
+        : null,
+      students: {
+        totalAssigned: assignedLinks.length,
+        activeStudents,
+        inactiveStudents,
+        onlineStudents,
+      },
+      assignments: {
+        tasksAssigned: Object.values(aMap).reduce((s, v) => s + v, 0),
+        requiresCheck: aMap[AssignmentStatus.REQUIRES_CHECK] ?? 0,
+        awaitingReview:
+          (aMap[AssignmentStatus.REQUIRES_CHECK] ?? 0) +
+          (aMap[AssignmentStatus.SUBMITTED] ?? 0) +
+          (aMap[AssignmentStatus.UNDER_REVIEW] ?? 0),
+        approved: aMap[AssignmentStatus.APPROVED] ?? 0,
+        requiresRevision: aMap[AssignmentStatus.REVISION_REQUIRED] ?? 0,
+        overdue: overdueAssignmentsCount,
+      },
+      meetings: {
+        total: Object.values(mtMap).reduce((s, v) => s + v, 0),
+        upcoming: upcomingMeetings,
+        completed: mtMap[MeetingStatus.COMPLETED] ?? 0,
+        cancelled: mtMap[MeetingStatus.CANCELLED] ?? 0,
+      },
+      studentProgressSummaries,
+    };
+  }
+
+  private async buildMentorStats(
+    mentorId: string,
+    createdRange?: Prisma.DateTimeFilter,
+  ) {
+    const now = new Date();
+    const inactivityDays = Number(process.env.INACTIVITY_REMINDER_DAYS || 3);
+    const inactivityCutoff = new Date(
+      now.getTime() - inactivityDays * 86_400_000,
+    );
+    const dateFilter = createdRange ? { createdAt: createdRange } : {};
+    const meetingDateFilter = createdRange
+      ? { scheduledStartAt: createdRange }
+      : {};
+
+    const [assignedLinks, mentorProfile] = await Promise.all([
+      this.prisma.mentorStudentAssignment.findMany({
+        where: {
+          mentorId,
+          isActive: true,
+          student: { archivedAt: null, status: StudentStatus.ACTIVE },
+        },
+        include: {
+          student: {
+            include: {
+              user: {
+                select: {
+                  id: true,
+                  fullName: true,
+                  email: true,
+                  lastSeenAt: true,
+                },
+              },
+            },
+          },
+        },
+      }),
+      this.prisma.mentorProfile?.findUnique
+        ? this.prisma.mentorProfile.findUnique({
+            where: { id: mentorId },
+            select: {
+              id: true,
+              status: true,
+              capacity: true,
+              specialization: true,
+              region: true,
+              user: {
+                select: {
+                  id: true,
+                  fullName: true,
+                  email: true,
+                  lastSeenAt: true,
+                },
+              },
+            },
+          })
+        : Promise.resolve(null),
+    ]);
+
+    const studentIds = assignedLinks.map((a) => a.studentId);
+    const presenceMap =
+      this.presenceService && assignedLinks.length > 0
+        ? await this.presenceService.computePresenceMap(
+            assignedLinks.map((a) => ({
+              id: a.student.user.id,
+              lastSeenAt: a.student.user.lastSeenAt,
+            })),
+          )
+        : new Map();
+
+    const onlineStudents = assignedLinks.filter(
+      (a) => presenceMap.get(a.student.user.id)?.isOnline,
+    ).length;
+
+    const inactiveStudents = assignedLinks.filter((a) => {
+      const ref = a.student.lastCuratorActivityAt ?? a.assignedAt;
+      return ref < inactivityCutoff;
+    }).length;
+    const activeStudents = Math.max(0, assignedLinks.length - inactiveStudents);
+
+    const [
+      assignmentStatusGroups,
+      overdueAssignmentsCount,
+      meetingGroups,
+      upcomingMeetings,
+      studentAssignmentRows,
+      goalProgressRows,
+      overdueByStudentRows,
+    ] = await Promise.all([
+      studentIds.length > 0
+        ? this.prisma.studentAssignment.groupBy({
+            by: ['status'],
+            where: {
+              studentId: { in: studentIds },
+              archivedAt: null,
+              ...dateFilter,
+            },
+            _count: { _all: true },
+          })
+        : Promise.resolve([]),
+      studentIds.length > 0
+        ? this.prisma.studentAssignment.count({
+            where: {
+              studentId: { in: studentIds },
+              archivedAt: null,
+              currentDeadlineAt: { lt: now },
+              status: {
+                in: [
+                  AssignmentStatus.ASSIGNED,
+                  AssignmentStatus.IN_PROGRESS,
+                  AssignmentStatus.REVISION_REQUIRED,
+                  AssignmentStatus.OVERDUE,
+                ],
+              },
+              ...dateFilter,
+            },
+          })
+        : Promise.resolve(0),
+      this.prisma.meeting.groupBy({
+        by: ['status'],
+        where: {
+          mentorId,
+          archivedAt: null,
+          ...meetingDateFilter,
+        },
+        _count: { _all: true },
+      }),
+      this.prisma.meeting.count({
+        where: {
+          mentorId,
+          archivedAt: null,
+          status: { in: [MeetingStatus.SCHEDULED, MeetingStatus.RESCHEDULED] },
+          scheduledStartAt: { gte: now },
+        },
+      }),
+      studentIds.length > 0
+        ? this.prisma.studentAssignment.groupBy({
+            by: ['studentId', 'status'],
+            where: { studentId: { in: studentIds }, archivedAt: null },
+            _count: { _all: true },
+          })
+        : Promise.resolve([]),
+      studentIds.length > 0
+        ? this.prisma.goal.groupBy({
+            by: ['studentId'],
+            where: { studentId: { in: studentIds }, archivedAt: null },
+            _avg: { progressPercent: true },
+            _count: { _all: true },
+          })
+        : Promise.resolve([]),
+      studentIds.length > 0
+        ? this.prisma.studentAssignment.groupBy({
+            by: ['studentId'],
+            where: {
+              studentId: { in: studentIds },
+              archivedAt: null,
+              currentDeadlineAt: { lt: now },
+              status: {
+                in: [
+                  AssignmentStatus.ASSIGNED,
+                  AssignmentStatus.IN_PROGRESS,
+                  AssignmentStatus.REVISION_REQUIRED,
+                  AssignmentStatus.OVERDUE,
+                ],
+              },
+            },
+            _count: { _all: true },
+          })
+        : Promise.resolve([]),
+    ]);
+
+    const aMap = mapStatusCounts(assignmentStatusGroups);
+    const mtMap = mapStatusCounts(meetingGroups);
+
+    const perStudentCounts = new Map<
+      string,
+      { total: number; approved: number; awaiting: number }
+    >();
+    for (const row of studentAssignmentRows as Array<{
+      studentId: string;
+      status: AssignmentStatus;
+      _count: { _all: number };
+    }>) {
+      const entry = perStudentCounts.get(row.studentId) ?? {
+        total: 0,
+        approved: 0,
+        awaiting: 0,
+      };
+      const c = row._count._all;
+      entry.total += c;
+      if (row.status === AssignmentStatus.APPROVED) entry.approved += c;
+      if (
+        row.status === AssignmentStatus.REQUIRES_CHECK ||
+        row.status === AssignmentStatus.SUBMITTED ||
+        row.status === AssignmentStatus.UNDER_REVIEW
+      ) {
+        entry.awaiting += c;
+      }
+      perStudentCounts.set(row.studentId, entry);
+    }
+
+    const goalAvgByStudent = new Map(
+      goalProgressRows.map((r) => [
+        r.studentId,
+        {
+          avgProgress: Math.round(r._avg.progressPercent ?? 0),
+          goalsCount: r._count._all,
+        },
+      ]),
+    );
+    const overdueByStudent = new Map(
+      overdueByStudentRows.map((r) => [r.studentId, r._count._all]),
+    );
+
+    const studentProgressSummaries = assignedLinks.map((a) => {
+      const counts = perStudentCounts.get(a.studentId) ?? {
+        total: 0,
+        approved: 0,
+        awaiting: 0,
+      };
+      const goalInfo = goalAvgByStudent.get(a.studentId) ?? {
+        avgProgress: 0,
+        goalsCount: 0,
+      };
+      const pres = presenceMap.get(a.student.user.id);
+      return {
+        studentId: a.studentId,
+        fullName: a.student.user.fullName,
+        email: a.student.user.email,
+        assignmentRole: 'MENTOR',
+        tasksTotal: counts.total,
+        tasksApproved: counts.approved,
+        tasksAwaitingReview: counts.awaiting,
+        overdueTasks: overdueByStudent.get(a.studentId) ?? 0,
+        goalProgressPercent: goalInfo.avgProgress,
+        goalsCount: goalInfo.goalsCount,
+        onlineStatus: pres?.status ?? 'OFFLINE',
+        lastCuratorActivityAt: a.student.lastCuratorActivityAt,
+      };
+    });
+
+    const mentorPresence =
+      this.presenceService && mentorProfile?.user
+        ? (
+            await this.presenceService.computePresenceMap([
+              {
+                id: mentorProfile.user.id,
+                lastSeenAt: mentorProfile.user.lastSeenAt,
+              },
+            ])
+          ).get(mentorProfile.user.id)
+        : null;
+
+    return {
+      profile: mentorProfile
+        ? {
+            id: mentorProfile.id,
+            fullName: mentorProfile.user?.fullName ?? '',
+            email: mentorProfile.user?.email ?? '',
+            status: mentorProfile.status,
+            capacity: mentorProfile.capacity,
+            specialization: mentorProfile.specialization ?? null,
+            region: mentorProfile.region ?? null,
+            onlineStatus: mentorPresence?.status ?? 'OFFLINE',
           }
         : null,
       students: {

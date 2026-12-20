@@ -25,7 +25,7 @@ export default function StatisticsWorkspace({ role = "STUDENT" }) {
   const timezone = user?.timezone || "UTC";
 
   const isAdmin = role === "ADMIN";
-  const isCurator = role === "CURATOR";
+  const isCurator = role === "CURATOR" || role === "MENTOR";
   const isStudent = role === "STUDENT";
 
   const [selectedStudent, setSelectedStudent] = useState(null);
@@ -206,7 +206,7 @@ export default function StatisticsWorkspace({ role = "STUDENT" }) {
       {isCurator && curatorViewMode === "student" && (
         <section className={styles.selectorPanel}>
           <StudentSelector
-            role="CURATOR"
+            role={role}
             selected={selectedStudent}
             onSelect={(stu) => setSelectedStudent(stu)}
             onClear={() => setSelectedStudent(null)}

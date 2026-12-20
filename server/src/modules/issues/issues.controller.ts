@@ -41,7 +41,7 @@ export class IssuesController {
   constructor(private readonly issuesService: IssuesService) {}
 
   @Get()
-  @Roles(UserRole.ADMIN, UserRole.CURATOR)
+  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.MENTOR)
   @ApiOperation({
     summary: 'List staff-only student issues with pagination and summary counts',
   })
@@ -53,7 +53,7 @@ export class IssuesController {
   }
 
   @Post()
-  @Roles(UserRole.ADMIN, UserRole.CURATOR)
+  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.MENTOR)
   @ApiOperation({
     summary:
       'Log a factual student issue incident (Admin or active Primary Curator only)',
@@ -66,7 +66,7 @@ export class IssuesController {
   }
 
   @Get('students/:studentId/shared')
-  @Roles(UserRole.ADMIN, UserRole.CURATOR)
+  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.MENTOR)
   @StudentScopeParam('studentId', 'staff-read')
   @UseGuards(StudentOwnershipGuard)
   @ApiOperation({
@@ -80,7 +80,7 @@ export class IssuesController {
   }
 
   @Get('students/:studentId')
-  @Roles(UserRole.ADMIN, UserRole.CURATOR)
+  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.MENTOR)
   @StudentScopeParam('studentId', 'staff-read')
   @UseGuards(StudentOwnershipGuard)
   @ApiOperation({
@@ -95,7 +95,7 @@ export class IssuesController {
   }
 
   @Patch(':issueId')
-  @Roles(UserRole.ADMIN, UserRole.CURATOR)
+  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.MENTOR)
   @ApiOperation({
     summary:
       'Update issue status/severity/resolution and preserve audit history (Admin or Primary Curator)',
@@ -109,7 +109,7 @@ export class IssuesController {
   }
 
   @Delete(':issueId')
-  @Roles(UserRole.ADMIN, UserRole.CURATOR)
+  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.MENTOR)
   @ApiOperation({ summary: 'Soft-archive a student issue' })
   archive(
     @CurrentUser() user: AuthenticatedUser,

@@ -82,7 +82,11 @@ export default function MilestoneDetailModal({
 
   const isReadOnly = readOnly || mode === "secondary-curator";
   const canManage =
-    !isReadOnly && (mode === "admin" || mode === "primary-curator" || mode === "curator");
+    !isReadOnly &&
+    (mode === "admin" ||
+      mode === "primary-curator" ||
+      mode === "curator" ||
+      mode === "mentor");
   const isStudent = !isReadOnly && mode === "student";
 
   const [detailGoal, setDetailGoal] = useState(goalProp);
@@ -235,9 +239,11 @@ export default function MilestoneDetailModal({
   const assignmentHrefBase =
     mode === "admin"
       ? "/admin/assignments"
-      : mode === "curator" || mode === "primary-curator" || mode === "secondary-curator"
-        ? "/curator/assignments"
-        : "/student/assignments";
+      : mode === "mentor"
+        ? "/mentor/assignments"
+        : mode === "curator" || mode === "primary-curator" || mode === "secondary-curator"
+          ? "/curator/assignments"
+          : "/student/assignments";
 
   const invalidLinkMsg = tr(
     "Please enter a valid http(s) URL (e.g., https://docs.google.com/...).",

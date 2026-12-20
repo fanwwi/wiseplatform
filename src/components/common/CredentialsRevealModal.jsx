@@ -22,8 +22,15 @@ export default function CredentialsRevealModal({ credentials, onClose }) {
       ? `${window.location.origin}/login`
       : "/login";
 
+  const roleDisplayEn =
+    credentials.role === "CURATOR"
+      ? "Curator"
+      : credentials.role === "MENTOR"
+        ? "Mentor"
+        : "Student";
+
   const fullText = [
-    `WISE Admissions Platform (${credentials.role === "CURATOR" ? "Curator" : "Student"})`,
+    `WISE Admissions Platform (${roleDisplayEn})`,
     `${tr("Name", "Имя")}: ${credentials.fullName}`,
     `Email: ${credentials.email}`,
     `${tr("Password", "Пароль")}: ${credentials.password}`,
@@ -90,7 +97,11 @@ export default function CredentialsRevealModal({ credentials, onClose }) {
               {credentials.fullName}
             </span>
             <span className={`${styles.badge} ${styles.badgeBlue}`}>
-              {credentials.role === "CURATOR" ? tr("Curator", "Куратор") : tr("Student", "Студент")}
+              {credentials.role === "CURATOR"
+                ? tr("Curator", "Куратор")
+                : credentials.role === "MENTOR"
+                  ? tr("Mentor", "Ментор")
+                  : tr("Student", "Студент")}
             </span>
           </div>
 

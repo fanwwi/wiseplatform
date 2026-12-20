@@ -69,6 +69,53 @@ export class OwnershipService {
     return rows.map((row) => row.studentId);
   }
 
+  async hasActiveMentorAssignment(
+    mentorProfileId: string,
+    studentId: string,
+  ): Promise<boolean> {
+    const activeAssignment =
+      await this.prisma.mentorStudentAssignment.findFirst({
+        where: {
+          mentorId: mentorProfileId,
+          studentId,
+          isActive: true,
+        },
+        select: { id: true },
+      });
+    return Boolean(activeAssignment);
+  }
+
+  async getMentorAssignedStudentIds(
+    mentorProfileId: string,
+  ): Promise<string[]> {
+    const rows = await this.prisma.mentorStudentAssignment.findMany({
+      where: {
+        mentorId: mentorProfileId,
+        isActive: true,
+      },
+      select: { studentId: true },
+    });
+    return rows.map((row) => row.studentId);
+  }
+
+  async getAccessibleStudentIds(
+    actor: AuthenticatedUser,
+    writeOnly = false,
+  ): Promise<string[]> {
+    if (actor.role === UserRole.CURATOR) {
+      if (!actor.curatorProfileId) return [];
+      return this.getAssignedStudentIds(actor.curatorProfileId, writeOnly);
+    }
+    if (actor.role === UserRole.MENTOR) {
+      if (!actor.mentorProfileId) return [];
+      return this.getMentorAssignedStudentIds(actor.mentorProfileId);
+    }
+    if (actor.role === UserRole.STUDENT) {
+      return actor.studentProfileId ? [actor.studentProfileId] : [];
+    }
+    return [];
+  }
+
   async canAccessStudent(
     actor: AuthenticatedUser,
     studentId: string,
@@ -99,6 +146,11 @@ export class OwnershipService {
       return role !== null;
     }
 
+    if (actor.role === UserRole.MENTOR) {
+      if (!actor.mentorProfileId) return false;
+      return this.hasActiveMentorAssignment(actor.mentorProfileId, studentId);
+    }
+
     return false;
   }
 
@@ -125,6 +177,11 @@ export class OwnershipService {
         studentId,
       );
       return role === CuratorAssignmentRole.PRIMARY;
+    }
+
+    if (actor.role === UserRole.MENTOR) {
+      if (!actor.mentorProfileId) return false;
+      return this.hasActiveMentorAssignment(actor.mentorProfileId, studentId);
     }
 
     return false;
@@ -189,6 +246,22 @@ export class OwnershipService {
       }
       throw new ForbiddenException(
         'You are not actively assigned to this student.',
+      );
+    }
+
+    if (actor.role === UserRole.MENTOR) {
+      if (!actor.mentorProfileId) {
+        throw new ForbiddenException('Mentor profile is not linked.');
+      }
+      const assigned = await this.hasActiveMentorAssignment(
+        actor.mentorProfileId,
+        studentId,
+      );
+      if (assigned) {
+        return;
+      }
+      throw new ForbiddenException(
+        'You are not actively assigned as a mentor to this student.',
       );
     }
 
@@ -305,11 +378,48 @@ export class OwnershipService {
     );
   }
 
+  assertCanAccessMentor(
+    actor: AuthenticatedUser,
+    mentorId: string,
+  ): void {
+    if (actor.role === UserRole.ADMIN) {
+      return;
+    }
+
+    if (
+      actor.role === UserRole.MENTOR &&
+      actor.mentorProfileId &&
+      actor.mentorProfileId === mentorId
+    ) {
+      return;
+    }
+
+    throw new ForbiddenException(
+      'You do not have permission to access this mentor profile.',
+    );
+  }
+
   async assertHasActivePrimaryStudents(
     actor: AuthenticatedUser,
-    errorMessage = 'Only curators with at least one active PRIMARY student can perform this action.',
+    errorMessage = 'Only curators or mentors with at least one active assigned student can perform this action.',
   ): Promise<void> {
     if (actor.role === UserRole.ADMIN) {
+      return;
+    }
+    if (actor.role === UserRole.MENTOR) {
+      if (!actor.mentorProfileId) {
+        throw new ForbiddenException(errorMessage);
+      }
+      const count = await this.prisma.mentorStudentAssignment.count({
+        where: {
+          mentorId: actor.mentorProfileId,
+          isActive: true,
+          student: { archivedAt: null },
+        },
+      });
+      if (count === 0) {
+        throw new ForbiddenException(errorMessage);
+      }
       return;
     }
     if (actor.role !== UserRole.CURATOR || !actor.curatorProfileId) {

@@ -30,7 +30,7 @@ export default function LessonsWorkspace({ role = "STUDENT" }) {
   const { user } = useAuth();
   const timezone = user?.timezone || "UTC";
   const isAdmin = role === "ADMIN";
-  const isStaff = role === "ADMIN" || role === "CURATOR";
+  const isStaff = role === "ADMIN" || role === "CURATOR" || role === "MENTOR";
   const isStudent = role === "STUDENT";
 
   const [tab, setTab] = useState("curriculum"); // "curriculum" | "archived" | "groups" | "reports"

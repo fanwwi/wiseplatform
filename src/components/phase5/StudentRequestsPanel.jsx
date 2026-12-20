@@ -28,6 +28,7 @@ import { requestsApi } from "../../lib/services/requestsApi";
 import { documentsApi } from "../../lib/services/documentsApi";
 import { studentsApi } from "../../lib/services/studentsApi";
 import { curatorsApi } from "../../lib/services/curatorsApi";
+import { mentorsApi } from "../../lib/services/mentorsApi";
 import { toSafeDownloadUrl, toSafeExternalUrl } from "../../lib/urlSafety";
 
 const PAGE_SIZE = 15;
@@ -49,7 +50,7 @@ export default function StudentRequestsPanel({
   const isReadOnly = readOnly || mode === "secondary-curator";
   const isStudent = !isReadOnly && mode === "student";
   const canReview =
-    !isReadOnly && (mode === "admin" || mode === "primary-curator");
+    !isReadOnly && (mode === "admin" || mode === "primary-curator" || mode === "mentor");
 
   const [requests, setRequests] = useState([]);
   const [meta, setMeta] = useState({
@@ -133,13 +134,23 @@ export default function StudentRequestsPanel({
         if (active) setCategories([]);
       });
 
-    if (!studentId && (mode === "admin" || mode === "primary-curator" || mode === "curator")) {
+    if (
+      !studentId &&
+      (mode === "admin" ||
+        mode === "primary-curator" ||
+        mode === "curator" ||
+        mode === "mentor")
+    ) {
       const fetchStudents =
         mode === "admin"
           ? studentsApi.list({ page: 1, limit: 100 }).then((r) => r?.data || [])
-          : curatorsApi
-              .getMyStudents({ page: 1, limit: 100 })
-              .then((r) => (r?.data || []).map((x) => x.student).filter(Boolean));
+          : mode === "mentor"
+            ? mentorsApi
+                .getMyStudents({ page: 1, limit: 100 })
+                .then((r) => (r?.data || []).map((x) => x.student).filter(Boolean))
+            : curatorsApi
+                .getMyStudents({ page: 1, limit: 100 })
+                .then((r) => (r?.data || []).map((x) => x.student).filter(Boolean));
       fetchStudents
         .then((list) => {
           if (active) setStudentOptions(list);

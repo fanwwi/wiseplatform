@@ -9,7 +9,7 @@ import {
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
-import { CuratorStatus, StudentStatus, UserRole } from '@prisma/client';
+import { CuratorStatus, MentorStatus, StudentStatus, UserRole } from '@prisma/client';
 import { createHash, randomUUID } from 'crypto';
 import { CookieOptions, Response } from 'express';
 import {
@@ -178,6 +178,7 @@ export class AuthService {
       email: user.email,
       role: user.role,
       curatorProfileId: user.curatorProfileId,
+      mentorProfileId: user.mentorProfileId ?? null,
       studentProfileId: user.studentProfileId,
       type: 'access',
     };
@@ -218,6 +219,7 @@ export class AuthService {
       where: { email: normalizedEmail },
       include: {
         curatorProfile: { select: { id: true, status: true, archivedAt: true } },
+        mentorProfile: { select: { id: true, status: true, archivedAt: true } },
         studentProfile: { select: { id: true, status: true, archivedAt: true } },
       },
     });
@@ -236,6 +238,10 @@ export class AuthService {
         (!user.curatorProfile ||
           Boolean(user.curatorProfile.archivedAt) ||
           user.curatorProfile.status === CuratorStatus.INACTIVE)) ||
+      (user.role === UserRole.MENTOR &&
+        (!user.mentorProfile ||
+          Boolean(user.mentorProfile.archivedAt) ||
+          user.mentorProfile.status === MentorStatus.INACTIVE)) ||
       (user.role === UserRole.STUDENT &&
         (!user.studentProfile ||
           Boolean(user.studentProfile.archivedAt) ||
@@ -283,6 +289,8 @@ export class AuthService {
       timezone: user.timezone,
       curatorProfileId: user.curatorProfile?.id ?? null,
       curatorStatus: user.curatorProfile?.status ?? null,
+      mentorProfileId: user.mentorProfile?.id ?? null,
+      mentorStatus: user.mentorProfile?.status ?? null,
       studentProfileId: user.studentProfile?.id ?? null,
     };
 
@@ -326,6 +334,7 @@ export class AuthService {
           actorUserId: user.id,
           studentId: authUser.studentProfileId,
           curatorId: authUser.curatorProfileId,
+          mentorId: authUser.mentorProfileId ?? null,
           category: 'auth',
           actionType: 'USER_LOGIN',
           actionDescription: `${user.fullName} signed in`,
@@ -373,6 +382,7 @@ export class AuthService {
         user: {
           include: {
             curatorProfile: { select: { id: true, status: true, archivedAt: true } },
+            mentorProfile: { select: { id: true, status: true, archivedAt: true } },
             studentProfile: { select: { id: true, status: true, archivedAt: true } },
           },
         },
@@ -439,6 +449,15 @@ export class AuthService {
     }
 
     if (
+      user.role === UserRole.MENTOR &&
+      (!user.mentorProfile ||
+        user.mentorProfile.archivedAt ||
+        user.mentorProfile.status === MentorStatus.INACTIVE)
+    ) {
+      throw new UnauthorizedException('Mentor account is inactive or archived.');
+    }
+
+    if (
       user.role === UserRole.STUDENT &&
       (!user.studentProfile ||
         user.studentProfile.archivedAt ||
@@ -455,6 +474,8 @@ export class AuthService {
       timezone: user.timezone,
       curatorProfileId: user.curatorProfile?.id ?? null,
       curatorStatus: user.curatorProfile?.status ?? null,
+      mentorProfileId: user.mentorProfile?.id ?? null,
+      mentorStatus: user.mentorProfile?.status ?? null,
       studentProfileId: user.studentProfile?.id ?? null,
     };
 
@@ -579,6 +600,7 @@ export class AuthService {
       where: { id: userId },
       include: {
         curatorProfile: { select: { id: true, status: true } },
+        mentorProfile: { select: { id: true, status: true } },
         studentProfile: { select: { id: true } },
       },
     });
@@ -610,6 +632,8 @@ export class AuthService {
       timezone: user.timezone,
       curatorProfileId: user.curatorProfile?.id ?? null,
       curatorStatus: user.curatorProfile?.status ?? null,
+      mentorProfileId: user.mentorProfile?.id ?? null,
+      mentorStatus: user.mentorProfile?.status ?? null,
       studentProfileId: user.studentProfile?.id ?? null,
     };
 
@@ -658,6 +682,7 @@ export class AuthService {
           actorUserId: user.id,
           studentId: authUser.studentProfileId,
           curatorId: authUser.curatorProfileId,
+          mentorId: authUser.mentorProfileId ?? null,
           category: 'security',
           actionType: 'PASSWORD_CHANGED',
           actionDescription: `${user.fullName} changed their password`,
@@ -697,6 +722,16 @@ export class AuthService {
             activatedAt: true,
           },
         },
+        mentorProfile: {
+          select: {
+            id: true,
+            specialization: true,
+            region: true,
+            capacity: true,
+            status: true,
+            activatedAt: true,
+          },
+        },
         studentProfile: {
           select: {
             id: true,
@@ -717,6 +752,8 @@ export class AuthService {
       ...user,
       curatorProfileId: user.curatorProfile?.id ?? null,
       curatorStatus: user.curatorProfile?.status ?? null,
+      mentorProfileId: user.mentorProfile?.id ?? null,
+      mentorStatus: user.mentorProfile?.status ?? null,
       studentProfileId: user.studentProfile?.id ?? null,
     };
   }

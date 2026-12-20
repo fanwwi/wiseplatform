@@ -10,6 +10,7 @@ import {
   CuratorAssignmentRole,
   CuratorStatus,
   MeetingStatus,
+  MentorStatus,
   NotificationEventType,
   Prisma,
   UserRole,
@@ -41,6 +42,13 @@ const DEFAULT_AVAILABILITY_WINDOWS = [1, 2, 3, 4, 5].map((dayOfWeek) => ({
 
 const MEETING_INCLUDE = {
   curator: {
+    select: {
+      id: true,
+      userId: true,
+      user: { select: SAFE_USER_SELECT },
+    },
+  },
+  mentor: {
     select: {
       id: true,
       userId: true,
@@ -223,6 +231,54 @@ export class MeetingsService {
     }
   }
 
+  private async getEffectiveMentorAvailabilityWindows(
+    tx: Prisma.TransactionClient | PrismaService,
+    mentorId: string,
+  ) {
+    const rows = await tx.mentorAvailability.findMany({
+      where: { mentorId },
+      orderBy: [{ dayOfWeek: 'asc' }, { startMinute: 'asc' }],
+    });
+    if (rows.length === 0) {
+      return DEFAULT_AVAILABILITY_WINDOWS;
+    }
+    return rows.filter((r) => r.isActive);
+  }
+
+  private async assertNoMentorConflictTx(
+    tx: Prisma.TransactionClient,
+    mentorId: string,
+    studentId: string,
+    startAt: Date,
+    endAt: Date,
+    excludeMeetingId?: string,
+  ) {
+    const overlapping = await tx.meeting.findFirst({
+      where: {
+        archivedAt: null,
+        status: { in: [MeetingStatus.SCHEDULED, MeetingStatus.RESCHEDULED] },
+        ...(excludeMeetingId ? { id: { not: excludeMeetingId } } : {}),
+        OR: [{ mentorId }, { studentId }],
+        AND: [
+          { scheduledStartAt: { lt: endAt } },
+          { scheduledEndAt: { gt: startAt } },
+        ],
+      },
+      select: { id: true, mentorId: true, studentId: true },
+    });
+
+    if (overlapping) {
+      if (overlapping.mentorId === mentorId) {
+        throw new ConflictException(
+          'Mentor already has a conflicting meeting at the selected time.',
+        );
+      }
+      throw new ConflictException(
+        'Student already has a conflicting meeting at the selected time.',
+      );
+    }
+  }
+
   async findAll(actor: AuthenticatedUser, query: ListMeetingsQueryDto) {
     const page = query.page ?? 1;
     const limit = query.limit ?? 50;
@@ -258,6 +314,15 @@ export class MeetingsService {
         await this.ownershipService.assertCanReadStudent(actor, query.studentId);
         where.studentId = query.studentId;
       }
+    } else if (actor.role === UserRole.MENTOR) {
+      if (!actor.mentorProfileId) {
+        return buildPaginatedResponse([], 0, page, limit);
+      }
+      where.mentorId = actor.mentorProfileId;
+      if (query.studentId) {
+        await this.ownershipService.assertCanReadStudent(actor, query.studentId);
+        where.studentId = query.studentId;
+      }
     } else if (actor.role === UserRole.STUDENT) {
       if (!actor.studentProfileId) {
         return buildPaginatedResponse([], 0, page, limit);
@@ -285,6 +350,57 @@ export class MeetingsService {
     actor: AuthenticatedUser,
     query: GetAvailabilityQueryDto,
   ) {
+    if (actor.role === UserRole.MENTOR) {
+      if (!actor.mentorProfileId) {
+        throw new ForbiddenException('Mentor profile is not linked.');
+      }
+      const mentor = await this.prisma.mentorProfile.findFirst({
+        where: {
+          id: actor.mentorProfileId,
+          archivedAt: null,
+          status: MentorStatus.ACTIVE,
+        },
+        include: { user: { select: SAFE_USER_SELECT } },
+      });
+      if (!mentor) {
+        throw new NotFoundException('Active mentor profile not found.');
+      }
+      const windows = await this.getEffectiveMentorAvailabilityWindows(
+        this.prisma,
+        mentor.id,
+      );
+      const now = new Date();
+      const horizon = new Date(now.getTime() + 60 * 24 * 60 * 60 * 1000);
+      const busyMeetings = await this.prisma.meeting.findMany({
+        where: {
+          mentorId: mentor.id,
+          archivedAt: null,
+          status: { in: [MeetingStatus.SCHEDULED, MeetingStatus.RESCHEDULED] },
+          scheduledEndAt: { gte: now },
+          scheduledStartAt: { lte: horizon },
+        },
+        select: { scheduledStartAt: true, scheduledEndAt: true },
+        orderBy: { scheduledStartAt: 'asc' },
+      });
+      return {
+        curator: {
+          id: mentor.id,
+          fullName: mentor.user.fullName,
+          timezone: mentor.user.timezone || 'UTC',
+        },
+        mentor: {
+          id: mentor.id,
+          fullName: mentor.user.fullName,
+          timezone: mentor.user.timezone || 'UTC',
+        },
+        windows,
+        busyIntervals: busyMeetings.map((m) => ({
+          startAt: m.scheduledStartAt,
+          endAt: m.scheduledEndAt,
+        })),
+      };
+    }
+
     let targetCuratorId = query.curatorId;
     if (actor.role === UserRole.CURATOR) {
       targetCuratorId = actor.curatorProfileId ?? undefined;
@@ -370,6 +486,36 @@ export class MeetingsService {
     actor: AuthenticatedUser,
     dto: UpdateAvailabilityDto,
   ) {
+    if (actor.role === UserRole.MENTOR) {
+      if (!actor.mentorProfileId) {
+        throw new ForbiddenException('Mentor profile is not linked.');
+      }
+      for (const slot of dto.slots) {
+        if (slot.endMinute <= slot.startMinute) {
+          throw new BadRequestException(
+            'Availability end time must be later than start time.',
+          );
+        }
+      }
+      const mentorId = actor.mentorProfileId;
+      await this.prisma.$transaction(async (tx) => {
+        await tx.mentorAvailability.deleteMany({ where: { mentorId } });
+        if (dto.slots.length > 0) {
+          await tx.mentorAvailability.createMany({
+            data: dto.slots.map((slot) => ({
+              mentorId,
+              dayOfWeek: slot.dayOfWeek,
+              startMinute: slot.startMinute,
+              endMinute: slot.endMinute,
+              slotDurationMinutes: slot.slotDurationMinutes ?? 30,
+              isActive: slot.isActive !== false,
+            })),
+          });
+        }
+      });
+      return this.getAvailability(actor, {});
+    }
+
     let targetCuratorId = dto.curatorId;
     if (actor.role === UserRole.CURATOR) {
       if (!actor.curatorProfileId) {
@@ -480,6 +626,129 @@ export class MeetingsService {
       }
       curatorId = actor.curatorProfileId;
       await this.ownershipService.assertCanWriteStudent(actor, studentId, false);
+    } else if (actor.role === UserRole.MENTOR) {
+      if (!actor.mentorProfileId) {
+        throw new ForbiddenException('Mentor profile is not linked.');
+      }
+      if (!studentId) {
+        throw new BadRequestException('studentId is required.');
+      }
+      await this.ownershipService.assertCanWriteStudent(actor, studentId, false);
+
+      const durationMinutes = dto.durationMinutes ?? 30;
+      const startAt = new Date(dto.scheduledStartAt);
+      if (Number.isNaN(startAt.getTime())) {
+        throw new BadRequestException('Invalid meeting start date/time.');
+      }
+      if (startAt.getTime() < Date.now() - 5 * 60 * 1000) {
+        throw new BadRequestException('Meeting time must be in the future.');
+      }
+      const endAt = new Date(startAt.getTime() + durationMinutes * 60 * 1000);
+      const finalMentorId = actor.mentorProfileId;
+      const finalStudentId = studentId;
+
+      const meeting = await this.prisma.$transaction(async (tx) => {
+        await tx.$executeRaw`SELECT id FROM mentor_profiles WHERE id = ${finalMentorId}::uuid FOR UPDATE`;
+
+        const [mentor, student] = await Promise.all([
+          tx.mentorProfile.findFirst({
+            where: {
+              id: finalMentorId,
+              archivedAt: null,
+              status: MentorStatus.ACTIVE,
+            },
+            include: { user: { select: SAFE_USER_SELECT } },
+          }),
+          tx.studentProfile.findFirst({
+            where: { id: finalStudentId, archivedAt: null },
+            include: { user: { select: SAFE_USER_SELECT } },
+          }),
+        ]);
+
+        if (!mentor) {
+          throw new NotFoundException(`Active mentor "${finalMentorId}" not found.`);
+        }
+        if (!student) {
+          throw new NotFoundException(`Active student "${finalStudentId}" not found.`);
+        }
+
+        const windows = await this.getEffectiveMentorAvailabilityWindows(
+          tx,
+          finalMentorId,
+        );
+        this.assertTimeInsideAvailability(
+          startAt,
+          endAt,
+          mentor.user.timezone || 'UTC',
+          windows,
+        );
+        await this.assertNoMentorConflictTx(
+          tx,
+          finalMentorId,
+          finalStudentId,
+          startAt,
+          endAt,
+        );
+
+        const created = await tx.meeting.create({
+          data: {
+            mentorId: finalMentorId,
+            studentId: finalStudentId,
+            createdById: actor.id,
+            title: dto.title.trim(),
+            topic: dto.topic?.trim() || null,
+            notes: dto.notes?.trim() || null,
+            meetingUrl: dto.meetingUrl?.trim() || null,
+            scheduledStartAt: startAt,
+            scheduledEndAt: endAt,
+            durationMinutes,
+            status: MeetingStatus.SCHEDULED,
+          },
+          include: MEETING_INCLUDE,
+        });
+
+        await tx.studentProfile.update({
+          where: { id: finalStudentId },
+          data: { lastCuratorActivityAt: new Date() },
+        });
+
+        await tx.activityLog.create({
+          data: {
+            actorUserId: actor.id,
+            studentId: finalStudentId,
+            mentorId: finalMentorId,
+            category: 'meeting',
+            actionType: 'MEETING_BOOKED',
+            actionDescription: `${actor.fullName} booked mentor meeting "${created.title}" (${startAt.toISOString()})`,
+            entityType: 'meeting',
+            entityId: created.id,
+          },
+        });
+
+        return created;
+      });
+
+      await this.notificationsService.dispatch({
+        recipientUserId: meeting.student.userId,
+        senderUserId: actor.id,
+        eventType: NotificationEventType.MEETING_BOOKED,
+        title: `New Meeting Scheduled: ${meeting.title}`,
+        message: `${meeting.mentor?.user.fullName || actor.fullName} scheduled a ${meeting.durationMinutes}-min meeting with you on ${formatWhenForUser(meeting.scheduledStartAt, meeting.student.user.timezone)}.`,
+        relatedEntityType: 'meeting',
+        relatedEntityId: meeting.id,
+        targetHref: '/student/meetings',
+        adminHref: '/admin/meetings',
+        dedupeKey: `meeting-booked:${meeting.id}:${meeting.student.userId}`,
+        sendEmail: true,
+      });
+
+      this.googleCalendar?.triggerNonBlockingSyncForUsers(
+        [meeting.mentor?.userId, meeting.student.userId].filter(
+          (id): id is string => Boolean(id),
+        ),
+      );
+
+      return meeting;
     } else if (actor.role === UserRole.ADMIN) {
       if (!studentId) {
         throw new BadRequestException('studentId is required.');
@@ -605,27 +874,31 @@ export class MeetingsService {
     });
 
     // Notify counterparty (never duplicate)
+    const hostUserId = meeting.curator?.userId ?? meeting.mentor?.userId;
+    const hostUser = meeting.curator?.user ?? meeting.mentor?.user;
     if (actor.role === UserRole.STUDENT) {
-      await this.notificationsService.dispatch({
-        recipientUserId: meeting.curator.userId,
-        senderUserId: actor.id,
-        eventType: NotificationEventType.MEETING_BOOKED,
-        title: `New Meeting Booked: ${meeting.title}`,
-        message: `${meeting.student.user.fullName} booked a ${meeting.durationMinutes}-min meeting on ${formatWhenForUser(meeting.scheduledStartAt, meeting.curator.user.timezone)}.`,
-        relatedEntityType: 'meeting',
-        relatedEntityId: meeting.id,
-        targetHref: '/curator/meetings',
-        adminHref: '/admin/meetings',
-        dedupeKey: `meeting-booked:${meeting.id}:${meeting.curator.userId}`,
-        sendEmail: true,
-      });
+      if (hostUserId && hostUser) {
+        await this.notificationsService.dispatch({
+          recipientUserId: hostUserId,
+          senderUserId: actor.id,
+          eventType: NotificationEventType.MEETING_BOOKED,
+          title: `New Meeting Booked: ${meeting.title}`,
+          message: `${meeting.student.user.fullName} booked a ${meeting.durationMinutes}-min meeting on ${formatWhenForUser(meeting.scheduledStartAt, hostUser.timezone)}.`,
+          relatedEntityType: 'meeting',
+          relatedEntityId: meeting.id,
+          targetHref: meeting.mentor ? '/mentor/meetings' : '/curator/meetings',
+          adminHref: '/admin/meetings',
+          dedupeKey: `meeting-booked:${meeting.id}:${hostUserId}`,
+          sendEmail: true,
+        });
+      }
     } else {
       await this.notificationsService.dispatch({
         recipientUserId: meeting.student.userId,
         senderUserId: actor.id,
         eventType: NotificationEventType.MEETING_BOOKED,
         title: `New Meeting Scheduled: ${meeting.title}`,
-        message: `${meeting.curator.user.fullName} scheduled a ${meeting.durationMinutes}-min meeting with you on ${formatWhenForUser(meeting.scheduledStartAt, meeting.student.user.timezone)}.`,
+        message: `${hostUser?.fullName || actor.fullName} scheduled a ${meeting.durationMinutes}-min meeting with you on ${formatWhenForUser(meeting.scheduledStartAt, meeting.student.user.timezone)}.`,
         relatedEntityType: 'meeting',
         relatedEntityId: meeting.id,
         targetHref: '/student/meetings',
@@ -635,10 +908,9 @@ export class MeetingsService {
       });
     }
 
-    this.googleCalendar?.triggerNonBlockingSyncForUsers([
-      meeting.curator.userId,
-      meeting.student.userId,
-    ]);
+    this.googleCalendar?.triggerNonBlockingSyncForUsers(
+      [hostUserId, meeting.student.userId].filter((id): id is string => Boolean(id)),
+    );
 
     return meeting;
   }
@@ -661,6 +933,21 @@ export class MeetingsService {
       if (meeting.curatorId !== actor.curatorProfileId) {
         throw new ForbiddenException(
           'You do not have permission to access or modify another curator’s meeting.',
+        );
+      }
+      if (requireWrite) {
+        await this.ownershipService.assertCanWriteStudent(
+          actor,
+          meeting.studentId,
+          false,
+        );
+      }
+      return meeting;
+    }
+    if (actor.role === UserRole.MENTOR) {
+      if (meeting.mentorId !== actor.mentorProfileId) {
+        throw new ForbiddenException(
+          'You do not have permission to access or modify another mentor’s meeting.',
         );
       }
       if (requireWrite) {
@@ -729,25 +1016,47 @@ export class MeetingsService {
 
     const updated = await this.prisma.$transaction(async (tx) => {
       if (timeChanged) {
-        await tx.$executeRaw`SELECT id FROM curator_profiles WHERE id = ${existing.curatorId}::uuid FOR UPDATE`;
-        const windows = await this.getEffectiveAvailabilityWindows(
-          tx,
-          existing.curatorId,
-        );
-        this.assertTimeInsideAvailability(
-          nextStart,
-          nextEnd,
-          existing.curator.user.timezone || 'UTC',
-          windows,
-        );
-        await this.assertNoConflictTx(
-          tx,
-          existing.curatorId,
-          existing.studentId,
-          nextStart,
-          nextEnd,
-          existing.id,
-        );
+        if (existing.curatorId && existing.curator) {
+          await tx.$executeRaw`SELECT id FROM curator_profiles WHERE id = ${existing.curatorId}::uuid FOR UPDATE`;
+          const windows = await this.getEffectiveAvailabilityWindows(
+            tx,
+            existing.curatorId,
+          );
+          this.assertTimeInsideAvailability(
+            nextStart,
+            nextEnd,
+            existing.curator.user.timezone || 'UTC',
+            windows,
+          );
+          await this.assertNoConflictTx(
+            tx,
+            existing.curatorId,
+            existing.studentId,
+            nextStart,
+            nextEnd,
+            existing.id,
+          );
+        } else if (existing.mentorId && existing.mentor) {
+          await tx.$executeRaw`SELECT id FROM mentor_profiles WHERE id = ${existing.mentorId}::uuid FOR UPDATE`;
+          const windows = await this.getEffectiveMentorAvailabilityWindows(
+            tx,
+            existing.mentorId,
+          );
+          this.assertTimeInsideAvailability(
+            nextStart,
+            nextEnd,
+            existing.mentor.user.timezone || 'UTC',
+            windows,
+          );
+          await this.assertNoMentorConflictTx(
+            tx,
+            existing.mentorId,
+            existing.studentId,
+            nextStart,
+            nextEnd,
+            existing.id,
+          );
+        }
       }
 
       const row = await tx.meeting.update({
@@ -771,7 +1080,11 @@ export class MeetingsService {
         include: MEETING_INCLUDE,
       });
 
-      if (actor.role === UserRole.ADMIN || actor.role === UserRole.CURATOR) {
+      if (
+        actor.role === UserRole.ADMIN ||
+        actor.role === UserRole.CURATOR ||
+        actor.role === UserRole.MENTOR
+      ) {
         await tx.studentProfile.update({
           where: { id: existing.studentId },
           data: { lastCuratorActivityAt: new Date() },
@@ -783,6 +1096,7 @@ export class MeetingsService {
           actorUserId: actor.id,
           studentId: existing.studentId,
           curatorId: existing.curatorId,
+          mentorId: existing.mentorId,
           category: 'meeting',
           actionType: 'MEETING_UPDATED',
           actionDescription: `${actor.fullName} updated meeting "${row.title}" (${row.status})`,
@@ -794,18 +1108,20 @@ export class MeetingsService {
       return row;
     });
 
-    const recipientUserIds =
+    const hostUserId = updated.curator?.userId ?? updated.mentor?.userId;
+    const hostUser = updated.curator?.user ?? updated.mentor?.user;
+    const hostHref = updated.mentor ? '/mentor/meetings' : '/curator/meetings';
+    const recipientUserIds = (
       actor.role === UserRole.STUDENT
-        ? [updated.curator.userId]
-        : actor.role === UserRole.CURATOR
+        ? [hostUserId]
+        : actor.role === UserRole.CURATOR || actor.role === UserRole.MENTOR
           ? [updated.student.userId]
-          : [updated.student.userId, updated.curator.userId];
+          : [updated.student.userId, hostUserId]
+    ).filter((id): id is string => Boolean(id));
 
     for (const rid of recipientUserIds) {
       const targetUser =
-        rid === updated.curator.userId
-          ? updated.curator.user
-          : updated.student.user;
+        rid === hostUserId && hostUser ? hostUser : updated.student.user;
       await this.notificationsService.dispatch({
         recipientUserId: rid,
         senderUserId: actor.id,
@@ -814,19 +1130,15 @@ export class MeetingsService {
         message: `Updated for ${formatWhenForUser(updated.scheduledStartAt, targetUser.timezone)} (${updated.status}).`,
         relatedEntityType: 'meeting',
         relatedEntityId: updated.id,
-        targetHref:
-          rid === updated.curator.userId
-            ? '/curator/meetings'
-            : '/student/meetings',
+        targetHref: rid === hostUserId ? hostHref : '/student/meetings',
         adminHref: '/admin/meetings',
         dedupeKey: `meeting-updated:${updated.id}:${updated.updatedAt.getTime()}:${rid}`,
       });
     }
 
-    this.googleCalendar?.triggerNonBlockingSyncForUsers([
-      updated.curator.userId,
-      updated.student.userId,
-    ]);
+    this.googleCalendar?.triggerNonBlockingSyncForUsers(
+      [hostUserId, updated.student.userId].filter((id): id is string => Boolean(id)),
+    );
 
     return updated;
   }
@@ -869,6 +1181,7 @@ export class MeetingsService {
           actorUserId: actor.id,
           studentId: existing.studentId,
           curatorId: existing.curatorId,
+          mentorId: existing.mentorId,
           category: 'meeting',
           actionType: 'MEETING_CANCELLED',
           actionDescription: `${actor.fullName} cancelled meeting "${existing.title}"`,
@@ -880,12 +1193,15 @@ export class MeetingsService {
       return row;
     });
 
-    const recipientUserIds =
+    const hostUserId = cancelled.curator?.userId ?? cancelled.mentor?.userId;
+    const hostHref = cancelled.mentor ? '/mentor/meetings' : '/curator/meetings';
+    const recipientUserIds = (
       actor.role === UserRole.STUDENT
-        ? [cancelled.curator.userId]
-        : actor.role === UserRole.CURATOR
+        ? [hostUserId]
+        : actor.role === UserRole.CURATOR || actor.role === UserRole.MENTOR
           ? [cancelled.student.userId]
-          : [cancelled.student.userId, cancelled.curator.userId];
+          : [cancelled.student.userId, hostUserId]
+    ).filter((id): id is string => Boolean(id));
 
     for (const rid of recipientUserIds) {
       await this.notificationsService.dispatch({
@@ -898,19 +1214,15 @@ export class MeetingsService {
           : `${actor.fullName} cancelled the meeting.`,
         relatedEntityType: 'meeting',
         relatedEntityId: cancelled.id,
-        targetHref:
-          rid === cancelled.curator.userId
-            ? '/curator/meetings'
-            : '/student/meetings',
+        targetHref: rid === hostUserId ? hostHref : '/student/meetings',
         adminHref: '/admin/meetings',
         dedupeKey: `meeting-cancelled:${cancelled.id}:${rid}`,
       });
     }
 
-    this.googleCalendar?.triggerNonBlockingSyncForUsers([
-      cancelled.curator.userId,
-      cancelled.student.userId,
-    ]);
+    this.googleCalendar?.triggerNonBlockingSyncForUsers(
+      [hostUserId, cancelled.student.userId].filter((id): id is string => Boolean(id)),
+    );
 
     return cancelled;
   }

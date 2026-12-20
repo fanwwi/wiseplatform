@@ -29,6 +29,7 @@ import {
   GOAL_STATUS_OPTIONS,
 } from "../../lib/apiMappers";
 import { curatorsApi } from "../../lib/services/curatorsApi";
+import { mentorsApi } from "../../lib/services/mentorsApi";
 import { goalsApi } from "../../lib/services/goalsApi";
 import { studentsApi } from "../../lib/services/studentsApi";
 import {
@@ -59,7 +60,8 @@ function buildEmptyForm(mode) {
 }
 
 export default function GoalsWorkspace({ mode = "admin" }) {
-  const isCurator = mode === "curator";
+  const isMentor = mode === "mentor";
+  const isCurator = mode === "curator" || isMentor;
   const { locale, tr, translateStatus } = useLanguage();
 
   const [students, setStudents] = useState([]);
@@ -143,7 +145,9 @@ export default function GoalsWorkspace({ mode = "admin" }) {
     async function load() {
       try {
         if (isCurator) {
-          const res = await curatorsApi.getMyStudents({ page: 1, limit: 100 });
+          const res = isMentor
+            ? await mentorsApi.getMyStudents({ page: 1, limit: 100 })
+            : await curatorsApi.getMyStudents({ page: 1, limit: 100 });
           if (!active) return;
           const rows = (res.data || []).filter((r) => r.student);
           setStudents(
@@ -710,7 +714,13 @@ export default function GoalsWorkspace({ mode = "admin" }) {
                       </td>
                       <td>
                         <Link
-                          href={isCurator ? `/curator/students/${g.studentId}` : `/admin/students/${g.studentId}`}
+                          href={
+                            isMentor
+                              ? `/mentor/students/${g.studentId}`
+                              : isCurator
+                                ? `/curator/students/${g.studentId}`
+                                : `/admin/students/${g.studentId}`
+                          }
                           className={styles.studentLink}
                         >
                           {g.studentName}

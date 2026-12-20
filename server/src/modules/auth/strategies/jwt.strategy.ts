@@ -1,7 +1,7 @@
 import { Injectable, UnauthorizedException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { PassportStrategy } from '@nestjs/passport';
-import { CuratorStatus, StudentStatus, UserRole } from '@prisma/client';
+import { CuratorStatus, MentorStatus, StudentStatus, UserRole } from '@prisma/client';
 import { Request } from 'express';
 import { ExtractJwt, Strategy } from 'passport-jwt';
 import {
@@ -48,6 +48,7 @@ export class JwtStrategy extends PassportStrategy(Strategy, 'jwt') {
         isActive: true,
         archivedAt: true,
         curatorProfile: { select: { id: true, status: true, archivedAt: true } },
+        mentorProfile: { select: { id: true, status: true, archivedAt: true } },
         studentProfile: { select: { id: true, status: true, archivedAt: true } },
       },
     });
@@ -63,6 +64,15 @@ export class JwtStrategy extends PassportStrategy(Strategy, 'jwt') {
         user.curatorProfile.status === CuratorStatus.INACTIVE)
     ) {
       throw new UnauthorizedException('Curator account is inactive or archived.');
+    }
+
+    if (
+      user.role === UserRole.MENTOR &&
+      (!user.mentorProfile ||
+        user.mentorProfile.archivedAt ||
+        user.mentorProfile.status === MentorStatus.INACTIVE)
+    ) {
+      throw new UnauthorizedException('Mentor account is inactive or archived.');
     }
 
     if (
@@ -82,6 +92,8 @@ export class JwtStrategy extends PassportStrategy(Strategy, 'jwt') {
       timezone: user.timezone,
       curatorProfileId: user.curatorProfile?.id ?? null,
       curatorStatus: user.curatorProfile?.status ?? null,
+      mentorProfileId: user.mentorProfile?.id ?? null,
+      mentorStatus: user.mentorProfile?.status ?? null,
       studentProfileId: user.studentProfile?.id ?? null,
     };
   }

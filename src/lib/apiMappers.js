@@ -283,6 +283,24 @@ export function mapCuratorAssignment(raw) {
   };
 }
 
+export function mapMentorAssignment(raw) {
+  if (!raw) return null;
+  const mentorUser = raw.mentor?.user || {};
+  return {
+    id: raw.id,
+    mentorId: raw.mentorId,
+    studentId: raw.studentId,
+    isActive: raw.isActive !== false,
+    assignedAt: raw.assignedAt || null,
+    unassignedAt: raw.unassignedAt || null,
+    unassignReason: raw.unassignReason || null,
+    assignedBy: raw.assignedBy || null,
+    mentorName: mentorUser.fullName || raw.mentor?.fullName || "Mentor",
+    mentorEmail: mentorUser.email || raw.mentor?.email || "",
+    mentorPhone: mentorUser.phone || raw.mentor?.phone || "",
+  };
+}
+
 export function mapStudentListItem(raw) {
   if (!raw) return null;
   const user = raw.user || {};
@@ -298,6 +316,13 @@ export function mapStudentListItem(raw) {
   const secondaryAssignments = activeAssignments.filter(
     (a) => a.assignmentRole === "SECONDARY",
   );
+
+  const activeMentorAssignments = Array.isArray(raw.mentorAssignments)
+    ? raw.mentorAssignments
+        .filter((a) => a.isActive !== false)
+        .map(mapMentorAssignment)
+    : [];
+  const assignedMentor = activeMentorAssignments[0] || null;
 
   const primaryGroupMembership = Array.isArray(raw.groupMemberships)
     ? raw.groupMemberships.find((m) => m.isPrimary && !m.leftAt) ||
@@ -395,6 +420,9 @@ export function mapStudentListItem(raw) {
     primaryCurator: primaryAssignment,
     secondaryCurators: secondaryAssignments,
     curatorAssignments: activeAssignments,
+    mentorId: assignedMentor?.mentorId || null,
+    assignedMentor,
+    mentorAssignments: activeMentorAssignments,
     progress,
     colorTag: raw.colorTag || null,
     roadmapUrl: toSafeExternalUrl(raw.roadmapUrl),
@@ -1511,6 +1539,74 @@ export function mapCuratorAssignedStudentRow(raw) {
   return {
     assignmentId: raw.assignmentId || raw.id,
     assignmentRole: raw.assignmentRole,
+    isActive: raw.isActive !== false,
+    assignedAt: raw.assignedAt || null,
+    unassignedAt: raw.unassignedAt || null,
+    unassignReason: raw.unassignReason || null,
+    student,
+  };
+}
+
+export function mapMentor(raw) {
+  if (!raw) return null;
+  const user = raw.user || {};
+  const fullName = user.fullName || raw.fullName || "Mentor";
+  const workload = raw.workload || {
+    activeStudentCount: 0,
+    capacity: raw.capacity ?? 50,
+    workloadUtilizationPercent: 0,
+    averageStudentProgressPercent: 0,
+  };
+
+  const studentAssignments = Array.isArray(raw.studentAssignments)
+    ? raw.studentAssignments.map((a) => ({
+        assignmentId: a.assignmentId || a.id,
+        isActive: a.isActive !== false,
+        assignedAt: a.assignedAt || null,
+        unassignedAt: a.unassignedAt || null,
+        unassignReason: a.unassignReason || null,
+        student: a.student ? mapStudentListItem(a.student) : null,
+      }))
+    : [];
+
+  return {
+    id: raw.id,
+    userId: raw.userId || user.id || null,
+    name: fullName,
+    fullName,
+    initials: user.initials || deriveInitials(fullName),
+    email: user.email || raw.email || "",
+    phone: user.phone || "",
+    photoUrl: user.photoUrl || null,
+    locale: user.locale || "EN",
+    timezone: user.timezone || "UTC",
+    specialization: raw.specialization || "",
+    region: raw.region || "",
+    capacity: raw.capacity ?? 50,
+    rating: raw.rating ?? null,
+    bio: raw.bio || "",
+    rawStatus: raw.status || "ACTIVE",
+    status: mapCuratorStatusToUi(raw.status),
+    activatedAt: raw.activatedAt || null,
+    lastLoginAt: user.lastLoginAt || null,
+    lastSeenAt: user.lastSeenAt || raw.presence?.lastSeenAt || null,
+    presence: raw.presence || null,
+    isArchived: Boolean(raw.archivedAt),
+    archivedAt: raw.archivedAt || null,
+    isActive: Boolean(user.isActive),
+    workload,
+    studentAssignments,
+    activityLogs: Array.isArray(raw.activityLogs) ? raw.activityLogs : [],
+    historicalAssignmentsCount: raw.historicalAssignmentsCount ?? 0,
+  };
+}
+
+export function mapMentorAssignedStudentRow(raw) {
+  if (!raw) return null;
+  const student = mapStudentListItem(raw.student);
+  return {
+    assignmentId: raw.assignmentId || raw.id,
+    assignmentRole: "PRIMARY",
     isActive: raw.isActive !== false,
     assignedAt: raw.assignedAt || null,
     unassignedAt: raw.unassignedAt || null,

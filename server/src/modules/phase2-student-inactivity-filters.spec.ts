@@ -359,6 +359,7 @@ describe('Phase 2 — Student Fields, Inactivity Reminders, Test Links & Curator
       const ownership: any = {
         getCuratorAssignmentMap: jest.fn(async () => new Map([['stu-1', CuratorAssignmentRole.PRIMARY]])),
         getAssignedStudentIds: jest.fn(async () => ['stu-1']),
+        getAccessibleStudentIds: jest.fn(async () => ['stu-1']),
       };
       const notifs: any = { dispatch: jest.fn() };
 

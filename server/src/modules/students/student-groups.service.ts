@@ -33,12 +33,13 @@ export class StudentGroupsService {
   async listGroups(actor: AuthenticatedUser, query?: ListStudentGroupsQueryDto) {
     let allowedStudentIds: string[] | null = null;
     let curatorGroupIds: string[] | null = null;
-    if (actor.role === UserRole.CURATOR) {
-      if (!actor.curatorProfileId) return [];
-      allowedStudentIds = await this.ownershipService.getAssignedStudentIds(
-        actor.curatorProfileId,
+    if (actor.role === UserRole.CURATOR || actor.role === UserRole.MENTOR) {
+      allowedStudentIds = await this.ownershipService.getAccessibleStudentIds(
+        actor,
         false,
       );
+      if (actor.role === UserRole.CURATOR && !actor.curatorProfileId) return [];
+      if (actor.role === UserRole.MENTOR && !actor.mentorProfileId) return [];
       const [memberGroups, createdLogs] = await Promise.all([
         allowedStudentIds.length > 0
           ? this.prisma.studentGroupMembership.findMany({
@@ -238,26 +239,42 @@ export class StudentGroupsService {
           'Subgroups can only be nested directly under a main group (maximum depth: 2 levels).',
         );
       }
-      if (actor.role === UserRole.CURATOR) {
-        // Curators can attach subgroups to groups they created or have active primary members in
-        const hasMember = actor.curatorProfileId
-          ? await this.prisma.studentGroupMembership.findFirst({
-              where: {
-                groupId: parentGroup.id,
-                leftAt: null,
-                student: {
-                  curatorAssignments: {
-                    some: {
-                      curatorId: actor.curatorProfileId,
-                      isActive: true,
-                      assignmentRole: CuratorAssignmentRole.PRIMARY,
+      if (actor.role === UserRole.CURATOR || actor.role === UserRole.MENTOR) {
+        const hasMember =
+          actor.role === UserRole.CURATOR && actor.curatorProfileId
+            ? await this.prisma.studentGroupMembership.findFirst({
+                where: {
+                  groupId: parentGroup.id,
+                  leftAt: null,
+                  student: {
+                    curatorAssignments: {
+                      some: {
+                        curatorId: actor.curatorProfileId,
+                        isActive: true,
+                        assignmentRole: CuratorAssignmentRole.PRIMARY,
+                      },
                     },
                   },
                 },
-              },
-              select: { id: true },
-            })
-          : null;
+                select: { id: true },
+              })
+            : actor.role === UserRole.MENTOR && actor.mentorProfileId
+              ? await this.prisma.studentGroupMembership.findFirst({
+                  where: {
+                    groupId: parentGroup.id,
+                    leftAt: null,
+                    student: {
+                      mentorAssignments: {
+                        some: {
+                          mentorId: actor.mentorProfileId,
+                          isActive: true,
+                        },
+                      },
+                    },
+                  },
+                  select: { id: true },
+                })
+              : null;
         if (!hasMember) {
           await this.assertCuratorOwnsGroup(actor, parentGroup.id);
         }
@@ -467,6 +484,22 @@ export class StudentGroupsService {
           );
         }
       }
+    } else if (actor.role === UserRole.MENTOR) {
+      if (!actor.mentorProfileId) {
+        throw new ForbiddenException('Mentor profile is not linked.');
+      }
+      const assignedIds = new Set(
+        await this.ownershipService.getMentorAssignedStudentIds(
+          actor.mentorProfileId,
+        ),
+      );
+      for (const sid of uniqueIds) {
+        if (!assignedIds.has(sid)) {
+          throw new ForbiddenException(
+            'Mentors can only add their actively assigned students to groups.',
+          );
+        }
+      }
     } else if (actor.role !== UserRole.ADMIN) {
       throw new ForbiddenException(
         'You do not have permission to modify this student record.',
@@ -538,10 +571,11 @@ export class StudentGroupsService {
     }
 
     let allowedIds: string[] | null = null;
-    if (actor.role === UserRole.CURATOR) {
-      if (!actor.curatorProfileId) return [];
-      allowedIds = await this.ownershipService.getAssignedStudentIds(
-        actor.curatorProfileId,
+    if (actor.role === UserRole.CURATOR || actor.role === UserRole.MENTOR) {
+      if (actor.role === UserRole.CURATOR && !actor.curatorProfileId) return [];
+      if (actor.role === UserRole.MENTOR && !actor.mentorProfileId) return [];
+      allowedIds = await this.ownershipService.getAccessibleStudentIds(
+        actor,
         false,
       );
     }

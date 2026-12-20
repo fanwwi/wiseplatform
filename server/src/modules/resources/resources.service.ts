@@ -174,18 +174,64 @@ export class ResourcesService {
     };
   }
 
+  private async getStaffScope(actor: AuthenticatedUser): Promise<{
+    assignedIds: string[];
+    primaryIds: string[];
+    groupIds: string[];
+  }> {
+    if (actor.role === UserRole.MENTOR) {
+      if (!actor.mentorProfileId) {
+        return { assignedIds: [], primaryIds: [], groupIds: [] };
+      }
+      const assignments = await this.prisma.mentorStudentAssignment.findMany({
+        where: {
+          mentorId: actor.mentorProfileId,
+          isActive: true,
+          student: { archivedAt: null },
+        },
+        select: { studentId: true },
+      });
+      const assignedIds = Array.from(new Set(assignments.map((a) => a.studentId)));
+      const memberships =
+        assignedIds.length > 0
+          ? await this.prisma.studentGroupMembership.findMany({
+              where: {
+                studentId: { in: assignedIds },
+                leftAt: null,
+                group: { archivedAt: null },
+              },
+              select: { groupId: true },
+              distinct: ['groupId'],
+            })
+          : [];
+      return {
+        assignedIds,
+        primaryIds: assignedIds,
+        groupIds: memberships.map((m) => m.groupId),
+      };
+    }
+    if (!actor.curatorProfileId) {
+      return { assignedIds: [], primaryIds: [], groupIds: [] };
+    }
+    return this.getCuratorScope(actor.curatorProfileId);
+  }
+
   private async buildCuratorVisibilityWhere(
     actor: AuthenticatedUser,
   ): Promise<Prisma.ResourceWhereInput> {
-    if (!actor.curatorProfileId) {
+    if (actor.role === UserRole.CURATOR && !actor.curatorProfileId) {
       return {
         archivedAt: null,
         createdById: actor.id,
       };
     }
-    const { assignedIds, groupIds } = await this.getCuratorScope(
-      actor.curatorProfileId,
-    );
+    if (actor.role === UserRole.MENTOR && !actor.mentorProfileId) {
+      return {
+        archivedAt: null,
+        createdById: actor.id,
+      };
+    }
+    const { assignedIds, groupIds } = await this.getStaffScope(actor);
     const publishedOr: Prisma.ResourceWhereInput[] = [
       { audienceType: AudienceType.ALL_STUDENTS },
     ];
@@ -227,7 +273,7 @@ export class ResourcesService {
       if (query.visibility) {
         andFilters.push({ visibility: query.visibility });
       }
-    } else if (actor.role === UserRole.CURATOR) {
+    } else if (actor.role === UserRole.CURATOR || actor.role === UserRole.MENTOR) {
       andFilters.push(await this.buildCuratorVisibilityWhere(actor));
       if (query.visibility) {
         andFilters.push({ visibility: query.visibility });
@@ -398,15 +444,18 @@ export class ResourcesService {
       });
     }
 
-    if (actor.role === UserRole.CURATOR) {
+    if (actor.role === UserRole.CURATOR || actor.role === UserRole.MENTOR) {
       if (resource.createdById !== actor.id) {
         if (resource.visibility !== ResourceVisibility.PUBLISHED) {
           throw new ForbiddenException('You cannot access this unpublished resource.');
         }
-        if (!actor.curatorProfileId) {
+        if (actor.role === UserRole.CURATOR && !actor.curatorProfileId) {
           throw new ForbiddenException('Curator profile is not linked.');
         }
-        const scope = await this.getCuratorScope(actor.curatorProfileId);
+        if (actor.role === UserRole.MENTOR && !actor.mentorProfileId) {
+          throw new ForbiddenException('Mentor profile is not linked.');
+        }
+        const scope = await this.getStaffScope(actor);
         if (
           resource.audienceType === AudienceType.INDIVIDUAL_STUDENT &&
           (!resource.targetStudentId || !scope.assignedIds.includes(resource.targetStudentId))
@@ -455,11 +504,14 @@ export class ResourcesService {
       if (!group) {
         throw new NotFoundException(`Group "${targetGroupId}" not found.`);
       }
-      if (actor.role === UserRole.CURATOR) {
-        if (!actor.curatorProfileId) {
+      if (actor.role === UserRole.CURATOR || actor.role === UserRole.MENTOR) {
+        if (actor.role === UserRole.CURATOR && !actor.curatorProfileId) {
           throw new ForbiddenException('Curator profile is not linked.');
         }
-        const scope = await this.getCuratorScope(actor.curatorProfileId);
+        if (actor.role === UserRole.MENTOR && !actor.mentorProfileId) {
+          throw new ForbiddenException('Mentor profile is not linked.');
+        }
+        const scope = await this.getStaffScope(actor);
         if (scope.primaryIds.length === 0) {
           throw new ForbiddenException(
             'Only active Primary Curators can manage group resources.',
@@ -685,9 +737,12 @@ export class ResourcesService {
     if (!existing) {
       throw new NotFoundException(`Resource "${resourceId}" not found.`);
     }
-    if (actor.role === UserRole.CURATOR && existing.createdById !== actor.id) {
+    if (
+      (actor.role === UserRole.CURATOR || actor.role === UserRole.MENTOR) &&
+      existing.createdById !== actor.id
+    ) {
       throw new ForbiddenException(
-        'Curators can only edit resources they created.',
+        'Curators and mentors can only edit resources they created.',
       );
     }
 
@@ -758,9 +813,12 @@ export class ResourcesService {
     if (!existing) {
       throw new NotFoundException(`Resource "${resourceId}" not found.`);
     }
-    if (actor.role === UserRole.CURATOR && existing.createdById !== actor.id) {
+    if (
+      (actor.role === UserRole.CURATOR || actor.role === UserRole.MENTOR) &&
+      existing.createdById !== actor.id
+    ) {
       throw new ForbiddenException(
-        'Curators can only archive resources they created.',
+        'Curators and mentors can only archive resources they created.',
       );
     }
 

@@ -108,7 +108,9 @@ export class GoogleCalendarService {
         ? '/admin/meetings'
         : role === UserRole.CURATOR
           ? '/curator/meetings'
-          : '/student/meetings';
+          : role === UserRole.MENTOR
+            ? '/mentor/meetings'
+            : '/student/meetings';
     return `${base}${path}?${queryParam}`;
   }
 
@@ -462,6 +464,7 @@ export class GoogleCalendarService {
         timezone: true,
         studentProfile: { select: { id: true } },
         curatorProfile: { select: { id: true } },
+        mentorProfile: { select: { id: true } },
       },
     });
     if (!user) return [];
@@ -477,7 +480,9 @@ export class GoogleCalendarService {
         ? { studentId: user.studentProfile.id }
         : user.role === UserRole.CURATOR && user.curatorProfile
           ? { curatorId: user.curatorProfile.id }
-          : { createdById: user.id };
+          : user.role === UserRole.MENTOR && user.mentorProfile
+            ? { mentorId: user.mentorProfile.id }
+            : { createdById: user.id };
 
     const meetings = await this.prisma.meeting.findMany({
       where: {

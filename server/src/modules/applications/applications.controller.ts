@@ -45,7 +45,7 @@ export class ApplicationsController {
   constructor(private readonly applicationsService: ApplicationsService) {}
 
   @Get('students/:studentId')
-  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.STUDENT)
+  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.MENTOR, UserRole.STUDENT)
   @StudentScopeParam('studentId', 'read')
   @UseGuards(StudentOwnershipGuard)
   @ApiParam({ name: 'studentId', description: 'StudentProfile UUID' })
@@ -62,7 +62,7 @@ export class ApplicationsController {
   }
 
   @Post('students/:studentId')
-  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.STUDENT)
+  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.MENTOR, UserRole.STUDENT)
   @StudentScopeParam('studentId', 'write-or-self')
   @UseGuards(StudentOwnershipGuard)
   @ApiParam({ name: 'studentId', description: 'StudentProfile UUID' })
@@ -80,7 +80,7 @@ export class ApplicationsController {
   }
 
   @Get('students/:studentId/college-list-status')
-  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.STUDENT)
+  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.MENTOR, UserRole.STUDENT)
   @StudentScopeParam('studentId', 'read')
   @UseGuards(StudentOwnershipGuard)
   @ApiParam({ name: 'studentId', description: 'StudentProfile UUID' })
@@ -94,7 +94,7 @@ export class ApplicationsController {
 
   @Post('students/:studentId/college-list/submit')
   @HttpCode(HttpStatus.OK)
-  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.STUDENT)
+  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.MENTOR, UserRole.STUDENT)
   @StudentScopeParam('studentId', 'write-or-self')
   @UseGuards(StudentOwnershipGuard)
   @ApiParam({ name: 'studentId', description: 'StudentProfile UUID' })
@@ -109,7 +109,7 @@ export class ApplicationsController {
 
   @Post('students/:studentId/college-list/review')
   @HttpCode(HttpStatus.OK)
-  @Roles(UserRole.ADMIN, UserRole.CURATOR)
+  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.MENTOR)
   @StudentScopeParam('studentId', 'write')
   @UseGuards(StudentOwnershipGuard)
   @ApiParam({ name: 'studentId', description: 'StudentProfile UUID' })
@@ -123,7 +123,7 @@ export class ApplicationsController {
   }
 
   @Get(':applicationId')
-  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.STUDENT)
+  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.MENTOR, UserRole.STUDENT)
   @ApiParam({ name: 'applicationId', description: 'UniversityApplication UUID' })
   @ApiOperation({ summary: 'Get application detail, requirements checklist, and completion progress' })
   @ApiResponse({ status: 200, description: 'Application returned' })
@@ -137,7 +137,7 @@ export class ApplicationsController {
   }
 
   @Patch(':applicationId')
-  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.STUDENT)
+  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.MENTOR, UserRole.STUDENT)
   @ApiParam({ name: 'applicationId', description: 'UniversityApplication UUID' })
   @ApiOperation({
     summary: 'Update an application (Admin & Primary Curator full access; Student permitted fields only; Secondary Curator read-only)',
@@ -154,7 +154,7 @@ export class ApplicationsController {
 
   @Post(':applicationId/readiness-review')
   @HttpCode(HttpStatus.OK)
-  @Roles(UserRole.ADMIN, UserRole.CURATOR)
+  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.MENTOR)
   @ApiParam({ name: 'applicationId', description: 'UniversityApplication UUID' })
   @ApiOperation({
     summary: 'Review application readiness and update internal readiness status (Admin & Primary Curator only)',
@@ -171,7 +171,7 @@ export class ApplicationsController {
 
   @Post(':applicationId/archive')
   @HttpCode(HttpStatus.OK)
-  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.STUDENT)
+  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.MENTOR, UserRole.STUDENT)
   @ApiParam({ name: 'applicationId', description: 'UniversityApplication UUID' })
   @ApiOperation({ summary: 'Soft-archive a student university application (Admin, Primary Curator, or Student for unsubmitted entries)' })
   @ApiResponse({ status: 200, description: 'Application archived' })
@@ -185,7 +185,7 @@ export class ApplicationsController {
   // --- Per-Application Requirements & Checklist ---
 
   @Get(':applicationId/requirements')
-  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.STUDENT)
+  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.MENTOR, UserRole.STUDENT)
   @ApiParam({ name: 'applicationId', description: 'UniversityApplication UUID' })
   @ApiOperation({ summary: 'List application checklist requirements and completion progress' })
   @ApiResponse({ status: 200, description: 'Application requirements returned' })
@@ -197,7 +197,7 @@ export class ApplicationsController {
   }
 
   @Post(':applicationId/requirements')
-  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.STUDENT)
+  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.MENTOR, UserRole.STUDENT)
   @ApiParam({ name: 'applicationId', description: 'UniversityApplication UUID' })
   @ApiOperation({
     summary: 'Add a requirement to an application checklist (Admin, Primary Curator, or Student self)',
@@ -212,7 +212,7 @@ export class ApplicationsController {
   }
 
   @Patch(':applicationId/requirements/:requirementId')
-  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.STUDENT)
+  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.MENTOR, UserRole.STUDENT)
   @ApiParam({ name: 'applicationId', description: 'UniversityApplication UUID' })
   @ApiParam({ name: 'requirementId', description: 'ApplicationRequirement UUID' })
   @ApiOperation({
@@ -237,7 +237,7 @@ export class ApplicationsController {
 
   @Post(':applicationId/requirements/:requirementId/submit')
   @HttpCode(HttpStatus.OK)
-  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.STUDENT)
+  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.MENTOR, UserRole.STUDENT)
   @ApiParam({ name: 'applicationId', description: 'UniversityApplication UUID' })
   @ApiParam({ name: 'requirementId', description: 'ApplicationRequirement UUID' })
   @ApiOperation({
@@ -260,7 +260,7 @@ export class ApplicationsController {
 
   @Post(':applicationId/requirements/:requirementId/review')
   @HttpCode(HttpStatus.OK)
-  @Roles(UserRole.ADMIN, UserRole.CURATOR)
+  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.MENTOR)
   @ApiParam({ name: 'applicationId', description: 'UniversityApplication UUID' })
   @ApiParam({ name: 'requirementId', description: 'ApplicationRequirement UUID' })
   @ApiOperation({
@@ -283,7 +283,7 @@ export class ApplicationsController {
   }
 
   @Delete(':applicationId/requirements/:requirementId')
-  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.STUDENT)
+  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.MENTOR, UserRole.STUDENT)
   @ApiParam({ name: 'applicationId', description: 'UniversityApplication UUID' })
   @ApiParam({ name: 'requirementId', description: 'ApplicationRequirement UUID' })
   @ApiOperation({ summary: 'Soft-archive an application requirement (Admin, Primary Curator, or Student self)' })

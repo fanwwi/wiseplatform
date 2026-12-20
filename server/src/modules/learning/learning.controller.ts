@@ -54,7 +54,7 @@ export class LearningController {
   constructor(private readonly learningService: LearningService) {}
 
   @Get('modules')
-  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.STUDENT)
+  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.MENTOR, UserRole.STUDENT)
   @ApiOperation({
     summary:
       'List curriculum modules, stages, lessons, access config, and sequential unlock state',
@@ -67,7 +67,7 @@ export class LearningController {
   }
 
   @Get('modules/:moduleId')
-  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.STUDENT)
+  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.MENTOR, UserRole.STUDENT)
   @ApiOperation({
     summary:
       'Get single module details (enforces module access control for students)',
@@ -80,7 +80,7 @@ export class LearningController {
   }
 
   @Get('modules/:moduleId/stages')
-  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.STUDENT)
+  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.MENTOR, UserRole.STUDENT)
   @ApiOperation({
     summary:
       'List stages inside a module (enforces module access control for students)',
@@ -100,7 +100,7 @@ export class LearningController {
   }
 
   @Get('reports')
-  @Roles(UserRole.ADMIN, UserRole.CURATOR)
+  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.MENTOR)
   @ApiOperation({
     summary: 'Get student lesson completion and quiz performance reports',
   })
@@ -112,7 +112,7 @@ export class LearningController {
   }
 
   @Get('lessons/:lessonId')
-  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.STUDENT)
+  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.MENTOR, UserRole.STUDENT)
   @ApiOperation({
     summary: 'Get single lesson and quiz details (enforces sequential unlock for students)',
   })
@@ -126,7 +126,7 @@ export class LearningController {
   @Post('lessons/:lessonId/playback')
   @HttpCode(HttpStatus.OK)
   @Header('Cache-Control', 'no-store, private')
-  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.STUDENT)
+  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.MENTOR, UserRole.STUDENT)
   @ApiOperation({
     summary:
       'Authorize video playback and issue a short-lived signed playback session (never returns permanent original video URLs to students)',
@@ -143,7 +143,7 @@ export class LearningController {
   }
 
   @Post('modules')
-  @Roles(UserRole.ADMIN, UserRole.CURATOR)
+  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.MENTOR)
   @ApiOperation({ summary: 'Create a learning module' })
   createModule(
     @CurrentUser() user: AuthenticatedUser,
@@ -153,7 +153,7 @@ export class LearningController {
   }
 
   @Patch('modules/reorder')
-  @Roles(UserRole.ADMIN, UserRole.CURATOR)
+  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.MENTOR)
   @ApiOperation({ summary: 'Reorder learning modules' })
   reorderModules(
     @CurrentUser() user: AuthenticatedUser,
@@ -163,7 +163,7 @@ export class LearningController {
   }
 
   @Patch('modules/:moduleId')
-  @Roles(UserRole.ADMIN, UserRole.CURATOR)
+  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.MENTOR)
   @ApiOperation({ summary: 'Update or archive a learning module' })
   updateModule(
     @CurrentUser() user: AuthenticatedUser,
@@ -175,7 +175,7 @@ export class LearningController {
 
   @Post('modules/:moduleId/restore')
   @HttpCode(HttpStatus.OK)
-  @Roles(UserRole.ADMIN, UserRole.CURATOR)
+  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.MENTOR)
   @ApiOperation({ summary: 'Restore an archived learning module with all stages, lessons, and progress intact' })
   restoreModule(
     @CurrentUser() user: AuthenticatedUser,
@@ -185,7 +185,7 @@ export class LearningController {
   }
 
   @Get('modules/:moduleId/delete-impact')
-  @Roles(UserRole.ADMIN, UserRole.CURATOR)
+  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.MENTOR)
   @ApiOperation({ summary: 'Preview related records that will be permanently deleted if a module is deleted' })
   getModuleDeleteImpact(
     @CurrentUser() user: AuthenticatedUser,
@@ -205,7 +205,7 @@ export class LearningController {
   }
 
   @Post('stages')
-  @Roles(UserRole.ADMIN, UserRole.CURATOR)
+  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.MENTOR)
   @ApiOperation({ summary: 'Create a learning stage inside a module' })
   createStage(
     @CurrentUser() user: AuthenticatedUser,
@@ -215,7 +215,7 @@ export class LearningController {
   }
 
   @Patch('modules/:moduleId/stages/reorder')
-  @Roles(UserRole.ADMIN, UserRole.CURATOR)
+  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.MENTOR)
   @ApiOperation({ summary: 'Reorder stages inside a module' })
   reorderStages(
     @CurrentUser() user: AuthenticatedUser,
@@ -226,7 +226,7 @@ export class LearningController {
   }
 
   @Patch('stages/:stageId')
-  @Roles(UserRole.ADMIN, UserRole.CURATOR)
+  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.MENTOR)
   @ApiOperation({ summary: 'Update or archive a learning stage' })
   updateStage(
     @CurrentUser() user: AuthenticatedUser,
@@ -237,7 +237,7 @@ export class LearningController {
   }
 
   @Post('lessons')
-  @Roles(UserRole.ADMIN, UserRole.CURATOR)
+  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.MENTOR)
   @ApiOperation({ summary: 'Create a video lesson using an external URL only' })
   createLesson(
     @CurrentUser() user: AuthenticatedUser,
@@ -247,7 +247,7 @@ export class LearningController {
   }
 
   @Patch('stages/:stageId/lessons/reorder')
-  @Roles(UserRole.ADMIN, UserRole.CURATOR)
+  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.MENTOR)
   @ApiOperation({ summary: 'Reorder lessons inside a stage' })
   reorderLessons(
     @CurrentUser() user: AuthenticatedUser,
@@ -258,7 +258,7 @@ export class LearningController {
   }
 
   @Patch('lessons/:lessonId')
-  @Roles(UserRole.ADMIN, UserRole.CURATOR)
+  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.MENTOR)
   @ApiOperation({ summary: 'Update, activate, or archive a video lesson' })
   updateLesson(
     @CurrentUser() user: AuthenticatedUser,
@@ -269,7 +269,7 @@ export class LearningController {
   }
 
   @Put('lessons/:lessonId/quiz')
-  @Roles(UserRole.ADMIN, UserRole.CURATOR)
+  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.MENTOR)
   @ApiOperation({ summary: 'Create or update the quiz and questions for a lesson' })
   upsertQuiz(
     @CurrentUser() user: AuthenticatedUser,
@@ -302,7 +302,7 @@ export class LearningController {
   }
 
   @Post('students/:studentId/quizzes/:quizId/reset-attempts')
-  @Roles(UserRole.ADMIN, UserRole.CURATOR)
+  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.MENTOR)
   @ApiOperation({ summary: 'Reset quiz attempt count for a student' })
   resetAttempts(
     @CurrentUser() user: AuthenticatedUser,
@@ -313,7 +313,7 @@ export class LearningController {
   }
 
   @Get('students/:studentId/access')
-  @Roles(UserRole.ADMIN, UserRole.CURATOR)
+  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.MENTOR)
   @ApiOperation({
     summary:
       'Get synchronized student learning access overview (groups, modules, and video lessons with access sources)',
@@ -326,7 +326,7 @@ export class LearningController {
   }
 
   @Put('students/:studentId/modules/:moduleId/access')
-  @Roles(UserRole.ADMIN, UserRole.CURATOR)
+  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.MENTOR)
   @ApiOperation({
     summary:
       'Set individual module access override (ALLOW, DENY, or INHERIT) for a student',
@@ -346,7 +346,7 @@ export class LearningController {
   }
 
   @Put('students/:studentId/lessons/:lessonId/access')
-  @Roles(UserRole.ADMIN, UserRole.CURATOR)
+  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.MENTOR)
   @ApiOperation({
     summary:
       'Set individual video lesson access override (ALLOW, DENY, or INHERIT) for a student',
@@ -366,7 +366,7 @@ export class LearningController {
   }
 
   @Get('groups/:groupId/access')
-  @Roles(UserRole.ADMIN, UserRole.CURATOR)
+  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.MENTOR)
   @ApiOperation({
     summary: 'Get modules and video lessons assigned to a student group',
   })
@@ -378,7 +378,7 @@ export class LearningController {
   }
 
   @Put('groups/:groupId/access')
-  @Roles(UserRole.ADMIN, UserRole.CURATOR)
+  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.MENTOR)
   @ApiOperation({
     summary: 'Synchronize module and video lesson access rules for a student group',
   })

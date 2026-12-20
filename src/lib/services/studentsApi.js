@@ -2,6 +2,7 @@ import { apiClient } from "../apiClient.js";
 import { cleanPayload } from "../payloadUtils.js";
 import {
   mapCuratorAssignment,
+  mapMentorAssignment,
   mapStudentDetail,
   mapStudentGroup,
   mapStudentListItem,
@@ -30,7 +31,9 @@ export const studentsApi = {
         colorTag: params.colorTag || undefined,
         subgroupSearch: params.subgroupSearch?.trim() || undefined,
         curatorId: params.curatorId || undefined,
+        mentorId: params.mentorId || undefined,
         unassignedOnly: params.unassignedOnly ? true : undefined,
+        unassignedMentorOnly: params.unassignedMentorOnly ? true : undefined,
         targetCountry: params.targetCountry || undefined,
         sortBy: params.sortBy || undefined,
         sortOrder: params.sortOrder || undefined,
@@ -312,6 +315,29 @@ export const studentsApi = {
   async getCuratorHistory(studentId) {
     const list = await apiClient.get(`/students/${studentId}/curator-history`);
     return Array.isArray(list) ? list.map(mapCuratorAssignment) : [];
+  },
+
+  async assignMentor(studentId, payload) {
+    const body = cleanPayload({
+      mentorId: payload.mentorId,
+      reason: payload.reason?.trim(),
+    });
+    const response = await apiClient.put(`/students/${studentId}/mentor`, body);
+    return {
+      assignment: mapMentorAssignment(response?.assignment),
+    };
+  },
+
+  async removeMentor(studentId, reason) {
+    return apiClient.delete(
+      `/students/${studentId}/mentor`,
+      reason ? { body: { reason } } : {},
+    );
+  },
+
+  async getMentorHistory(studentId) {
+    const list = await apiClient.get(`/students/${studentId}/mentor-history`);
+    return Array.isArray(list) ? list.map(mapMentorAssignment) : [];
   },
 
   async createNote(

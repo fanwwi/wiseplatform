@@ -5,7 +5,7 @@ import {
   Injectable,
 } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
-import { CuratorStatus, UserRole } from '@prisma/client';
+import { CuratorStatus, MentorStatus, UserRole } from '@prisma/client';
 import { ALLOW_PENDING_CURATOR_KEY } from '../decorators/allow-pending-curator.decorator';
 import { ROLES_KEY } from '../decorators/roles.decorator';
 import { AuthenticatedUser } from '../interfaces/authenticated-user.interface';
@@ -39,8 +39,10 @@ export class RolesGuard implements CanActivate {
     }
 
     if (
-      request.user.role === UserRole.CURATOR &&
-      request.user.curatorStatus === CuratorStatus.PENDING
+      (request.user.role === UserRole.CURATOR &&
+        request.user.curatorStatus === CuratorStatus.PENDING) ||
+      (request.user.role === UserRole.MENTOR &&
+        request.user.mentorStatus === MentorStatus.PENDING)
     ) {
       const allowPending = this.reflector.getAllAndOverride<boolean>(
         ALLOW_PENDING_CURATOR_KEY,
@@ -48,7 +50,9 @@ export class RolesGuard implements CanActivate {
       );
       if (!allowPending) {
         throw new ForbiddenException(
-          'Curator profile activation is required before accessing platform features.',
+          request.user.role === UserRole.MENTOR
+            ? 'Mentor profile activation is required before accessing platform features.'
+            : 'Curator profile activation is required before accessing platform features.',
         );
       }
     }

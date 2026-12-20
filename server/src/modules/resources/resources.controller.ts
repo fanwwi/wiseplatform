@@ -41,7 +41,7 @@ export class ResourcesController {
   constructor(private readonly resourcesService: ResourcesService) {}
 
   @Get()
-  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.STUDENT)
+  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.MENTOR, UserRole.STUDENT)
   @ApiOperation({
     summary: 'List study resources visible to the current user (audience enforced)',
   })
@@ -53,14 +53,14 @@ export class ResourcesController {
   }
 
   @Get('categories')
-  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.STUDENT)
+  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.MENTOR, UserRole.STUDENT)
   @ApiOperation({ summary: 'List active resource categories' })
   findCategories() {
     return this.resourcesService.findCategories();
   }
 
   @Post('categories')
-  @Roles(UserRole.ADMIN, UserRole.CURATOR)
+  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.MENTOR)
   @ApiOperation({ summary: 'Create a resource category (Admin & Curator)' })
   createCategory(@Body() dto: CreateResourceCategoryDto) {
     return this.resourcesService.createCategory(dto);
@@ -91,7 +91,7 @@ export class ResourcesController {
   }
 
   @Get(':resourceId')
-  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.STUDENT)
+  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.MENTOR, UserRole.STUDENT)
   @ApiOperation({ summary: 'Get a single resource detail' })
   findOne(
     @CurrentUser() user: AuthenticatedUser,
@@ -101,7 +101,7 @@ export class ResourcesController {
   }
 
   @Post()
-  @Roles(UserRole.ADMIN, UserRole.CURATOR)
+  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.MENTOR)
   @ApiOperation({ summary: 'Create a new study resource (Admin & Curator)' })
   create(
     @CurrentUser() user: AuthenticatedUser,
@@ -111,7 +111,7 @@ export class ResourcesController {
   }
 
   @Patch(':resourceId')
-  @Roles(UserRole.ADMIN, UserRole.CURATOR)
+  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.MENTOR)
   @ApiOperation({ summary: 'Update a study resource' })
   update(
     @CurrentUser() user: AuthenticatedUser,
@@ -122,7 +122,7 @@ export class ResourcesController {
   }
 
   @Delete(':resourceId')
-  @Roles(UserRole.ADMIN, UserRole.CURATOR)
+  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.MENTOR)
   @ApiOperation({ summary: 'Soft-archive a study resource' })
   archive(
     @CurrentUser() user: AuthenticatedUser,

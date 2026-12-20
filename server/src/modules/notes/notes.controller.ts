@@ -34,7 +34,7 @@ export class NotesController {
   constructor(private readonly notesService: NotesService) {}
 
   @Get('students/:studentId/shared')
-  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.STUDENT)
+  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.MENTOR, UserRole.STUDENT)
   @StudentScopeParam('studentId', 'read')
   @UseGuards(StudentOwnershipGuard)
   @ApiOperation({
@@ -48,7 +48,7 @@ export class NotesController {
   }
 
   @Get('students/:studentId')
-  @Roles(UserRole.ADMIN, UserRole.CURATOR)
+  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.MENTOR)
   @StudentScopeParam('studentId', 'staff-read')
   @UseGuards(StudentOwnershipGuard)
   @ApiOperation({
@@ -62,7 +62,7 @@ export class NotesController {
   }
 
   @Post('students/:studentId')
-  @Roles(UserRole.ADMIN, UserRole.CURATOR)
+  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.MENTOR)
   @StudentScopeParam('studentId', 'staff-write')
   @UseGuards(StudentOwnershipGuard)
   @ApiOperation({

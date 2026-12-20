@@ -732,6 +732,14 @@ export class ApplicationsService {
             },
           },
         },
+        mentorProfile: {
+          select: {
+            studentAssignments: {
+              where: { studentId, isActive: true },
+              select: { id: true },
+            },
+          },
+        },
       },
     });
     if (!user) {
@@ -743,10 +751,12 @@ export class ApplicationsService {
       user.role === UserRole.ADMIN ||
       (user.role === UserRole.STUDENT && user.studentProfile?.id === studentId) ||
       (user.role === UserRole.CURATOR &&
-        (user.curatorProfile?.studentAssignments.length ?? 0) > 0);
+        (user.curatorProfile?.studentAssignments.length ?? 0) > 0) ||
+      (user.role === UserRole.MENTOR &&
+        (user.mentorProfile?.studentAssignments.length ?? 0) > 0);
     if (!isPermitted) {
       throw new ForbiddenException(
-        'Responsible user must be Admin, the target student, or an assigned curator.',
+        'Responsible user must be Admin, the target student, or an assigned curator/mentor.',
       );
     }
   }

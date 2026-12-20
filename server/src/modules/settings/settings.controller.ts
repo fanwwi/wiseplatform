@@ -45,7 +45,7 @@ export class SettingsController {
   }
 
   @Get('reference')
-  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.STUDENT)
+  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.MENTOR, UserRole.STUDENT)
   @ApiOperation({
     summary: 'Get role-scoped reference data (cycles, groups, categories)',
   })

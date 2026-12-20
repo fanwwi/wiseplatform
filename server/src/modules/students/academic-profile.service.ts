@@ -620,7 +620,7 @@ export class AcademicProfileService {
         },
       });
 
-      if (actor.role === UserRole.ADMIN || actor.role === UserRole.CURATOR) {
+      if (actor.role === UserRole.ADMIN || actor.role === UserRole.CURATOR || actor.role === UserRole.MENTOR) {
         await tx.studentProfile.update({
           where: { id: studentId },
           data: { lastCuratorActivityAt: new Date() },
@@ -704,7 +704,7 @@ export class AcademicProfileService {
             'This test score has already been verified or is no longer active.',
           );
         }
-        if (actor.role === UserRole.ADMIN || actor.role === UserRole.CURATOR) {
+        if (actor.role === UserRole.ADMIN || actor.role === UserRole.CURATOR || actor.role === UserRole.MENTOR) {
           await tx.studentProfile.update({
             where: { id: studentId },
             data: { lastCuratorActivityAt: new Date() },
@@ -749,7 +749,7 @@ export class AcademicProfileService {
         },
         include: TEST_SCORE_INCLUDE,
       });
-      if (actor.role === UserRole.ADMIN || actor.role === UserRole.CURATOR) {
+      if (actor.role === UserRole.ADMIN || actor.role === UserRole.CURATOR || actor.role === UserRole.MENTOR) {
         await tx.studentProfile.update({
           where: { id: studentId },
           data: { lastCuratorActivityAt: new Date() },

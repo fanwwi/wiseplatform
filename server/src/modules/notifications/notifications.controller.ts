@@ -40,7 +40,7 @@ export class NotificationsController {
   constructor(private readonly notificationsService: NotificationsService) {}
 
   @Get()
-  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.STUDENT)
+  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.MENTOR, UserRole.STUDENT)
   @ApiOperation({
     summary:
       'List authenticated user notifications with pagination, filters, and unread count',
@@ -53,7 +53,7 @@ export class NotificationsController {
   }
 
   @Get('unread-count')
-  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.STUDENT)
+  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.MENTOR, UserRole.STUDENT)
   @ApiOperation({ summary: 'Get unread notification badge count for current user' })
   getUnreadCount(@CurrentUser() user: AuthenticatedUser) {
     return this.notificationsService.getUnreadCount(user.id);
@@ -61,21 +61,21 @@ export class NotificationsController {
 
   @Post('read-all')
   @HttpCode(HttpStatus.OK)
-  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.STUDENT)
+  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.MENTOR, UserRole.STUDENT)
   @ApiOperation({ summary: 'Mark all notifications as read for current user' })
   markAllAsRead(@CurrentUser() user: AuthenticatedUser) {
     return this.notificationsService.markAllAsRead(user.id);
   }
 
   @Get('preferences')
-  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.STUDENT)
+  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.MENTOR, UserRole.STUDENT)
   @ApiOperation({ summary: 'Get notification delivery preferences for current user' })
   getPreferences(@CurrentUser() user: AuthenticatedUser) {
     return this.notificationsService.getPreferences(user.id);
   }
 
   @Patch('preferences')
-  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.STUDENT)
+  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.MENTOR, UserRole.STUDENT)
   @ApiOperation({ summary: 'Update notification delivery preferences for current user' })
   updatePreferences(
     @CurrentUser() user: AuthenticatedUser,
@@ -85,7 +85,7 @@ export class NotificationsController {
   }
 
   @Get('broadcasts')
-  @Roles(UserRole.ADMIN, UserRole.CURATOR)
+  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.MENTOR)
   @ApiOperation({ summary: 'List sent notification broadcasts (role-scoped)' })
   listBroadcasts(
     @CurrentUser() user: AuthenticatedUser,
@@ -95,7 +95,7 @@ export class NotificationsController {
   }
 
   @Post('broadcasts')
-  @Roles(UserRole.ADMIN, UserRole.CURATOR)
+  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.MENTOR)
   @ApiOperation({
     summary:
       'Send one-way notification broadcast (Admin: any scope; Curator: own Primary students only)',
@@ -130,7 +130,7 @@ export class NotificationsController {
   }
 
   @Patch(':notificationId/read')
-  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.STUDENT)
+  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.MENTOR, UserRole.STUDENT)
   @ApiOperation({ summary: 'Mark a single notification as read' })
   markAsRead(
     @CurrentUser() user: AuthenticatedUser,
@@ -140,7 +140,7 @@ export class NotificationsController {
   }
 
   @Delete(':notificationId')
-  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.STUDENT)
+  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.MENTOR, UserRole.STUDENT)
   @ApiOperation({ summary: 'Archive/dismiss a notification' })
   archive(
     @CurrentUser() user: AuthenticatedUser,

@@ -73,10 +73,13 @@ export class ActivityLogsService {
       });
     }
 
-    if (actor.role === UserRole.CURATOR && actor.curatorProfileId) {
-      // Respect current assignments: curators do not see unassigned students or admin-only confidential actions.
-      const assignedIds = await this.ownershipService.getAssignedStudentIds(
-        actor.curatorProfileId,
+    if (
+      (actor.role === UserRole.CURATOR && actor.curatorProfileId) ||
+      (actor.role === UserRole.MENTOR && actor.mentorProfileId)
+    ) {
+      // Respect current assignments: curators and mentors do not see unassigned students or admin-only confidential actions.
+      const assignedIds = await this.ownershipService.getAccessibleStudentIds(
+        actor,
         false,
       );
       return this.prisma.activityLog.findMany({

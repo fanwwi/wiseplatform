@@ -44,7 +44,7 @@ export class DeadlinesController {
   constructor(private readonly deadlinesService: DeadlinesService) {}
 
   @Get()
-  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.STUDENT)
+  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.MENTOR, UserRole.STUDENT)
   @ApiOperation({
     summary:
       'List role-scoped deadlines with pagination, date range, overdue filters, and summary metrics',
@@ -57,7 +57,7 @@ export class DeadlinesController {
   }
 
   @Post()
-  @Roles(UserRole.ADMIN, UserRole.CURATOR)
+  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.MENTOR)
   @ApiOperation({
     summary: 'Create a student deadline (Admin or active Primary Curator only)',
   })
@@ -69,7 +69,7 @@ export class DeadlinesController {
   }
 
   @Get('students/:studentId')
-  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.STUDENT)
+  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.MENTOR, UserRole.STUDENT)
   @StudentScopeParam('studentId', 'read')
   @UseGuards(StudentOwnershipGuard)
   @ApiOperation({
@@ -84,7 +84,7 @@ export class DeadlinesController {
   }
 
   @Get(':deadlineId')
-  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.STUDENT)
+  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.MENTOR, UserRole.STUDENT)
   @ApiOperation({ summary: 'Get single deadline detail and reschedule history' })
   findById(
     @CurrentUser() user: AuthenticatedUser,
@@ -94,7 +94,7 @@ export class DeadlinesController {
   }
 
   @Patch(':deadlineId')
-  @Roles(UserRole.ADMIN, UserRole.CURATOR)
+  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.MENTOR)
   @ApiOperation({
     summary:
       'Update deadline metadata or completion status (Admin or active Primary Curator only)',
@@ -109,7 +109,7 @@ export class DeadlinesController {
 
   @Post(':deadlineId/reschedule')
   @HttpCode(HttpStatus.OK)
-  @Roles(UserRole.ADMIN, UserRole.CURATOR)
+  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.MENTOR)
   @ApiOperation({
     summary:
       'Reschedule a deadline with mandatory reason, preserving initial deadline and recording audit history',
@@ -123,7 +123,7 @@ export class DeadlinesController {
   }
 
   @Delete(':deadlineId')
-  @Roles(UserRole.ADMIN, UserRole.CURATOR)
+  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.MENTOR)
   @ApiOperation({
     summary: 'Soft-archive a deadline (Admin or active Primary Curator only)',
   })

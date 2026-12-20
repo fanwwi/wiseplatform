@@ -39,6 +39,7 @@ import { notificationsApi } from "../../lib/services/notificationsApi";
 import { settingsApi } from "../../lib/services/settingsApi";
 import { studentsApi } from "../../lib/services/studentsApi";
 import { curatorsApi } from "../../lib/services/curatorsApi";
+import { mentorsApi } from "../../lib/services/mentorsApi";
 
 const TONE_CLASS = {
   GREEN: { item: localStyles.itemToneGreen, icon: localStyles.iconGreen, dot: "var(--wise-success-dot)" },
@@ -253,7 +254,7 @@ export default function NotificationCenterWorkspace({ role = "ADMIN" }) {
   const { user } = useAuth();
   const { tr, lang } = useLanguage();
   const isAdmin = role === "ADMIN";
-  const canBroadcast = role === "ADMIN" || role === "CURATOR";
+  const canBroadcast = role === "ADMIN" || role === "CURATOR" || role === "MENTOR";
   const userTz = user?.timezone || "UTC";
 
   const [activeTab, setActiveTab] = useState("inbox"); // inbox | broadcasts | preferences
@@ -367,6 +368,13 @@ export default function NotificationCenterWorkspace({ role = "ADMIN" }) {
         if (role === "ADMIN") {
           const st = await studentsApi.list({ limit: 100, status: "ACTIVE" });
           if (active) setStudents(st.data || []);
+        } else if (role === "MENTOR") {
+          const st = await mentorsApi.getMyStudents({ limit: 100 });
+          if (active) {
+            setStudents(
+              (st.data || []).filter((r) => r.student).map((r) => r.student),
+            );
+          }
         } else {
           const st = await curatorsApi.getMyStudents({ limit: 100 });
           if (active) {
@@ -894,7 +902,10 @@ export default function NotificationCenterWorkspace({ role = "ADMIN" }) {
                   { value: "GROUP", label: tr("Student Group", "Группа студентов") },
                   { value: "INDIVIDUAL_STUDENT", label: tr("Individual Student", "Конкретный студент") },
                   ...(isAdmin
-                    ? [{ value: "ALL_CURATORS", label: tr("All Active Curators", "Все активные кураторы") }]
+                    ? [
+                        { value: "ALL_CURATORS", label: tr("All Active Curators", "Все активные кураторы") },
+                        { value: "ALL_MENTORS", label: tr("All Active Mentors", "Все активные менторы") },
+                      ]
                     : []),
                 ]}
               />

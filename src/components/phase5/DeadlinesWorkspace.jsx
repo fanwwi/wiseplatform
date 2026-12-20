@@ -24,6 +24,7 @@ import { useLanguage } from "../../i18n/LanguageContext";
 import { deadlinesApi } from "../../lib/services/deadlinesApi";
 import { studentsApi } from "../../lib/services/studentsApi";
 import { curatorsApi } from "../../lib/services/curatorsApi";
+import { mentorsApi } from "../../lib/services/mentorsApi";
 
 /**
  * Shared live Deadlines Workspace for Admin, Curator, and Student portals.
@@ -119,6 +120,12 @@ export default function DeadlinesWorkspace({ role = "ADMIN" }) {
         if (role === "ADMIN") {
           const res = await studentsApi.list({ limit: 100, status: "ACTIVE" });
           if (active) setStudents(res.data || []);
+        } else if (role === "MENTOR") {
+          const res = await mentorsApi.getMyStudents({ limit: 100 });
+          if (!active) return;
+          const assigned = (res.data || []).filter((r) => r.student);
+          setStudents(assigned.map((r) => r.student));
+          setPrimaryStudentIds(new Set(assigned.map((r) => r.student.id)));
         } else {
           const res = await curatorsApi.getMyStudents({ limit: 100 });
           if (!active) return;
@@ -138,7 +145,7 @@ export default function DeadlinesWorkspace({ role = "ADMIN" }) {
 
   const canMutateRow = (dl) => {
     if (role === "ADMIN") return true;
-    if (role === "CURATOR") return primaryStudentIds.has(dl.studentId);
+    if (role === "CURATOR" || role === "MENTOR") return primaryStudentIds.has(dl.studentId);
     return false;
   };
 

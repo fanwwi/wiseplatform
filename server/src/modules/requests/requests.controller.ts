@@ -45,7 +45,7 @@ export class RequestsController {
   // ===========================================================================
 
   @Get('categories')
-  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.STUDENT)
+  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.MENTOR, UserRole.STUDENT)
   @ApiOperation({ summary: 'List student request categories (database-driven)' })
   @ApiResponse({ status: 200, description: 'Categories returned' })
   listCategories(
@@ -97,7 +97,7 @@ export class RequestsController {
   // ===========================================================================
 
   @Get()
-  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.STUDENT)
+  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.MENTOR, UserRole.STUDENT)
   @ApiOperation({
     summary: 'List role-scoped student requests with category, status, date, and student filters',
   })
@@ -109,7 +109,7 @@ export class RequestsController {
   }
 
   @Post()
-  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.STUDENT)
+  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.MENTOR, UserRole.STUDENT)
   @ApiOperation({
     summary: 'Create a link-only student request with a required category and optional deadline',
   })
@@ -122,7 +122,7 @@ export class RequestsController {
 
   @Post(':requestId/resubmit')
   @HttpCode(HttpStatus.OK)
-  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.STUDENT)
+  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.MENTOR, UserRole.STUDENT)
   @ApiParam({ name: 'requestId', description: 'StudentRequest UUID' })
   @ApiOperation({
     summary: 'Update and resubmit a link-only student request after revision feedback',
@@ -137,7 +137,7 @@ export class RequestsController {
 
   @Post(':requestId/review')
   @HttpCode(HttpStatus.OK)
-  @Roles(UserRole.ADMIN, UserRole.CURATOR)
+  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.MENTOR)
   @ApiParam({ name: 'requestId', description: 'StudentRequest UUID' })
   @ApiOperation({ summary: 'Approve or request revision on a student request (Admin & Primary Curator)' })
   review(
@@ -149,7 +149,7 @@ export class RequestsController {
   }
 
   @Delete(':requestId')
-  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.STUDENT)
+  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.MENTOR, UserRole.STUDENT)
   @ApiParam({ name: 'requestId', description: 'StudentRequest UUID' })
   @ApiOperation({ summary: 'Soft-archive a student request' })
   archive(

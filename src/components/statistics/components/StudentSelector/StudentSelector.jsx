@@ -3,6 +3,7 @@
 import { useCallback } from "react";
 import { useLanguage } from "../../../../i18n/LanguageContext";
 import { curatorsApi } from "../../../../lib/services/curatorsApi";
+import { mentorsApi } from "../../../../lib/services/mentorsApi";
 import { studentsApi } from "../../../../lib/services/studentsApi";
 import EntitySelector from "../EntitySelector/EntitySelector";
 
@@ -11,8 +12,11 @@ export default function StudentSelector({ role = "ADMIN", selected, onSelect, on
 
   const fetchStudents = useCallback(
     async (search) => {
-      if (role === "CURATOR") {
-        const res = await curatorsApi.getMyStudents({ page: 1, limit: 100 });
+      if (role === "CURATOR" || role === "MENTOR") {
+        const res =
+          role === "MENTOR"
+            ? await mentorsApi.getMyStudents({ page: 1, limit: 100 })
+            : await curatorsApi.getMyStudents({ page: 1, limit: 100 });
         const q = search.toLowerCase();
         return (res.data || [])
           .filter((r) => r.student)

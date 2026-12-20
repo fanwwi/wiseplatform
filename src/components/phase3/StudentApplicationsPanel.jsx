@@ -53,7 +53,7 @@ export default function StudentApplicationsPanel({
   const { tr } = useLanguage();
   const isReadOnly = readOnly || mode === "secondary-curator";
   const canManage =
-    !isReadOnly && (mode === "admin" || mode === "primary-curator");
+    !isReadOnly && (mode === "admin" || mode === "primary-curator" || mode === "mentor");
   const isStudent = !isReadOnly && mode === "student";
 
   const [applications, setApplications] = useState([]);

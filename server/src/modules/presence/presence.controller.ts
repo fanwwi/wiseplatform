@@ -23,7 +23,7 @@ export class PresenceController {
 
   @Post('heartbeat')
   @HttpCode(HttpStatus.OK)
-  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.STUDENT)
+  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.MENTOR, UserRole.STUDENT)
   @ApiOperation({
     summary: 'Record active user presence heartbeat (throttled DB sync + Redis TTL)',
   })
@@ -34,7 +34,7 @@ export class PresenceController {
 
   @Post('offline')
   @HttpCode(HttpStatus.OK)
-  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.STUDENT)
+  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.MENTOR, UserRole.STUDENT)
   @AllowPendingCurator()
   @ApiOperation({ summary: 'Explicitly mark current user offline on logout/unload' })
   async offline(@CurrentUser() user: AuthenticatedUser) {
@@ -43,7 +43,7 @@ export class PresenceController {
   }
 
   @Get('students')
-  @Roles(UserRole.ADMIN, UserRole.CURATOR)
+  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.MENTOR)
   @ApiOperation({
     summary:
       'Get online/last-seen presence for authorized students (Admin: all; Curator: assigned only)',

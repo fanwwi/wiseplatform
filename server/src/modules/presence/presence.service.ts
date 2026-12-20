@@ -238,19 +238,26 @@ export class PresenceService {
   }
 
   async getAuthorizedStudentsPresence(actor: AuthenticatedUser) {
-    if (actor.role !== UserRole.ADMIN && actor.role !== UserRole.CURATOR) {
+    if (
+      actor.role !== UserRole.ADMIN &&
+      actor.role !== UserRole.CURATOR &&
+      actor.role !== UserRole.MENTOR
+    ) {
       throw new ForbiddenException(
         'Students are not authorized to view presence information.',
       );
     }
 
     let studentIdsFilter: string[] | undefined;
-    if (actor.role === UserRole.CURATOR) {
-      if (!actor.curatorProfileId) {
+    if (actor.role === UserRole.CURATOR || actor.role === UserRole.MENTOR) {
+      if (actor.role === UserRole.CURATOR && !actor.curatorProfileId) {
         return { items: [] };
       }
-      studentIdsFilter = await this.ownershipService.getAssignedStudentIds(
-        actor.curatorProfileId,
+      if (actor.role === UserRole.MENTOR && !actor.mentorProfileId) {
+        return { items: [] };
+      }
+      studentIdsFilter = await this.ownershipService.getAccessibleStudentIds(
+        actor,
         false,
       );
       if (studentIdsFilter.length === 0) {

@@ -11,11 +11,13 @@ import { calculateWeightedGoalProgress } from '../../common/utils/goal-progress.
 import { PrismaService } from '../../prisma/prisma.service';
 import { LearningAccessCacheService } from '../../redis/learning-access-cache.service';
 import { CuratorsService } from '../curators/curators.service';
+import { MentorsService } from '../mentors/mentors.service';
 import { StudentsService } from '../students/students.service';
 
 export type ArchiveCategory =
   | 'students'
   | 'curators'
+  | 'mentors'
   | 'assignments'
   | 'deadlines'
   | 'goals'
@@ -30,6 +32,7 @@ export class ArchiveService {
     private readonly studentsService: StudentsService,
     private readonly curatorsService: CuratorsService,
     @Optional() private readonly learningAccessCache?: LearningAccessCacheService,
+    @Optional() private readonly mentorsService?: MentorsService,
   ) {}
 
   private async recalculateStudentGoalProgress(studentId: string) {
@@ -74,27 +77,61 @@ export class ArchiveService {
     return links.map((l) => l.studentId);
   }
 
+  private async getMentorLinkedStudentIds(mentorProfileId: string): Promise<string[]> {
+    const links = await this.prisma.mentorStudentAssignment.findMany({
+      where: {
+        mentorId: mentorProfileId,
+        isActive: true,
+      },
+      select: { studentId: true },
+      distinct: ['studentId'],
+    });
+    return links.map((l) => l.studentId);
+  }
+
   async listArchived(actor: AuthenticatedUser) {
-    if (actor.role !== UserRole.ADMIN && actor.role !== UserRole.CURATOR) {
-      throw new ForbiddenException('Only Admin and Curators can access the archive.');
+    if (
+      actor.role !== UserRole.ADMIN &&
+      actor.role !== UserRole.CURATOR &&
+      actor.role !== UserRole.MENTOR
+    ) {
+      throw new ForbiddenException('Only Admin, Curators, and Mentors can access the archive.');
     }
 
     const isAdmin = actor.role === UserRole.ADMIN;
     let curatorStudentIds: string[] = [];
     if (!isAdmin) {
-      if (!actor.curatorProfileId) {
-        return {
-          students: [],
-          curators: [],
-          assignments: [],
-          deadlines: [],
-          goals: [],
-          resources: [],
-          groups: [],
-          learningModules: [],
-        };
+      if (actor.role === UserRole.CURATOR) {
+        if (!actor.curatorProfileId) {
+          return {
+            students: [],
+            curators: [],
+            mentors: [],
+            assignments: [],
+            deadlines: [],
+            goals: [],
+            resources: [],
+            groups: [],
+            learningModules: [],
+          };
+        }
+        curatorStudentIds = await this.getCuratorLinkedStudentIds(actor.curatorProfileId);
+      } else if (actor.role === UserRole.MENTOR) {
+        if (!actor.mentorProfileId) {
+          return {
+            students: [],
+            curators: [],
+            mentors: [],
+            assignments: [],
+            deadlines: [],
+            goals: [],
+            resources: [],
+            groups: [],
+            learningModules: [],
+          };
+        }
+        curatorStudentIds = await this.getMentorLinkedStudentIds(actor.mentorProfileId);
       }
-      curatorStudentIds = await this.getCuratorLinkedStudentIds(actor.curatorProfileId);
     }
 
     const studentScopeWhere = isAdmin ? {} : { studentId: { in: curatorStudentIds } };
@@ -102,6 +139,7 @@ export class ArchiveService {
     const [
       students,
       curators,
+      mentors,
       assignments,
       deadlines,
       goals,
@@ -122,6 +160,16 @@ export class ArchiveService {
         }),
         isAdmin
           ? this.prisma.curatorProfile.findMany({
+              where: { archivedAt: { not: null } },
+              include: {
+                user: { select: { id: true, fullName: true, email: true, initials: true } },
+              },
+              orderBy: { archivedAt: 'desc' },
+              take: 100,
+            })
+          : Promise.resolve([]),
+        isAdmin && this.prisma.mentorProfile?.findMany
+          ? this.prisma.mentorProfile.findMany({
               where: { archivedAt: { not: null } },
               include: {
                 user: { select: { id: true, fullName: true, email: true, initials: true } },
@@ -210,6 +258,13 @@ export class ArchiveService {
         meta: c.specialization || c.region || 'Curator',
         archivedAt: c.archivedAt,
       })),
+      mentors: mentors.map((m) => ({
+        id: m.id,
+        title: m.user.fullName,
+        subtitle: m.user.email,
+        meta: m.specialization || m.region || 'Mentor',
+        archivedAt: m.archivedAt,
+      })),
       assignments: assignments.map((a) => ({
         id: a.id,
         title: a.title,
@@ -266,6 +321,16 @@ export class ArchiveService {
     studentId: string,
   ) {
     if (actor.role === UserRole.ADMIN) return;
+    if (actor.role === UserRole.MENTOR) {
+      if (!actor.mentorProfileId) {
+        throw new ForbiddenException('Mentor profile is not linked.');
+      }
+      const allowed = await this.getMentorLinkedStudentIds(actor.mentorProfileId);
+      if (!allowed.includes(studentId)) {
+        throw new ForbiddenException('You can only manage archived items for your own students.');
+      }
+      return;
+    }
     if (!actor.curatorProfileId) {
       throw new ForbiddenException('Curator profile is not linked.');
     }
@@ -285,6 +350,11 @@ export class ArchiveService {
         return this.studentsService.restoreStudent(actor, id);
       case 'curators':
         return this.curatorsService.restoreCurator(actor, id);
+      case 'mentors':
+        if (!this.mentorsService) {
+          throw new BadRequestException('Mentors service unavailable.');
+        }
+        return this.mentorsService.restoreMentor(actor, id);
       case 'assignments': {
         const existing = await this.prisma.studentAssignment.findUnique({ where: { id } });
         if (!existing) throw new NotFoundException('Assignment not found.');
@@ -401,6 +471,11 @@ export class ArchiveService {
         return this.studentsService.deleteStudent(actor, id);
       case 'curators':
         return this.curatorsService.deleteCurator(actor, id);
+      case 'mentors':
+        if (!this.mentorsService) {
+          throw new BadRequestException('Mentors service unavailable.');
+        }
+        return this.mentorsService.deleteMentor(actor, id);
       case 'assignments': {
         const existing = await this.prisma.studentAssignment.findUnique({ where: { id } });
         if (!existing) throw new NotFoundException('Assignment not found.');

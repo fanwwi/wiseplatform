@@ -14,6 +14,7 @@ import {
   Target,
   Trash2,
   UserCheck,
+  UserCog,
   Users,
   X,
 } from "lucide-react";
@@ -31,7 +32,10 @@ export default function ArchiveCenterWorkspace({ role = "ADMIN" }) {
     () => [
       { id: "students", label: tr("Students", "Студенты"), icon: Users },
       ...(isAdmin
-        ? [{ id: "curators", label: tr("Curators", "Кураторы"), icon: UserCheck }]
+        ? [
+            { id: "curators", label: tr("Curators", "Кураторы"), icon: UserCheck },
+            { id: "mentors", label: tr("Mentors", "Менторы"), icon: UserCog },
+          ]
         : []),
       { id: "assignments", label: tr("Assignments", "Задания"), icon: ClipboardList },
       { id: "deadlines", label: tr("Deadlines", "Дедлайны"), icon: CalendarClock },
@@ -47,6 +51,7 @@ export default function ArchiveCenterWorkspace({ role = "ADMIN" }) {
   const [data, setData] = useState({
     students: [],
     curators: [],
+    mentors: [],
     assignments: [],
     deadlines: [],
     goals: [],

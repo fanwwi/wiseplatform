@@ -96,7 +96,8 @@ export default function StudentNotesIssuesPanel({
     !isStudent &&
     (isAdmin ||
       normalizedRole === "curator" ||
-      normalizedRole === "primary-curator");
+      normalizedRole === "primary-curator" ||
+      normalizedRole === "mentor");
 
   const [notes, setNotes] = useState([]);
   const [categoryFilter, setCategoryFilter] = useState("ALL");

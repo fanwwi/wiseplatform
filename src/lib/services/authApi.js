@@ -9,6 +9,8 @@ function normalizeAuthUser(raw) {
     ...raw,
     curatorProfileId: raw.curatorProfileId ?? raw.curatorProfile?.id ?? null,
     curatorStatus: raw.curatorStatus ?? raw.curatorProfile?.status ?? null,
+    mentorProfileId: raw.mentorProfileId ?? raw.mentorProfile?.id ?? null,
+    mentorStatus: raw.mentorStatus ?? raw.mentorProfile?.status ?? null,
     studentProfileId: raw.studentProfileId ?? raw.studentProfile?.id ?? null,
   };
 }

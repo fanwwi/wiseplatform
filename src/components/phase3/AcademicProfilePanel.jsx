@@ -49,9 +49,9 @@ export default function AcademicProfilePanel({
   const isReadOnly = readOnly || mode === "secondary-curator";
   const canWrite =
     !isReadOnly &&
-    (mode === "admin" || mode === "primary-curator" || mode === "student");
+    (mode === "admin" || mode === "primary-curator" || mode === "mentor" || mode === "student");
   const canVerify =
-    !isReadOnly && (mode === "admin" || mode === "primary-curator");
+    !isReadOnly && (mode === "admin" || mode === "primary-curator" || mode === "mentor");
 
   const [profile, setProfile] = useState(null);
   const [studentDocs, setStudentDocs] = useState([]);

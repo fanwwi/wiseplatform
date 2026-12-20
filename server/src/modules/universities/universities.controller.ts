@@ -45,7 +45,7 @@ export class UniversitiesController {
   // --- Admission Cycles ---
 
   @Get('cycles')
-  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.STUDENT)
+  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.MENTOR, UserRole.STUDENT)
   @ApiOperation({ summary: 'List admission cycles' })
   @ApiResponse({ status: 200, description: 'Admission cycles returned' })
   listCycles(
@@ -146,7 +146,7 @@ export class UniversitiesController {
   // --- University Catalog ---
 
   @Get()
-  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.STUDENT)
+  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.MENTOR, UserRole.STUDENT)
   @ApiOperation({
     summary: 'Search, filter, sort, and paginate the shared university catalog',
   })
@@ -159,7 +159,7 @@ export class UniversitiesController {
   }
 
   @Post('custom')
-  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.STUDENT)
+  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.MENTOR, UserRole.STUDENT)
   @ApiOperation({
     summary:
       'Add or reuse a custom university entry in the shared catalog (Admin, Curator, Student)',
@@ -187,7 +187,7 @@ export class UniversitiesController {
   }
 
   @Get(':universityId')
-  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.STUDENT)
+  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.MENTOR, UserRole.STUDENT)
   @ApiParam({ name: 'universityId', description: 'University UUID' })
   @ApiOperation({ summary: 'Get university details and active programs' })
   @ApiResponse({ status: 200, description: 'University returned' })

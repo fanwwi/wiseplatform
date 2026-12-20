@@ -152,8 +152,15 @@ export class DocumentsService {
         };
       }
       where.studentId = actor.studentProfileId;
-    } else if (actor.role === UserRole.CURATOR) {
-      if (!actor.curatorProfileId) {
+    } else if (actor.role === UserRole.CURATOR || actor.role === UserRole.MENTOR) {
+      if (actor.role === UserRole.CURATOR && !actor.curatorProfileId) {
+        return {
+          items: [],
+          meta: { page, limit, total: 0, totalPages: 0 },
+          storage: this.getStorageStatus(),
+        };
+      }
+      if (actor.role === UserRole.MENTOR && !actor.mentorProfileId) {
         return {
           items: [],
           meta: { page, limit, total: 0, totalPages: 0 },
@@ -163,11 +170,20 @@ export class DocumentsService {
       if (query.studentId) {
         await this.ownershipService.assertCanReadStudent(actor, query.studentId);
         where.studentId = query.studentId;
-      } else {
+      } else if (actor.role === UserRole.CURATOR) {
         where.student = {
           curatorAssignments: {
             some: {
-              curatorId: actor.curatorProfileId,
+              curatorId: actor.curatorProfileId!,
+              isActive: true,
+            },
+          },
+        };
+      } else {
+        where.student = {
+          mentorAssignments: {
+            some: {
+              mentorId: actor.mentorProfileId!,
               isActive: true,
             },
           },
@@ -226,10 +242,10 @@ export class DocumentsService {
       return actor.studentProfileId;
     }
 
-    if (actor.role === UserRole.CURATOR) {
+    if (actor.role === UserRole.CURATOR || actor.role === UserRole.MENTOR) {
       if (!studentId) {
         throw new BadRequestException(
-          'Curators must specify a studentId when uploading a document.',
+          'Curators and mentors must specify a studentId when uploading a document.',
         );
       }
       await this.ownershipService.assertCanWriteStudent(actor, studentId);
@@ -483,7 +499,7 @@ export class DocumentsService {
           'Verified documents cannot be modified by students.',
         );
       }
-    } else if (actor.role === UserRole.CURATOR) {
+    } else if (actor.role === UserRole.CURATOR || actor.role === UserRole.MENTOR) {
       if (!existing.studentId) {
         throw new ForbiddenException(
           'Only administrators can modify shared resource documents.',
@@ -600,7 +616,7 @@ export class DocumentsService {
           'Verified documents cannot be archived by students. Please ask your curator.',
         );
       }
-    } else if (actor.role === UserRole.CURATOR) {
+    } else if (actor.role === UserRole.CURATOR || actor.role === UserRole.MENTOR) {
       if (!existing.studentId) {
         throw new ForbiddenException(
           'Only administrators can archive shared resource documents.',
@@ -853,12 +869,12 @@ export class DocumentsService {
       await this.ownershipService.assertCanReadStudent(actor, doc.studentId);
     } else if (actor.role !== UserRole.ADMIN) {
       let hasResourceAccess = false;
-      if (actor.role === UserRole.CURATOR) {
+      if (actor.role === UserRole.CURATOR || actor.role === UserRole.MENTOR) {
         if (doc.uploadedById === actor.id) {
           hasResourceAccess = true;
-        } else if (doc.resources.length > 0 && actor.curatorProfileId) {
-          const assignedIds = await this.ownershipService.getAssignedStudentIds(
-            actor.curatorProfileId,
+        } else if (doc.resources.length > 0) {
+          const assignedIds = await this.ownershipService.getAccessibleStudentIds(
+            actor,
             false,
           );
           const groupMemberships =

@@ -60,7 +60,10 @@ export function AuthProvider({ children }) {
     const isPendingCurator =
       user.role === "CURATOR" &&
       (user.curatorStatus === "PENDING" || user.curatorProfile?.status === "PENDING");
-    if (isPendingCurator) return;
+    const isPendingMentor =
+      user.role === "MENTOR" &&
+      (user.mentorStatus === "PENDING" || user.mentorProfile?.status === "PENDING");
+    if (isPendingCurator || isPendingMentor) return;
 
     lastActivityRef.current = Date.now();
     const markActive = () => {
@@ -101,7 +104,14 @@ export function AuthProvider({ children }) {
       window.removeEventListener("keydown", markActive);
       document.removeEventListener("visibilitychange", onVisibilityChange);
     };
-  }, [user?.id, user?.role, user?.curatorStatus, user?.curatorProfile?.status]);
+  }, [
+    user?.id,
+    user?.role,
+    user?.curatorStatus,
+    user?.curatorProfile?.status,
+    user?.mentorStatus,
+    user?.mentorProfile?.status,
+  ]);
 
   const getCurrentUser = useCallback(async (options = {}) => {
     const profile = await authApi.getCurrentUser(options);

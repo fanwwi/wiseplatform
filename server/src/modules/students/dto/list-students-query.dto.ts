@@ -85,11 +85,22 @@ export class ListStudentsQueryDto extends PaginationQueryDto {
   @IsUUID()
   curatorId?: string;
 
+  @ApiPropertyOptional({ description: 'Filter by actively assigned mentor UUID (Admin only)' })
+  @IsOptional()
+  @IsUUID()
+  mentorId?: string;
+
   @ApiPropertyOptional({ description: 'Filter to students without an active Primary Curator' })
   @IsOptional()
   @Transform(({ value }) => value === 'true' || value === true)
   @IsBoolean()
   unassignedOnly?: boolean;
+
+  @ApiPropertyOptional({ description: 'Filter to students without an active Mentor' })
+  @IsOptional()
+  @Transform(({ value }) => value === 'true' || value === true)
+  @IsBoolean()
+  unassignedMentorOnly?: boolean;
 
   @ApiPropertyOptional()
   @IsOptional()

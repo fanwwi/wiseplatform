@@ -1,4 +1,4 @@
-import { CuratorStatus, UserRole } from '@prisma/client';
+import { CuratorStatus, MentorStatus, UserRole } from '@prisma/client';
 
 export interface AuthenticatedUser {
   id: string;
@@ -8,6 +8,8 @@ export interface AuthenticatedUser {
   timezone: string;
   curatorProfileId: string | null;
   curatorStatus?: CuratorStatus | null;
+  mentorProfileId?: string | null;
+  mentorStatus?: MentorStatus | null;
   studentProfileId: string | null;
 }
 
@@ -16,6 +18,7 @@ export interface JwtAccessPayload {
   email: string;
   role: UserRole;
   curatorProfileId: string | null;
+  mentorProfileId?: string | null;
   studentProfileId: string | null;
   type: 'access';
 }

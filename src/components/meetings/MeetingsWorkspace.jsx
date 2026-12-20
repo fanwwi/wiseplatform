@@ -14,6 +14,7 @@ import { useAuth } from "../../app/providers/AuthProvider";
 import { useLanguage } from "../../i18n/LanguageContext";
 import { formatDateTime } from "../../lib/formatters";
 import { curatorsApi } from "../../lib/services/curatorsApi";
+import { mentorsApi } from "../../lib/services/mentorsApi";
 import { meetingsApi } from "../../lib/services/meetingsApi";
 import { studentsApi } from "../../lib/services/studentsApi";
 
@@ -42,7 +43,8 @@ export default function MeetingsWorkspace({ role = "STUDENT" }) {
   const userTz = user?.timezone || undefined;
 
   const isAdmin = role === "ADMIN";
-  const isCurator = role === "CURATOR";
+  const isMentor = role === "MENTOR";
+  const isCurator = role === "CURATOR" || isMentor;
   const isStudent = role === "STUDENT";
 
   const [viewMode, setViewMode] = useState("calendar"); // "calendar" | "list"
@@ -120,13 +122,15 @@ export default function MeetingsWorkspace({ role = "STUDENT" }) {
           setStudents(stuRes.data || []);
         } else if (isCurator) {
           const [stuRes, availRes] = await Promise.all([
-            curatorsApi.getMyStudents({ limit: 100 }),
+            isMentor
+              ? mentorsApi.getMyStudents({ limit: 100 })
+              : curatorsApi.getMyStudents({ limit: 100 }),
             meetingsApi.getAvailability().catch(() => null),
           ]);
           if (!active) return;
           setStudents(
             (stuRes.data || [])
-              .filter((r) => r.assignmentRole === "PRIMARY" && r.student)
+              .filter((r) => (isMentor || r.assignmentRole === "PRIMARY") && r.student)
               .map((r) => r.student),
           );
           if (availRes) setAvailabilityInfo(availRes);
