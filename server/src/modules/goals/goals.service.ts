@@ -2042,6 +2042,10 @@ export class GoalsService {
       true,
     );
 
+    if (actor.role !== UserRole.STUDENT) {
+      this.assertCanManageGoal(actor, existingGoal);
+    }
+
     if (actor.role === UserRole.STUDENT) {
       if (
         dto.title !== undefined ||
@@ -2875,6 +2879,7 @@ export class GoalsService {
       existingGoal.studentId,
       false,
     );
+    this.assertCanManageGoal(actor, existingGoal);
 
     if (
       !(dto.existingAssignmentIds?.length) &&
@@ -2946,6 +2951,7 @@ export class GoalsService {
       existingGoal.studentId,
       false,
     );
+    this.assertCanManageGoal(actor, existingGoal);
 
     const assignment = await this.prisma.studentAssignment.findFirst({
       where: {
@@ -2994,6 +3000,7 @@ export class GoalsService {
       existingGoal.studentId,
       false,
     );
+    this.assertCanManageGoal(actor, existingGoal);
 
     const existing = await this.prisma.goalMilestone.findFirst({
       where: { id: milestoneId, goalId, archivedAt: null },

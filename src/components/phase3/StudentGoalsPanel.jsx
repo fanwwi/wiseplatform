@@ -556,7 +556,9 @@ export default function StudentGoalsPanel({
           </div>
         ) : (
           <div className={styles.listStack}>
-            {goals.map((goal) => (
+            {goals.map((goal) => {
+              const goalCanManage = canManage && goal.canManage !== false;
+              return (
               <div
                 key={goal.id}
                 style={{
@@ -581,6 +583,11 @@ export default function StudentGoalsPanel({
                   <div>
                     <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
                       <strong style={{ fontSize: 15, color: "var(--wise-navy)" }}>{goal.title}</strong>
+                      <CreatorRoleBadge
+                        role={goal.creatorRole || goal.ownerRole}
+                        name={goal.createdByName}
+                        compact
+                      />
                       <StatusBadge value={goal.status} />
                       <span className={`${styles.badge} ${styles.badgeBlue}`}>{goal.stage}</span>
                       <span className={`${styles.badge} ${styles.badgeGray}`}>
@@ -639,7 +646,7 @@ export default function StudentGoalsPanel({
                       </>
                     )}
 
-                    {canManage && (
+                    {goalCanManage ? (
                       <>
                         {goal.rawStatus !== "COMPLETED" && (
                           <button
@@ -686,7 +693,17 @@ export default function StudentGoalsPanel({
                           <Archive size={14} />
                         </button>
                       </>
-                    )}
+                    ) : canManage ? (
+                      <span
+                        className={`${styles.badge} ${styles.badgeGray}`}
+                        title={tr(
+                          "Owned by another professional (read-only)",
+                          "Принадлежит другому специалисту (только чтение)",
+                        )}
+                      >
+                        <Lock size={11} /> {tr("Read-only", "Только чтение")}
+                      </span>
+                    ) : null}
                   </div>
                 </div>
 
@@ -708,7 +725,7 @@ export default function StudentGoalsPanel({
                     <span style={{ fontSize: 12, fontWeight: 700, color: "var(--wise-text-secondary)", textTransform: "uppercase" }}>
                       {tr("Milestones", "Этапы")} ({goal.milestones.filter((m) => m.completed).length}/{goal.milestones.length})
                     </span>
-                    {canManage && (
+                    {goalCanManage && (
                       <button
                         type="button"
                         className={styles.smallButton}
@@ -731,12 +748,12 @@ export default function StudentGoalsPanel({
                       {goal.milestones.map((m) => {
                         const isMsApproved = m.rawStatus === "APPROVED" || m.completed;
                         const canToggleStep =
-                          canManage &&
+                          goalCanManage &&
                           goal.rawStatus !== "COMPLETED" &&
                           !isMsApproved &&
                           !m.isLocked;
                         const canEditStepResources =
-                          (canManage || isStudent) &&
+                          (goalCanManage || isStudent) &&
                           goal.rawStatus !== "COMPLETED" &&
                           !isMsApproved &&
                           !m.isLocked;
@@ -948,7 +965,8 @@ export default function StudentGoalsPanel({
                   )}
                 </div>
               </div>
-            ))}
+              );
+            })}
           </div>
         )}
       </div>

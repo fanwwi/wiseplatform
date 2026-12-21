@@ -100,6 +100,7 @@ export const studentsApi = {
       admissionCycleId: payload.admissionCycleId || undefined,
       groupId: payload.groupId || undefined,
       primaryCuratorId: payload.primaryCuratorId || undefined,
+      mentorId: payload.mentorId || undefined,
       autoGeneratePassword:
         payload.autoGeneratePassword !== undefined
           ? Boolean(payload.autoGeneratePassword)

@@ -197,6 +197,58 @@ export const TEST_TYPE_OPTIONS = [
   "OTHER",
 ];
 
+export const PREDEFINED_EXAM_PRESETS = [
+  { key: "IELTS", label: "IELTS", testType: "IELTS", category: "Language Proficiency", scoreFormat: "Band Score", maxScore: "9.0", placeholder: "e.g., 7.5" },
+  { key: "SAT", label: "SAT", testType: "SAT", category: "Academic Entrance", scoreFormat: "Numerical", maxScore: "1600", placeholder: "e.g., 1510" },
+  { key: "TOEFL", label: "TOEFL iBT", testType: "TOEFL", category: "Language Proficiency", scoreFormat: "Numerical", maxScore: "120", placeholder: "e.g., 108" },
+  { key: "ACT", label: "ACT", testType: "ACT", category: "Academic Entrance", scoreFormat: "Numerical", maxScore: "36", placeholder: "e.g., 33" },
+  { key: "DUOLINGO", label: "Duolingo English Test", testType: "DUOLINGO", category: "Language Proficiency", scoreFormat: "Numerical", maxScore: "160", placeholder: "e.g., 135" },
+  { key: "PTE_ACADEMIC", label: "PTE Academic", testType: "OTHER", category: "Language Proficiency", scoreFormat: "Numerical", maxScore: "90", placeholder: "e.g., 76" },
+  { key: "CAMBRIDGE_ENGLISH", label: "Cambridge English (C1/C2)", testType: "OTHER", category: "Language Proficiency", scoreFormat: "Level / Scale", maxScore: "230", placeholder: "e.g., C1 Advanced (192)" },
+  { key: "CSCA", label: "CSCA", testType: "OTHER", category: "Academic Entrance", scoreFormat: "Custom", maxScore: "", placeholder: "e.g., 88% or Pass" },
+  { key: "AP", label: "AP Exam", testType: "AP", category: "Subject / Standardized", scoreFormat: "Numerical", maxScore: "5", placeholder: "e.g., 5" },
+  { key: "IB", label: "IB Diploma / Subject", testType: "IB", category: "Subject / Standardized", scoreFormat: "Numerical", maxScore: "45", placeholder: "e.g., 41" },
+  { key: "GRE", label: "GRE", testType: "OTHER", category: "Academic Entrance", scoreFormat: "Numerical", maxScore: "340", placeholder: "e.g., 325" },
+  { key: "GMAT", label: "GMAT", testType: "OTHER", category: "Academic Entrance", scoreFormat: "Numerical", maxScore: "805", placeholder: "e.g., 705" },
+  { key: "HSK", label: "HSK (Chinese)", testType: "OTHER", category: "Language Proficiency", scoreFormat: "Level / Score", maxScore: "300", placeholder: "e.g., HSK 5 — 245/300" },
+  { key: "JLPT", label: "JLPT (Japanese)", testType: "OTHER", category: "Language Proficiency", scoreFormat: "Level / Score", maxScore: "180", placeholder: "e.g., N2 — 142/180" },
+  { key: "TOPIK", label: "TOPIK (Korean)", testType: "OTHER", category: "Language Proficiency", scoreFormat: "Level / Score", maxScore: "300", placeholder: "e.g., TOPIK II Level 5" },
+  { key: "TMUA", label: "TMUA", testType: "TMUA", category: "Academic Entrance", scoreFormat: "Band Score", maxScore: "9.0", placeholder: "e.g., 6.8" },
+  { key: "TESTDAF", label: "TestDaF", testType: "TESTDAF", category: "Language Proficiency", scoreFormat: "TDN Level", maxScore: "20", placeholder: "e.g., TDN 4x4" },
+  { key: "CUSTOM", label: "Other / Custom Exam", testType: "OTHER", category: "Institution-Specific", scoreFormat: "Custom", maxScore: "", placeholder: "Enter any score format..." },
+];
+
+export const EXAM_CATEGORY_OPTIONS = [
+  "Language Proficiency",
+  "Academic Entrance",
+  "Subject / Standardized",
+  "Institution-Specific",
+  "Other",
+];
+
+export const EXAM_RESULT_STATUS_TO_UI = {
+  PLANNED: "Planned",
+  REGISTERED: "Registered",
+  AWAITING_RESULTS: "Awaiting Results",
+  COMPLETED: "Completed",
+  OFFICIAL: "Official",
+  CANCELLED: "Cancelled",
+};
+
+export const EXAM_RESULT_STATUS_OPTIONS = Object.entries(EXAM_RESULT_STATUS_TO_UI).map(
+  ([value, label]) => ({ value, label }),
+);
+
+export const EXAM_SCORE_FORMAT_OPTIONS = [
+  "Band Score",
+  "Numerical",
+  "Level / Score",
+  "Percentage",
+  "Pass / Fail",
+  "Percentile",
+  "Custom",
+];
+
 export const ACTIVITY_CATEGORY_OPTIONS = Object.entries(ACTIVITY_CATEGORY_TO_UI).map(
   ([value, label]) => ({ value, label }),
 );
@@ -535,18 +587,24 @@ export function mapAcademicRecord(raw) {
 
 export function mapTestScore(raw) {
   if (!raw) return null;
+  const rawResultStatus = raw.resultStatus || "COMPLETED";
   return {
     id: raw.id,
     studentId: raw.studentId,
     testType: raw.testType || "OTHER",
     name: raw.name || raw.testType || "",
+    examCategory: raw.examCategory || "",
     score: raw.score || "",
     maxScore: raw.maxScore || "",
+    scoreFormat: raw.scoreFormat || "",
     sectionScores:
       raw.sectionScores && typeof raw.sectionScores === "object"
         ? raw.sectionScores
         : null,
     testDate: formatIsoDate(raw.testDate),
+    registrationDate: formatIsoDate(raw.registrationDate),
+    rawResultStatus,
+    resultStatus: EXAM_RESULT_STATUS_TO_UI[rawResultStatus] || rawResultStatus,
     reportUrl: raw.reportUrl || "",
     documentId: raw.documentId || raw.document?.id || null,
     document: raw.document
@@ -559,7 +617,16 @@ export function mapTestScore(raw) {
         }
       : null,
     notes: raw.notes || "",
+    additionalDetails:
+      raw.additionalDetails && typeof raw.additionalDetails === "object"
+        ? raw.additionalDetails
+        : null,
+    createdById: raw.createdById || raw.createdBy?.id || null,
+    createdByName: raw.createdBy?.fullName || "",
+    createdByRole: raw.createdBy?.role || null,
     isVerified: Boolean(raw.isVerified),
+    verifiedByName: raw.verifiedBy?.fullName || "",
+    verifiedByRole: raw.verifiedBy?.role || null,
     verifiedAt: raw.verifiedAt || null,
     createdAt: raw.createdAt || null,
   };
@@ -839,13 +906,31 @@ export function mapGoal(raw) {
     activePrimaryCurator?.curator?.user?.fullName ||
     raw.curator?.user?.fullName ||
     "";
+  const ownerRole =
+    raw.ownerRole ||
+    raw.creatorRole ||
+    raw.createdBy?.role ||
+    (raw.mentorId && !raw.curatorId ? "MENTOR" : raw.curatorId ? "CURATOR" : "ADMIN");
+  const mentorName = raw.mentor?.user?.fullName || "";
+  const createdByName =
+    raw.createdBy?.fullName ||
+    (ownerRole === "MENTOR" ? mentorName : raw.curator?.user?.fullName) ||
+    "";
   return {
     id: raw.id,
     studentId: raw.studentId,
     studentName: raw.student?.user?.fullName || "",
     studentEmail: raw.student?.user?.email || "",
-    curatorId: activePrimaryCurator?.curatorId || raw.curatorId || null,
-    curatorName,
+    curatorId: ownerRole === "MENTOR" ? null : (raw.curatorId || activePrimaryCurator?.curatorId || null),
+    curatorName: ownerRole === "MENTOR" ? "" : curatorName,
+    mentorId: raw.mentorId || raw.mentor?.id || null,
+    mentorName,
+    creatorRole: ownerRole,
+    ownerRole,
+    createdById: raw.createdById || raw.createdBy?.id || null,
+    createdByName,
+    createdByRole: raw.createdBy?.role || ownerRole,
+    canManage: typeof raw.canManage === "boolean" ? raw.canManage : undefined,
     title: raw.title || "",
     description: raw.description || "",
     category: raw.category || "",
@@ -2049,6 +2134,10 @@ export function mapStudentRequest(raw) {
     studentEmail: raw.student?.user?.email || "",
     curatorId: raw.curatorId || raw.curator?.id || null,
     curatorName: raw.curator?.user?.fullName || "",
+    mentorId: raw.mentorId || raw.mentor?.id || null,
+    mentorName: raw.mentor?.user?.fullName || "",
+    targetRole: raw.targetRole || null,
+    canReview: typeof raw.canReview === "boolean" ? raw.canReview : undefined,
     title: raw.title || "",
     description: raw.description || "",
     categoryId: raw.categoryId || mappedCategory?.id || null,
@@ -2073,6 +2162,7 @@ export function mapStudentRequest(raw) {
       : [],
     reviewedById: raw.reviewedById || null,
     reviewedByName: raw.reviewedBy?.fullName || null,
+    reviewedByRole: raw.reviewedBy?.role || null,
     reviewedAt: raw.reviewedAt || null,
     submittedAt: raw.submittedAt || raw.createdAt || null,
     submittedDate: formatIsoDate(raw.submittedAt || raw.createdAt),

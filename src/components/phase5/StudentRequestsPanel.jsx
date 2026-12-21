@@ -9,6 +9,7 @@ import {
   ExternalLink,
   Info,
   Link2,
+  Lock,
   MessageSquare,
   Paperclip,
   Plus,
@@ -23,6 +24,7 @@ import {
 import styles from "../../app/admin/Admin.module.css";
 import { Modal, StatusBadge } from "../../app/admin/components/AdminUI";
 import WiseSelect from "../common/WiseSelect";
+import CreatorRoleBadge from "../common/CreatorRoleBadge";
 import { useLanguage } from "../../i18n/LanguageContext";
 import { requestsApi } from "../../lib/services/requestsApi";
 import { documentsApi } from "../../lib/services/documentsApi";
@@ -79,11 +81,12 @@ export default function StudentRequestsPanel({
   const [feedback, setFeedback] = useState(null);
   const [reloadTick, setReloadTick] = useState(0);
 
-  // Create request modal (Student — link-only + required DB category)
+  // Create request modal (Student — link-only + required DB category + recipient role)
   const [createModal, setCreateModal] = useState(false);
   const [createForm, setCreateForm] = useState({
     title: "",
     categoryId: "",
+    targetRole: "BOTH",
     description: "",
     deadlineAt: "",
   });
@@ -232,6 +235,7 @@ export default function StudentRequestsPanel({
     setCreateForm({
       title: "",
       categoryId: activeCategories[0]?.id || "",
+      targetRole: "BOTH",
       description: "",
       deadlineAt: "",
     });
@@ -314,6 +318,7 @@ export default function StudentRequestsPanel({
         studentId: studentId || undefined,
         title: createForm.title,
         categoryId: createForm.categoryId,
+        targetRole: createForm.targetRole !== "BOTH" ? createForm.targetRole : undefined,
         description: createForm.description,
         deadlineAt: createForm.deadlineAt || undefined,
         links: finalLinks,
@@ -748,6 +753,20 @@ export default function StudentRequestsPanel({
                       </strong>
                       <StatusBadge value={item.status} />
                       {renderCategoryBadge(item)}
+                      {item.targetRole && (
+                        <CreatorRoleBadge
+                          role={item.targetRole}
+                          name={
+                            item.targetRole === "MENTOR"
+                              ? item.mentorName
+                              : item.targetRole === "CURATOR"
+                                ? item.curatorName
+                                : ""
+                          }
+                          prefix={tr("To:", "Кому:")}
+                          compact
+                        />
+                      )}
                       {item.revisionCount > 0 && (
                         <span className={`${styles.badge} ${styles.badgeMuted}`}>
                           {tr("Resubmitted", "Пересдач")}: {item.revisionCount}
@@ -773,6 +792,11 @@ export default function StudentRequestsPanel({
                       {item.curatorName && (
                         <span>
                           {tr("Curator:", "Куратор:")} {item.curatorName}
+                        </span>
+                      )}
+                      {item.mentorName && (
+                        <span>
+                          {tr("Mentor:", "Ментор:")} {item.mentorName}
                         </span>
                       )}
                       {item.deadline && (
@@ -818,6 +842,7 @@ export default function StudentRequestsPanel({
                       </button>
                     )}
                     {canReview &&
+                      item.canReview !== false &&
                       item.rawStatus !== "APPROVED" &&
                       item.rawStatus !== "ARCHIVED" && (
                       <>
@@ -854,6 +879,19 @@ export default function StudentRequestsPanel({
                         </button>
                       </>
                     )}
+                    {canReview &&
+                      item.canReview === false &&
+                      item.rawStatus !== "APPROVED" && (
+                        <span
+                          className={`${styles.badge} ${styles.badgeGray}`}
+                          title={tr(
+                            "Addressed to another staff role (read-only)",
+                            "Адресован другому специалисту (только чтение)",
+                          )}
+                        >
+                          <Lock size={11} /> {tr("Read-only", "Только чтение")}
+                        </span>
+                      )}
                   </div>
                 </div>
 
@@ -933,16 +971,14 @@ export default function StudentRequestsPanel({
                       </strong>{" "}
                       {item.curatorFeedback}
                       {item.reviewedByName && (
-                        <span
-                          style={{
-                            display: "block",
-                            fontSize: 11.5,
-                            color: "var(--wise-muted, #64748b)",
-                            marginTop: 2,
-                          }}
-                        >
-                          — {item.reviewedByName}
-                        </span>
+                        <div style={{ marginTop: 4 }}>
+                          <CreatorRoleBadge
+                            role={item.reviewedByRole}
+                            name={item.reviewedByName}
+                            prefix={tr("Reviewed by", "Проверил(а)")}
+                            compact
+                          />
+                        </div>
                       )}
                     </div>
                   </div>
@@ -1028,6 +1064,29 @@ export default function StudentRequestsPanel({
                           ? c.descriptionRu || c.description
                           : c.description,
                     })),
+                  ]}
+                />
+              </div>
+              <div className={styles.formField}>
+                <label>{tr("Send Request To", "Кому отправить запрос")}</label>
+                <WiseSelect
+                  value={createForm.targetRole || "BOTH"}
+                  onChange={(val) =>
+                    setCreateForm((p) => ({ ...p, targetRole: val }))
+                  }
+                  options={[
+                    {
+                      value: "BOTH",
+                      label: tr("Both Curator & Mentor (Assigned Staff)", "Куратору и ментору"),
+                    },
+                    {
+                      value: "CURATOR",
+                      label: tr("Curator Only", "Только куратору"),
+                    },
+                    {
+                      value: "MENTOR",
+                      label: tr("Mentor Only", "Только ментору"),
+                    },
                   ]}
                 />
               </div>

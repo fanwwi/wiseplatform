@@ -132,22 +132,35 @@ export const academicProfileApi = {
     return apiClient.delete(`/students/${studentId}/academic/records/${recordId}`);
   },
 
-  // --- Standardized & English Test Scores ---
+  // --- Flexible Examinations & Test Scores ---
 
   async addTestScore(studentId, payload, { allowVerification = false } = {}) {
     const body = cleanPayload({
-      testType: payload.testType,
+      testType: payload.testType || "OTHER",
       name: payload.name?.trim(),
-      score: String(payload.score ?? "").trim(),
+      examCategory: payload.examCategory?.trim() || undefined,
+      score:
+        payload.score !== undefined && payload.score !== null
+          ? String(payload.score).trim()
+          : "",
       maxScore: payload.maxScore ? String(payload.maxScore).trim() : undefined,
+      scoreFormat: payload.scoreFormat?.trim() || undefined,
       sectionScores:
         payload.sectionScores && typeof payload.sectionScores === "object"
           ? payload.sectionScores
           : undefined,
       testDate: toIsoDate(payload.testDate),
+      registrationDate: toIsoDate(payload.registrationDate),
+      resultStatus: payload.resultStatus || undefined,
       reportUrl: payload.reportUrl?.trim(),
       documentId: payload.documentId || undefined,
       notes: payload.notes?.trim(),
+      additionalDetails:
+        payload.additionalDetails &&
+        typeof payload.additionalDetails === "object" &&
+        Object.keys(payload.additionalDetails).length > 0
+          ? payload.additionalDetails
+          : undefined,
       ...(allowVerification && payload.isVerified !== undefined
         ? { isVerified: Boolean(payload.isVerified) }
         : {}),
@@ -168,14 +181,35 @@ export const academicProfileApi = {
     const body = cleanPayload({
       testType: payload.testType,
       name: payload.name?.trim(),
+      examCategory:
+        payload.examCategory === "" || payload.examCategory === null
+          ? null
+          : payload.examCategory?.trim(),
       score:
         payload.score !== undefined ? String(payload.score).trim() : undefined,
-      maxScore: payload.maxScore ? String(payload.maxScore).trim() : undefined,
+      maxScore:
+        payload.maxScore === "" || payload.maxScore === null
+          ? null
+          : payload.maxScore
+            ? String(payload.maxScore).trim()
+            : undefined,
+      scoreFormat:
+        payload.scoreFormat === "" || payload.scoreFormat === null
+          ? null
+          : payload.scoreFormat?.trim(),
       sectionScores:
         payload.sectionScores && typeof payload.sectionScores === "object"
           ? payload.sectionScores
           : undefined,
-      testDate: toIsoDate(payload.testDate),
+      testDate:
+        payload.testDate === "" || payload.testDate === null
+          ? null
+          : toIsoDate(payload.testDate),
+      registrationDate:
+        payload.registrationDate === "" || payload.registrationDate === null
+          ? null
+          : toIsoDate(payload.registrationDate),
+      resultStatus: payload.resultStatus || undefined,
       reportUrl:
         payload.reportUrl === "" || payload.reportUrl === null
           ? null
@@ -185,6 +219,10 @@ export const academicProfileApi = {
           ? null
           : payload.documentId || undefined,
       notes: payload.notes?.trim(),
+      additionalDetails:
+        payload.additionalDetails !== undefined
+          ? payload.additionalDetails
+          : undefined,
       ...(allowVerification && payload.isVerified !== undefined
         ? { isVerified: Boolean(payload.isVerified) }
         : {}),

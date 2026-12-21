@@ -6,11 +6,17 @@ import path from "node:path";
 import {
   ASSIGNMENT_STATUS_OPTIONS,
   ASSIGNMENT_STATUS_TO_UI,
+  PREDEFINED_EXAM_PRESETS,
   REVIEW_DECISION_OPTIONS,
   mapAssignment,
   mapAssignmentReview,
+  mapGoal,
+  mapStudentRequest,
+  mapTestScore,
 } from "../apiMappers.js";
+import { academicProfileApi } from "../services/academicProfileApi.js";
 import { assignmentsApi } from "../services/assignmentsApi.js";
+import { requestsApi } from "../services/requestsApi.js";
 import { studentsApi } from "../services/studentsApi.js";
 
 const ROOT = path.resolve(process.cwd());
@@ -156,6 +162,10 @@ test("Student profiles, homework tabs, Mentor/Curator pages, and Statistics UI w
     ["src/app/mentor/students/page.jsx", "Assigned Curator"],
     ["src/app/admin/students/page.jsx", "removePrimaryCurator"],
     ["src/components/assignments/AssignmentHistoryModal.jsx", "Admin Override"],
+    ["src/components/phase3/AcademicProfilePanel.jsx", "Other / Custom Exam"],
+    ["src/components/phase3/AcademicProfilePanel.jsx", "Add Examination"],
+    ["src/components/phase5/StudentRequestsPanel.jsx", "Send Request To"],
+    ["src/app/mentor/students/page.jsx", "Onboard New Student"],
   ];
 
   for (const [relPath, expectedText] of checks) {
@@ -173,4 +183,101 @@ test("Student profiles, homework tabs, Mentor/Curator pages, and Statistics UI w
   );
   assert.ok(!mentorAssignContent.includes("task.dueDate"));
   assert.ok(!mentorAssignContent.includes("task.categoryName"));
+});
+
+test("Flexible examination catalog, mappers, and API services support custom exams, Goal Mentor ownership, and Request routing", async () => {
+  // Predefined presets include IELTS, SAT, TOEFL, ACT, Duolingo, PTE Academic, Cambridge English, CSCA, and CUSTOM
+  const presetKeys = new Set(PREDEFINED_EXAM_PRESETS.map((p) => p.key));
+  for (const key of ["IELTS", "SAT", "TOEFL", "ACT", "DUOLINGO", "PTE_ACADEMIC", "CAMBRIDGE_ENGLISH", "CSCA", "CUSTOM"]) {
+    assert.ok(presetKeys.has(key), `Missing exam preset: ${key}`);
+  }
+
+  const mappedExam = mapTestScore({
+    id: "ts-1",
+    studentId: "stu-1",
+    testType: "OTHER",
+    name: "CSCA",
+    examCategory: "Academic Entrance",
+    score: "91%",
+    maxScore: "100%",
+    scoreFormat: "Percentage",
+    resultStatus: "OFFICIAL",
+    registrationDate: "2026-04-01T00:00:00.000Z",
+    testDate: "2026-05-10T00:00:00.000Z",
+    additionalDetails: { testCenter: "Bishkek", targetScore: "90%" },
+    createdBy: { id: "u-men", fullName: "David Johnson", role: "MENTOR" },
+    isVerified: true,
+  });
+  assert.equal(mappedExam.name, "CSCA");
+  assert.equal(mappedExam.examCategory, "Academic Entrance");
+  assert.equal(mappedExam.resultStatus, "Official");
+  assert.equal(mappedExam.createdByRole, "MENTOR");
+  assert.equal(mappedExam.createdByName, "David Johnson");
+
+  const mappedMentorGoal = mapGoal({
+    id: "g-1",
+    studentId: "stu-1",
+    title: "Mentor Research Goal",
+    creatorRole: "MENTOR",
+    mentorId: "men-1",
+    curatorId: null,
+    canManage: false,
+    mentor: { id: "men-1", user: { fullName: "David Johnson" } },
+    createdBy: { id: "u-men", fullName: "David Johnson", role: "MENTOR" },
+  });
+  assert.equal(mappedMentorGoal.creatorRole, "MENTOR");
+  assert.equal(mappedMentorGoal.curatorId, null);
+  assert.equal(mappedMentorGoal.mentorName, "David Johnson");
+  assert.equal(mappedMentorGoal.canManage, false);
+
+  const mappedReq = mapStudentRequest({
+    id: "req-1",
+    studentId: "stu-1",
+    title: "Review essay",
+    mentorId: "men-1",
+    targetRole: "MENTOR",
+    canReview: true,
+    mentor: { id: "men-1", user: { fullName: "David Johnson" } },
+    reviewedBy: { id: "u-men", fullName: "David Johnson", role: "MENTOR" },
+  });
+  assert.equal(mappedReq.targetRole, "MENTOR");
+  assert.equal(mappedReq.mentorName, "David Johnson");
+  assert.equal(mappedReq.reviewedByRole, "MENTOR");
+  assert.equal(mappedReq.canReview, true);
+
+  const calls = [];
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async (url, init = {}) => {
+    calls.push({ url: String(url), method: init.method || "GET", body: init.body });
+    return {
+      ok: true,
+      status: 200,
+      headers: new Headers({ "content-type": "application/json" }),
+      json: async () => ({ id: "ok" }),
+      text: async () => "{}",
+    };
+  };
+  try {
+    await academicProfileApi.addTestScore("stu-1", {
+      testType: "OTHER",
+      name: "HSK Level 5",
+      examCategory: "Language Proficiency",
+      score: "",
+      resultStatus: "PLANNED",
+      registrationDate: "2026-08-01",
+    });
+    await requestsApi.create({
+      categoryId: "cat-1",
+      title: "Check portfolio",
+      targetRole: "MENTOR",
+    });
+    const examBody = JSON.parse(calls[0].body);
+    assert.equal(examBody.name, "HSK Level 5");
+    assert.equal(examBody.resultStatus, "PLANNED");
+    assert.equal(examBody.examCategory, "Language Proficiency");
+    const reqBody = JSON.parse(calls[1].body);
+    assert.equal(reqBody.targetRole, "MENTOR");
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
 });

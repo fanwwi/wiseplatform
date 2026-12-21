@@ -75,6 +75,10 @@ export const requestsApi = {
         status: params.status || undefined,
         categoryId: params.categoryId || undefined,
         requestType: params.requestType || undefined,
+        targetRole:
+          params.targetRole && params.targetRole !== "ALL"
+            ? params.targetRole
+            : undefined,
         dateFrom: params.dateFrom || undefined,
         dateTo: params.dateTo || undefined,
         search: params.search?.trim() || undefined,
@@ -93,6 +97,10 @@ export const requestsApi = {
       title: payload.title?.trim(),
       categoryId: payload.categoryId,
       requestType: payload.requestType || undefined,
+      targetRole:
+        payload.targetRole && payload.targetRole !== "BOTH"
+          ? payload.targetRole
+          : undefined,
       description: payload.description?.trim(),
       deadlineAt: toIsoDate(payload.deadlineAt || payload.deadline),
       ...(Array.isArray(payload.links) && payload.links.length > 0
