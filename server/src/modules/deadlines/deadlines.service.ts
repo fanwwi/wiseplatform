@@ -15,6 +15,7 @@ import {
 import { AuthenticatedUser } from '../../common/interfaces/authenticated-user.interface';
 import { OwnershipService } from '../../common/services/ownership.service';
 import { computeDaysLateUtc } from '../../common/utils/date-time.util';
+import { resolveAssignmentOwnerRole } from '../../common/utils/overdue.util';
 import { buildPaginatedResponse } from '../../common/utils/pagination.util';
 import { PrismaService } from '../../prisma/prisma.service';
 import { GoogleCalendarService } from '../google-calendar/google-calendar.service';
@@ -41,7 +42,19 @@ const DEADLINE_INCLUDE = {
       user: { select: SAFE_USER },
     },
   },
-  assignment: { select: { id: true, title: true, status: true } },
+  assignment: {
+    select: {
+      id: true,
+      title: true,
+      status: true,
+      creatorRole: true,
+      curatorId: true,
+      mentorId: true,
+      assignedBy: { select: SAFE_USER },
+      curator: { select: { id: true, user: { select: SAFE_USER } } },
+      mentor: { select: { id: true, user: { select: SAFE_USER } } },
+    },
+  },
   goal: { select: { id: true, title: true } },
   application: {
     select: {
@@ -80,7 +93,38 @@ export class DeadlinesService {
         ? computeDaysLateUtc(dl.currentDueAt, dl.actualCompletedAt)
         : 0
       : computeDaysLateUtc(dl.currentDueAt, reference);
-    const assignmentStatus = (dl as { assignment?: { status?: string } | null }).assignment?.status;
+    const assignmentMeta = (
+      dl as {
+        assignment?: {
+          status?: string;
+          creatorRole?: UserRole | null;
+          curatorId?: string | null;
+          mentorId?: string | null;
+          assignedBy?: { fullName?: string | null; role?: UserRole | null } | null;
+          curator?: { id: string; user?: { fullName?: string | null } | null } | null;
+          mentor?: { id: string; user?: { fullName?: string | null } | null } | null;
+        } | null;
+        createdBy?: { fullName?: string | null; role?: UserRole | null } | null;
+      }
+    ).assignment;
+    const createdByMeta = (
+      dl as {
+        createdBy?: { fullName?: string | null; role?: UserRole | null } | null;
+      }
+    ).createdBy;
+    const assignmentStatus = assignmentMeta?.status;
+    const ownerRole: UserRole = assignmentMeta
+      ? resolveAssignmentOwnerRole(assignmentMeta)
+      : (createdByMeta?.role ?? UserRole.ADMIN);
+    const ownerName =
+      assignmentMeta?.assignedBy?.fullName ??
+      (ownerRole === UserRole.MENTOR
+        ? assignmentMeta?.mentor?.user?.fullName
+        : ownerRole === UserRole.CURATOR
+          ? assignmentMeta?.curator?.user?.fullName
+          : null) ??
+      createdByMeta?.fullName ??
+      null;
     const isSubmittedAwaitingReview =
       assignmentStatus === 'REQUIRES_CHECK' ||
       assignmentStatus === 'SUBMITTED' ||
@@ -89,6 +133,10 @@ export class DeadlinesService {
       assignmentStatus === 'NOT_ACCEPTED';
     return {
       ...dl,
+      ownerRole,
+      ownerName,
+      curatorId: assignmentMeta?.curatorId ?? null,
+      mentorId: assignmentMeta?.mentorId ?? null,
       isOverdue:
         !dl.isCompleted &&
         !isSubmittedAwaitingReview &&
@@ -174,8 +222,57 @@ export class DeadlinesService {
     endOfToday.setHours(23, 59, 59, 999);
     const in7Days = new Date(now.getTime() + 7 * 24 * 60 * 60 * 1000);
 
+    const andClauses: Prisma.DeadlineWhereInput[] = [];
+    if (query.ownerRole === 'MENTOR') {
+      andClauses.push({
+        OR: [
+          { assignment: { creatorRole: UserRole.MENTOR } },
+          { assignment: { mentorId: { not: null } } },
+          { assignmentId: null, createdBy: { role: UserRole.MENTOR } },
+        ],
+      });
+    } else if (query.ownerRole === 'CURATOR') {
+      andClauses.push({
+        OR: [
+          { assignment: { creatorRole: UserRole.CURATOR } },
+          { assignment: { curatorId: { not: null }, mentorId: null } },
+          { assignmentId: null, createdBy: { role: UserRole.CURATOR } },
+        ],
+      });
+    } else if (query.ownerRole === 'ADMIN') {
+      andClauses.push({
+        OR: [
+          { assignment: { creatorRole: UserRole.ADMIN } },
+          { assignmentId: null, createdBy: { role: UserRole.ADMIN } },
+        ],
+      });
+    }
+    if (query.mentorId) {
+      andClauses.push({
+        OR: [
+          { assignment: { mentorId: query.mentorId } },
+          {
+            assignmentId: null,
+            createdBy: { mentorProfile: { id: query.mentorId } },
+          },
+        ],
+      });
+    }
+    if (query.curatorId) {
+      andClauses.push({
+        OR: [
+          { assignment: { curatorId: query.curatorId } },
+          {
+            assignmentId: null,
+            createdBy: { curatorProfile: { id: query.curatorId } },
+          },
+        ],
+      });
+    }
+
     const filterWhere: Prisma.DeadlineWhereInput = {
       ...scopeWhere,
+      ...(andClauses.length > 0 ? { AND: andClauses } : {}),
       ...(query.category
         ? { category: { equals: query.category, mode: 'insensitive' } }
         : {}),
@@ -386,7 +483,8 @@ export class DeadlinesService {
         data: {
           actorUserId: actor.id,
           studentId: dto.studentId,
-          curatorId: actor.curatorProfileId,
+          curatorId: actor.curatorProfileId ?? null,
+          mentorId: actor.mentorProfileId ?? null,
           category: 'deadline',
           actionType: 'DEADLINE_CREATED',
           actionDescription: `${actor.fullName} set deadline "${dl.title}" (${dueAt.toISOString().slice(0, 10)})`,
@@ -398,12 +496,19 @@ export class DeadlinesService {
       return dl;
     });
 
+    const roleLabel =
+      actor.role === UserRole.MENTOR
+        ? 'Mentor'
+        : actor.role === UserRole.CURATOR
+          ? 'Curator'
+          : 'Admin';
+
     await this.notificationsService.dispatch({
       recipientUserId: student.userId,
       senderUserId: actor.id,
       eventType: NotificationEventType.DEADLINE_REMINDER,
-      title: `New Deadline: ${created.title}`,
-      message: `A deadline "${created.title}" has been set for ${dueAt.toISOString().slice(0, 10)}.`,
+      title: `New Deadline (${roleLabel}): ${created.title}`,
+      message: `${roleLabel} ${actor.fullName} set deadline "${created.title}" for ${dueAt.toISOString().slice(0, 10)}.`,
       relatedEntityType: 'deadline',
       relatedEntityId: created.id,
       targetHref: '/student/deadlines',
@@ -464,7 +569,8 @@ export class DeadlinesService {
         data: {
           actorUserId: actor.id,
           studentId: existing.studentId,
-          curatorId: actor.curatorProfileId,
+          curatorId: actor.curatorProfileId ?? null,
+          mentorId: actor.mentorProfileId ?? null,
           category: 'deadline',
           actionType: 'DEADLINE_UPDATED',
           actionDescription: `${actor.fullName} updated deadline "${dl.title}"`,

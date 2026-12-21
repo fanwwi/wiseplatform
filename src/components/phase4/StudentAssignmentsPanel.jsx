@@ -93,6 +93,12 @@ export default function StudentAssignmentsPanel({
     dueAt: "",
   });
   const [createForm, setCreateForm] = useState({
+    ownerRole:
+      mode === "mentor"
+        ? "MENTOR"
+        : mode === "primary-curator"
+          ? "CURATOR"
+          : "ADMIN",
     templateId: "",
     title: "",
     description: "",
@@ -305,6 +311,12 @@ export default function StudentAssignmentsPanel({
     setCreateLinkMode("none");
     setCreateNewMilestone({ title: "", description: "", dueAt: "" });
     setCreateForm({
+      ownerRole:
+        mode === "mentor"
+          ? "MENTOR"
+          : mode === "primary-curator"
+            ? "CURATOR"
+            : "ADMIN",
       templateId: "",
       title: "",
       description: "",
@@ -393,6 +405,7 @@ export default function StudentAssignmentsPanel({
         priority: createForm.priority,
         deadlineAt: createForm.deadlineAt,
         allowResubmission: createForm.allowResubmission,
+        ownerRole: mode === "admin" ? createForm.ownerRole : undefined,
         ...linkPayload,
       });
       setShowCreateModal(false);
@@ -1017,6 +1030,89 @@ export default function StudentAssignmentsPanel({
                 onSelect={applyTemplateToCreate}
                 onClose={() => setShowTaskBank(false)}
               />
+            )}
+
+            {mode === "admin" ? (
+              <div className={styles.formField}>
+                <label>{tr("Responsible Role / Assignment Owner *", "Ответственная роль / владелец задания *")}</label>
+                <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                  {[
+                    {
+                      id: "CURATOR",
+                      label: curatorName
+                        ? `${tr("Curator", "Куратор")} — ${curatorName}`
+                        : tr("Curator", "Куратор"),
+                      disabled: !curatorName,
+                    },
+                    {
+                      id: "MENTOR",
+                      label: mentorName
+                        ? `${tr("Mentor", "Ментор")} — ${mentorName}`
+                        : tr("Mentor", "Ментор"),
+                      disabled: !mentorName,
+                    },
+                    {
+                      id: "ADMIN",
+                      label: tr("Admin", "Администратор"),
+                      disabled: false,
+                    },
+                  ].map((opt) => (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      disabled={opt.disabled}
+                      onClick={() =>
+                        setCreateForm((p) => ({ ...p, ownerRole: opt.id }))
+                      }
+                      className={
+                        createForm.ownerRole === opt.id
+                          ? styles.primaryButton
+                          : styles.secondaryButton
+                      }
+                      style={{ opacity: opt.disabled ? 0.5 : 1 }}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            ) : (
+              <div
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  gap: 8,
+                  padding: "8px 12px",
+                  borderRadius: 9,
+                  background:
+                    mode === "mentor"
+                      ? "var(--wise-purple-bg)"
+                      : "var(--wise-info-bg)",
+                  border: `1px solid ${
+                    mode === "mentor"
+                      ? "var(--wise-purple-border)"
+                      : "var(--wise-info-border)"
+                  }`,
+                  fontSize: 12.5,
+                  color:
+                    mode === "mentor"
+                      ? "var(--wise-purple-text)"
+                      : "var(--wise-info-text)",
+                }}
+              >
+                {mode === "mentor" ? <Sparkles size={14} /> : <UserCheck size={14} />}
+                <span>
+                  {mode === "mentor"
+                    ? tr(
+                        "This assignment will be owned and reviewed by you as Mentor.",
+                        "Это задание будет закреплено за вами как за Ментором (проверка и оценка — только у вас).",
+                      )
+                    : tr(
+                        "This assignment will be owned and reviewed by you as Curator.",
+                        "Это задание будет закреплено за вами как за Куратором (проверка и оценка — только у вас).",
+                      )}
+                </span>
+              </div>
             )}
 
             <div className={styles.formField}>

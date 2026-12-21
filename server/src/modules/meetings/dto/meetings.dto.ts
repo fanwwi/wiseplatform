@@ -7,6 +7,7 @@ import {
   IsBoolean,
   IsDateString,
   IsEnum,
+  IsIn,
   IsInt,
   IsNotEmpty,
   IsOptional,
@@ -25,6 +26,19 @@ export class ListMeetingsQueryDto extends PaginationQueryDto {
   @IsOptional()
   @IsUUID('4')
   curatorId?: string;
+
+  @ApiPropertyOptional({ format: 'uuid' })
+  @IsOptional()
+  @IsUUID('4')
+  mentorId?: string;
+
+  @ApiPropertyOptional({ enum: ['CURATOR', 'MENTOR'] })
+  @IsOptional()
+  @Transform(({ value }) =>
+    typeof value === 'string' ? value.trim().toUpperCase() : value,
+  )
+  @IsIn(['CURATOR', 'MENTOR'])
+  hostRole?: 'CURATOR' | 'MENTOR';
 
   @ApiPropertyOptional({ format: 'uuid' })
   @IsOptional()
@@ -52,6 +66,19 @@ export class GetAvailabilityQueryDto {
   @IsOptional()
   @IsUUID('4')
   curatorId?: string;
+
+  @ApiPropertyOptional({ format: 'uuid' })
+  @IsOptional()
+  @IsUUID('4')
+  mentorId?: string;
+
+  @ApiPropertyOptional({ enum: ['CURATOR', 'MENTOR'] })
+  @IsOptional()
+  @Transform(({ value }) =>
+    typeof value === 'string' ? value.trim().toUpperCase() : value,
+  )
+  @IsIn(['CURATOR', 'MENTOR'])
+  hostRole?: 'CURATOR' | 'MENTOR';
 
   @ApiPropertyOptional({ example: '2026-12-20' })
   @IsOptional()
@@ -101,6 +128,11 @@ export class UpdateAvailabilityDto {
   @IsOptional()
   @IsUUID('4')
   curatorId?: string;
+
+  @ApiPropertyOptional({ format: 'uuid', description: 'Admin only: target mentor ID' })
+  @IsOptional()
+  @IsUUID('4')
+  mentorId?: string;
 
   @ApiProperty({ type: [AvailabilitySlotDto] })
   @IsArray()
@@ -156,6 +188,19 @@ export class CreateMeetingDto {
   @IsOptional()
   @IsUUID('4')
   curatorId?: string;
+
+  @ApiPropertyOptional({ format: 'uuid' })
+  @IsOptional()
+  @IsUUID('4')
+  mentorId?: string;
+
+  @ApiPropertyOptional({ enum: ['CURATOR', 'MENTOR'] })
+  @IsOptional()
+  @Transform(({ value }) =>
+    typeof value === 'string' ? value.trim().toUpperCase() : value,
+  )
+  @IsIn(['CURATOR', 'MENTOR'])
+  hostRole?: 'CURATOR' | 'MENTOR';
 
   @ApiPropertyOptional({ format: 'uuid' })
   @IsOptional()

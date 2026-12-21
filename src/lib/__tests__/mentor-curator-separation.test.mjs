@@ -8,14 +8,19 @@ import {
   ASSIGNMENT_STATUS_TO_UI,
   PREDEFINED_EXAM_PRESETS,
   REVIEW_DECISION_OPTIONS,
+  buildExamHeadlineItems,
   mapAssignment,
   mapAssignmentReview,
+  mapDeadline,
   mapGoal,
+  mapNotification,
   mapStudentRequest,
   mapTestScore,
 } from "../apiMappers.js";
 import { academicProfileApi } from "../services/academicProfileApi.js";
 import { assignmentsApi } from "../services/assignmentsApi.js";
+import { deadlinesApi } from "../services/deadlinesApi.js";
+import { meetingsApi } from "../services/meetingsApi.js";
 import { requestsApi } from "../services/requestsApi.js";
 import { studentsApi } from "../services/studentsApi.js";
 
@@ -166,6 +171,14 @@ test("Student profiles, homework tabs, Mentor/Curator pages, and Statistics UI w
     ["src/components/phase3/AcademicProfilePanel.jsx", "Add Examination"],
     ["src/components/phase5/StudentRequestsPanel.jsx", "Send Request To"],
     ["src/app/mentor/students/page.jsx", "Onboard New Student"],
+    ["src/components/meetings/MeetingsWorkspace.jsx", "Schedule Meeting With"],
+    ["src/components/meetings/MeetingsWorkspace.jsx", "Mentor Meetings"],
+    ["src/components/phase5/DeadlinesWorkspace.jsx", "Mentor Deadlines"],
+    ["src/components/phase3/AcademicProfilePanel.jsx", "Academic Headlines & Exam Scores"],
+    ["src/components/phase5/NotificationCenterWorkspace.jsx", "From Mentor"],
+    ["src/app/student/dashboard/page.jsx", "Book with Mentor"],
+    ["src/app/admin/mentors/[id]/page.jsx", "Mentor Meetings"],
+    ["src/app/admin/mentors/[id]/page.jsx", "Mentor Deadlines"],
   ];
 
   for (const [relPath, expectedText] of checks) {
@@ -277,6 +290,110 @@ test("Flexible examination catalog, mappers, and API services support custom exa
     assert.equal(examBody.examCategory, "Language Proficiency");
     const reqBody = JSON.parse(calls[1].body);
     assert.equal(reqBody.targetRole, "MENTOR");
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("Academic Headlines builder, separate calendar mappers, and Mentor meeting/deadline/assignment APIs work cleanly", async () => {
+  const headlines = buildExamHeadlineItems({
+    satScore: "1520",
+    ieltsScore: "7.5",
+    testScores: [
+      {
+        id: "ts-ielts",
+        name: "IELTS",
+        testType: "IELTS",
+        score: "7.5",
+        maxScore: "9.0",
+        rawResultStatus: "OFFICIAL",
+        resultStatus: "Official",
+      },
+      {
+        id: "ts-csca",
+        name: "CSCA",
+        testType: "OTHER",
+        score: "92",
+        maxScore: "100",
+        rawResultStatus: "OFFICIAL",
+        resultStatus: "Official",
+      },
+      {
+        id: "ts-custom",
+        name: "Custom Olympiad Exam",
+        testType: "OTHER",
+        score: "",
+        maxScore: "Pass / Distinction",
+        rawResultStatus: "PLANNED",
+        resultStatus: "Planned",
+        additionalDetails: { targetScore: "Distinction" },
+      },
+    ],
+  });
+
+  // Deduplicates IELTS while preserving legacy SAT and surfacing CSCA + Custom Exam in Academic Headlines!
+  assert.deepEqual(
+    headlines.map((h) => h.name),
+    ["IELTS", "CSCA", "Custom Olympiad Exam", "SAT"],
+  );
+  assert.equal(headlines[2].targetScore, "Distinction");
+
+  const mappedDl = mapDeadline({
+    id: "dl-1",
+    title: "Mentor Essay Draft",
+    currentDueAt: "2026-12-30T10:00:00.000Z",
+    ownerRole: "MENTOR",
+    ownerName: "David Johnson",
+    mentorId: "men-1",
+  });
+  assert.equal(mappedDl.ownerRole, "MENTOR");
+  assert.equal(mappedDl.ownerName, "David Johnson");
+
+  const mappedNotif = mapNotification({
+    id: "n-1",
+    title: "New Mentor Meeting Scheduled",
+    message: "Mentor David Johnson scheduled a meeting.",
+    sender: { id: "u-men", fullName: "David Johnson", role: "MENTOR" },
+  });
+  assert.equal(mappedNotif.senderRole, "MENTOR");
+  assert.equal(mappedNotif.senderName, "David Johnson");
+
+  const calls = [];
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async (url, init = {}) => {
+    calls.push({ url: String(url), method: init.method || "GET", body: init.body });
+    return {
+      ok: true,
+      status: 200,
+      headers: new Headers({ "content-type": "application/json" }),
+      json: async () => ({ data: [], meta: { total: 0, page: 1, limit: 20, totalPages: 1 } }),
+      text: async () => "{}",
+    };
+  };
+  try {
+    await meetingsApi.list({ hostRole: "MENTOR", mentorId: "men-1" });
+    await meetingsApi.create({
+      hostRole: "MENTOR",
+      mentorId: "men-1",
+      title: "Mentor Catch-up",
+      scheduledStartAt: "2026-12-30T10:00:00.000Z",
+    });
+    await deadlinesApi.list({ ownerRole: "MENTOR", mentorId: "men-1" });
+    await assignmentsApi.createForStudent("stu-1", {
+      title: "Mentor Research Brief",
+      deadlineAt: "2026-12-30",
+      ownerRole: "MENTOR",
+    });
+
+    assert.match(calls[0].url, /hostRole=MENTOR/);
+    assert.match(calls[0].url, /mentorId=men-1/);
+    const mtgBody = JSON.parse(calls[1].body);
+    assert.equal(mtgBody.hostRole, "MENTOR");
+    assert.equal(mtgBody.mentorId, "men-1");
+    assert.match(calls[2].url, /ownerRole=MENTOR/);
+    assert.match(calls[2].url, /mentorId=men-1/);
+    const asgnBody = JSON.parse(calls[3].body);
+    assert.equal(asgnBody.ownerRole, "MENTOR");
   } finally {
     globalThis.fetch = originalFetch;
   }

@@ -579,6 +579,17 @@ export class CreateStudentAssignmentDto {
   @IsOptional()
   @IsBoolean()
   allowResubmission?: boolean;
+
+  @ApiPropertyOptional({
+    enum: ['CURATOR', 'MENTOR', 'ADMIN'],
+    description: 'Explicit responsible/owner role for this assignment (Admin may assign to Curator or Mentor; Curator/Mentor must match their own role)',
+  })
+  @IsOptional()
+  @Transform(({ value }) =>
+    typeof value === 'string' ? value.trim().toUpperCase() : value,
+  )
+  @IsIn(['CURATOR', 'MENTOR', 'ADMIN'])
+  ownerRole?: 'CURATOR' | 'MENTOR' | 'ADMIN';
 }
 
 export class DistributeAssignmentTargetDto {
@@ -768,6 +779,17 @@ export class DistributeAssignmentDto {
   @ValidateNested({ each: true })
   @Type(() => DistributeAssignmentTargetDto)
   targets?: DistributeAssignmentTargetDto[];
+
+  @ApiPropertyOptional({
+    enum: ['CURATOR', 'MENTOR', 'ADMIN'],
+    description: 'Explicit responsible/owner role for distributed assignments',
+  })
+  @IsOptional()
+  @Transform(({ value }) =>
+    typeof value === 'string' ? value.trim().toUpperCase() : value,
+  )
+  @IsIn(['CURATOR', 'MENTOR', 'ADMIN'])
+  ownerRole?: 'CURATOR' | 'MENTOR' | 'ADMIN';
 }
 
 export class CreateAssignmentReviewDto {

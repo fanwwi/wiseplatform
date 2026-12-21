@@ -3,6 +3,7 @@ import { Transform } from 'class-transformer';
 import {
   IsBoolean,
   IsDateString,
+  IsIn,
   IsNotEmpty,
   IsOptional,
   IsString,
@@ -22,6 +23,24 @@ export class ListDeadlinesQueryDto extends PaginationQueryDto {
   @IsOptional()
   @IsUUID('4')
   studentId?: string;
+
+  @ApiPropertyOptional({ enum: ['ALL', 'CURATOR', 'MENTOR', 'ADMIN'] })
+  @IsOptional()
+  @Transform(({ value }) =>
+    typeof value === 'string' ? value.trim().toUpperCase() : value,
+  )
+  @IsIn(['ALL', 'CURATOR', 'MENTOR', 'ADMIN'])
+  ownerRole?: 'ALL' | 'CURATOR' | 'MENTOR' | 'ADMIN';
+
+  @ApiPropertyOptional({ format: 'uuid' })
+  @IsOptional()
+  @IsUUID('4')
+  mentorId?: string;
+
+  @ApiPropertyOptional({ format: 'uuid' })
+  @IsOptional()
+  @IsUUID('4')
+  curatorId?: string;
 
   @ApiPropertyOptional()
   @IsOptional()

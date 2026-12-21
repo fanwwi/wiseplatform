@@ -32,6 +32,7 @@ import {
   EXAM_SCORE_FORMAT_OPTIONS,
   PREDEFINED_EXAM_PRESETS,
   VERIFICATION_STATUS_OPTIONS,
+  buildExamHeadlineItems,
 } from "../../lib/apiMappers";
 import { academicProfileApi } from "../../lib/services/academicProfileApi";
 import { documentsApi } from "../../lib/services/documentsApi";
@@ -656,64 +657,200 @@ export default function AcademicProfilePanel({
         </div>
       )}
 
-      {/* 1. Academic Overview & Headline Scores */}
+      {/* 1. Academic Headlines & Flexible Exam Scores */}
       <div className={styles.panel}>
         <div className={styles.panelHeader}>
           <div>
-            <h2>{tr("Academic Summary & Headline Scores", "Академическая сводка и ключевые баллы")}</h2>
+            <h2>{tr("Academic Headlines & Exam Scores", "Академические показатели и экзамены")}</h2>
             <p>
               {tr(
-                "GPA, grading scale, standardized test headline scores, and intended majors.",
-                "GPA, шкала оценивания, основные баллы экзаменов и целевые направления.",
+                "GPA, grading scale, and all standardized or custom examinations (IELTS, SAT, TOEFL, CSCA, or any custom exam).",
+                "GPA, шкала оценивания и все экзамены (IELTS, SAT, TOEFL, CSCA и любые другие экзамены).",
               )}
             </p>
           </div>
           {canWrite && (
-            <button
-              type="button"
-              className={styles.secondaryButton}
-              onClick={openSummaryEdit}
-            >
-              <Pencil size={14} />
-              {tr("Edit summary", "Редактировать")}
-            </button>
+            <div className={styles.rowActions}>
+              <button
+                type="button"
+                className={styles.primaryButton}
+                onClick={() => openScoreModal(null)}
+              >
+                <Plus size={14} />
+                {tr("Add Exam", "Добавить экзамен")}
+              </button>
+              <button
+                type="button"
+                className={styles.secondaryButton}
+                onClick={openSummaryEdit}
+              >
+                <Pencil size={14} />
+                {tr("Edit summary", "Редактировать")}
+              </button>
+            </div>
           )}
         </div>
 
         <div
           style={{
             display: "grid",
-            gridTemplateColumns: "repeat(auto-fit, minmax(140px, 1fr))",
+            gridTemplateColumns: "repeat(auto-fit, minmax(165px, 1fr))",
             gap: 12,
             marginBottom: 14,
           }}
         >
-          {[
-            { label: "GPA", value: profile.gpa || "—" },
-            { label: tr("Grading Scale", "Шкала"), value: profile.gradingScale || "—" },
-            { label: "SAT", value: profile.satScore || "—" },
-            { label: "ACT", value: profile.actScore || "—" },
-            { label: "IELTS", value: profile.ieltsScore || "—" },
-            { label: "TOEFL", value: profile.toeflScore || "—" },
-          ].map((item) => (
-            <div
-              key={item.label}
-              style={{
-                padding: "12px 14px",
-                borderRadius: 11,
-                border: "1px solid var(--wise-border)",
-                background: "var(--wise-surface-alt)",
-              }}
-            >
-              <div style={{ fontSize: 11.5, color: "var(--wise-muted)", fontWeight: 600 }}>
-                {item.label}
-              </div>
-              <div style={{ fontSize: 16, fontWeight: 700, color: "var(--wise-navy)", marginTop: 4 }}>
-                {item.value}
-              </div>
+          <div
+            style={{
+              padding: "12px 14px",
+              borderRadius: 11,
+              border: "1px solid var(--wise-border)",
+              background: "var(--wise-surface-alt)",
+            }}
+          >
+            <div style={{ fontSize: 11.5, color: "var(--wise-muted)", fontWeight: 600 }}>
+              GPA
             </div>
-          ))}
+            <div style={{ fontSize: 16, fontWeight: 700, color: "var(--wise-navy)", marginTop: 4 }}>
+              {profile.gpa || "—"}
+            </div>
+          </div>
+
+          <div
+            style={{
+              padding: "12px 14px",
+              borderRadius: 11,
+              border: "1px solid var(--wise-border)",
+              background: "var(--wise-surface-alt)",
+            }}
+          >
+            <div style={{ fontSize: 11.5, color: "var(--wise-muted)", fontWeight: 600 }}>
+              {tr("Grading Scale", "Шкала")}
+            </div>
+            <div style={{ fontSize: 16, fontWeight: 700, color: "var(--wise-navy)", marginTop: 4 }}>
+              {profile.gradingScale || "—"}
+            </div>
+          </div>
+
+          {buildExamHeadlineItems(profile).map((exam) => {
+            const isPlanned =
+              exam.rawResultStatus === "PLANNED" ||
+              exam.rawResultStatus === "REGISTERED" ||
+              exam.rawResultStatus === "AWAITING_RESULTS";
+            const scoreLabel = exam.score
+              ? `${exam.score}${exam.maxScore ? ` / ${exam.maxScore}` : ""}`
+              : exam.targetScore
+                ? `${tr("Target", "Цель")}: ${exam.targetScore}${exam.maxScore ? ` / ${exam.maxScore}` : ""}`
+                : tr("Planned", "Запланирован");
+
+            return (
+              <div
+                key={exam.id}
+                style={{
+                  padding: "12px 14px",
+                  borderRadius: 11,
+                  border: "1px solid var(--wise-border)",
+                  background: "var(--wise-surface-alt)",
+                  display: "flex",
+                  flexDirection: "column",
+                  justifyContent: "space-between",
+                  gap: 4,
+                }}
+              >
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 6 }}>
+                  <div style={{ fontSize: 11.5, color: "var(--wise-muted)", fontWeight: 700 }}>
+                    {exam.name}
+                  </div>
+                  {canWrite && exam.raw && (
+                    <div style={{ display: "inline-flex", gap: 4 }}>
+                      <button
+                        type="button"
+                        onClick={() => openScoreModal(exam.raw)}
+                        title={tr("Edit exam", "Редактировать экзамен")}
+                        style={{
+                          background: "none",
+                          border: 0,
+                          padding: 2,
+                          cursor: "pointer",
+                          color: "var(--wise-muted)",
+                        }}
+                      >
+                        <Pencil size={12} />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleArchiveScore(exam.raw)}
+                        title={tr("Remove exam", "Удалить экзамен")}
+                        style={{
+                          background: "none",
+                          border: 0,
+                          padding: 2,
+                          cursor: "pointer",
+                          color: "var(--wise-danger-text)",
+                        }}
+                      >
+                        <Trash2 size={12} />
+                      </button>
+                    </div>
+                  )}
+                </div>
+
+                <div style={{ fontSize: 15.5, fontWeight: 700, color: "var(--wise-navy)" }}>
+                  {scoreLabel}
+                </div>
+
+                <div style={{ display: "flex", flexWrap: "wrap", gap: 6, alignItems: "center", fontSize: 11, color: "var(--wise-muted)" }}>
+                  <span
+                    className={`${styles.badge} ${
+                      isPlanned ? styles.badgeBlue : styles.badgeSuccess
+                    }`}
+                    style={{ fontSize: 10, padding: "1px 6px" }}
+                  >
+                    {exam.resultStatus}
+                  </span>
+                  {exam.testDate && <span>{exam.testDate}</span>}
+                  {exam.isVerified && (
+                    <CheckCircle2 size={12} color="var(--wise-success-text)" />
+                  )}
+                </div>
+              </div>
+            );
+          })}
         </div>
+
+        {buildExamHeadlineItems(profile).length === 0 && (
+          <div
+            style={{
+              padding: "10px 14px",
+              borderRadius: 10,
+              border: "1px dashed var(--wise-border)",
+              background: "var(--wise-surface)",
+              fontSize: 13,
+              color: "var(--wise-muted)",
+              marginBottom: 12,
+              display: "flex",
+              justifyContent: "space-between",
+              alignItems: "center",
+              gap: 10,
+              flexWrap: "wrap",
+            }}
+          >
+            <span>
+              {tr(
+                "No exams added yet. Add IELTS, SAT, TOEFL, CSCA, ACT, Duolingo, or any custom examination.",
+                "Экзамены пока не добавлены. Добавьте IELTS, SAT, TOEFL, CSCA, ACT, Duolingo или любой другой экзамен.",
+              )}
+            </span>
+            {canWrite && (
+              <button
+                type="button"
+                className={styles.smallButton}
+                onClick={() => openScoreModal(null)}
+              >
+                <Plus size={13} /> {tr("Add Exam", "Добавить экзамен")}
+              </button>
+            )}
+          </div>
+        )}
 
         {profile.intendedMajors?.length > 0 && (
           <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginBottom: 12 }}>

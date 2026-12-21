@@ -5,9 +5,11 @@ import Link from "next/link";
 import {
   ArrowUpRight,
   BookOpen,
+  CalendarClock,
   CheckCircle2,
   Clock3,
   GraduationCap,
+  MessageSquareText,
   RefreshCw,
   Sparkles,
   Target,
@@ -22,6 +24,8 @@ import { useLanguage } from "../../../i18n/LanguageContext";
 import { studentsApi } from "../../../lib/services/studentsApi";
 import { goalsApi } from "../../../lib/services/goalsApi";
 import { applicationsApi } from "../../../lib/services/applicationsApi";
+import { meetingsApi } from "../../../lib/services/meetingsApi";
+import { formatDateTime } from "../../../lib/formatters";
 import { RoadmapStatusBadge } from "../../../components/common/RoadmapBadge";
 import CreatorRoleBadge from "../../../components/common/CreatorRoleBadge";
 
@@ -34,6 +38,7 @@ export default function StudentDashboard() {
   const [student, setStudent] = useState(null);
   const [goalsData, setGoalsData] = useState({ weightedProgressPercent: 0, goals: [] });
   const [applications, setApplications] = useState([]);
+  const [meetings, setMeetings] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [reloadTick, setReloadTick] = useState(0);
@@ -44,15 +49,17 @@ export default function StudentDashboard() {
 
     async function load() {
       try {
-        const [detail, goalsRes, appsRes] = await Promise.all([
+        const [detail, goalsRes, appsRes, mtgsRes] = await Promise.all([
           studentsApi.getById(studentId),
           goalsApi.listByStudent(studentId),
           applicationsApi.listByStudent(studentId),
+          meetingsApi.list({ limit: 25 }).catch(() => ({ data: [] })),
         ]);
         if (!active) return;
         setStudent(detail);
         setGoalsData(goalsRes);
         setApplications(appsRes);
+        setMeetings(mtgsRes?.data || []);
         setError("");
       } catch (err) {
         if (!active) return;
@@ -134,8 +141,8 @@ export default function StudentDashboard() {
               </h1>
               <p>
                 {tr(
-                  "Live progress based on your curator-approved admission goals and active university applications.",
-                  "Актуальный прогресс по утверждённым куратором целям и заявкам в университеты.",
+                  "Live progress across your Curator and Mentor assignments, meetings, admission goals, and university applications.",
+                  "Актуальный прогресс по заданиям, встречам с куратором и ментором, целям и заявкам в университеты.",
                 )}
               </p>
             </div>
@@ -186,8 +193,8 @@ export default function StudentDashboard() {
                 <h2>{tr("Overall weighted progress", "Общий взвешенный прогресс")}</h2>
                 <p>
                   {tr(
-                    "Calculated strictly from curator-approved goal weights.",
-                    "Рассчитывается строго по весам утверждённых куратором целей.",
+                    "Calculated strictly from approved goal weights across your admissions plan.",
+                    "Рассчитывается строго по весам утверждённых целей вашего плана поступления.",
                   )}
                 </p>
               </div>
@@ -408,34 +415,53 @@ export default function StudentDashboard() {
                   <div>
                     <h2>{tr("My Curator", "Мой куратор")}</h2>
                   </div>
+                  <Link href="/student/meetings?host=curator" style={{ fontSize: 12.5, color: "var(--wise-info-text)", fontWeight: 600 }}>
+                    {tr("Meetings", "Встречи")}
+                  </Link>
                 </div>
                 {student?.primaryCurator ? (
-                  <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
-                    <div
-                      style={{
-                        width: 44,
-                        height: 44,
-                        borderRadius: 12,
-                        background: "var(--wise-info-bg)",
-                        color: "var(--wise-info-text)",
-                        display: "grid",
-                        placeItems: "center",
-                      }}
-                    >
-                      <UserCheck size={20} />
-                    </div>
-                    <div>
-                      <strong style={{ fontSize: 15, color: "var(--navy)" }}>
-                        {student.primaryCurator.curatorName}
-                      </strong>
-                      <div style={{ fontSize: 12.5, color: "var(--muted)" }}>
-                        {student.primaryCurator.curatorEmail}
+                  <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+                    <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+                      <div
+                        style={{
+                          width: 44,
+                          height: 44,
+                          borderRadius: 12,
+                          background: "var(--wise-info-bg)",
+                          color: "var(--wise-info-text)",
+                          display: "grid",
+                          placeItems: "center",
+                        }}
+                      >
+                        <UserCheck size={20} />
                       </div>
-                      {student.primaryCurator.specialization && (
-                        <div style={{ fontSize: 11.5, color: "var(--wise-text-secondary)", marginTop: 2 }}>
-                          {student.primaryCurator.specialization}
+                      <div>
+                        <strong style={{ fontSize: 15, color: "var(--navy)" }}>
+                          {student.primaryCurator.curatorName}
+                        </strong>
+                        <div style={{ fontSize: 12.5, color: "var(--muted)" }}>
+                          {student.primaryCurator.curatorEmail}
                         </div>
-                      )}
+                        {student.primaryCurator.specialization && (
+                          <div style={{ fontSize: 11.5, color: "var(--wise-text-secondary)", marginTop: 2 }}>
+                            {student.primaryCurator.specialization}
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                    <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                      <Link
+                        href="/student/meetings?host=curator"
+                        style={{ fontSize: 12, fontWeight: 600, color: "var(--wise-info-text)", padding: "5px 10px", borderRadius: 8, background: "var(--wise-info-bg)", textDecoration: "none", display: "inline-flex", alignItems: "center", gap: 5 }}
+                      >
+                        <CalendarClock size={12} /> {tr("Book Meeting", "Встреча")}
+                      </Link>
+                      <Link
+                        href="/student/requests"
+                        style={{ fontSize: 12, fontWeight: 600, color: "var(--navy)", padding: "5px 10px", borderRadius: 8, border: "1px solid var(--border)", textDecoration: "none", display: "inline-flex", alignItems: "center", gap: 5 }}
+                      >
+                        <MessageSquareText size={12} /> {tr("Send Request", "Запрос")}
+                      </Link>
                     </div>
                   </div>
                 ) : (
@@ -451,41 +477,119 @@ export default function StudentDashboard() {
                   <div>
                     <h2>{tr("My Mentor", "Мой ментор")}</h2>
                   </div>
+                  <Link href="/student/meetings?host=mentor" style={{ fontSize: 12.5, color: "var(--wise-purple-text)", fontWeight: 600 }}>
+                    {tr("Meetings", "Встречи")}
+                  </Link>
                 </div>
                 {student?.assignedMentor ? (
-                  <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
-                    <div
-                      style={{
-                        width: 44,
-                        height: 44,
-                        borderRadius: 12,
-                        background: "var(--wise-purple-bg)",
-                        color: "var(--wise-purple-text)",
-                        display: "grid",
-                        placeItems: "center",
-                      }}
-                    >
-                      <Sparkles size={20} />
-                    </div>
-                    <div>
-                      <strong style={{ fontSize: 15, color: "var(--navy)" }}>
-                        {student.assignedMentor.mentorName}
-                      </strong>
-                      <div style={{ fontSize: 12.5, color: "var(--muted)" }}>
-                        {student.assignedMentor.mentorEmail}
+                  <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+                    <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+                      <div
+                        style={{
+                          width: 44,
+                          height: 44,
+                          borderRadius: 12,
+                          background: "var(--wise-purple-bg)",
+                          color: "var(--wise-purple-text)",
+                          display: "grid",
+                          placeItems: "center",
+                        }}
+                      >
+                        <Sparkles size={20} />
                       </div>
-                      {student.assignedMentor.specialization && (
-                        <div style={{ fontSize: 11.5, color: "var(--wise-text-secondary)", marginTop: 2 }}>
-                          {student.assignedMentor.specialization}
+                      <div>
+                        <strong style={{ fontSize: 15, color: "var(--navy)" }}>
+                          {student.assignedMentor.mentorName}
+                        </strong>
+                        <div style={{ fontSize: 12.5, color: "var(--muted)" }}>
+                          {student.assignedMentor.mentorEmail}
                         </div>
-                      )}
+                        {student.assignedMentor.specialization && (
+                          <div style={{ fontSize: 11.5, color: "var(--wise-text-secondary)", marginTop: 2 }}>
+                            {student.assignedMentor.specialization}
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                    <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                      <Link
+                        href="/student/meetings?host=mentor"
+                        style={{ fontSize: 12, fontWeight: 600, color: "var(--wise-purple-text)", padding: "5px 10px", borderRadius: 8, background: "var(--wise-purple-bg)", textDecoration: "none", display: "inline-flex", alignItems: "center", gap: 5 }}
+                      >
+                        <CalendarClock size={12} /> {tr("Book with Mentor", "Встреча с ментором")}
+                      </Link>
+                      <Link
+                        href="/student/requests"
+                        style={{ fontSize: 12, fontWeight: 600, color: "var(--navy)", padding: "5px 10px", borderRadius: 8, border: "1px solid var(--border)", textDecoration: "none", display: "inline-flex", alignItems: "center", gap: 5 }}
+                      >
+                        <MessageSquareText size={12} /> {tr("Request to Mentor", "Запрос ментору")}
+                      </Link>
                     </div>
                   </div>
                 ) : (
                   <p style={{ color: "var(--muted)", fontSize: 13.5, margin: 0 }}>
-                    {tr("Mentor not assigned yet.", "Ментор ещё не назначен.")}
+                    {tr(
+                      "No Mentor is assigned yet. Once your administrator assigns a Mentor, you can schedule meetings, send requests, and track Mentor assignments here.",
+                      "Ментор пока не назначен. После назначения ментора здесь появятся его контакты, встречи, запросы и задания.",
+                    )}
                   </p>
                 )}
+              </section>
+
+              {/* Upcoming Meetings — Curator & Mentor Separated */}
+              <section className={styles.panel}>
+                <div className={styles.panelHeader}>
+                  <div>
+                    <h2>{tr("Upcoming Meetings", "Предстоящие встречи")}</h2>
+                    <p>{tr("Separate Curator and Mentor sessions", "Встречи с куратором и ментором")}</p>
+                  </div>
+                  <Link href="/student/meetings" style={{ fontSize: 13, color: "var(--wise-accent-text)", fontWeight: 600 }}>
+                    {tr("Calendar", "Календарь")}
+                  </Link>
+                </div>
+
+                {(() => {
+                  const upcoming = meetings
+                    .filter(
+                      (m) =>
+                        (m.rawStatus === "SCHEDULED" || m.rawStatus === "RESCHEDULED") &&
+                        m.scheduledStartAt,
+                    )
+                    .slice(0, 5);
+                  if (upcoming.length === 0) {
+                    return (
+                      <p style={{ color: "var(--muted)", fontSize: 13.5, margin: 0 }}>
+                        {tr("No upcoming meetings scheduled.", "Предстоящих встреч пока нет.")}
+                      </p>
+                    );
+                  }
+                  return (
+                    <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+                      {upcoming.map((m) => (
+                        <div
+                          key={m.id}
+                          style={{
+                            padding: "10px 12px",
+                            borderRadius: 10,
+                            border: "1px solid var(--border)",
+                            background: "var(--surface-alt)",
+                            display: "flex",
+                            flexDirection: "column",
+                            gap: 4,
+                          }}
+                        >
+                          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+                            <strong style={{ fontSize: 13.5, color: "var(--navy)" }}>{m.title}</strong>
+                            <CreatorRoleBadge role={m.hostRole} name={m.hostName} compact />
+                          </div>
+                          <div style={{ fontSize: 12, color: "var(--muted)" }}>
+                            {formatDateTime(m.scheduledStartAt, user?.timezone)} · {m.durationMinutes} {tr("min", "мин")}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  );
+                })()}
               </section>
             </div>
           </div>

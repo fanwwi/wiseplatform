@@ -1,12 +1,13 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Calendar, CalendarClock, List, Plus, RefreshCw, Settings2 } from "lucide-react";
+import { Calendar, CalendarClock, List, Plus, RefreshCw, Settings2, Sparkles, UserCheck } from "lucide-react";
 
 import styles from "../../app/admin/Admin.module.css";
 import localStyles from "./MeetingsWorkspace.module.css";
 import { ConfirmDialog, Modal, StatusBadge } from "../../app/admin/components/AdminUI";
 import WiseSelect from "../common/WiseSelect";
+import CreatorRoleBadge from "../common/CreatorRoleBadge";
 import GoogleCalendarConnectCard from "./GoogleCalendarConnectCard";
 import MeetingDetailsModal from "./components/MeetingDetailsModal/MeetingDetailsModal";
 import MeetingsCalendar from "./components/MeetingsCalendar/MeetingsCalendar";
@@ -50,9 +51,19 @@ export default function MeetingsWorkspace({ role = "STUDENT" }) {
   const [viewMode, setViewMode] = useState("calendar"); // "calendar" | "list"
   const [meetings, setMeetings] = useState([]);
   const [statusFilter, setStatusFilter] = useState("ALL");
+  const [hostFilter, setHostFilter] = useState(() => {
+    if (typeof window !== "undefined") {
+      const h = new URLSearchParams(window.location.search).get("host");
+      if (h === "MENTOR" || h === "mentor") return "MENTOR";
+      if (h === "CURATOR" || h === "curator") return "CURATOR";
+    }
+    return "ALL";
+  });
   const [curatorFilter, setCuratorFilter] = useState("");
+  const [mentorFilter, setMentorFilter] = useState("");
   const [curatorSearch, setCuratorSearch] = useState("");
   const [curators, setCurators] = useState([]);
+  const [mentors, setMentors] = useState([]);
   const [students, setStudents] = useState([]);
   const [availabilityInfo, setAvailabilityInfo] = useState(null);
 
@@ -71,7 +82,9 @@ export default function MeetingsWorkspace({ role = "STUDENT" }) {
   const [editingMeeting, setEditingMeeting] = useState(null);
   const [modalError, setModalError] = useState("");
   const [bookForm, setBookForm] = useState({
+    hostRole: isMentor ? "MENTOR" : "CURATOR",
     curatorId: "",
+    mentorId: "",
     studentId: "",
     title: "",
     topic: "",
@@ -113,12 +126,14 @@ export default function MeetingsWorkspace({ role = "STUDENT" }) {
     async function loadRefs() {
       try {
         if (isAdmin) {
-          const [curRes, stuRes] = await Promise.all([
+          const [curRes, menRes, stuRes] = await Promise.all([
             curatorsApi.list({ limit: 100, status: "ACTIVE" }),
+            mentorsApi.list({ limit: 100, status: "ACTIVE" }),
             studentsApi.list({ limit: 100, status: "ACTIVE" }),
           ]);
           if (!active) return;
           setCurators((curRes.data || []).filter((c) => c.rawStatus === "ACTIVE"));
+          setMentors((menRes.data || []).filter((m) => m.rawStatus === "ACTIVE"));
           setStudents(stuRes.data || []);
         } else if (isCurator) {
           const [stuRes, availRes] = await Promise.all([
@@ -146,11 +161,25 @@ export default function MeetingsWorkspace({ role = "STUDENT" }) {
     return () => {
       active = false;
     };
-  }, [isAdmin, isCurator, isStudent, reloadTick]);
+  }, [isAdmin, isCurator, isMentor, isStudent, reloadTick]);
 
   useEffect(() => {
     if (!isAdmin) return;
+    const isMentorBooking = bookForm.hostRole === "MENTOR" || Boolean(mentorFilter && !bookForm.curatorId);
+    const targetMenId = bookForm.mentorId || mentorFilter;
     const targetCurId = bookForm.curatorId || curatorFilter;
+    if (isMentorBooking && targetMenId) {
+      let active = true;
+      meetingsApi
+        .getAvailability({ mentorId: targetMenId })
+        .then((res) => {
+          if (active) setAvailabilityInfo(res);
+        })
+        .catch(() => {});
+      return () => {
+        active = false;
+      };
+    }
     if (!targetCurId) return;
     let active = true;
     meetingsApi
@@ -162,7 +191,7 @@ export default function MeetingsWorkspace({ role = "STUDENT" }) {
     return () => {
       active = false;
     };
-  }, [isAdmin, curatorFilter, bookForm.curatorId]);
+  }, [isAdmin, curatorFilter, mentorFilter, bookForm.hostRole, bookForm.curatorId, bookForm.mentorId]);
 
   useEffect(() => {
     let active = true;
@@ -170,6 +199,8 @@ export default function MeetingsWorkspace({ role = "STUDENT" }) {
       .list({
         limit: 100,
         curatorId: isAdmin && curatorFilter ? curatorFilter : undefined,
+        mentorId: isAdmin && mentorFilter ? mentorFilter : undefined,
+        hostRole: (isStudent || isAdmin) && hostFilter !== "ALL" ? hostFilter : undefined,
         status: statusFilter !== "ALL" ? statusFilter : undefined,
       })
       .then((res) => {
@@ -191,7 +222,7 @@ export default function MeetingsWorkspace({ role = "STUDENT" }) {
     return () => {
       active = false;
     };
-  }, [isAdmin, curatorFilter, statusFilter, reloadTick, tr]);
+  }, [isAdmin, isStudent, curatorFilter, mentorFilter, hostFilter, statusFilter, reloadTick, tr]);
 
   const filteredCurators = useMemo(() => {
     const q = curatorSearch.trim().toLowerCase();
@@ -234,14 +265,25 @@ export default function MeetingsWorkspace({ role = "STUDENT" }) {
   }, [meetings]);
 
   const suggestedSlots = useMemo(() => {
-    if (!bookForm.date || !availabilityInfo?.windows) return [];
+    if (!bookForm.date || !availabilityInfo) return [];
+    const activeWindows = isStudent
+      ? bookForm.hostRole === "MENTOR"
+        ? availabilityInfo.mentorWindows || []
+        : availabilityInfo.curatorWindows || availabilityInfo.windows || []
+      : availabilityInfo.windows || [];
+    const activeBusy = isStudent
+      ? bookForm.hostRole === "MENTOR"
+        ? availabilityInfo.mentorBusyIntervals || []
+        : availabilityInfo.curatorBusyIntervals || availabilityInfo.busyIntervals || []
+      : availabilityInfo.busyIntervals || [];
+    if (activeWindows.length === 0) return [];
     const selectedDay = new Date(`${bookForm.date}T12:00:00`).getDay();
-    const dayWindows = (availabilityInfo.windows || []).filter(
+    const dayWindows = activeWindows.filter(
       (w) => w.isActive && w.dayOfWeek === selectedDay,
     );
     if (dayWindows.length === 0) return [];
     const duration = Number(bookForm.durationMinutes || 30);
-    const busyList = (availabilityInfo.busyIntervals || []).map((b) => ({
+    const busyList = activeBusy.map((b) => ({
       start: new Date(b.startAt).getTime(),
       end: new Date(b.endAt).getTime(),
     }));
@@ -261,14 +303,29 @@ export default function MeetingsWorkspace({ role = "STUDENT" }) {
       }
     }
     return slots.slice(0, 24);
-  }, [bookForm.date, bookForm.durationMinutes, availabilityInfo, nowMs]);
+  }, [bookForm.date, bookForm.durationMinutes, bookForm.hostRole, availabilityInfo, isStudent, nowMs]);
 
-  const openNewBooking = (presetDate) => {
+  const openNewBooking = (presetDate, presetHostRole) => {
     setNowMs(Date.now());
     setEditingMeeting(null);
     setModalError("");
+    const defaultHostRole =
+      presetHostRole ||
+      (isMentor
+        ? "MENTOR"
+        : isStudent
+          ? availabilityInfo?.curator && hostFilter !== "MENTOR"
+            ? "CURATOR"
+            : availabilityInfo?.mentor
+              ? "MENTOR"
+              : "CURATOR"
+          : hostFilter === "MENTOR" || mentorFilter
+            ? "MENTOR"
+            : "CURATOR");
     setBookForm({
+      hostRole: defaultHostRole,
       curatorId: curatorFilter || curators[0]?.id || "",
+      mentorId: mentorFilter || mentors[0]?.id || "",
       studentId: students[0]?.id || "",
       title: "",
       topic: "",
@@ -288,7 +345,9 @@ export default function MeetingsWorkspace({ role = "STUDENT" }) {
     setEditingMeeting(mtg);
     setModalError("");
     setBookForm({
+      hostRole: mtg.hostRole || "CURATOR",
       curatorId: mtg.curatorId || "",
+      mentorId: mtg.mentorId || "",
       studentId: mtg.studentId || "",
       title: mtg.title || "",
       topic: mtg.topic || "",
@@ -339,7 +398,19 @@ export default function MeetingsWorkspace({ role = "STUDENT" }) {
         setNotice(tr("Meeting updated.", "Встреча обновлена."));
       } else {
         await meetingsApi.create({
-          curatorId: isAdmin ? bookForm.curatorId || undefined : undefined,
+          hostRole: isStudent || isAdmin ? bookForm.hostRole : undefined,
+          curatorId:
+            isAdmin && bookForm.hostRole === "CURATOR"
+              ? bookForm.curatorId || undefined
+              : isStudent && bookForm.hostRole === "CURATOR"
+                ? availabilityInfo?.curator?.id || undefined
+                : undefined,
+          mentorId:
+            isAdmin && bookForm.hostRole === "MENTOR"
+              ? bookForm.mentorId || undefined
+              : isStudent && bookForm.hostRole === "MENTOR"
+                ? availabilityInfo?.mentor?.id || undefined
+                : undefined,
           studentId: !isStudent ? bookForm.studentId : undefined,
           title: bookForm.title,
           topic: bookForm.topic,
@@ -421,28 +492,39 @@ export default function MeetingsWorkspace({ role = "STUDENT" }) {
     }
   };
 
-  const canBook = !isStudent || Boolean(availabilityInfo?.curator);
+  const canBook =
+    !isStudent ||
+    Boolean(availabilityInfo?.curator || availabilityInfo?.mentor);
 
   return (
     <div className={localStyles.root}>
       <header className={localStyles.header}>
         <div className={localStyles.titleGroup}>
-          <h1 className={localStyles.title}>{tr("Meetings", "Встречи")}</h1>
+          <h1 className={localStyles.title}>
+            {isMentor
+              ? tr("Mentor Meetings & Calendar", "Встречи и календарь ментора")
+              : tr("Meetings", "Встречи")}
+          </h1>
           <p className={localStyles.subtitle}>
             {isStudent
               ? tr(
-                  "View your curator's availability, book consultations, and sync to Google Calendar.",
-                  "Просматривайте свободные слоты куратора, бронируйте встречи и синхронизируйте с Google Календарём.",
+                  "Schedule and manage separate 1:1 meetings with your Curator and your Mentor, and sync to Google Calendar.",
+                  "Планируйте отдельные встречи с куратором и ментором, отслеживайте свободные слоты и синхронизируйте с Google Календарём.",
                 )
-              : isCurator
+              : isMentor
                 ? tr(
-                    "Manage 1:1 mentoring meetings, weekly availability, and Google Calendar sync.",
-                    "Управляйте встречами со студентами, графиком доступности и синхронизацией с Google Календарём.",
+                    "Manage your Mentor 1:1 sessions with assigned students, weekly availability, and Google Calendar sync.",
+                    "Управляйте менторскими встречами с закреплёнными студентами, графиком доступности и синхронизацией с Google Календарём.",
                   )
-                : tr(
-                    "Inspect curator calendars across the platform, schedule consultations, and monitor activity.",
-                    "Просматривайте календари кураторов, назначайте встречи и отслеживайте активность.",
-                  )}
+                : isCurator
+                  ? tr(
+                      "Manage Curator 1:1 meetings, weekly availability, and Google Calendar sync.",
+                      "Управляйте встречами куратора со студентами, графиком доступности и синхронизацией с Google Календарём.",
+                    )
+                  : tr(
+                      "Inspect Curator and Mentor calendars across the platform, schedule consultations, and monitor activity.",
+                      "Просматривайте календари кураторов и менторов, назначайте встречи и отслеживайте активность.",
+                    )}
           </p>
         </div>
 
@@ -505,6 +587,82 @@ export default function MeetingsWorkspace({ role = "STUDENT" }) {
         </div>
       )}
 
+      {isStudent && (
+        <div
+          style={{
+            display: "grid",
+            gridTemplateColumns: "repeat(auto-fit, minmax(260px, 1fr))",
+            gap: 12,
+          }}
+        >
+          <div
+            style={{
+              padding: "12px 14px",
+              borderRadius: 12,
+              border: "1px solid var(--wise-info-border)",
+              background: "var(--wise-info-bg)",
+              display: "flex",
+              justifyContent: "space-between",
+              alignItems: "center",
+              gap: 10,
+            }}
+          >
+            <div>
+              <div style={{ fontSize: 11, fontWeight: 700, color: "var(--wise-info-text)", textTransform: "uppercase", display: "flex", alignItems: "center", gap: 5 }}>
+                <UserCheck size={13} /> {tr("Assigned Curator", "Назначенный куратор")}
+              </div>
+              <div style={{ fontSize: 14, fontWeight: 700, color: "var(--wise-navy)", marginTop: 2 }}>
+                {availabilityInfo?.curator?.fullName || tr("Not assigned yet", "Не назначен")}
+              </div>
+            </div>
+            {availabilityInfo?.curator && (
+              <button
+                type="button"
+                className={styles.smallButton}
+                onClick={() => openNewBooking(undefined, "CURATOR")}
+              >
+                <Plus size={12} /> {tr("Book Curator", "К куратору")}
+              </button>
+            )}
+          </div>
+
+          <div
+            style={{
+              padding: "12px 14px",
+              borderRadius: 12,
+              border: "1px solid var(--wise-purple-border)",
+              background: "var(--wise-purple-bg)",
+              display: "flex",
+              justifyContent: "space-between",
+              alignItems: "center",
+              gap: 10,
+            }}
+          >
+            <div>
+              <div style={{ fontSize: 11, fontWeight: 700, color: "var(--wise-purple-text)", textTransform: "uppercase", display: "flex", alignItems: "center", gap: 5 }}>
+                <Sparkles size={13} /> {tr("Assigned Mentor", "Назначенный ментор")}
+              </div>
+              <div style={{ fontSize: 14, fontWeight: 700, color: "var(--wise-navy)", marginTop: 2 }}>
+                {availabilityInfo?.mentor?.fullName || tr("Not assigned yet", "Не назначен")}
+              </div>
+            </div>
+            {availabilityInfo?.mentor ? (
+              <button
+                type="button"
+                className={styles.smallButton}
+                onClick={() => openNewBooking(undefined, "MENTOR")}
+              >
+                <Plus size={12} /> {tr("Book Mentor", "К ментору")}
+              </button>
+            ) : (
+              <span style={{ fontSize: 11.5, color: "var(--wise-muted)" }}>
+                {tr("Unassigned", "Не назначен")}
+              </span>
+            )}
+          </div>
+        </div>
+      )}
+
       <div className={localStyles.kpiRail}>
         <div className={localStyles.kpiCell}>
           <span className={localStyles.kpiLabel}>{tr("Total Meetings", "Всего встреч")}</span>
@@ -554,6 +712,26 @@ export default function MeetingsWorkspace({ role = "STUDENT" }) {
           </div>
 
           <div className={localStyles.controlsRight}>
+            {(isStudent || isAdmin) && (
+              <div className={localStyles.filterGroup}>
+                {[
+                  { key: "ALL", en: "All Hosts", ru: "Все" },
+                  { key: "CURATOR", en: "Curator Meetings", ru: "С куратором" },
+                  { key: "MENTOR", en: "Mentor Meetings", ru: "С ментором" },
+                ].map((hf) => (
+                  <button
+                    key={hf.key}
+                    type="button"
+                    className={`${localStyles.filterChip} ${
+                      hostFilter === hf.key ? localStyles.filterChipActive : ""
+                    }`}
+                    onClick={() => setHostFilter(hf.key)}
+                  >
+                    {tr(hf.en, hf.ru)}
+                  </button>
+                ))}
+              </div>
+            )}
             {isAdmin && (
               <>
                 <input
@@ -566,20 +744,30 @@ export default function MeetingsWorkspace({ role = "STUDENT" }) {
                 <WiseSelect
                   ariaLabel={tr("Select curator calendar", "Календарь куратора")}
                   value={curatorFilter}
-                  onChange={setCuratorFilter}
+                  onChange={(v) => {
+                    setCuratorFilter(v);
+                    if (v) setMentorFilter("");
+                  }}
                   options={[
                     { value: "", label: tr("All Curators", "Все кураторы") },
                     ...filteredCurators.map((c) => ({ value: c.id, label: c.name })),
                   ]}
-                  style={{ minWidth: 185 }}
+                  style={{ minWidth: 165 }}
+                />
+                <WiseSelect
+                  ariaLabel={tr("Select mentor calendar", "Календарь ментора")}
+                  value={mentorFilter}
+                  onChange={(v) => {
+                    setMentorFilter(v);
+                    if (v) setCuratorFilter("");
+                  }}
+                  options={[
+                    { value: "", label: tr("All Mentors", "Все менторы") },
+                    ...mentors.map((m) => ({ value: m.id, label: m.name })),
+                  ]}
+                  style={{ minWidth: 165 }}
                 />
               </>
-            )}
-            {isStudent && availabilityInfo?.curator && (
-              <span className={localStyles.curatorMeta}>
-                {tr("Assigned Curator:", "Ваш куратор:")}{" "}
-                <strong>{availabilityInfo.curator.fullName}</strong>
-              </span>
             )}
           </div>
         </div>
@@ -631,7 +819,15 @@ export default function MeetingsWorkspace({ role = "STUDENT" }) {
                       {m.topic && <div className={localStyles.curatorMeta}>{m.topic}</div>}
                     </td>
                     {!isStudent && <td>{m.studentName || "—"}</td>}
-                    {!isCurator && <td>{m.hostName || m.curatorName || m.mentorName || "—"}</td>}
+                    {!isCurator && (
+                      <td>
+                        <CreatorRoleBadge
+                          role={m.hostRole}
+                          name={m.hostName || m.curatorName || m.mentorName || ""}
+                          compact
+                        />
+                      </td>
+                    )}
                     <td>{formatDateTime(m.scheduledStartAt, userTz)}</td>
                     <td>{m.durationMinutes} min</td>
                     <td>
@@ -667,25 +863,124 @@ export default function MeetingsWorkspace({ role = "STUDENT" }) {
           <form className={styles.formStack} onSubmit={handleSaveBooking}>
             {modalError && <div className={localStyles.errorBanner}>{modalError}</div>}
 
-            {isAdmin && !editingMeeting && (
-              <div className={styles.formGrid}>
-                <div className={styles.formField}>
-                  <label>{tr("Curator *", "Куратор *")}</label>
-                  <WiseSelect
-                    value={bookForm.curatorId}
-                    onChange={(v) => setBookForm((p) => ({ ...p, curatorId: v }))}
-                    options={curators.map((c) => ({ value: c.id, label: c.name }))}
-                  />
-                </div>
-                <div className={styles.formField}>
-                  <label>{tr("Student *", "Студент *")}</label>
-                  <WiseSelect
-                    value={bookForm.studentId}
-                    onChange={(v) => setBookForm((p) => ({ ...p, studentId: v }))}
-                    options={students.map((s) => ({ value: s.id, label: s.name }))}
-                  />
+            {isStudent && !editingMeeting && (
+              <div className={styles.formField}>
+                <label>{tr("Schedule Meeting With *", "С кем запланировать встречу *")}</label>
+                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
+                  <button
+                    type="button"
+                    disabled={!availabilityInfo?.curator}
+                    onClick={() => setBookForm((p) => ({ ...p, hostRole: "CURATOR" }))}
+                    style={{
+                      padding: "10px 12px",
+                      borderRadius: 10,
+                      border:
+                        bookForm.hostRole === "CURATOR"
+                          ? "2px solid var(--wise-info-text)"
+                          : "1px solid var(--wise-border)",
+                      background:
+                        bookForm.hostRole === "CURATOR"
+                          ? "var(--wise-info-bg)"
+                          : "var(--wise-surface)",
+                      textAlign: "left",
+                      cursor: availabilityInfo?.curator ? "pointer" : "not-allowed",
+                      opacity: availabilityInfo?.curator ? 1 : 0.55,
+                    }}
+                  >
+                    <div style={{ fontSize: 11, fontWeight: 700, color: "var(--wise-info-text)", display: "flex", alignItems: "center", gap: 5 }}>
+                      <UserCheck size={13} /> {tr("Curator", "Куратор")}
+                    </div>
+                    <div style={{ fontSize: 13.5, fontWeight: 600, color: "var(--wise-navy)", marginTop: 2 }}>
+                      {availabilityInfo?.curator?.fullName || tr("Not assigned", "Не назначен")}
+                    </div>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={!availabilityInfo?.mentor}
+                    onClick={() => setBookForm((p) => ({ ...p, hostRole: "MENTOR" }))}
+                    style={{
+                      padding: "10px 12px",
+                      borderRadius: 10,
+                      border:
+                        bookForm.hostRole === "MENTOR"
+                          ? "2px solid var(--wise-purple-text)"
+                          : "1px solid var(--wise-border)",
+                      background:
+                        bookForm.hostRole === "MENTOR"
+                          ? "var(--wise-purple-bg)"
+                          : "var(--wise-surface)",
+                      textAlign: "left",
+                      cursor: availabilityInfo?.mentor ? "pointer" : "not-allowed",
+                      opacity: availabilityInfo?.mentor ? 1 : 0.55,
+                    }}
+                  >
+                    <div style={{ fontSize: 11, fontWeight: 700, color: "var(--wise-purple-text)", display: "flex", alignItems: "center", gap: 5 }}>
+                      <Sparkles size={13} /> {tr("Mentor", "Ментор")}
+                    </div>
+                    <div style={{ fontSize: 13.5, fontWeight: 600, color: "var(--wise-navy)", marginTop: 2 }}>
+                      {availabilityInfo?.mentor?.fullName || tr("Not assigned", "Не назначен")}
+                    </div>
+                  </button>
                 </div>
               </div>
+            )}
+
+            {isAdmin && !editingMeeting && (
+              <>
+                <div className={styles.formField}>
+                  <label>{tr("Meeting Host Role *", "Роль ведущего *")}</label>
+                  <div style={{ display: "flex", gap: 8 }}>
+                    {[
+                      { id: "CURATOR", label: tr("Curator", "Куратор") },
+                      { id: "MENTOR", label: tr("Mentor", "Ментор") },
+                    ].map((opt) => (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        className={
+                          bookForm.hostRole === opt.id
+                            ? styles.primaryButton
+                            : styles.secondaryButton
+                        }
+                        onClick={() =>
+                          setBookForm((p) => ({ ...p, hostRole: opt.id }))
+                        }
+                      >
+                        {opt.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                <div className={styles.formGrid}>
+                  {bookForm.hostRole === "MENTOR" ? (
+                    <div className={styles.formField}>
+                      <label>{tr("Mentor *", "Ментор *")}</label>
+                      <WiseSelect
+                        value={bookForm.mentorId}
+                        onChange={(v) => setBookForm((p) => ({ ...p, mentorId: v }))}
+                        options={mentors.map((m) => ({ value: m.id, label: m.name }))}
+                      />
+                    </div>
+                  ) : (
+                    <div className={styles.formField}>
+                      <label>{tr("Curator *", "Куратор *")}</label>
+                      <WiseSelect
+                        value={bookForm.curatorId}
+                        onChange={(v) => setBookForm((p) => ({ ...p, curatorId: v }))}
+                        options={curators.map((c) => ({ value: c.id, label: c.name }))}
+                      />
+                    </div>
+                  )}
+                  <div className={styles.formField}>
+                    <label>{tr("Student *", "Студент *")}</label>
+                    <WiseSelect
+                      value={bookForm.studentId}
+                      onChange={(v) => setBookForm((p) => ({ ...p, studentId: v }))}
+                      options={students.map((s) => ({ value: s.id, label: s.name }))}
+                    />
+                  </div>
+                </div>
+              </>
             )}
 
             {isCurator && !editingMeeting && (
@@ -750,7 +1045,7 @@ export default function MeetingsWorkspace({ role = "STUDENT" }) {
             {suggestedSlots.length > 0 && (
               <div>
                 <div className={localStyles.slotsLabel}>
-                  {isMentor
+                  {isMentor || bookForm.hostRole === "MENTOR"
                     ? tr("Available mentor time slots:", "Свободные слоты ментора:")
                     : tr("Available curator time slots:", "Свободные слоты куратора:")}
                 </div>

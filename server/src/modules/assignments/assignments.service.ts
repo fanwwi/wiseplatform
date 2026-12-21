@@ -878,7 +878,18 @@ export class AssignmentsService {
         archivedAt: true,
         curatorAssignments: {
           where: { isActive: true, assignmentRole: CuratorAssignmentRole.PRIMARY },
-          select: { curatorId: true },
+          select: {
+            curatorId: true,
+            curator: { select: { userId: true } },
+          },
+          take: 1,
+        },
+        mentorAssignments: {
+          where: { isActive: true },
+          select: {
+            mentorId: true,
+            mentor: { select: { userId: true } },
+          },
           take: 1,
         },
       },
@@ -978,19 +989,73 @@ export class AssignmentsService {
       : [];
 
     const deadlineDate = new Date(dto.deadlineAt);
+    if (
+      actor.role === UserRole.CURATOR &&
+      dto.ownerRole &&
+      dto.ownerRole !== 'CURATOR'
+    ) {
+      throw new ForbiddenException(
+        'Curators can only create Curator-owned assignments.',
+      );
+    }
+    if (
+      actor.role === UserRole.MENTOR &&
+      dto.ownerRole &&
+      dto.ownerRole !== 'MENTOR'
+    ) {
+      throw new ForbiddenException(
+        'Mentors can only create Mentor-owned assignments.',
+      );
+    }
+
     // Strict ownership attribution: NEVER attribute a Mentor-created assignment to the student's Curator!
-    const curatorId =
-      actor.role === UserRole.CURATOR
-        ? (actor.curatorProfileId ?? student.curatorAssignments[0]?.curatorId ?? null)
-        : null;
-    const mentorId =
-      actor.role === UserRole.MENTOR ? (actor.mentorProfileId ?? null) : null;
-    const creatorRole = actor.role;
-    const responsibleReviewerId = actor.id;
+    let curatorId: string | null = null;
+    let mentorId: string | null = null;
+    let creatorRole: UserRole = actor.role;
+    let responsibleReviewerId: string = actor.id;
+
+    if (actor.role === UserRole.CURATOR) {
+      curatorId =
+        actor.curatorProfileId ??
+        student.curatorAssignments[0]?.curatorId ??
+        null;
+      creatorRole = UserRole.CURATOR;
+      responsibleReviewerId = actor.id;
+    } else if (actor.role === UserRole.MENTOR) {
+      mentorId = actor.mentorProfileId ?? null;
+      creatorRole = UserRole.MENTOR;
+      responsibleReviewerId = actor.id;
+    } else if (actor.role === UserRole.ADMIN) {
+      if (dto.ownerRole === 'CURATOR') {
+        const primaryCurator = student.curatorAssignments[0];
+        if (!primaryCurator) {
+          throw new BadRequestException(
+            'This student does not have an assigned Primary Curator.',
+          );
+        }
+        curatorId = primaryCurator.curatorId;
+        creatorRole = UserRole.CURATOR;
+        responsibleReviewerId = primaryCurator.curator?.userId ?? actor.id;
+      } else if (dto.ownerRole === 'MENTOR') {
+        const assignedMentor = student.mentorAssignments?.[0];
+        if (!assignedMentor) {
+          throw new BadRequestException(
+            'This student does not have an assigned Mentor.',
+          );
+        }
+        mentorId = assignedMentor.mentorId;
+        creatorRole = UserRole.MENTOR;
+        responsibleReviewerId = assignedMentor.mentor?.userId ?? actor.id;
+      } else {
+        creatorRole = UserRole.ADMIN;
+        responsibleReviewerId = actor.id;
+      }
+    }
+
     const roleLabel =
-      actor.role === UserRole.MENTOR
+      creatorRole === UserRole.MENTOR
         ? 'Mentor'
-        : actor.role === UserRole.CURATOR
+        : creatorRole === UserRole.CURATOR
           ? 'Curator'
           : 'Admin';
 
@@ -1005,7 +1070,9 @@ export class AssignmentsService {
         const createdMilestone = await tx.goalMilestone.create({
           data: {
             goalId: dto.newMilestone.goalId,
-            curatorId: curatorId ?? student.curatorAssignments[0]?.curatorId ?? null,
+            curatorId: creatorRole === UserRole.MENTOR ? null : curatorId,
+            mentorId: creatorRole === UserRole.MENTOR ? mentorId : null,
+            createdById: actor.id,
             title: dto.newMilestone.title.trim(),
             description: dto.newMilestone.description?.trim() || null,
             dueAt: dto.newMilestone.dueAt
@@ -1352,7 +1419,18 @@ export class AssignmentsService {
         user: { select: { fullName: true, email: true } },
         curatorAssignments: {
           where: { isActive: true, assignmentRole: CuratorAssignmentRole.PRIMARY },
-          select: { curatorId: true },
+          select: {
+            curatorId: true,
+            curator: { select: { userId: true } },
+          },
+          take: 1,
+        },
+        mentorAssignments: {
+          where: { isActive: true },
+          select: {
+            mentorId: true,
+            mentor: { select: { userId: true } },
+          },
           take: 1,
         },
       },
@@ -1364,9 +1442,33 @@ export class AssignmentsService {
       );
     }
 
+    if (
+      actor.role === UserRole.CURATOR &&
+      dto.ownerRole &&
+      dto.ownerRole !== 'CURATOR'
+    ) {
+      throw new ForbiddenException(
+        'Curators can only distribute Curator-owned assignments.',
+      );
+    }
+    if (
+      actor.role === UserRole.MENTOR &&
+      dto.ownerRole &&
+      dto.ownerRole !== 'MENTOR'
+    ) {
+      throw new ForbiddenException(
+        'Mentors can only distribute Mentor-owned assignments.',
+      );
+    }
+
+    const effectiveDuplicateRole =
+      actor.role === UserRole.ADMIN && dto.ownerRole
+        ? dto.ownerRole
+        : actor.role;
+
     // Detect potential duplicate active assignments scoped to the same creator role
     // so a Mentor's assignment is never silently skipped because a Curator created a task with the same title.
-    const sameOwnerWhere = this.buildOwnerRoleWhere(actor.role);
+    const sameOwnerWhere = this.buildOwnerRoleWhere(effectiveDuplicateRole);
     const existingDuplicates = await this.prisma.studentAssignment.findMany({
       where: {
         studentId: { in: candidateIds },
@@ -1654,16 +1756,44 @@ export class AssignmentsService {
           dto.personalInstruction?.trim() ||
           null;
         const itemPriority = override.priority ?? resolvedPriority;
-        const curatorId =
-          actor.role === UserRole.CURATOR
-            ? (actor.curatorProfileId ?? student.curatorAssignments[0]?.curatorId ?? null)
-            : null;
-        const mentorId =
-          actor.role === UserRole.MENTOR ? (actor.mentorProfileId ?? null) : null;
+        let curatorId: string | null = null;
+        let mentorId: string | null = null;
+        let itemCreatorRole: UserRole = actor.role;
+        let itemReviewerId: string = actor.id;
+
+        if (actor.role === UserRole.CURATOR) {
+          curatorId =
+            actor.curatorProfileId ??
+            student.curatorAssignments[0]?.curatorId ??
+            null;
+          itemCreatorRole = UserRole.CURATOR;
+          itemReviewerId = actor.id;
+        } else if (actor.role === UserRole.MENTOR) {
+          mentorId = actor.mentorProfileId ?? null;
+          itemCreatorRole = UserRole.MENTOR;
+          itemReviewerId = actor.id;
+        } else if (actor.role === UserRole.ADMIN) {
+          if (dto.ownerRole === 'CURATOR') {
+            const pc = student.curatorAssignments[0];
+            if (pc) {
+              curatorId = pc.curatorId;
+              itemCreatorRole = UserRole.CURATOR;
+              itemReviewerId = pc.curator?.userId ?? actor.id;
+            }
+          } else if (dto.ownerRole === 'MENTOR') {
+            const am = student.mentorAssignments?.[0];
+            if (am) {
+              mentorId = am.mentorId;
+              itemCreatorRole = UserRole.MENTOR;
+              itemReviewerId = am.mentor?.userId ?? actor.id;
+            }
+          }
+        }
+
         const roleLabel =
-          actor.role === UserRole.MENTOR
+          itemCreatorRole === UserRole.MENTOR
             ? 'Mentor'
-            : actor.role === UserRole.CURATOR
+            : itemCreatorRole === UserRole.CURATOR
               ? 'Curator'
               : 'Admin';
 
@@ -1679,7 +1809,9 @@ export class AssignmentsService {
           const createdMilestone = await tx.goalMilestone.create({
             data: {
               goalId: link.newMilestone.goalId,
-              curatorId: curatorId ?? student.curatorAssignments[0]?.curatorId ?? null,
+              curatorId: itemCreatorRole === UserRole.MENTOR ? null : curatorId,
+              mentorId: itemCreatorRole === UserRole.MENTOR ? mentorId : null,
+              createdById: actor.id,
               title: link.newMilestone.title.trim(),
               description: link.newMilestone.description?.trim() || null,
               dueAt: link.newMilestone.dueAt
@@ -1721,8 +1853,8 @@ export class AssignmentsService {
             curatorId,
             mentorId,
             assignedById: actor.id,
-            creatorRole: actor.role,
-            responsibleReviewerId: actor.id,
+            creatorRole: itemCreatorRole,
+            responsibleReviewerId: itemReviewerId,
             goalId: linkedGoalId,
             milestoneId: linkedMilestoneId,
             categoryId: resolvedCategoryId,

@@ -4,8 +4,11 @@ import Link from "next/link";
 import {
   Briefcase,
   Calendar,
+  CalendarClock,
+  ClipboardList,
   Mail,
   MapPin,
+  MessageSquareText,
   Phone,
   Sparkles,
   UserCheck,
@@ -35,6 +38,7 @@ export default function StudentSupportTeamCard({
   const curatorStats = overview?.curator || null;
   const mentorStats = overview?.mentor || null;
   const isAdmin = viewerRole === "ADMIN";
+  const isStudentViewer = viewerRole === "STUDENT";
 
   const renderCard = ({
     roleKey,
@@ -243,6 +247,36 @@ export default function StudentSupportTeamCard({
                   {tr("Not Accepted:", "Не принято:")} {stats.notAccepted}
                 </span>
               )}
+            </div>
+          )}
+          {isStudentViewer && isAssigned && (
+            <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginTop: 4 }}>
+              <Link
+                href={`/student/meetings?host=${roleKey}`}
+                className={styles.smallButton}
+                style={{ textDecoration: "none" }}
+              >
+                <CalendarClock size={12} />
+                {tr("Schedule Meeting", "Запланировать встречу")}
+              </Link>
+              <Link
+                href="/student/requests"
+                className={styles.smallButton}
+                style={{ textDecoration: "none" }}
+              >
+                <MessageSquareText size={12} />
+                {tr("Send Request", "Отправить запрос")}
+              </Link>
+              <Link
+                href="/student/assignments"
+                className={styles.smallButton}
+                style={{ textDecoration: "none" }}
+              >
+                <ClipboardList size={12} />
+                {roleKey === "mentor"
+                  ? tr("Mentor Assignments", "Задания ментора")
+                  : tr("Curator Assignments", "Задания куратора")}
+              </Link>
             </div>
           )}
         </div>

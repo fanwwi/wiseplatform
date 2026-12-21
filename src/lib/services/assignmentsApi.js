@@ -139,6 +139,7 @@ export const assignmentsApi = {
         payload.allowResubmission !== undefined
           ? Boolean(payload.allowResubmission)
           : undefined,
+      ownerRole: payload.ownerRole || undefined,
     });
     const raw = await apiClient.post(`/assignments/students/${studentId}`, body);
     return mapAssignment(raw);
@@ -149,6 +150,7 @@ export const assignmentsApi = {
       mode: payload.mode || undefined,
       templateId: payload.templateId || undefined,
       title: payload.title?.trim(),
+      ownerRole: payload.ownerRole || undefined,
       defaultDeadlineAt: toIsoDate(
         payload.defaultDeadlineAt || payload.defaultDeadline,
       ),
@@ -271,6 +273,7 @@ export const assignmentsApi = {
         ? { excludeStudentIds: payload.excludeStudentIds }
         : {}),
       ...(targets && targets.length > 0 ? { targets } : {}),
+      ownerRole: payload.ownerRole || undefined,
     });
 
     const raw = await apiClient.post("/assignments/distribute", body);

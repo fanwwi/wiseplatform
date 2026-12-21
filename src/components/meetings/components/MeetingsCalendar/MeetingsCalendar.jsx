@@ -79,6 +79,7 @@ export default function MeetingsCalendar({
                 </div>
 
                 {cell.meetings.slice(0, 3).map((m) => {
+                  const isMentorMeeting = m.hostRole === "MENTOR";
                   const chipTone =
                     m.rawStatus === "CANCELLED"
                       ? styles.chipCancelled
@@ -86,7 +87,13 @@ export default function MeetingsCalendar({
                         ? styles.chipCompleted
                         : m.rawStatus === "RESCHEDULED"
                           ? styles.chipRescheduled
-                          : styles.chipScheduled;
+                          : isMentorMeeting
+                            ? styles.chipMentorScheduled
+                            : styles.chipScheduled;
+
+                  const rolePrefix = isMentorMeeting
+                    ? tr("[Mentor]", "[Ментор]")
+                    : tr("[Curator]", "[Куратор]");
 
                   return (
                     <button
@@ -94,9 +101,10 @@ export default function MeetingsCalendar({
                       type="button"
                       className={`${styles.eventChip} ${chipTone}`}
                       onClick={() => onSelectMeeting(m)}
-                      title={`${m.title} — ${formatDateTime(m.scheduledStartAt, userTz)}`}
+                      title={`${rolePrefix} ${m.hostName ? `${m.hostName} — ` : ""}${m.title} — ${formatDateTime(m.scheduledStartAt, userTz)}`}
                     >
-                      {formatMeetingChipTime(m.scheduledStartAt, userTz)} {m.title}
+                      {formatMeetingChipTime(m.scheduledStartAt, userTz)}{" "}
+                      {isMentorMeeting ? "M:" : "C:"} {m.title}
                     </button>
                   );
                 })}

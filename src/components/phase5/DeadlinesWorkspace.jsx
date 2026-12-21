@@ -15,13 +15,16 @@ import {
   RefreshCw,
   Search,
   Trash2,
+  Video,
 } from "lucide-react";
 
 import styles from "../../app/admin/Admin.module.css";
 import { ConfirmDialog, Modal, StatusBadge } from "../../app/admin/components/AdminUI";
 import WiseSelect from "../common/WiseSelect";
+import CreatorRoleBadge from "../common/CreatorRoleBadge";
 import { useLanguage } from "../../i18n/LanguageContext";
 import { deadlinesApi } from "../../lib/services/deadlinesApi";
+import { meetingsApi } from "../../lib/services/meetingsApi";
 import { studentsApi } from "../../lib/services/studentsApi";
 import { curatorsApi } from "../../lib/services/curatorsApi";
 import { mentorsApi } from "../../lib/services/mentorsApi";
@@ -35,14 +38,21 @@ import { mentorsApi } from "../../lib/services/mentorsApi";
 export default function DeadlinesWorkspace({ role = "ADMIN" }) {
   const { tr } = useLanguage();
   const isStudent = role === "STUDENT";
+  const isMentor = role === "MENTOR";
+  const isCurator = role === "CURATOR";
 
   const [viewMode, setViewMode] = useState("list"); // "list" | "calendar" | "history"
   const [items, setItems] = useState([]);
+  const [calendarMeetings, setCalendarMeetings] = useState([]);
   const [summary, setSummary] = useState({ total: 0, completed: 0, overdue: 0, upcoming: 0 });
   const [meta, setMeta] = useState({ page: 1, limit: 50, total: 0, totalPages: 1 });
   const [page, setPage] = useState(1);
 
   const [filterStatus, setFilterStatus] = useState("all"); // all | upcoming | today | overdue | completed
+  const [ownerFilter, setOwnerFilter] = useState(
+    isMentor ? "MENTOR" : isCurator ? "CURATOR" : "ALL",
+  );
+  const [calendarEventFilter, setCalendarEventFilter] = useState("ALL");
   const [search, setSearch] = useState("");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -83,21 +93,32 @@ export default function DeadlinesWorkspace({ role = "ADMIN" }) {
 
   useEffect(() => {
     let active = true;
-    deadlinesApi
-      .list({
+    const requests = [
+      deadlinesApi.list({
         page,
         limit: viewMode === "calendar" ? 100 : 25,
         search: search || undefined,
+        ownerRole: ownerFilter !== "ALL" ? ownerFilter : undefined,
         completed: filterStatus === "completed" ? true : undefined,
         overdueOnly: filterStatus === "overdue" ? true : undefined,
         upcomingOnly: filterStatus === "upcoming" ? true : undefined,
         todayOnly: filterStatus === "today" ? true : undefined,
-      })
-      .then((res) => {
+      }),
+    ];
+    if (viewMode === "calendar") {
+      requests.push(
+        meetingsApi.list({ limit: 100 }).catch(() => ({ data: [] })),
+      );
+    }
+    Promise.all(requests)
+      .then(([res, mtgRes]) => {
         if (!active) return;
         setItems(res.data || []);
         setMeta(res.meta);
         setSummary(res.summary || { total: res.meta.total, completed: 0, overdue: 0, upcoming: 0 });
+        if (mtgRes) {
+          setCalendarMeetings(mtgRes.data || []);
+        }
         setError("");
       })
       .catch((err) => {
@@ -110,7 +131,7 @@ export default function DeadlinesWorkspace({ role = "ADMIN" }) {
     return () => {
       active = false;
     };
-  }, [page, viewMode, search, filterStatus, reloadTick, tr]);
+  }, [page, viewMode, search, filterStatus, ownerFilter, reloadTick, tr]);
 
   useEffect(() => {
     if (isStudent) return;
@@ -145,7 +166,12 @@ export default function DeadlinesWorkspace({ role = "ADMIN" }) {
 
   const canMutateRow = (dl) => {
     if (role === "ADMIN") return true;
-    if (role === "CURATOR" || role === "MENTOR") return primaryStudentIds.has(dl.studentId);
+    if (role === "CURATOR") {
+      return primaryStudentIds.has(dl.studentId) && dl.ownerRole !== "MENTOR";
+    }
+    if (role === "MENTOR") {
+      return primaryStudentIds.has(dl.studentId) && dl.ownerRole !== "CURATOR";
+    }
     return false;
   };
 
@@ -240,12 +266,32 @@ export default function DeadlinesWorkspace({ role = "ADMIN" }) {
     );
   }, [items]);
 
-  // Calendar grid days
+  // Calendar grid days combining Deadlines + Meetings with independent Curator/Mentor source tags
   const calendarDays = useMemo(() => {
     const year = monthCursor.getFullYear();
     const month = monthCursor.getMonth();
     const firstDayOfWeek = new Date(year, month, 1).getDay();
     const daysInMonth = new Date(year, month + 1, 0).getDate();
+
+    const filteredDeadlines = items.filter((dl) => {
+      if (calendarEventFilter === "CURATOR_MEETINGS" || calendarEventFilter === "MENTOR_MEETINGS") {
+        return false;
+      }
+      if (calendarEventFilter === "CURATOR_DEADLINES") return dl.ownerRole === "CURATOR";
+      if (calendarEventFilter === "MENTOR_DEADLINES") return dl.ownerRole === "MENTOR";
+      return true;
+    });
+
+    const filteredMeetings = calendarMeetings.filter((m) => {
+      if (m.rawStatus === "CANCELLED") return false;
+      if (calendarEventFilter === "CURATOR_DEADLINES" || calendarEventFilter === "MENTOR_DEADLINES") {
+        return false;
+      }
+      if (calendarEventFilter === "CURATOR_MEETINGS") return m.hostRole === "CURATOR";
+      if (calendarEventFilter === "MENTOR_MEETINGS") return m.hostRole === "MENTOR";
+      return true;
+    });
+
     const cells = [];
     for (let i = 0; i < firstDayOfWeek; i++) cells.push(null);
     for (let d = 1; d <= daysInMonth; d++) {
@@ -253,11 +299,14 @@ export default function DeadlinesWorkspace({ role = "ADMIN" }) {
       cells.push({
         day: d,
         iso,
-        deadlines: items.filter((item) => item.date === iso),
+        deadlines: filteredDeadlines.filter((item) => item.date === iso),
+        meetings: filteredMeetings.filter(
+          (m) => (m.localDateKey || m.date) === iso,
+        ),
       });
     }
     return cells;
-  }, [monthCursor, items]);
+  }, [monthCursor, items, calendarMeetings, calendarEventFilter]);
 
   const monthTitle = monthCursor.toLocaleDateString(undefined, {
     month: "long",
@@ -436,17 +485,40 @@ export default function DeadlinesWorkspace({ role = "ADMIN" }) {
             ))}
           </div>
 
-          <div className={styles.searchInputWrap}>
-            <Search size={14} />
-            <input
-              type="text"
-              placeholder={tr("Search deadlines...", "Поиск дедлайнов...")}
-              value={search}
-              onChange={(e) => {
-                setSearch(e.target.value);
-                setPage(1);
-              }}
-            />
+          <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+            <div className={styles.filterGroup}>
+              {[
+                { id: "ALL", en: "All Sources", ru: "Все авторы" },
+                { id: "CURATOR", en: "Curator", ru: "Куратор" },
+                { id: "MENTOR", en: "Mentor", ru: "Ментор" },
+              ].map((src) => (
+                <button
+                  key={src.id}
+                  type="button"
+                  className={`${styles.filterPill} ${
+                    ownerFilter === src.id ? styles.filterPillActive : ""
+                  }`}
+                  onClick={() => {
+                    setOwnerFilter(src.id);
+                    setPage(1);
+                  }}
+                >
+                  {tr(src.en, src.ru)}
+                </button>
+              ))}
+            </div>
+            <div className={styles.searchInputWrap}>
+              <Search size={14} />
+              <input
+                type="text"
+                placeholder={tr("Search deadlines...", "Поиск дедлайнов...")}
+                value={search}
+                onChange={(e) => {
+                  setSearch(e.target.value);
+                  setPage(1);
+                }}
+              />
+            </div>
           </div>
         </div>
 
@@ -511,6 +583,64 @@ export default function DeadlinesWorkspace({ role = "ADMIN" }) {
           </div>
         ) : viewMode === "calendar" ? (
           <div style={{ padding: 18 }}>
+            <div
+              style={{
+                display: "flex",
+                flexWrap: "wrap",
+                gap: 6,
+                marginBottom: 14,
+                alignItems: "center",
+                justifyContent: "space-between",
+              }}
+            >
+              <div className={styles.filterGroup}>
+                {(isMentor
+                  ? [
+                      { id: "ALL", en: "All Mentor Events", ru: "Все события ментора" },
+                      { id: "MENTOR_MEETINGS", en: "Mentor Meetings", ru: "Встречи ментора" },
+                      { id: "MENTOR_DEADLINES", en: "Mentor Deadlines", ru: "Дедлайны ментора" },
+                    ]
+                  : isCurator
+                    ? [
+                        { id: "ALL", en: "All Curator Events", ru: "Все события куратора" },
+                        { id: "CURATOR_MEETINGS", en: "Curator Meetings", ru: "Встречи куратора" },
+                        { id: "CURATOR_DEADLINES", en: "Curator Deadlines", ru: "Дедлайны куратора" },
+                      ]
+                    : [
+                        { id: "ALL", en: "All Calendar Events", ru: "Весь календарь" },
+                        { id: "CURATOR_MEETINGS", en: "Curator Meetings", ru: "Встречи куратора" },
+                        { id: "MENTOR_MEETINGS", en: "Mentor Meetings", ru: "Встречи ментора" },
+                        { id: "CURATOR_DEADLINES", en: "Curator Deadlines", ru: "Дедлайны куратора" },
+                        { id: "MENTOR_DEADLINES", en: "Mentor Deadlines", ru: "Дедлайны ментора" },
+                      ]
+                ).map((pill) => (
+                  <button
+                    key={pill.id}
+                    type="button"
+                    className={`${styles.filterPill} ${
+                      calendarEventFilter === pill.id ? styles.filterPillActive : ""
+                    }`}
+                    onClick={() => setCalendarEventFilter(pill.id)}
+                  >
+                    {tr(pill.en, pill.ru)}
+                  </button>
+                ))}
+              </div>
+              <div style={{ display: "flex", gap: 10, fontSize: 11, color: "var(--wise-muted)", flexWrap: "wrap" }}>
+                <span style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
+                  <span style={{ width: 8, height: 8, borderRadius: 99, background: "var(--wise-info-text)" }} />
+                  {tr("Curator", "Куратор")}
+                </span>
+                <span style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
+                  <span style={{ width: 8, height: 8, borderRadius: 99, background: "var(--wise-purple-text)" }} />
+                  {tr("Mentor", "Ментор")}
+                </span>
+                <span style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
+                  <span style={{ width: 8, height: 8, borderRadius: 99, background: "var(--wise-danger-text)" }} />
+                  {tr("Overdue", "Просрочено")}
+                </span>
+              </div>
+            </div>
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 14 }}>
               <button
                 type="button"
@@ -577,35 +707,76 @@ export default function DeadlinesWorkspace({ role = "ADMIN" }) {
                       <span style={{ fontSize: 11.5, fontWeight: 700, color: "var(--wise-text-secondary)" }}>
                         {cell.day}
                       </span>
-                      {cell.deadlines.slice(0, 3).map((dl) => (
-                        <div
-                          key={dl.id}
-                          title={`${dl.title}${dl.studentName ? ` (${dl.studentName})` : ""}`}
-                          style={{
-                            fontSize: 10.5,
-                            padding: "2px 5px",
-                            borderRadius: 5,
-                            background: dl.isCompleted
-                              ? "var(--wise-success-bg)"
-                              : dl.isOverdue
-                                ? "var(--wise-danger-bg)"
-                                : "var(--wise-info-bg)",
-                            color: dl.isCompleted
-                              ? "var(--wise-success-text)"
-                              : dl.isOverdue
-                                ? "var(--wise-danger-text)"
-                                : "var(--wise-info-text)",
-                            overflow: "hidden",
-                            textOverflow: "ellipsis",
-                            whiteSpace: "nowrap",
-                          }}
-                        >
-                          {dl.title}
-                        </div>
-                      ))}
-                      {cell.deadlines.length > 3 && (
+                      {(cell.meetings || []).slice(0, 2).map((m) => {
+                        const isMentorMtg = m.hostRole === "MENTOR";
+                        return (
+                          <div
+                            key={`mtg-${m.id}`}
+                            title={`${isMentorMtg ? tr("Mentor Meeting", "Встреча с ментором") : tr("Curator Meeting", "Встреча с куратором")}: ${m.title}${m.hostName ? ` (${m.hostName})` : ""}`}
+                            style={{
+                              fontSize: 10.5,
+                              padding: "2px 5px",
+                              borderRadius: 5,
+                              fontWeight: 600,
+                              display: "flex",
+                              alignItems: "center",
+                              gap: 3,
+                              background: isMentorMtg
+                                ? "var(--wise-purple-bg)"
+                                : "var(--wise-teal-bg)",
+                              color: isMentorMtg
+                                ? "var(--wise-purple-text)"
+                                : "var(--wise-teal-text)",
+                              border: `1px solid ${isMentorMtg ? "var(--wise-purple-border)" : "var(--wise-teal-border)"}`,
+                              overflow: "hidden",
+                              textOverflow: "ellipsis",
+                              whiteSpace: "nowrap",
+                            }}
+                          >
+                            <Video size={10} style={{ flexShrink: 0 }} />
+                            <span style={{ overflow: "hidden", textOverflow: "ellipsis" }}>
+                              {isMentorMtg ? "M:" : "C:"} {m.title}
+                            </span>
+                          </div>
+                        );
+                      })}
+                      {cell.deadlines.slice(0, 3).map((dl) => {
+                        const isMentorDl = dl.ownerRole === "MENTOR";
+                        return (
+                          <div
+                            key={dl.id}
+                            title={`${isMentorDl ? tr("Mentor Deadline", "Дедлайн ментора") : dl.ownerRole === "CURATOR" ? tr("Curator Deadline", "Дедлайн куратора") : tr("Deadline", "Дедлайн")}: ${dl.title}${dl.ownerName ? ` — ${dl.ownerName}` : ""}${dl.studentName ? ` (${dl.studentName})` : ""}`}
+                            style={{
+                              fontSize: 10.5,
+                              padding: "2px 5px",
+                              borderRadius: 5,
+                              background: dl.isCompleted
+                                ? "var(--wise-success-bg)"
+                                : dl.isOverdue
+                                  ? "var(--wise-danger-bg)"
+                                  : isMentorDl
+                                    ? "var(--wise-purple-bg)"
+                                    : "var(--wise-info-bg)",
+                              color: dl.isCompleted
+                                ? "var(--wise-success-text)"
+                                : dl.isOverdue
+                                  ? "var(--wise-danger-text)"
+                                  : isMentorDl
+                                    ? "var(--wise-purple-text)"
+                                    : "var(--wise-info-text)",
+                              overflow: "hidden",
+                              textOverflow: "ellipsis",
+                              whiteSpace: "nowrap",
+                            }}
+                          >
+                            {isMentorDl ? "M· " : dl.ownerRole === "CURATOR" ? "C· " : ""}
+                            {dl.title}
+                          </div>
+                        );
+                      })}
+                      {cell.deadlines.length + (cell.meetings?.length || 0) > 5 && (
                         <span style={{ fontSize: 10, color: "var(--wise-muted)" }}>
-                          +{cell.deadlines.length - 3} {tr("more", "ещё")}
+                          +{cell.deadlines.length + (cell.meetings?.length || 0) - 5} {tr("more", "ещё")}
                         </span>
                       )}
                     </div>
@@ -631,6 +802,7 @@ export default function DeadlinesWorkspace({ role = "ADMIN" }) {
                 <thead>
                   <tr>
                     <th>{tr("Deadline", "Дедлайн")}</th>
+                    <th>{tr("Assigned By", "Источник")}</th>
                     {!isStudent && <th>{tr("Student", "Студент")}</th>}
                     <th>{tr("Category", "Категория")}</th>
                     <th>{tr("Current Due", "Текущий срок")}</th>
@@ -649,6 +821,13 @@ export default function DeadlinesWorkspace({ role = "ADMIN" }) {
                           {dl.notes && (
                             <div style={{ fontSize: 11.5, color: "var(--wise-muted)" }}>{dl.notes}</div>
                           )}
+                        </td>
+                        <td>
+                          <CreatorRoleBadge
+                            role={dl.ownerRole}
+                            name={dl.ownerName || dl.createdByName || ""}
+                            compact
+                          />
                         </td>
                         {!isStudent && (
                           <td>

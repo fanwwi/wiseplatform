@@ -1852,6 +1852,24 @@ export function mapDeadline(raw) {
   const isCompleted = Boolean(raw.isCompleted || raw.actualCompletedAt);
   const isOverdue = !isCompleted && dueMs !== null && dueMs < now;
   const studentName = raw.student?.user?.fullName || raw.studentName || "";
+  const ownerRole =
+    raw.ownerRole ||
+    raw.assignment?.creatorRole ||
+    (raw.assignment?.mentorId && !raw.assignment?.curatorId
+      ? "MENTOR"
+      : raw.assignment?.curatorId
+        ? "CURATOR"
+        : raw.createdBy?.role || "ADMIN");
+  const ownerName =
+    raw.ownerName ||
+    raw.assignment?.assignedBy?.fullName ||
+    (ownerRole === "MENTOR"
+      ? raw.assignment?.mentor?.user?.fullName
+      : ownerRole === "CURATOR"
+        ? raw.assignment?.curator?.user?.fullName
+        : null) ||
+    raw.createdBy?.fullName ||
+    "";
   return {
     id: raw.id,
     studentId: raw.studentId || raw.student?.id || null,
@@ -1861,6 +1879,10 @@ export function mapDeadline(raw) {
     assignmentId: raw.assignmentId || null,
     assignmentTitle: raw.assignment?.title || null,
     assignmentStatus: raw.assignment?.status || null,
+    ownerRole,
+    ownerName,
+    curatorId: raw.curatorId || raw.assignment?.curatorId || null,
+    mentorId: raw.mentorId || raw.assignment?.mentorId || null,
     goalId: raw.goalId || null,
     goalTitle: raw.goal?.title || null,
     applicationId: raw.applicationId || null,
@@ -1879,6 +1901,7 @@ export function mapDeadline(raw) {
     isOverdue,
     notes: raw.notes || "",
     createdByName: raw.createdBy?.fullName || "",
+    createdByRole: raw.createdBy?.role || null,
     history: Array.isArray(raw.history)
       ? raw.history.map((h) => ({
           id: h.id,
@@ -2025,6 +2048,7 @@ export function mapNotification(raw) {
     recipientUserId: raw.recipientUserId || null,
     senderUserId: raw.senderUserId || null,
     senderName: raw.sender?.fullName || "WISE System",
+    senderRole: raw.sender?.role || null,
     broadcastId: raw.broadcastId || null,
     eventType: raw.eventType || "NEW_PLAN_VERSION",
     title: raw.title || "",
@@ -2222,6 +2246,70 @@ export function mapMeeting(raw) {
     createdAt: raw.createdAt || null,
     updatedAt: raw.updatedAt || null,
   };
+}
+
+export function buildExamHeadlineItems(source) {
+  if (!source) return [];
+  const items = [];
+  const seenKeys = new Set();
+
+  const scores = Array.isArray(source.testScores) ? source.testScores : [];
+  for (const ts of scores) {
+    if (!ts) continue;
+    const displayName = String(ts.name || ts.testType || "Exam").trim();
+    const key = displayName.toLowerCase();
+    seenKeys.add(key);
+    if (ts.testType) seenKeys.add(String(ts.testType).toLowerCase());
+    items.push({
+      id: ts.id || `exam-${key}-${items.length}`,
+      name: displayName,
+      score: ts.score || "",
+      maxScore: ts.maxScore || "",
+      scoreFormat: ts.scoreFormat || "",
+      examCategory: ts.examCategory || "",
+      rawResultStatus: ts.rawResultStatus || "COMPLETED",
+      resultStatus: ts.resultStatus || "Completed",
+      testDate: ts.testDate || "",
+      targetScore: ts.additionalDetails?.targetScore || "",
+      notes: ts.notes || "",
+      isVerified: Boolean(ts.isVerified),
+      isLegacyHeadline: false,
+      raw: ts,
+    });
+  }
+
+  const legacyPairs = [
+    { key: "sat", label: "SAT", value: source.satScore, maxScore: "1600" },
+    { key: "act", label: "ACT", value: source.actScore, maxScore: "36" },
+    { key: "ielts", label: "IELTS", value: source.ieltsScore, maxScore: "9.0" },
+    { key: "toefl", label: "TOEFL", value: source.toeflScore, maxScore: "120" },
+  ];
+
+  for (const legacy of legacyPairs) {
+    const val = String(legacy.value || "").trim();
+    if (!val || seenKeys.has(legacy.key)) continue;
+    items.push({
+      id: `legacy-${legacy.key}`,
+      name: legacy.label,
+      score: val,
+      maxScore: legacy.maxScore,
+      scoreFormat: legacy.key === "ielts" ? "Band Score" : "Numerical",
+      examCategory:
+        legacy.key === "ielts" || legacy.key === "toefl"
+          ? "Language Proficiency"
+          : "Academic Entrance",
+      rawResultStatus: "COMPLETED",
+      resultStatus: "Completed",
+      testDate: "",
+      targetScore: "",
+      notes: "",
+      isVerified: false,
+      isLegacyHeadline: true,
+      raw: null,
+    });
+  }
+
+  return items;
 }
 
 export function normalizePaginatedResponse(response, mapper) {

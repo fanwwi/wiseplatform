@@ -31,6 +31,7 @@ import styles from "../../app/admin/Admin.module.css";
 import localStyles from "./NotificationCenterWorkspace.module.css";
 import { Modal, StatusBadge } from "../../app/admin/components/AdminUI";
 import WiseSelect from "../common/WiseSelect";
+import CreatorRoleBadge from "../common/CreatorRoleBadge";
 import { useAuth } from "../../app/providers/AuthProvider";
 import { useLanguage } from "../../i18n/LanguageContext";
 import { formatDateTime } from "../../lib/formatters";
@@ -263,6 +264,7 @@ export default function NotificationCenterWorkspace({ role = "ADMIN" }) {
   const [mailProvider, setMailProvider] = useState("memory");
   const [unreadOnly, setUnreadOnly] = useState(false);
   const [categoryFilter, setCategoryFilter] = useState("ALL");
+  const [senderRoleFilter, setSenderRoleFilter] = useState("ALL");
 
   const [broadcasts, setBroadcasts] = useState([]);
   const [prefs, setPrefs] = useState(null);
@@ -397,6 +399,16 @@ export default function NotificationCenterWorkspace({ role = "ADMIN" }) {
 
   const groupedItems = useMemo(() => {
     const filtered = items.filter((n) => {
+      if (senderRoleFilter !== "ALL") {
+        const inferredRole =
+          n.senderRole ||
+          (/\bmentor\b|ментор/i.test(`${n.title} ${n.message}`)
+            ? "MENTOR"
+            : /\bcurator\b|куратор/i.test(`${n.title} ${n.message}`)
+              ? "CURATOR"
+              : null);
+        if (inferredRole !== senderRoleFilter) return false;
+      }
       if (categoryFilter === "ALL") return true;
       const meta = resolveNotificationMeta(n);
       if (categoryFilter === "attention") {
@@ -412,7 +424,7 @@ export default function NotificationCenterWorkspace({ role = "ADMIN" }) {
       buckets.get(label).push(item);
     }
     return Array.from(buckets.entries());
-  }, [items, categoryFilter, tr]);
+  }, [items, categoryFilter, senderRoleFilter, tr]);
 
   const handleMarkRead = async (n) => {
     if (n.isRead) return;
@@ -659,6 +671,24 @@ export default function NotificationCenterWorkspace({ role = "ADMIN" }) {
                   {lang === "ru" ? cat.ru : cat.en}
                 </button>
               ))}
+              {(role === "STUDENT" || role === "ADMIN") &&
+                [
+                  { id: "CURATOR", en: "From Curator", ru: "От куратора" },
+                  { id: "MENTOR", en: "From Mentor", ru: "От ментора" },
+                ].map((src) => (
+                  <button
+                    key={src.id}
+                    type="button"
+                    className={`${localStyles.filterChip} ${
+                      senderRoleFilter === src.id ? localStyles.filterChipActive : ""
+                    }`}
+                    onClick={() =>
+                      setSenderRoleFilter((prev) => (prev === src.id ? "ALL" : src.id))
+                    }
+                  >
+                    {lang === "ru" ? src.ru : src.en}
+                  </button>
+                ))}
             </div>
 
             <div className={localStyles.toolbarRight}>
@@ -734,6 +764,15 @@ export default function NotificationCenterWorkspace({ role = "ADMIN" }) {
                                 <span className={`${localStyles.categoryChip} ${tone.icon}`}>
                                   {lang === "ru" ? meta.labelRu : meta.labelEn}
                                 </span>
+                                {(n.senderRole === "MENTOR" ||
+                                  n.senderRole === "CURATOR" ||
+                                  n.senderRole === "ADMIN") && (
+                                  <CreatorRoleBadge
+                                    role={n.senderRole}
+                                    name={n.senderName}
+                                    compact
+                                  />
+                                )}
                               </div>
 
                               <p className={localStyles.itemMessage}>{n.message}</p>

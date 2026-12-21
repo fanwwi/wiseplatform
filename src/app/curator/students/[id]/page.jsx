@@ -35,6 +35,7 @@ import { Modal, StatusBadge } from "../../../admin/components/AdminUI";
 import { useAuth } from "../../../providers/AuthProvider";
 import { useLanguage } from "../../../../i18n/LanguageContext";
 import { studentsApi } from "../../../../lib/services/studentsApi";
+import { buildExamHeadlineItems } from "../../../../lib/apiMappers";
 import GroupColorBadge from "../../../../components/common/GroupColorBadge";
 import FieldVisibilityBadge from "../../../../components/common/FieldVisibilityBadge";
 import StudentColorTagPicker, {
@@ -658,11 +659,24 @@ export default function CuratorStudentProfilePage() {
                 <span style={{ color: "#7d8ba0", fontSize: 13 }}>GPA</span>
                 <strong style={{ fontSize: 13 }}>{student.gpa || "—"}</strong>
               </div>
-              <div className={styles.listRow}>
-                <span style={{ color: "#7d8ba0", fontSize: 13 }}>SAT / IELTS / TOEFL</span>
-                <strong style={{ fontSize: 13 }}>
-                  SAT {student.satScore || "—"} · IELTS {student.ieltsScore || "—"} · TOEFL {student.toeflScore || "—"}
-                </strong>
+              <div className={styles.listRow} style={{ alignItems: "flex-start", gap: 12 }}>
+                <span style={{ color: "#7d8ba0", fontSize: 13 }}>{tr("Exams & Test Scores", "Экзамены и тесты")}</span>
+                <div style={{ display: "flex", flexWrap: "wrap", gap: 6, justifyContent: "flex-end" }}>
+                  {buildExamHeadlineItems(student).length === 0 ? (
+                    <strong style={{ fontSize: 13 }}>—</strong>
+                  ) : (
+                    buildExamHeadlineItems(student).map((exam) => (
+                      <span key={exam.id} className={`${styles.badge} ${styles.badgeBlue}`}>
+                        {exam.name}:{" "}
+                        {exam.score
+                          ? `${exam.score}${exam.maxScore ? `/${exam.maxScore}` : ""}`
+                          : exam.targetScore
+                            ? `${tr("Target", "Цель")} ${exam.targetScore}`
+                            : exam.resultStatus}
+                      </span>
+                    ))
+                  )}
+                </div>
               </div>
               <div className={styles.listRow}>
                 <span style={{ color: "#7d8ba0", fontSize: 13 }}>{tr("Confirmed Goals", "Подтверждённые цели")}</span>

@@ -10,6 +10,11 @@ export const meetingsApi = {
         page: params.page,
         limit: params.limit,
         curatorId: params.curatorId || undefined,
+        mentorId: params.mentorId || undefined,
+        hostRole:
+          params.hostRole && params.hostRole !== "ALL"
+            ? params.hostRole
+            : undefined,
         studentId: params.studentId || undefined,
         status: params.status || undefined,
         from: toIsoDate(params.from),
@@ -29,14 +34,17 @@ export const meetingsApi = {
       signal: options.signal,
       query: {
         curatorId: params.curatorId || undefined,
+        mentorId: params.mentorId || undefined,
+        hostRole: params.hostRole || undefined,
         date: params.date || undefined,
       },
     });
   },
 
-  async updateAvailability({ curatorId, slots }) {
+  async updateAvailability({ curatorId, mentorId, slots }) {
     const body = cleanPayload({
       curatorId: curatorId || undefined,
+      mentorId: mentorId || undefined,
       slots: Array.isArray(slots) ? slots : [],
     });
     return apiClient.put("/meetings/availability", body);
@@ -45,6 +53,8 @@ export const meetingsApi = {
   async create(payload) {
     const body = cleanPayload({
       curatorId: payload.curatorId || undefined,
+      mentorId: payload.mentorId || undefined,
+      hostRole: payload.hostRole || undefined,
       studentId: payload.studentId || undefined,
       title: payload.title?.trim(),
       topic: payload.topic?.trim(),

@@ -11,6 +11,12 @@ export const deadlinesApi = {
         limit: params.limit,
         search: params.search?.trim() || undefined,
         studentId: params.studentId || undefined,
+        ownerRole:
+          params.ownerRole && params.ownerRole !== "ALL"
+            ? params.ownerRole
+            : undefined,
+        mentorId: params.mentorId || undefined,
+        curatorId: params.curatorId || undefined,
         category: params.category || undefined,
         completed:
           params.completed !== undefined && params.completed !== ""

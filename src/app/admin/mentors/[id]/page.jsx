@@ -23,6 +23,9 @@ import {
   Globe2,
   History,
   X,
+  ClipboardList,
+  CalendarClock,
+  BarChart3,
 } from "lucide-react";
 
 import styles from "../../Admin.module.css";
@@ -30,6 +33,10 @@ import { ConfirmDialog, Modal, StatusBadge } from "../../components/AdminUI";
 import { useLanguage } from "../../../../i18n/LanguageContext";
 import { mentorsApi } from "../../../../lib/services/mentorsApi";
 import { studentsApi } from "../../../../lib/services/studentsApi";
+import { assignmentsApi } from "../../../../lib/services/assignmentsApi";
+import { meetingsApi } from "../../../../lib/services/meetingsApi";
+import { deadlinesApi } from "../../../../lib/services/deadlinesApi";
+import { formatDateTime } from "../../../../lib/formatters";
 import PresenceBadge from "../../../../components/common/PresenceBadge";
 import { RoadmapStatusBadge } from "../../../../components/common/RoadmapBadge";
 import CredentialsRevealModal from "../../../../components/common/CredentialsRevealModal";
@@ -44,6 +51,10 @@ export default function AdminMentorProfilePage() {
   const [workload, setWorkload] = useState(null);
   const [allMentors, setAllMentors] = useState([]);
   const [activeStudents, setActiveStudents] = useState([]);
+  const [mentorAssignments, setMentorAssignments] = useState([]);
+  const [mentorMeetings, setMentorMeetings] = useState([]);
+  const [mentorDeadlines, setMentorDeadlines] = useState([]);
+  const [activeTab, setActiveTab] = useState("overview"); // overview | assignments | meetings | deadlines
 
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -97,17 +108,31 @@ export default function AdminMentorProfilePage() {
     let active = true;
     async function load() {
       try {
-        const [detail, wl, mentorsRes, studentsRes] = await Promise.all([
+        const [
+          detail,
+          wl,
+          mentorsRes,
+          studentsRes,
+          assignRes,
+          mtgRes,
+          dlRes,
+        ] = await Promise.all([
           mentorsApi.getById(mentorId),
           mentorsApi.getWorkload(mentorId),
           mentorsApi.list({ page: 1, limit: 100, includeArchived: false }),
           studentsApi.list({ page: 1, limit: 100, status: "ACTIVE" }),
+          assignmentsApi.list({ mentorId, limit: 50 }).catch(() => ({ data: [] })),
+          meetingsApi.list({ mentorId, limit: 50 }).catch(() => ({ data: [] })),
+          deadlinesApi.list({ mentorId, limit: 50 }).catch(() => ({ data: [] })),
         ]);
         if (!active) return;
         setMentor(detail);
         setWorkload(wl);
         setAllMentors(mentorsRes.data || []);
         setActiveStudents(studentsRes.data || []);
+        setMentorAssignments(assignRes.data || []);
+        setMentorMeetings(mtgRes.data || []);
+        setMentorDeadlines(dlRes.data || []);
         setError("");
       } catch (err) {
         if (!active) return;
@@ -417,6 +442,10 @@ export default function AdminMentorProfilePage() {
 
           {!mentor.isArchived && (
             <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+              <Link href="/admin/statistics" className={styles.secondaryButton}>
+                <BarChart3 size={14} />
+                {tr("Statistics", "Статистика")}
+              </Link>
               <button
                 type="button"
                 className={styles.secondaryButton}
@@ -515,6 +544,51 @@ export default function AdminMentorProfilePage() {
         </div>
       </section>
 
+      {/* Mentor Management Tabs: Overview | Assignments | Meetings | Deadlines */}
+      <div className={styles.tabsBar} style={{ marginBottom: 18 }}>
+        {[
+          {
+            id: "overview",
+            icon: Users,
+            label: tr("Students & Activity", "Студенты и активность"),
+            count: (mentor.studentAssignments || []).length,
+          },
+          {
+            id: "assignments",
+            icon: ClipboardList,
+            label: tr("Mentor Assignments", "Задания ментора"),
+            count: mentorAssignments.length,
+          },
+          {
+            id: "meetings",
+            icon: CalendarClock,
+            label: tr("Mentor Meetings", "Встречи ментора"),
+            count: mentorMeetings.length,
+          },
+          {
+            id: "deadlines",
+            icon: Clock3,
+            label: tr("Mentor Deadlines", "Дедлайны ментора"),
+            count: mentorDeadlines.length,
+          },
+        ].map((tab) => {
+          const Icon = tab.icon;
+          return (
+            <button
+              key={tab.id}
+              type="button"
+              className={`${styles.tabBtn} ${activeTab === tab.id ? styles.tabBtnActive : ""}`}
+              onClick={() => setActiveTab(tab.id)}
+            >
+              <Icon size={14} />
+              {tab.label}
+              <span className={styles.filterCount}>{tab.count}</span>
+            </button>
+          );
+        })}
+      </div>
+
+      {activeTab === "overview" && (
       <div className={styles.twoColGrid}>
         {/* Assigned Students with Assign / Reassign / Remove */}
         <section className={styles.panel}>
@@ -636,6 +710,149 @@ export default function AdminMentorProfilePage() {
           )}
         </section>
       </div>
+      )}
+
+      {activeTab === "assignments" && (
+        <section className={styles.panel}>
+          <div className={styles.panelHeader}>
+            <div>
+              <h2>{tr("Mentor Assignments", "Задания ментора")}</h2>
+              <p>{tr("Assignments created and owned by this mentor", "Задания, созданные и проверяемые этим ментором")}</p>
+            </div>
+          </div>
+          {mentorAssignments.length === 0 ? (
+            <div className={styles.emptyState}>
+              <ClipboardList size={26} />
+              <p>{tr("No assignments created by this mentor yet.", "У этого ментора пока нет созданных заданий.")}</p>
+            </div>
+          ) : (
+            <div className={styles.tableWrap}>
+              <table className={styles.table}>
+                <thead>
+                  <tr>
+                    <th>{tr("Assignment", "Задание")}</th>
+                    <th>{tr("Student", "Студент")}</th>
+                    <th>{tr("Deadline", "Дедлайн")}</th>
+                    <th>{tr("Status", "Статус")}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {mentorAssignments.map((a) => (
+                    <tr key={a.id}>
+                      <td>
+                        <strong>{a.title}</strong>
+                        <div style={{ fontSize: 12, color: "var(--wise-muted)" }}>{a.category}</div>
+                      </td>
+                      <td>
+                        <Link href={`/admin/students/${a.studentId}`} style={{ color: "var(--wise-accent-text)", fontWeight: 600 }}>
+                          {a.studentName || "—"}
+                        </Link>
+                      </td>
+                      <td>{a.deadline || "—"}</td>
+                      <td><StatusBadge value={a.status} /></td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </section>
+      )}
+
+      {activeTab === "meetings" && (
+        <section className={styles.panel}>
+          <div className={styles.panelHeader}>
+            <div>
+              <h2>{tr("Mentor Meetings", "Встречи ментора")}</h2>
+              <p>{tr("Scheduled, completed, and cancelled mentorship sessions", "Запланированные, проведённые и отменённые встречи ментора")}</p>
+            </div>
+            <Link href="/admin/meetings" className={styles.smallButton}>
+              {tr("Open Full Calendar", "Открыть календарь")}
+            </Link>
+          </div>
+          {mentorMeetings.length === 0 ? (
+            <div className={styles.emptyState}>
+              <CalendarClock size={26} />
+              <p>{tr("No meetings recorded for this mentor yet.", "У этого ментора пока нет встреч.")}</p>
+            </div>
+          ) : (
+            <div className={styles.tableWrap}>
+              <table className={styles.table}>
+                <thead>
+                  <tr>
+                    <th>{tr("Meeting", "Встреча")}</th>
+                    <th>{tr("Student", "Студент")}</th>
+                    <th>{tr("Date & Time", "Дата и время")}</th>
+                    <th>{tr("Duration", "Длительность")}</th>
+                    <th>{tr("Status", "Статус")}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {mentorMeetings.map((m) => (
+                    <tr key={m.id}>
+                      <td><strong>{m.title}</strong></td>
+                      <td>{m.studentName || "—"}</td>
+                      <td>{formatDateTime(m.scheduledStartAt)}</td>
+                      <td>{m.durationMinutes} min</td>
+                      <td><StatusBadge value={m.status} /></td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </section>
+      )}
+
+      {activeTab === "deadlines" && (
+        <section className={styles.panel}>
+          <div className={styles.panelHeader}>
+            <div>
+              <h2>{tr("Mentor Deadlines", "Дедлайны ментора")}</h2>
+              <p>{tr("Deadlines created or owned by this mentor", "Дедлайны, созданные этим ментором")}</p>
+            </div>
+          </div>
+          {mentorDeadlines.length === 0 ? (
+            <div className={styles.emptyState}>
+              <Clock3 size={26} />
+              <p>{tr("No mentor deadlines found.", "Дедлайны ментора не найдены.")}</p>
+            </div>
+          ) : (
+            <div className={styles.tableWrap}>
+              <table className={styles.table}>
+                <thead>
+                  <tr>
+                    <th>{tr("Deadline", "Дедлайн")}</th>
+                    <th>{tr("Student", "Студент")}</th>
+                    <th>{tr("Due Date", "Срок")}</th>
+                    <th>{tr("Status", "Статус")}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {mentorDeadlines.map((dl) => (
+                    <tr key={dl.id}>
+                      <td><strong>{dl.title}</strong></td>
+                      <td>{dl.studentName || "—"}</td>
+                      <td>{dl.date}</td>
+                      <td>
+                        <StatusBadge
+                          value={
+                            dl.isCompleted
+                              ? "Completed"
+                              : dl.isOverdue
+                                ? "Overdue"
+                                : "Pending"
+                          }
+                        />
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </section>
+      )}
 
       {/* Edit Profile Modal */}
       {showEditModal && (

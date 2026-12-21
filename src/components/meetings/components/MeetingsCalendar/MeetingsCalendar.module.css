@@ -111,6 +111,12 @@
   border-color: var(--wise-teal-border);
 }
 
+.chipMentorScheduled {
+  background: var(--wise-purple-bg);
+  color: var(--wise-purple-text);
+  border-color: var(--wise-purple-border);
+}
+
 .chipRescheduled {
   background: var(--wise-warning-bg);
   color: var(--wise-warning-text);
