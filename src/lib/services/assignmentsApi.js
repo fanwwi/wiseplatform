@@ -36,6 +36,17 @@ export const assignmentsApi = {
         studentId: params.studentId || undefined,
         curatorId: params.curatorId || undefined,
         curatorSearch: params.curatorSearch?.trim() || undefined,
+        mentorId: params.mentorId || undefined,
+        mentorSearch: params.mentorSearch?.trim() || undefined,
+        ownerRole:
+          params.ownerRole && params.ownerRole !== "ALL"
+            ? params.ownerRole
+            : undefined,
+        creatorRole:
+          params.creatorRole && params.creatorRole !== "ALL"
+            ? params.creatorRole
+            : undefined,
+        scope: params.scope || undefined,
         goalId: params.goalId || undefined,
         milestoneId: params.milestoneId || undefined,
         overdueOnly:
@@ -53,15 +64,39 @@ export const assignmentsApi = {
         total: normalized.meta.total,
         assigned: 0,
         inProgress: 0,
+        requiresCheck: 0,
+        submitted: 0,
+        underReview: 0,
+        revisionRequired: 0,
         pendingReview: 0,
         approved: 0,
+        notAccepted: 0,
         overdue: 0,
+        missedDeadlines: 0,
+        byRole: null,
       },
     };
   },
 
-  async listByStudent(studentId, options = {}) {
-    const list = await apiClient.get(`/assignments/students/${studentId}`, options);
+  async listByStudent(studentId, params = {}, options = {}) {
+    const isSignalOnly = params && ("signal" in params || "headers" in params);
+    const effectiveOptions = isSignalOnly ? params : options;
+    const effectiveParams = isSignalOnly ? {} : params || {};
+    const list = await apiClient.get(`/assignments/students/${studentId}`, {
+      ...effectiveOptions,
+      query: {
+        ownerRole:
+          effectiveParams.ownerRole && effectiveParams.ownerRole !== "ALL"
+            ? effectiveParams.ownerRole
+            : undefined,
+        status: effectiveParams.status || undefined,
+        overdueOnly:
+          effectiveParams.overdueOnly !== undefined
+            ? Boolean(effectiveParams.overdueOnly)
+            : undefined,
+        search: effectiveParams.search?.trim() || undefined,
+      },
+    });
     return Array.isArray(list) ? list.map(mapAssignment).filter(Boolean) : [];
   },
 
@@ -288,8 +323,20 @@ export const assignmentsApi = {
         payload.allowResubmission !== undefined
           ? Boolean(payload.allowResubmission)
           : undefined,
+      overrideReason: payload.overrideReason?.trim(),
     });
     const raw = await apiClient.patch(`/assignments/${assignmentId}`, body);
+    return mapAssignment(raw);
+  },
+
+  async reassignReviewer(assignmentId, { responsibleReviewerId, reason }) {
+    const raw = await apiClient.patch(
+      `/assignments/${assignmentId}/reassign-reviewer`,
+      {
+        responsibleReviewerId,
+        reason: String(reason || "").trim(),
+      },
+    );
     return mapAssignment(raw);
   },
 
@@ -557,10 +604,15 @@ export const assignmentsApi = {
       : [];
   },
 
-  async createReview(assignmentId, { decision, feedback, submissionId }) {
+  async createReview(
+    assignmentId,
+    { decision, feedback, rejectionReason, overrideReason, submissionId },
+  ) {
     const body = cleanPayload({
       decision,
       feedback: feedback?.trim(),
+      rejectionReason: rejectionReason?.trim(),
+      overrideReason: overrideReason?.trim(),
       submissionId: submissionId || undefined,
     });
     const raw = await apiClient.post(`/assignments/${assignmentId}/reviews`, body);

@@ -11,16 +11,20 @@ import {
   ClipboardList,
   Clock,
   History,
+  Lock,
   MessageSquare,
   RefreshCw,
   Search,
   Send,
+  Sparkles,
+  UserCheck,
   X,
 } from "lucide-react";
 
 import styles from "../../admin/Admin.module.css";
 import { StatusBadge } from "../../admin/components/AdminUI";
 import WiseSelect from "../../../components/common/WiseSelect";
+import CreatorRoleBadge from "../../../components/common/CreatorRoleBadge";
 import AssignmentReviewModal from "../../../components/assignments/AssignmentReviewModal";
 import AssignmentHistoryModal from "../../../components/assignments/AssignmentHistoryModal";
 import AssignmentTemplateGrid from "../../../components/assignments/AssignmentTemplateGrid";
@@ -54,9 +58,12 @@ export default function MentorAssignmentsPage() {
     inProgress: 0,
     pendingReview: 0,
     approved: 0,
+    notAccepted: 0,
     overdue: 0,
+    byRole: null,
   });
   const [page, setPage] = useState(1);
+  const [ownerRoleFilter, setOwnerRoleFilter] = useState("MENTOR"); // default to Mentor's own assignments, with All & Curator visibility tabs
   const [statusFilter, setStatusFilter] = useState("ALL");
   const [studentFilter, setStudentFilter] = useState("");
   const [searchInput, setSearchInput] = useState("");
@@ -129,7 +136,12 @@ export default function MentorAssignmentsPage() {
       .list({
         page,
         limit: PAGE_SIZE,
-        status: statusFilter !== "ALL" ? statusFilter : undefined,
+        ownerRole: ownerRoleFilter === "ALL" ? undefined : ownerRoleFilter,
+        status:
+          statusFilter === "ALL" || statusFilter === "OVERDUE"
+            ? undefined
+            : statusFilter,
+        overdueOnly: statusFilter === "OVERDUE" ? true : undefined,
         studentId: studentFilter || undefined,
         search: debouncedSearch || undefined,
       })
@@ -154,7 +166,7 @@ export default function MentorAssignmentsPage() {
     return () => {
       active = false;
     };
-  }, [page, statusFilter, studentFilter, debouncedSearch, reloadTick, tr]);
+  }, [page, ownerRoleFilter, statusFilter, studentFilter, debouncedSearch, reloadTick, tr]);
 
   useEffect(() => {
     if (activeTab !== "templates") return;
@@ -194,9 +206,17 @@ export default function MentorAssignmentsPage() {
     }
   }
 
-  async function handleReviewDecision(decision) {
+  const canManageTask = useCallback((task) => {
+    if (!task) return false;
+    if (typeof task.canManage === "boolean") return task.canManage;
+    const ownerRole = String(task.creatorRole || task.ownerRole || "").toUpperCase();
+    return ownerRole === "MENTOR";
+  }, []);
+
+  async function handleReviewDecision(decision, extra = {}) {
     if (
       !reviewTarget ||
+      !canManageTask(reviewTarget) ||
       reviewTarget.rawStatus === "APPROVED" ||
       reviewTarget.status === "APPROVED"
     ) {
@@ -208,16 +228,20 @@ export default function MentorAssignmentsPage() {
       await assignmentsApi.createReview(reviewTarget.id, {
         decision,
         feedback: reviewFeedback,
+        rejectionReason: extra.rejectionReason,
+        overrideReason: extra.overrideReason,
         submissionId: reviewTarget.latestSubmission?.id,
       });
       setReviewTarget(null);
       setReviewFeedback("");
       setFeedback(
         decision === "APPROVED"
-          ? tr("Submission approved.", "Работа одобрена.")
-          : decision === "REVISION_REQUIRED"
-            ? tr("Revision requested.", "Отправлено на доработку.")
-            : tr("Marked under review.", "Статус: на проверке."),
+          ? tr("Submission accepted.", "Работа принята.")
+          : decision === "NOT_ACCEPTED"
+            ? tr("Assignment marked Not Accepted.", "Задание отмечено как «Не принято».")
+            : decision === "REVISION_REQUIRED"
+              ? tr("Revision requested.", "Отправлено на доработку.")
+              : tr("Marked under review.", "Статус: на проверке."),
       );
       reload();
     } catch (err) {
@@ -231,7 +255,7 @@ export default function MentorAssignmentsPage() {
 
   async function handlePostComment(e) {
     e.preventDefault();
-    if (!reviewTarget || !commentBody.trim()) return;
+    if (!reviewTarget || !canManageTask(reviewTarget) || !commentBody.trim()) return;
     setBusy(true);
     setModalError("");
     try {
@@ -400,6 +424,41 @@ export default function MentorAssignmentsPage() {
       {activeTab === "tasks" ? (
         <section className={styles.panelFlush}>
           <div className={styles.toolbar}>
+            <div style={{ width: "100%", display: "flex", gap: 8, flexWrap: "wrap", marginBottom: 8 }}>
+              <button
+                type="button"
+                className={`${styles.filterPill} ${ownerRoleFilter === "MENTOR" ? styles.filterPillActive : ""}`}
+                onClick={() => {
+                  setOwnerRoleFilter("MENTOR");
+                  setPage(1);
+                }}
+              >
+                <Sparkles size={13} />
+                {tr("Mentor Assignments", "Задания ментора")} ({summary.byRole?.MENTOR?.total ?? 0})
+              </button>
+              <button
+                type="button"
+                className={`${styles.filterPill} ${ownerRoleFilter === "ALL" ? styles.filterPillActive : ""}`}
+                onClick={() => {
+                  setOwnerRoleFilter("ALL");
+                  setPage(1);
+                }}
+              >
+                <ClipboardList size={13} />
+                {tr("All", "Все")} ({summary.total ?? 0})
+              </button>
+              <button
+                type="button"
+                className={`${styles.filterPill} ${ownerRoleFilter === "CURATOR" ? styles.filterPillActive : ""}`}
+                onClick={() => {
+                  setOwnerRoleFilter("CURATOR");
+                  setPage(1);
+                }}
+              >
+                <UserCheck size={13} />
+                {tr("Curator Assignments (View Only)", "Задания куратора (просмотр)")} ({summary.byRole?.CURATOR?.total ?? 0})
+              </button>
+            </div>
             <div className={styles.filterGroup}>
               <WiseSelect
                 ariaLabel={tr("Filter by student", "Фильтр по студенту")}
@@ -464,56 +523,79 @@ export default function MentorAssignmentsPage() {
                     <tr>
                       <th>{tr("Assignment", "Задание")}</th>
                       <th>{tr("Student", "Студент")}</th>
+                      <th>{tr("Attempts", "Попытки")}</th>
                       <th>{tr("Deadline", "Дедлайн")}</th>
                       <th>{tr("Status", "Статус")}</th>
                       <th style={{ textAlign: "right" }}>{tr("Actions", "Действия")}</th>
                     </tr>
                   </thead>
                   <tbody>
-                    {tasks.map((task) => (
-                      <tr key={task.id}>
-                        <td>
-                          <strong>{task.title}</strong>
-                          {task.categoryName && (
-                            <div style={{ fontSize: 12, color: "var(--wise-muted)" }}>
-                              {task.categoryName}
+                    {tasks.map((task) => {
+                      const canManageThis = canManageTask(task);
+                      return (
+                        <tr key={task.id}>
+                          <td>
+                            <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+                              <strong>{task.title}</strong>
+                              <CreatorRoleBadge
+                                role={task.creatorRole || task.assignedByRole}
+                                name={task.assignedByName || task.creatorName}
+                                compact
+                              />
                             </div>
-                          )}
-                        </td>
-                        <td>
-                          <Link
-                            href={`/mentor/students/${task.studentId}`}
-                            style={{ color: "var(--wise-accent-text)", fontWeight: 600, textDecoration: "none" }}
-                          >
-                            {task.studentName || "Student"}
-                          </Link>
-                        </td>
-                        <td>{task.dueDate || "—"}</td>
-                        <td>
-                          <StatusBadge value={task.status} />
-                        </td>
-                        <td style={{ textAlign: "right" }}>
-                          <div className={styles.rowActions} style={{ justifyContent: "flex-end" }}>
-                            <button
-                              type="button"
-                              className={styles.smallButton}
-                              onClick={() => openReviewModal(task)}
+                            {(task.personalInstruction || task.category) && (
+                              <div style={{ fontSize: 12, color: "var(--wise-muted)", marginTop: 2 }}>
+                                {task.personalInstruction || task.category}
+                              </div>
+                            )}
+                          </td>
+                          <td>
+                            <Link
+                              href={`/mentor/students/${task.studentId}`}
+                              style={{ color: "var(--wise-accent-text)", fontWeight: 600, textDecoration: "none" }}
                             >
-                              <MessageSquare size={13} />
-                              {tr("Review", "Проверить")}
-                            </button>
-                            <button
-                              type="button"
-                              className={styles.iconActionBtn}
-                              title={tr("History", "История")}
-                              onClick={() => openHistory(task)}
-                            >
-                              <History size={14} />
-                            </button>
-                          </div>
-                        </td>
-                      </tr>
-                    ))}
+                              {task.studentName || "Student"}
+                            </Link>
+                          </td>
+                          <td>
+                            <span className={`${styles.badge} ${styles.badgeGray}`}>
+                              {task.submissions?.length ?? 0}
+                            </span>
+                          </td>
+                          <td>{task.deadline || "—"}</td>
+                          <td>
+                            <div style={{ display: "flex", gap: 4, flexWrap: "wrap" }}>
+                              <StatusBadge value={task.status} />
+                              {task.isOverdue && task.rawStatus !== "OVERDUE" && (
+                                <StatusBadge value="Overdue" />
+                              )}
+                            </div>
+                          </td>
+                          <td style={{ textAlign: "right" }}>
+                            <div className={styles.rowActions} style={{ justifyContent: "flex-end" }}>
+                              <button
+                                type="button"
+                                className={styles.smallButton}
+                                onClick={() => openReviewModal(task)}
+                              >
+                                {canManageThis ? <MessageSquare size={13} /> : <Lock size={13} />}
+                                {canManageThis && task.rawStatus !== "APPROVED"
+                                  ? tr("Review", "Проверить")
+                                  : tr("View", "Просмотр")}
+                              </button>
+                              <button
+                                type="button"
+                                className={styles.iconActionBtn}
+                                title={tr("History", "История")}
+                                onClick={() => openHistory(task)}
+                              >
+                                <History size={14} />
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })}
                   </tbody>
                 </table>
               </div>
@@ -606,7 +688,20 @@ export default function MentorAssignmentsPage() {
         <AssignmentReviewModal
           target={reviewTarget}
           onClose={() => setReviewTarget(null)}
-          canReview
+          canReview={canManageTask(reviewTarget)}
+          readOnlyReason={
+            !canManageTask(reviewTarget)
+              ? reviewTarget.creatorRole === "CURATOR"
+                ? tr(
+                    "Curator-owned assignment: Mentors cannot accept, reject, or modify assignments created by a Curator.",
+                    "Задание принадлежит куратору: ментор не может принимать, отклонять или изменять задания куратора.",
+                  )
+                : tr(
+                    "Read-only view: Only the responsible reviewer or Admin can review this assignment.",
+                    "Только чтение: проверять это задание может только ответственный проверяющий или администратор.",
+                  )
+              : ""
+          }
           reviewFeedback={reviewFeedback}
           setReviewFeedback={setReviewFeedback}
           commentBody={commentBody}

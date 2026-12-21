@@ -6,8 +6,13 @@ import {
   IssueStatus,
   Prisma,
   StudentStatus,
+  UserRole,
 } from '@prisma/client';
 import { escapeCsvCell } from '../../common/utils/csv.util';
+import {
+  isAssignmentOverdue,
+  resolveAssignmentOwnerRole,
+} from '../../common/utils/overdue.util';
 import { PrismaService } from '../../prisma/prisma.service';
 import { ReportsAnalyticsQueryDto } from './dto/reports.dto';
 
@@ -51,6 +56,11 @@ export class ReportsService {
     if (query.curatorId) {
       where.curatorAssignments = {
         some: { curatorId: query.curatorId, isActive: true },
+      };
+    }
+    if (query.mentorId) {
+      where.mentorAssignments = {
+        some: { mentorId: query.mentorId, isActive: true },
       };
     }
     if (query.studentStatus) {
@@ -128,7 +138,7 @@ export class ReportsService {
       ...(dateRangeFilter ? { currentDueAt: dateRangeFilter } : {}),
     };
 
-    const [assignments, submissions, deadlines, goals, issues, curators] =
+    const [assignments, submissions, deadlines, goals, issues, curators, mentors] =
       await Promise.all([
         studentIds.length
           ? this.prisma.studentAssignment.findMany({
@@ -136,10 +146,17 @@ export class ReportsService {
               select: {
                 id: true,
                 studentId: true,
+                curatorId: true,
+                mentorId: true,
+                assignedById: true,
+                creatorRole: true,
+                responsibleReviewerId: true,
                 status: true,
                 currentDeadlineAt: true,
                 actualSubmittedAt: true,
                 revisionCount: true,
+                missedDeadlineCount: true,
+                assignedBy: { select: { id: true, role: true } },
               },
             })
           : [],
@@ -206,6 +223,7 @@ export class ReportsService {
           },
           select: {
             id: true,
+            userId: true,
             capacity: true,
             specialization: true,
             user: {
@@ -223,34 +241,88 @@ export class ReportsService {
             },
           },
         }),
+        this.prisma.mentorProfile.findMany({
+          where: {
+            archivedAt: null,
+            ...(query.mentorId ? { id: query.mentorId } : {}),
+          },
+          select: {
+            id: true,
+            userId: true,
+            capacity: true,
+            specialization: true,
+            user: {
+              select: { fullName: true, email: true },
+            },
+            studentAssignments: {
+              where: {
+                isActive: true,
+                studentId: { in: studentIds },
+              },
+              select: {
+                studentId: true,
+              },
+            },
+          },
+        }),
       ]);
 
-    // Assignment counts by status
+    // Assignment counts by status and owner role (Curator vs Mentor vs Admin)
     const assignmentsByStatus: Record<string, number> = {};
     for (const st of Object.values(AssignmentStatus)) {
       assignmentsByStatus[st] = 0;
     }
+    const makeRoleBucket = () => ({
+      total: 0,
+      accepted: 0,
+      notAccepted: 0,
+      awaitingReview: 0,
+      revisionRequired: 0,
+      overdue: 0,
+      missedDeadlines: 0,
+    });
+    const assignmentsByRole = {
+      CURATOR: makeRoleBucket(),
+      MENTOR: makeRoleBucket(),
+      ADMIN: makeRoleBucket(),
+    };
     let overdueAssignments = 0;
     let awaitingReviewAssignments = 0;
+    let missedDeadlinesTotal = 0;
 
     for (const a of assignments) {
       assignmentsByStatus[a.status] = (assignmentsByStatus[a.status] ?? 0) + 1;
-      if (
-        a.status === AssignmentStatus.OVERDUE ||
-        (a.status !== AssignmentStatus.APPROVED &&
-          a.status !== AssignmentStatus.REQUIRES_CHECK &&
-          a.status !== AssignmentStatus.SUBMITTED &&
-          a.status !== AssignmentStatus.UNDER_REVIEW &&
-          a.currentDeadlineAt < now)
-      ) {
+      const ownerRole = resolveAssignmentOwnerRole(a);
+      const roleBucket =
+        ownerRole === UserRole.CURATOR
+          ? assignmentsByRole.CURATOR
+          : ownerRole === UserRole.MENTOR
+            ? assignmentsByRole.MENTOR
+            : assignmentsByRole.ADMIN;
+
+      roleBucket.total += 1;
+      const isOverdue = isAssignmentOverdue(a.status, a.currentDeadlineAt, now);
+      if (isOverdue) {
         overdueAssignments += 1;
+        roleBucket.overdue += 1;
       }
-      if (
+      const missed = Math.max(Number(a.missedDeadlineCount ?? 0), isOverdue ? 1 : 0);
+      missedDeadlinesTotal += missed;
+      roleBucket.missedDeadlines += missed;
+
+      if (a.status === AssignmentStatus.APPROVED) {
+        roleBucket.accepted += 1;
+      } else if (a.status === AssignmentStatus.NOT_ACCEPTED) {
+        roleBucket.notAccepted += 1;
+      } else if (a.status === AssignmentStatus.REVISION_REQUIRED) {
+        roleBucket.revisionRequired += 1;
+      } else if (
         a.status === AssignmentStatus.REQUIRES_CHECK ||
         a.status === AssignmentStatus.SUBMITTED ||
         a.status === AssignmentStatus.UNDER_REVIEW
       ) {
         awaitingReviewAssignments += 1;
+        roleBucket.awaitingReview += 1;
       }
     }
 
@@ -354,40 +426,7 @@ export class ReportsService {
       .map(([country, count]) => ({ country, count }))
       .sort((a, b) => b.count - a.count);
 
-    // Curator workload breakdown
-    const assignmentByStudent = new Map<
-      string,
-      { total: number; overdue: number; awaitingReview: number; approved: number }
-    >();
-    for (const a of assignments) {
-      const cur = assignmentByStudent.get(a.studentId) ?? {
-        total: 0,
-        overdue: 0,
-        awaitingReview: 0,
-        approved: 0,
-      };
-      cur.total += 1;
-      if (a.status === AssignmentStatus.APPROVED) cur.approved += 1;
-      if (
-        a.status === AssignmentStatus.REQUIRES_CHECK ||
-        a.status === AssignmentStatus.SUBMITTED ||
-        a.status === AssignmentStatus.UNDER_REVIEW
-      ) {
-        cur.awaitingReview += 1;
-      }
-      if (
-        a.status === AssignmentStatus.OVERDUE ||
-        (a.status !== AssignmentStatus.APPROVED &&
-          a.status !== AssignmentStatus.REQUIRES_CHECK &&
-          a.status !== AssignmentStatus.SUBMITTED &&
-          a.status !== AssignmentStatus.UNDER_REVIEW &&
-          a.currentDeadlineAt < now)
-      ) {
-        cur.overdue += 1;
-      }
-      assignmentByStudent.set(a.studentId, cur);
-    }
-
+    // Curator & Mentor workload breakdowns (strictly attributed to each owner, never conflated)
     const curatorWorkload = curators.map((c) => {
       const primaryIds = c.studentAssignments
         .filter((sa) => sa.assignmentRole === CuratorAssignmentRole.PRIMARY)
@@ -395,20 +434,28 @@ export class ReportsService {
       const secondaryIds = c.studentAssignments
         .filter((sa) => sa.assignmentRole === CuratorAssignmentRole.SECONDARY)
         .map((sa) => sa.studentId);
-
-      let awaitingReview = 0;
-      let overdue = 0;
-      let totalTasks = 0;
-      let approvedTasks = 0;
-      for (const sid of primaryIds) {
-        const stats = assignmentByStudent.get(sid);
-        if (stats) {
-          awaitingReview += stats.awaitingReview;
-          overdue += stats.overdue;
-          totalTasks += stats.total;
-          approvedTasks += stats.approved;
-        }
-      }
+      const owned = assignments.filter(
+        (a) =>
+          a.curatorId === c.id ||
+          a.responsibleReviewerId === c.userId ||
+          (resolveAssignmentOwnerRole(a) === UserRole.CURATOR &&
+            a.assignedById === c.userId),
+      );
+      const awaitingReview = owned.filter(
+        (a) =>
+          a.status === AssignmentStatus.REQUIRES_CHECK ||
+          a.status === AssignmentStatus.SUBMITTED ||
+          a.status === AssignmentStatus.UNDER_REVIEW,
+      ).length;
+      const overdue = owned.filter((a) =>
+        isAssignmentOverdue(a.status, a.currentDeadlineAt, now),
+      ).length;
+      const approvedTasks = owned.filter(
+        (a) => a.status === AssignmentStatus.APPROVED,
+      ).length;
+      const notAcceptedTasks = owned.filter(
+        (a) => a.status === AssignmentStatus.NOT_ACCEPTED,
+      ).length;
 
       return {
         curatorId: c.id,
@@ -422,8 +469,51 @@ export class ReportsService {
           c.capacity > 0 ? Math.round((primaryIds.length / c.capacity) * 100) : 0,
         awaitingReview,
         overdueAssignments: overdue,
-        totalAssignments: totalTasks,
+        totalAssignments: owned.length,
         approvedAssignments: approvedTasks,
+        notAcceptedAssignments: notAcceptedTasks,
+      };
+    });
+
+    const mentorWorkload = mentors.map((m) => {
+      const assignedCount = m.studentAssignments.length;
+      const owned = assignments.filter(
+        (a) =>
+          a.mentorId === m.id ||
+          a.responsibleReviewerId === m.userId ||
+          (resolveAssignmentOwnerRole(a) === UserRole.MENTOR &&
+            a.assignedById === m.userId),
+      );
+      const awaitingReview = owned.filter(
+        (a) =>
+          a.status === AssignmentStatus.REQUIRES_CHECK ||
+          a.status === AssignmentStatus.SUBMITTED ||
+          a.status === AssignmentStatus.UNDER_REVIEW,
+      ).length;
+      const overdue = owned.filter((a) =>
+        isAssignmentOverdue(a.status, a.currentDeadlineAt, now),
+      ).length;
+      const approvedTasks = owned.filter(
+        (a) => a.status === AssignmentStatus.APPROVED,
+      ).length;
+      const notAcceptedTasks = owned.filter(
+        (a) => a.status === AssignmentStatus.NOT_ACCEPTED,
+      ).length;
+
+      return {
+        mentorId: m.id,
+        name: m.user.fullName,
+        email: m.user.email,
+        title: m.specialization ?? 'Admissions Mentor',
+        maxStudents: m.capacity,
+        assignedStudents: assignedCount,
+        utilizationPercent:
+          m.capacity > 0 ? Math.round((assignedCount / m.capacity) * 100) : 0,
+        awaitingReview,
+        overdueAssignments: overdue,
+        totalAssignments: owned.length,
+        approvedAssignments: approvedTasks,
+        notAcceptedAssignments: notAcceptedTasks,
       };
     });
 
@@ -441,9 +531,12 @@ export class ReportsService {
       assignments: {
         total: assignments.length,
         byStatus: assignmentsByStatus,
+        byRole: assignmentsByRole,
         awaitingReview: awaitingReviewAssignments,
         overdue: overdueAssignments,
         approved: assignmentsByStatus[AssignmentStatus.APPROVED] ?? 0,
+        notAccepted: assignmentsByStatus[AssignmentStatus.NOT_ACCEPTED] ?? 0,
+        missedDeadlines: missedDeadlinesTotal,
         revisions: assignments.reduce((sum, a) => sum + (a.revisionCount || 0), 0),
       },
       submissions: {
@@ -475,10 +568,12 @@ export class ReportsService {
         resolved: resolvedIssues,
       },
       curators: curatorWorkload,
+      mentors: mentorWorkload,
     };
   }
 
   async exportCsv(query: ReportsAnalyticsQueryDto): Promise<string> {
+    const now = new Date();
     const studentFilter = this.buildStudentFilter(query);
     const students = await this.prisma.studentProfile.findMany({
       where: studentFilter,
@@ -494,6 +589,26 @@ export class ReportsService {
             curator: {
               include: { user: { select: { fullName: true } } },
             },
+          },
+        },
+        mentorAssignments: {
+          where: { isActive: true },
+          include: {
+            mentor: {
+              include: { user: { select: { fullName: true } } },
+            },
+          },
+        },
+        assignments: {
+          where: { archivedAt: null },
+          select: {
+            status: true,
+            currentDeadlineAt: true,
+            missedDeadlineCount: true,
+            creatorRole: true,
+            curatorId: true,
+            mentorId: true,
+            assignedBy: { select: { role: true } },
           },
         },
         _count: {
@@ -515,9 +630,16 @@ export class ReportsService {
       'Target Country',
       'Admission Cycle',
       'Primary Curator',
+      'Assigned Mentor',
       'Progress (%)',
       'Goals',
-      'Assignments',
+      'Total Assignments',
+      'Curator Assignments',
+      'Mentor Assignments',
+      'Accepted Assignments',
+      'Not Accepted Assignments',
+      'Overdue Assignments',
+      'Missed Deadlines',
       'Deadlines',
       'Issues',
     ];
@@ -525,6 +647,33 @@ export class ReportsService {
     const rows = students.map((s) => {
       const primary = s.curatorAssignments[0]?.curator?.user;
       const curatorName = primary ? primary.fullName : 'Unassigned';
+      const mentor = s.mentorAssignments[0]?.mentor?.user;
+      const mentorName = mentor ? mentor.fullName : 'Unassigned';
+      const curatorTasks = s.assignments.filter(
+        (a) => resolveAssignmentOwnerRole(a) === UserRole.CURATOR,
+      ).length;
+      const mentorTasks = s.assignments.filter(
+        (a) => resolveAssignmentOwnerRole(a) === UserRole.MENTOR,
+      ).length;
+      const acceptedTasks = s.assignments.filter(
+        (a) => a.status === AssignmentStatus.APPROVED,
+      ).length;
+      const notAcceptedTasks = s.assignments.filter(
+        (a) => a.status === AssignmentStatus.NOT_ACCEPTED,
+      ).length;
+      const overdueTasks = s.assignments.filter((a) =>
+        isAssignmentOverdue(a.status, a.currentDeadlineAt, now),
+      ).length;
+      const missedDeadlines = s.assignments.reduce(
+        (sum, a) =>
+          sum +
+          Math.max(
+            Number(a.missedDeadlineCount ?? 0),
+            isAssignmentOverdue(a.status, a.currentDeadlineAt, now) ? 1 : 0,
+          ),
+        0,
+      );
+
       return [
         s.user.fullName,
         s.user.email,
@@ -532,9 +681,16 @@ export class ReportsService {
         s.targetCountry || s.country || '',
         s.admissionCycle?.name || '',
         curatorName,
+        mentorName,
         Number(s.cachedProgressPercent ?? 0),
         s._count.goals,
         s._count.assignments,
+        curatorTasks,
+        mentorTasks,
+        acceptedTasks,
+        notAcceptedTasks,
+        overdueTasks,
+        missedDeadlines,
         s._count.deadlines,
         s._count.issues,
       ]

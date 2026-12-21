@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { ChevronDown, ChevronUp, HelpCircle, Mail, Phone, UserCheck } from "lucide-react";
+import { ChevronDown, ChevronUp, HelpCircle, Mail, Phone, Sparkles, UserCheck } from "lucide-react";
 
 import Sidebar from "../dashboard/components/Sidebar";
 import Header from "../dashboard/components/Header";
@@ -60,6 +60,7 @@ export default function StudentHelpPage() {
   }, [user?.studentProfileId]);
 
   const primaryCurator = profile?.primaryCurator || null;
+  const assignedMentor = profile?.assignedMentor || null;
 
   return (
     <div className={styles.dashboardLayout}>
@@ -73,11 +74,11 @@ export default function StudentHelpPage() {
                 <span className={adminStyles.eyebrowDot} />
                 {tr("HELP & SUPPORT", "ПОМОЩЬ И ПОДДЕРЖКА")}
               </div>
-              <h1>{tr("Help Center & Curator Contact", "Помощь и связь с куратором")}</h1>
+              <h1>{tr("Help Center & Support Contacts", "Помощь и контакты команды")}</h1>
               <p>
                 {tr(
-                  "Find answers to common admissions platform questions or reach out to your assigned Primary Curator.",
-                  "Ответы на частые вопросы по работе с платформой и контакты вашего основного куратора.",
+                  "Find answers to common admissions platform questions or reach out to your assigned Curator or Mentor.",
+                  "Ответы на частые вопросы по работе с платформой и контакты ваших куратора и ментора.",
                 )}
               </p>
             </div>
@@ -139,12 +140,13 @@ export default function StudentHelpPage() {
               </div>
             </section>
 
+            <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
             <section className={adminStyles.panel}>
               <div className={adminStyles.panelHeader}>
                 <div>
                   <h2>
                     <UserCheck size={16} style={{ verticalAlign: "middle", marginRight: 6 }} />
-                    {tr("My Primary Curator", "Мой основной куратор")}
+                    {tr("My Curator", "Мой куратор")}
                   </h2>
                 </div>
               </div>
@@ -195,20 +197,92 @@ export default function StudentHelpPage() {
                   </div>
                   <p style={{ margin: 0, fontSize: 12.5, color: "var(--wise-muted)", lineHeight: 1.55 }}>
                     {tr(
-                      "Need a deadline review, essay feedback, or university shortlisting call? Call or email your curator directly, or leave a comment on any assignment.",
-                      "Нужен перенос срока, разбор эссе или созвон по выбору вузов? Позвоните или напишите куратору, либо оставьте комментарий в задании.",
+                      "Contact your Curator regarding Curator-assigned homework, deadlines, admission plan, and university applications.",
+                      "Обращайтесь к куратору по заданиям куратора, дедлайнам, плану поступления и заявкам в вузы.",
                     )}
                   </p>
                 </div>
               ) : (
                 <p style={{ fontSize: 13.5, color: "var(--wise-muted)" }}>
                   {tr(
-                    "Your Primary Curator will appear here as soon as an advisor is assigned to your profile.",
-                    "Контакты вашего основного куратора появятся здесь сразу после назначения.",
+                    "Your Curator will appear here as soon as an advisor is assigned to your profile.",
+                    "Контакты вашего куратора появятся здесь сразу после назначения.",
                   )}
                 </p>
               )}
             </section>
+
+            <section className={adminStyles.panel}>
+              <div className={adminStyles.panelHeader}>
+                <div>
+                  <h2>
+                    <Sparkles size={16} style={{ verticalAlign: "middle", marginRight: 6, color: "var(--wise-purple-text)" }} />
+                    {tr("My Mentor", "Мой ментор")}
+                  </h2>
+                </div>
+              </div>
+
+              {assignedMentor ? (
+                <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+                  <div style={{ fontSize: 17, fontWeight: 750, color: "var(--wise-navy)" }}>
+                    {assignedMentor.mentorName}
+                  </div>
+                  <div
+                    style={{
+                      display: "flex",
+                      flexDirection: "column",
+                      gap: 8,
+                      padding: 12,
+                      borderRadius: 12,
+                      background: "var(--wise-purple-bg)",
+                      border: "1px solid var(--wise-purple-border)",
+                    }}
+                  >
+                    <a
+                      href={assignedMentor.mentorPhone ? `tel:${assignedMentor.mentorPhone}` : undefined}
+                      style={{
+                        display: "flex",
+                        alignItems: "center",
+                        gap: 8,
+                        color: assignedMentor.mentorPhone ? "var(--wise-navy)" : "var(--wise-muted)",
+                        fontSize: 14,
+                        fontWeight: 650,
+                        textDecoration: "none",
+                      }}
+                    >
+                      <Phone size={15} color="var(--wise-purple-text)" />
+                      <span>
+                        {assignedMentor.mentorPhone ||
+                          tr("Phone number not provided yet", "Номер телефона пока не указан")}
+                      </span>
+                    </a>
+                    {assignedMentor.mentorEmail && (
+                      <a
+                        href={`mailto:${assignedMentor.mentorEmail}`}
+                        style={{ display: "flex", alignItems: "center", gap: 8, color: "var(--wise-purple-text)", fontSize: 13.5, textDecoration: "none" }}
+                      >
+                        <Mail size={15} />
+                        {assignedMentor.mentorEmail}
+                      </a>
+                    )}
+                  </div>
+                  <p style={{ margin: 0, fontSize: 12.5, color: "var(--wise-muted)", lineHeight: 1.55 }}>
+                    {tr(
+                      "Contact your Mentor regarding Mentor-assigned homework, mentorship sessions, and feedback.",
+                      "Обращайтесь к ментору по заданиям ментора, менторским сессиям и обратной связи.",
+                    )}
+                  </p>
+                </div>
+              ) : (
+                <p style={{ fontSize: 13.5, color: "var(--wise-muted)" }}>
+                  {tr(
+                    "Your Mentor will appear here once assigned by the administration.",
+                    "Контакты вашего ментора появятся здесь после назначения администрацией.",
+                  )}
+                </p>
+              )}
+            </section>
+            </div>
           </div>
         </div>
       </main>

@@ -6,6 +6,10 @@ import {
 import { CuratorAssignmentRole, UserRole } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import { AuthenticatedUser } from '../interfaces/authenticated-user.interface';
+import {
+  evaluateAssignmentManagementAccess,
+  resolveAssignmentOwnerRole,
+} from '../utils/overdue.util';
 
 /**
  * Central server-side ownership and role-capability enforcement service.
@@ -294,23 +298,75 @@ export class OwnershipService {
     id: string;
     studentId: string;
     curatorId: string | null;
+    mentorId: string | null;
+    assignedById: string;
+    creatorRole: UserRole;
+    responsibleReviewerId: string | null;
+    isAdminOverride: boolean;
     archivedAt: Date | null;
   }> {
     const assignment = await this.prisma.studentAssignment.findUnique({
       where: { id: assignmentId },
-      select: { id: true, studentId: true, curatorId: true, archivedAt: true },
+      select: {
+        id: true,
+        studentId: true,
+        curatorId: true,
+        mentorId: true,
+        assignedById: true,
+        creatorRole: true,
+        responsibleReviewerId: true,
+        archivedAt: true,
+        assignedBy: { select: { id: true, role: true } },
+      },
     });
 
     if (!assignment) {
       throw new NotFoundException(`Assignment "${assignmentId}" not found.`);
     }
 
+    const ownerRole = resolveAssignmentOwnerRole(assignment);
+    let isAdminOverride = false;
+
     if (writeRequired) {
-      await this.assertCanWriteStudent(
-        actor,
-        assignment.studentId,
-        Boolean(options?.allowStudentSelf),
-      );
+      if (actor.role === UserRole.STUDENT) {
+        await this.assertCanWriteStudent(
+          actor,
+          assignment.studentId,
+          Boolean(options?.allowStudentSelf),
+        );
+      } else {
+        await this.assertCanWriteStudent(actor, assignment.studentId, false);
+        const curatorRole =
+          actor.role === UserRole.CURATOR && actor.curatorProfileId
+            ? await this.getActiveCuratorAssignmentRole(
+                actor.curatorProfileId,
+                assignment.studentId,
+              )
+            : null;
+        const isAssignedMentor =
+          actor.role === UserRole.MENTOR && actor.mentorProfileId
+            ? await this.hasActiveMentorAssignment(
+                actor.mentorProfileId,
+                assignment.studentId,
+              )
+            : false;
+
+        const evaluation = evaluateAssignmentManagementAccess(
+          actor,
+          assignment,
+          {
+            curatorAssignmentRole: curatorRole,
+            isAssignedMentor,
+          },
+        );
+        if (!evaluation.allowed) {
+          throw new ForbiddenException(
+            evaluation.reason ||
+              'You do not have permission to manage or review this assignment.',
+          );
+        }
+        isAdminOverride = evaluation.isAdminOverride;
+      }
     } else {
       await this.assertCanReadStudent(actor, assignment.studentId);
     }
@@ -323,7 +379,18 @@ export class OwnershipService {
       throw new NotFoundException(`Assignment "${assignmentId}" not found.`);
     }
 
-    return assignment;
+    return {
+      id: assignment.id,
+      studentId: assignment.studentId,
+      curatorId: assignment.curatorId ?? null,
+      mentorId: assignment.mentorId ?? null,
+      assignedById: assignment.assignedById,
+      creatorRole: ownerRole,
+      responsibleReviewerId:
+        assignment.responsibleReviewerId ?? assignment.assignedById ?? null,
+      isAdminOverride,
+      archivedAt: assignment.archivedAt,
+    };
   }
 
   async assertCanAccessSubmission(

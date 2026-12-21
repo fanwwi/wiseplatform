@@ -85,7 +85,8 @@ export class DeadlinesService {
       assignmentStatus === 'REQUIRES_CHECK' ||
       assignmentStatus === 'SUBMITTED' ||
       assignmentStatus === 'UNDER_REVIEW' ||
-      assignmentStatus === 'APPROVED';
+      assignmentStatus === 'APPROVED' ||
+      assignmentStatus === 'NOT_ACCEPTED';
     return {
       ...dl,
       isOverdue:
@@ -426,11 +427,19 @@ export class DeadlinesService {
     if (!existing || existing.archivedAt) {
       throw new NotFoundException(`Deadline "${deadlineId}" not found.`);
     }
-    await this.ownershipService.assertCanWriteStudent(
-      actor,
-      existing.studentId,
-      false,
-    );
+    if (existing.assignmentId) {
+      await this.ownershipService.assertCanAccessAssignment(
+        actor,
+        existing.assignmentId,
+        true,
+      );
+    } else {
+      await this.ownershipService.assertCanWriteStudent(
+        actor,
+        existing.studentId,
+        false,
+      );
+    }
 
     const now = new Date();
     const updated = await this.prisma.$transaction(async (tx) => {
@@ -483,11 +492,19 @@ export class DeadlinesService {
       throw new NotFoundException(`Deadline "${deadlineId}" not found.`);
     }
     // Students CANNOT modify curator-set deadlines (allowStudentSelf = false)
-    await this.ownershipService.assertCanWriteStudent(
-      actor,
-      existing.studentId,
-      false,
-    );
+    if (existing.assignmentId) {
+      await this.ownershipService.assertCanAccessAssignment(
+        actor,
+        existing.assignmentId,
+        true,
+      );
+    } else {
+      await this.ownershipService.assertCanWriteStudent(
+        actor,
+        existing.studentId,
+        false,
+      );
+    }
 
     const newDueAt = new Date(dto.newDueAt);
     const reason = dto.reason.trim();
@@ -581,11 +598,19 @@ export class DeadlinesService {
     if (!existing || existing.archivedAt) {
       throw new NotFoundException(`Deadline "${deadlineId}" not found.`);
     }
-    await this.ownershipService.assertCanWriteStudent(
-      actor,
-      existing.studentId,
-      false,
-    );
+    if (existing.assignmentId) {
+      await this.ownershipService.assertCanAccessAssignment(
+        actor,
+        existing.assignmentId,
+        true,
+      );
+    } else {
+      await this.ownershipService.assertCanWriteStudent(
+        actor,
+        existing.studentId,
+        false,
+      );
+    }
 
     const archived = await this.prisma.deadline.update({
       where: { id: deadlineId },

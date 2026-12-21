@@ -28,6 +28,7 @@ import {
 import adminStyles from "../../app/admin/Admin.module.css";
 import { Modal, StatusBadge } from "../../app/admin/components/AdminUI";
 import WiseSelect from "../common/WiseSelect";
+import CreatorRoleBadge from "../common/CreatorRoleBadge";
 import TaskBankPicker from "../assignments/TaskBankPicker";
 import { MILESTONE_STATUS_TO_UI, PRIORITY_OPTIONS } from "../../lib/apiMappers";
 import { formatDateTime } from "../../lib/formatters";
@@ -1013,6 +1014,11 @@ export default function MilestoneDetailModal({
                         >
                           {task.title}
                         </Link>
+                        <CreatorRoleBadge
+                          role={task.creatorRole}
+                          name={task.assignedByName}
+                          compact
+                        />
                         <StatusBadge value={task.status} />
                         {task.deadline && (
                           <span style={{ fontSize: 11.5, color: "var(--wise-muted)" }}>

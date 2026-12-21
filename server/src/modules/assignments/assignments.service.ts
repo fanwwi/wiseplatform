@@ -25,6 +25,11 @@ import {
   calculateGoalProgressFromMilestones,
   calculateWeightedGoalProgress,
 } from '../../common/utils/goal-progress.util';
+import {
+  evaluateAssignmentManagementAccess,
+  isAssignmentOverdue,
+  resolveAssignmentOwnerRole,
+} from '../../common/utils/overdue.util';
 import { buildPaginatedResponse } from '../../common/utils/pagination.util';
 import { PrismaService } from '../../prisma/prisma.service';
 import { GoogleCalendarService } from '../google-calendar/google-calendar.service';
@@ -38,6 +43,7 @@ import {
   InlineNewMilestoneDto,
   ListAssignmentsQueryDto,
   ListAssignmentTemplatesQueryDto,
+  ReassignAssignmentReviewerDto,
 } from './dto/assignments.dto';
 import { UpdateStudentAssignmentDto } from './dto/update-student-assignment.dto';
 
@@ -69,6 +75,19 @@ const ASSIGNMENT_LIST_INCLUDE = {
           },
         },
       },
+      mentorAssignments: {
+        where: { isActive: true },
+        select: {
+          id: true,
+          mentorId: true,
+          mentor: {
+            select: {
+              id: true,
+              user: { select: { id: true, fullName: true, email: true } },
+            },
+          },
+        },
+      },
     },
   },
   curator: {
@@ -77,7 +96,15 @@ const ASSIGNMENT_LIST_INCLUDE = {
       user: { select: SAFE_USER_SELECT },
     },
   },
+  mentor: {
+    select: {
+      id: true,
+      user: { select: SAFE_USER_SELECT },
+    },
+  },
   assignedBy: { select: SAFE_USER_SELECT },
+  responsibleReviewer: { select: SAFE_USER_SELECT },
+  rejectedBy: { select: SAFE_USER_SELECT },
   submissions: {
     include: {
       attachments: {
@@ -160,6 +187,118 @@ export class AssignmentsService {
     return svc.findTemplates(actor, query);
   }
 
+  private buildOwnerRoleWhere(
+    role?: string | null,
+  ): Prisma.StudentAssignmentWhereInput | null {
+    const normalized = role ? role.toUpperCase() : '';
+    if (!normalized || normalized === 'ALL') return null;
+    if (normalized === UserRole.CURATOR) {
+      return {
+        OR: [
+          { creatorRole: UserRole.CURATOR },
+          {
+            creatorRole: null,
+            assignedBy: { role: UserRole.CURATOR },
+          },
+        ],
+      };
+    }
+    if (normalized === UserRole.MENTOR) {
+      return {
+        OR: [
+          { creatorRole: UserRole.MENTOR },
+          {
+            creatorRole: null,
+            assignedBy: { role: UserRole.MENTOR },
+          },
+          { mentorId: { not: null } },
+        ],
+      };
+    }
+    if (normalized === UserRole.ADMIN) {
+      return {
+        OR: [
+          { creatorRole: UserRole.ADMIN },
+          {
+            creatorRole: null,
+            assignedBy: { role: UserRole.ADMIN },
+          },
+        ],
+      };
+    }
+    return null;
+  }
+
+  private enrichAssignmentRow<
+    T extends {
+      studentId: string;
+      curatorId?: string | null;
+      mentorId?: string | null;
+      assignedById?: string | null;
+      creatorRole?: UserRole | null;
+      responsibleReviewerId?: string | null;
+      status: AssignmentStatus;
+      currentDeadlineAt: Date;
+      assignedBy?: { id?: string; role?: UserRole | null } | null;
+    },
+  >(
+    actor: AuthenticatedUser,
+    row: T,
+    curatorRole: CuratorAssignmentRole | null = null,
+    isAssignedMentor = false,
+  ) {
+    const ownerRole = resolveAssignmentOwnerRole(row);
+    const accessEval = evaluateAssignmentManagementAccess(actor, row, {
+      curatorAssignmentRole: curatorRole,
+      isAssignedMentor,
+    });
+    const overdue = isAssignmentOverdue(row.status, row.currentDeadlineAt);
+
+    return {
+      ...row,
+      creatorRole: ownerRole,
+      ownerRole,
+      assignmentRole: curatorRole,
+      canManage: accessEval.allowed,
+      canReview:
+        accessEval.allowed && row.status !== AssignmentStatus.APPROVED,
+      isAdminOverrideEligible: accessEval.isAdminOverride,
+      isOverdue: overdue,
+    };
+  }
+
+  private buildEmptySummary() {
+    const emptyBucket = () => ({
+      total: 0,
+      pending: 0,
+      inReview: 0,
+      revisionRequired: 0,
+      accepted: 0,
+      notAccepted: 0,
+      overdue: 0,
+      missedDeadlines: 0,
+    });
+    return {
+      total: 0,
+      assigned: 0,
+      inProgress: 0,
+      requiresCheck: 0,
+      submitted: 0,
+      underReview: 0,
+      revisionRequired: 0,
+      pendingReview: 0,
+      approved: 0,
+      notAccepted: 0,
+      overdue: 0,
+      missedDeadlines: 0,
+      byRole: {
+        CURATOR: emptyBucket(),
+        MENTOR: emptyBucket(),
+        ADMIN: emptyBucket(),
+      },
+    };
+  }
+
   // ===========================================================================
   // ASSIGNMENTS DIRECTORY, DETAIL & CREATION
   // ===========================================================================
@@ -169,20 +308,14 @@ export class AssignmentsService {
       actor.role === UserRole.ADMIN ? Boolean(query.includeArchived) : false;
 
     let curatorRoleMap: Map<string, CuratorAssignmentRole> | null = null;
+    let mentorAssignedSet: Set<string> | null = null;
     const scopeWhere: Prisma.StudentAssignmentWhereInput = {};
 
     if (actor.role === UserRole.STUDENT) {
       if (!actor.studentProfileId) {
         return {
           ...buildPaginatedResponse([], 0, query.page ?? 1, query.limit ?? 20),
-          summary: {
-            total: 0,
-            assigned: 0,
-            inProgress: 0,
-            pendingReview: 0,
-            approved: 0,
-            overdue: 0,
-          },
+          summary: this.buildEmptySummary(),
         };
       }
       scopeWhere.studentId = actor.studentProfileId;
@@ -190,14 +323,7 @@ export class AssignmentsService {
       if (!actor.curatorProfileId) {
         return {
           ...buildPaginatedResponse([], 0, query.page ?? 1, query.limit ?? 20),
-          summary: {
-            total: 0,
-            assigned: 0,
-            inProgress: 0,
-            pendingReview: 0,
-            approved: 0,
-            overdue: 0,
-          },
+          summary: this.buildEmptySummary(),
         };
       }
       curatorRoleMap = await this.ownershipService.getAssignedStudentRoleMap(
@@ -207,14 +333,7 @@ export class AssignmentsService {
       if (assignedIds.length === 0) {
         return {
           ...buildPaginatedResponse([], 0, query.page ?? 1, query.limit ?? 20),
-          summary: {
-            total: 0,
-            assigned: 0,
-            inProgress: 0,
-            pendingReview: 0,
-            approved: 0,
-            overdue: 0,
-          },
+          summary: this.buildEmptySummary(),
         };
       }
       if (query.studentId) {
@@ -231,30 +350,17 @@ export class AssignmentsService {
       if (!actor.mentorProfileId) {
         return {
           ...buildPaginatedResponse([], 0, query.page ?? 1, query.limit ?? 20),
-          summary: {
-            total: 0,
-            assigned: 0,
-            inProgress: 0,
-            pendingReview: 0,
-            approved: 0,
-            overdue: 0,
-          },
+          summary: this.buildEmptySummary(),
         };
       }
       const assignedIds = await this.ownershipService.getMentorAssignedStudentIds(
         actor.mentorProfileId,
       );
+      mentorAssignedSet = new Set(assignedIds);
       if (assignedIds.length === 0) {
         return {
           ...buildPaginatedResponse([], 0, query.page ?? 1, query.limit ?? 20),
-          summary: {
-            total: 0,
-            assigned: 0,
-            inProgress: 0,
-            pendingReview: 0,
-            approved: 0,
-            overdue: 0,
-          },
+          summary: this.buildEmptySummary(),
         };
       }
       if (query.studentId) {
@@ -271,46 +377,6 @@ export class AssignmentsService {
       scopeWhere.studentId = query.studentId;
     }
 
-    if (actor.role === UserRole.ADMIN) {
-      if (query.curatorId) {
-        scopeWhere.student = {
-          ...(scopeWhere.student as Prisma.StudentProfileWhereInput | undefined),
-          curatorAssignments: {
-            some: {
-              isActive: true,
-              curatorId: query.curatorId,
-            },
-          },
-        };
-      }
-      if (query.curatorSearch?.trim()) {
-        const cTerm = query.curatorSearch.trim();
-        const existingStudentWhere =
-          (scopeWhere.student as Prisma.StudentProfileWhereInput | undefined) || {};
-        scopeWhere.AND = [
-          ...(Array.isArray(scopeWhere.AND) ? scopeWhere.AND : []),
-          {
-            student: {
-              ...existingStudentWhere,
-              curatorAssignments: {
-                some: {
-                  isActive: true,
-                  curator: {
-                    user: {
-                      OR: [
-                        { fullName: { contains: cTerm, mode: 'insensitive' } },
-                        { email: { contains: cTerm, mode: 'insensitive' } },
-                      ],
-                    },
-                  },
-                },
-              },
-            },
-          },
-        ];
-      }
-    }
-
     const baseWhere: Prisma.StudentAssignmentWhereInput = {
       ...scopeWhere,
       ...(includeArchived ? {} : { archivedAt: null }),
@@ -320,6 +386,113 @@ export class AssignmentsService {
     const isOverdueFilter =
       Boolean(query.overdueOnly) || query.status === AssignmentStatus.OVERDUE;
     const andClauses: Prisma.StudentAssignmentWhereInput[] = [];
+
+    const requestedOwnerRole = query.ownerRole ?? query.creatorRole;
+    const ownerRoleWhere = this.buildOwnerRoleWhere(requestedOwnerRole);
+    if (ownerRoleWhere) {
+      andClauses.push(ownerRoleWhere);
+    }
+
+    if (query.scope === 'MINE') {
+      if (actor.role === UserRole.CURATOR) {
+        andClauses.push({
+          OR: [
+            { responsibleReviewerId: actor.id },
+            { assignedById: actor.id },
+            ...(actor.curatorProfileId
+              ? [{ curatorId: actor.curatorProfileId }]
+              : []),
+          ],
+        });
+      } else if (actor.role === UserRole.MENTOR) {
+        andClauses.push({
+          OR: [
+            { responsibleReviewerId: actor.id },
+            { assignedById: actor.id },
+            ...(actor.mentorProfileId
+              ? [{ mentorId: actor.mentorProfileId }]
+              : []),
+          ],
+        });
+      }
+    }
+
+    if (actor.role === UserRole.ADMIN) {
+      if (query.curatorId) {
+        andClauses.push({
+          OR: [
+            { curatorId: query.curatorId },
+            {
+              creatorRole: UserRole.CURATOR,
+              assignedBy: { curatorProfile: { id: query.curatorId } },
+            },
+          ],
+        });
+      }
+      if (query.curatorSearch?.trim()) {
+        const cTerm = query.curatorSearch.trim();
+        andClauses.push({
+          OR: [
+            {
+              curator: {
+                user: {
+                  OR: [
+                    { fullName: { contains: cTerm, mode: 'insensitive' } },
+                    { email: { contains: cTerm, mode: 'insensitive' } },
+                  ],
+                },
+              },
+            },
+            {
+              creatorRole: UserRole.CURATOR,
+              assignedBy: {
+                OR: [
+                  { fullName: { contains: cTerm, mode: 'insensitive' } },
+                  { email: { contains: cTerm, mode: 'insensitive' } },
+                ],
+              },
+            },
+          ],
+        });
+      }
+      if (query.mentorId) {
+        andClauses.push({
+          OR: [
+            { mentorId: query.mentorId },
+            {
+              creatorRole: UserRole.MENTOR,
+              assignedBy: { mentorProfile: { id: query.mentorId } },
+            },
+          ],
+        });
+      }
+      if (query.mentorSearch?.trim()) {
+        const mTerm = query.mentorSearch.trim();
+        andClauses.push({
+          OR: [
+            {
+              mentor: {
+                user: {
+                  OR: [
+                    { fullName: { contains: mTerm, mode: 'insensitive' } },
+                    { email: { contains: mTerm, mode: 'insensitive' } },
+                  ],
+                },
+              },
+            },
+            {
+              creatorRole: UserRole.MENTOR,
+              assignedBy: {
+                OR: [
+                  { fullName: { contains: mTerm, mode: 'insensitive' } },
+                  { email: { contains: mTerm, mode: 'insensitive' } },
+                ],
+              },
+            },
+          ],
+        });
+      }
+    }
 
     if (query.status && query.status !== AssignmentStatus.OVERDUE) {
       andClauses.push({ status: query.status });
@@ -349,6 +522,7 @@ export class AssignmentsService {
           { description: { contains: term, mode: 'insensitive' } },
           { personalInstruction: { contains: term, mode: 'insensitive' } },
           { category: { name: { contains: term, mode: 'insensitive' } } },
+          { assignedBy: { fullName: { contains: term, mode: 'insensitive' } } },
           {
             student: {
               user: { fullName: { contains: term, mode: 'insensitive' } },
@@ -377,7 +551,34 @@ export class AssignmentsService {
       { id: 'asc' },
     ];
 
-    const [rows, total, statusGroups, overdueActiveCount] = await Promise.all([
+    const summaryBaseWhere: Prisma.StudentAssignmentWhereInput = {
+      ...scopeWhere,
+      archivedAt: null,
+      ...(query.scope === 'MINE'
+        ? {
+            OR:
+              actor.role === UserRole.CURATOR
+                ? [
+                    { responsibleReviewerId: actor.id },
+                    { assignedById: actor.id },
+                    ...(actor.curatorProfileId
+                      ? [{ curatorId: actor.curatorProfileId }]
+                      : []),
+                  ]
+                : actor.role === UserRole.MENTOR
+                  ? [
+                      { responsibleReviewerId: actor.id },
+                      { assignedById: actor.id },
+                      ...(actor.mentorProfileId
+                        ? [{ mentorId: actor.mentorProfileId }]
+                        : []),
+                    ]
+                  : undefined,
+          }
+        : {}),
+    };
+
+    const [rows, total, summaryRows] = await Promise.all([
       this.prisma.studentAssignment.findMany({
         where: filterWhere,
         include: ASSIGNMENT_LIST_INCLUDE,
@@ -386,87 +587,179 @@ export class AssignmentsService {
         take: limit,
       }),
       this.prisma.studentAssignment.count({ where: filterWhere }),
-      this.prisma.studentAssignment.groupBy({
-        by: ['status'],
-        where: { ...scopeWhere, archivedAt: null },
-        _count: { _all: true },
-      }),
-      this.prisma.studentAssignment.count({
-        where: {
-          ...scopeWhere,
-          archivedAt: null,
-          OR: [
-            { status: AssignmentStatus.OVERDUE },
-            {
-              currentDeadlineAt: { lt: now },
-              status: {
-                in: [
-                  AssignmentStatus.ASSIGNED,
-                  AssignmentStatus.IN_PROGRESS,
-                  AssignmentStatus.REVISION_REQUIRED,
-                ],
-              },
-            },
-          ],
+      this.prisma.studentAssignment.findMany({
+        where: summaryBaseWhere,
+        select: {
+          status: true,
+          currentDeadlineAt: true,
+          missedDeadlineCount: true,
+          creatorRole: true,
+          curatorId: true,
+          mentorId: true,
+          assignedBy: { select: { role: true } },
         },
       }),
     ]);
 
-    const statusCountMap = new Map<AssignmentStatus, number>();
-    let activeTotal = 0;
-    for (const grp of statusGroups) {
-      statusCountMap.set(grp.status, grp._count._all);
-      activeTotal += grp._count._all;
+    const summary = this.buildEmptySummary();
+    for (const s of summaryRows) {
+      const roleKey = resolveAssignmentOwnerRole(s);
+      const bucket =
+        roleKey === UserRole.CURATOR
+          ? summary.byRole.CURATOR
+          : roleKey === UserRole.MENTOR
+            ? summary.byRole.MENTOR
+            : summary.byRole.ADMIN;
+
+      summary.total += 1;
+      bucket.total += 1;
+
+      const overdue = isAssignmentOverdue(s.status, s.currentDeadlineAt, now);
+      if (overdue) {
+        summary.overdue += 1;
+        bucket.overdue += 1;
+      }
+
+      const missed = Math.max(
+        Number(s.missedDeadlineCount ?? 0),
+        overdue ? 1 : 0,
+      );
+      summary.missedDeadlines += missed;
+      bucket.missedDeadlines += missed;
+
+      switch (s.status) {
+        case AssignmentStatus.ASSIGNED:
+          summary.assigned += 1;
+          bucket.pending += 1;
+          break;
+        case AssignmentStatus.IN_PROGRESS:
+          summary.inProgress += 1;
+          bucket.pending += 1;
+          break;
+        case AssignmentStatus.REQUIRES_CHECK:
+          summary.requiresCheck += 1;
+          summary.pendingReview += 1;
+          bucket.inReview += 1;
+          break;
+        case AssignmentStatus.SUBMITTED:
+          summary.submitted += 1;
+          summary.pendingReview += 1;
+          bucket.inReview += 1;
+          break;
+        case AssignmentStatus.UNDER_REVIEW:
+          summary.underReview += 1;
+          summary.pendingReview += 1;
+          bucket.inReview += 1;
+          break;
+        case AssignmentStatus.REVISION_REQUIRED:
+          summary.revisionRequired += 1;
+          bucket.revisionRequired += 1;
+          break;
+        case AssignmentStatus.APPROVED:
+          summary.approved += 1;
+          bucket.accepted += 1;
+          break;
+        case AssignmentStatus.NOT_ACCEPTED:
+          summary.notAccepted += 1;
+          bucket.notAccepted += 1;
+          break;
+        case AssignmentStatus.OVERDUE:
+          bucket.pending += 1;
+          break;
+      }
     }
 
-    const enrichedRows = rows.map((row) => ({
-      ...row,
-      assignmentRole: curatorRoleMap
-        ? (curatorRoleMap.get(row.studentId) ?? null)
-        : null,
-    }));
+    const enrichedRows = rows.map((row) =>
+      this.enrichAssignmentRow(
+        actor,
+        row,
+        curatorRoleMap ? (curatorRoleMap.get(row.studentId) ?? null) : null,
+        mentorAssignedSet ? mentorAssignedSet.has(row.studentId) : false,
+      ),
+    );
 
     return {
       ...buildPaginatedResponse(enrichedRows, total, page, limit),
-      summary: {
-        total: activeTotal,
-        assigned: statusCountMap.get(AssignmentStatus.ASSIGNED) ?? 0,
-        inProgress: statusCountMap.get(AssignmentStatus.IN_PROGRESS) ?? 0,
-        requiresCheck: statusCountMap.get(AssignmentStatus.REQUIRES_CHECK) ?? 0,
-        submitted: statusCountMap.get(AssignmentStatus.SUBMITTED) ?? 0,
-        underReview: statusCountMap.get(AssignmentStatus.UNDER_REVIEW) ?? 0,
-        revisionRequired:
-          statusCountMap.get(AssignmentStatus.REVISION_REQUIRED) ?? 0,
-        pendingReview:
-          (statusCountMap.get(AssignmentStatus.REQUIRES_CHECK) ?? 0) +
-          (statusCountMap.get(AssignmentStatus.SUBMITTED) ?? 0) +
-          (statusCountMap.get(AssignmentStatus.UNDER_REVIEW) ?? 0),
-        approved: statusCountMap.get(AssignmentStatus.APPROVED) ?? 0,
-        overdue: overdueActiveCount,
-      },
+      summary,
     };
   }
 
-  async findByStudent(actor: AuthenticatedUser, studentId: string) {
+  async findByStudent(
+    actor: AuthenticatedUser,
+    studentId: string,
+    query?: ListAssignmentsQueryDto,
+  ) {
     await this.ownershipService.assertCanReadStudent(actor, studentId);
-    const assignmentRole =
+    const [assignmentRole, isAssignedMentor] = await Promise.all([
       actor.role === UserRole.CURATOR && actor.curatorProfileId
-        ? await this.ownershipService.getActiveCuratorAssignmentRole(
+        ? this.ownershipService.getActiveCuratorAssignmentRole(
             actor.curatorProfileId,
             studentId,
           )
-        : null;
+        : Promise.resolve(null),
+      actor.role === UserRole.MENTOR && actor.mentorProfileId
+        ? this.ownershipService.hasActiveMentorAssignment(
+            actor.mentorProfileId,
+            studentId,
+          )
+        : Promise.resolve(false),
+    ]);
+
+    const now = new Date();
+    const andClauses: Prisma.StudentAssignmentWhereInput[] = [];
+    const ownerRoleWhere = this.buildOwnerRoleWhere(
+      query?.ownerRole ?? query?.creatorRole,
+    );
+    if (ownerRoleWhere) {
+      andClauses.push(ownerRoleWhere);
+    }
+    const isOverdueFilter =
+      Boolean(query?.overdueOnly) || query?.status === AssignmentStatus.OVERDUE;
+    if (query?.status && query.status !== AssignmentStatus.OVERDUE) {
+      andClauses.push({ status: query.status });
+    }
+    if (isOverdueFilter) {
+      andClauses.push({
+        OR: [
+          { status: AssignmentStatus.OVERDUE },
+          {
+            currentDeadlineAt: { lt: now },
+            status: {
+              in: [
+                AssignmentStatus.ASSIGNED,
+                AssignmentStatus.IN_PROGRESS,
+                AssignmentStatus.REVISION_REQUIRED,
+              ],
+            },
+          },
+        ],
+      });
+    }
+    if (query?.search?.trim()) {
+      const term = query.search.trim();
+      andClauses.push({
+        OR: [
+          { title: { contains: term, mode: 'insensitive' } },
+          { description: { contains: term, mode: 'insensitive' } },
+          { personalInstruction: { contains: term, mode: 'insensitive' } },
+          { assignedBy: { fullName: { contains: term, mode: 'insensitive' } } },
+        ],
+      });
+    }
 
     const rows = await this.prisma.studentAssignment.findMany({
-      where: { studentId, archivedAt: null },
+      where: {
+        studentId,
+        archivedAt: null,
+        ...(andClauses.length > 0 ? { AND: andClauses } : {}),
+      },
       include: ASSIGNMENT_LIST_INCLUDE,
       orderBy: [{ currentDeadlineAt: 'asc' }, { createdAt: 'desc' }],
     });
 
-    return rows.map((row) => ({
-      ...row,
-      assignmentRole,
-    }));
+    return rows.map((row) =>
+      this.enrichAssignmentRow(actor, row, assignmentRole, isAssignedMentor),
+    );
   }
 
   async findById(actor: AuthenticatedUser, assignmentId: string) {
@@ -477,23 +770,32 @@ export class AssignmentsService {
       { allowArchived: actor.role === UserRole.ADMIN },
     );
 
-    const assignmentRole =
+    const [assignmentRole, isAssignedMentor] = await Promise.all([
       actor.role === UserRole.CURATOR && actor.curatorProfileId
-        ? await this.ownershipService.getActiveCuratorAssignmentRole(
+        ? this.ownershipService.getActiveCuratorAssignmentRole(
             actor.curatorProfileId,
             access.studentId,
           )
-        : null;
+        : Promise.resolve(null),
+      actor.role === UserRole.MENTOR && actor.mentorProfileId
+        ? this.ownershipService.hasActiveMentorAssignment(
+            actor.mentorProfileId,
+            access.studentId,
+          )
+        : Promise.resolve(false),
+    ]);
 
     const detail = await this.prisma.studentAssignment.findUniqueOrThrow({
       where: { id: assignmentId },
       include: ASSIGNMENT_DETAIL_INCLUDE,
     });
 
-    return {
-      ...detail,
+    return this.enrichAssignmentRow(
+      actor,
+      detail,
       assignmentRole,
-    };
+      isAssignedMentor,
+    );
   }
 
   private async syncGoalAndStudentProgressTx(
@@ -676,8 +978,21 @@ export class AssignmentsService {
       : [];
 
     const deadlineDate = new Date(dto.deadlineAt);
+    // Strict ownership attribution: NEVER attribute a Mentor-created assignment to the student's Curator!
     const curatorId =
-      student.curatorAssignments[0]?.curatorId ?? actor.curatorProfileId ?? null;
+      actor.role === UserRole.CURATOR
+        ? (actor.curatorProfileId ?? student.curatorAssignments[0]?.curatorId ?? null)
+        : null;
+    const mentorId =
+      actor.role === UserRole.MENTOR ? (actor.mentorProfileId ?? null) : null;
+    const creatorRole = actor.role;
+    const responsibleReviewerId = actor.id;
+    const roleLabel =
+      actor.role === UserRole.MENTOR
+        ? 'Mentor'
+        : actor.role === UserRole.CURATOR
+          ? 'Curator'
+          : 'Admin';
 
     const createdAssignment = await this.prisma.$transaction(async (tx) => {
       let resolvedMilestoneId = dto.milestoneId ?? null;
@@ -690,7 +1005,7 @@ export class AssignmentsService {
         const createdMilestone = await tx.goalMilestone.create({
           data: {
             goalId: dto.newMilestone.goalId,
-            curatorId,
+            curatorId: curatorId ?? student.curatorAssignments[0]?.curatorId ?? null,
             title: dto.newMilestone.title.trim(),
             description: dto.newMilestone.description?.trim() || null,
             dueAt: dto.newMilestone.dueAt
@@ -706,9 +1021,10 @@ export class AssignmentsService {
             actorUserId: actor.id,
             studentId,
             curatorId,
+            mentorId,
             category: 'goal',
             actionType: 'MILESTONE_CREATED',
-            actionDescription: `${actor.fullName} created milestone "${createdMilestone.title}" while assigning "${resolvedTitle}"`,
+            actionDescription: `${actor.fullName} (${roleLabel}) created milestone "${createdMilestone.title}" while assigning "${resolvedTitle}"`,
             entityType: 'goal_milestone',
             entityId: createdMilestone.id,
           },
@@ -721,7 +1037,10 @@ export class AssignmentsService {
           templateVersionId,
           studentId,
           curatorId,
+          mentorId,
           assignedById: actor.id,
+          creatorRole,
+          responsibleReviewerId,
           goalId: resolvedGoalId,
           milestoneId: resolvedMilestoneId,
           categoryId: dto.categoryId ?? templateCategoryId,
@@ -781,8 +1100,8 @@ export class AssignmentsService {
           recipientUserId: student.userId,
           senderUserId: actor.id,
           eventType: NotificationEventType.NEW_ASSIGNMENT,
-          title: `New Assignment: ${created.title}`,
-          message: `You have been assigned "${created.title}". Due ${deadlineDate.toISOString().slice(0, 10)}.`,
+          title: `New Assignment (${roleLabel}): ${created.title}`,
+          message: `${roleLabel} ${actor.fullName} assigned "${created.title}". Due ${deadlineDate.toISOString().slice(0, 10)}.`,
           relatedEntityType: 'student_assignment',
           relatedEntityId: created.id,
           targetHref: '/student/assignments',
@@ -795,9 +1114,10 @@ export class AssignmentsService {
           actorUserId: actor.id,
           studentId,
           curatorId,
+          mentorId,
           category: 'assignment',
           actionType: 'ASSIGNMENT_CREATED',
-          actionDescription: `${actor.fullName} assigned "${created.title}"`,
+          actionDescription: `${actor.fullName} (${roleLabel}) assigned "${created.title}"`,
           entityType: 'student_assignment',
           entityId: created.id,
         },
@@ -1044,19 +1364,26 @@ export class AssignmentsService {
       );
     }
 
-    // Detect potential duplicate active assignments
+    // Detect potential duplicate active assignments scoped to the same creator role
+    // so a Mentor's assignment is never silently skipped because a Curator created a task with the same title.
+    const sameOwnerWhere = this.buildOwnerRoleWhere(actor.role);
     const existingDuplicates = await this.prisma.studentAssignment.findMany({
       where: {
         studentId: { in: candidateIds },
         archivedAt: null,
-        ...(template
-          ? {
-              OR: [
-                { templateId: template.id },
-                { title: { equals: resolvedTitle, mode: 'insensitive' } },
-              ],
-            }
-          : { title: { equals: resolvedTitle, mode: 'insensitive' } }),
+        AND: [
+          ...(sameOwnerWhere ? [sameOwnerWhere] : []),
+          ...(template
+            ? [
+                {
+                  OR: [
+                    { templateId: template.id },
+                    { title: { equals: resolvedTitle, mode: 'insensitive' as const } },
+                  ],
+                },
+              ]
+            : [{ title: { equals: resolvedTitle, mode: 'insensitive' as const } }]),
+        ],
       },
       select: {
         id: true,
@@ -1328,9 +1655,17 @@ export class AssignmentsService {
           null;
         const itemPriority = override.priority ?? resolvedPriority;
         const curatorId =
-          student.curatorAssignments[0]?.curatorId ??
-          actor.curatorProfileId ??
-          null;
+          actor.role === UserRole.CURATOR
+            ? (actor.curatorProfileId ?? student.curatorAssignments[0]?.curatorId ?? null)
+            : null;
+        const mentorId =
+          actor.role === UserRole.MENTOR ? (actor.mentorProfileId ?? null) : null;
+        const roleLabel =
+          actor.role === UserRole.MENTOR
+            ? 'Mentor'
+            : actor.role === UserRole.CURATOR
+              ? 'Curator'
+              : 'Admin';
 
         let linkedMilestoneId = link.milestoneId;
         const linkedGoalId = link.goalId;
@@ -1344,7 +1679,7 @@ export class AssignmentsService {
           const createdMilestone = await tx.goalMilestone.create({
             data: {
               goalId: link.newMilestone.goalId,
-              curatorId,
+              curatorId: curatorId ?? student.curatorAssignments[0]?.curatorId ?? null,
               title: link.newMilestone.title.trim(),
               description: link.newMilestone.description?.trim() || null,
               dueAt: link.newMilestone.dueAt
@@ -1358,9 +1693,10 @@ export class AssignmentsService {
             actorUserId: actor.id,
             studentId,
             curatorId,
+            mentorId,
             category: 'goal',
             actionType: 'MILESTONE_CREATED',
-            actionDescription: `${actor.fullName} created milestone "${createdMilestone.title}" while assigning "${resolvedTitle}"`,
+            actionDescription: `${actor.fullName} (${roleLabel}) created milestone "${createdMilestone.title}" while assigning "${resolvedTitle}"`,
             entityType: 'goal_milestone',
             entityId: createdMilestone.id,
           });
@@ -1383,7 +1719,10 @@ export class AssignmentsService {
             distributionBatchId: batch.id,
             studentId,
             curatorId,
+            mentorId,
             assignedById: actor.id,
+            creatorRole: actor.role,
+            responsibleReviewerId: actor.id,
             goalId: linkedGoalId,
             milestoneId: linkedMilestoneId,
             categoryId: resolvedCategoryId,
@@ -1441,8 +1780,8 @@ export class AssignmentsService {
           recipientUserId: student.userId,
           senderUserId: actor.id,
           eventType: NotificationEventType.NEW_ASSIGNMENT,
-          title: `New Assignment: ${created.title}`,
-          message: `You have been assigned "${created.title}". Due ${dueAt.toISOString().slice(0, 10)}.`,
+          title: `New Assignment (${roleLabel}): ${created.title}`,
+          message: `${roleLabel} ${actor.fullName} assigned "${created.title}". Due ${dueAt.toISOString().slice(0, 10)}.`,
           relatedEntityType: 'student_assignment',
           relatedEntityId: created.id,
           targetHref: '/student/assignments',
@@ -1453,12 +1792,13 @@ export class AssignmentsService {
           actorUserId: actor.id,
           studentId,
           curatorId,
+          mentorId,
           category: 'assignment',
           actionType: 'ASSIGNMENT_DISTRIBUTED',
-          actionDescription: `${actor.fullName} distributed "${created.title}" to ${student.user.fullName}`,
+          actionDescription: `${actor.fullName} (${roleLabel}) distributed "${created.title}" to ${student.user.fullName}`,
           entityType: 'student_assignment',
           entityId: created.id,
-          metadata: { batchId: batch.id },
+          metadata: { batchId: batch.id, creatorRole: actor.role },
         });
       }
 
@@ -1776,14 +2116,32 @@ export class AssignmentsService {
         data: {
           actorUserId: actor.id,
           studentId: current.studentId,
-          curatorId: current.curatorId ?? actor.curatorProfileId,
+          curatorId: current.curatorId ?? (actor.role === UserRole.CURATOR ? actor.curatorProfileId : null),
+          mentorId: current.mentorId ?? (actor.role === UserRole.MENTOR ? actor.mentorProfileId : null),
           category: 'assignment',
-          actionType: deadlineChanged
-            ? 'ASSIGNMENT_DEADLINE_RESCHEDULED'
-            : 'ASSIGNMENT_UPDATED',
-          actionDescription: `${actor.fullName} updated assignment "${updated.title}"`,
+          actionType: existingAccess.isAdminOverride
+            ? deadlineChanged
+              ? 'ADMIN_OVERRIDE_ASSIGNMENT_DEADLINE_RESCHEDULED'
+              : 'ADMIN_OVERRIDE_ASSIGNMENT_UPDATED'
+            : deadlineChanged
+              ? 'ASSIGNMENT_DEADLINE_RESCHEDULED'
+              : 'ASSIGNMENT_UPDATED',
+          actionDescription: existingAccess.isAdminOverride
+            ? `${actor.fullName} (Admin Override) updated ${existingAccess.creatorRole}-owned assignment "${updated.title}"${dto.overrideReason?.trim() ? `: ${dto.overrideReason.trim()}` : ''}`
+            : `${actor.fullName} updated assignment "${updated.title}"`,
           entityType: 'student_assignment',
           entityId: updated.id,
+          ...(existingAccess.isAdminOverride
+            ? {
+                metadata: {
+                  isAdminOverride: true,
+                  overrideReason: dto.overrideReason?.trim() || null,
+                  originalOwnerId: existingAccess.assignedById,
+                  originalOwnerRole: existingAccess.creatorRole,
+                  responsibleReviewerId: existingAccess.responsibleReviewerId,
+                },
+              }
+            : {}),
         },
       });
 
@@ -1797,6 +2155,89 @@ export class AssignmentsService {
       updatedAssignment.student?.userId,
     ]);
     return updatedAssignment;
+  }
+
+  async reassignReviewer(
+    actor: AuthenticatedUser,
+    assignmentId: string,
+    dto: ReassignAssignmentReviewerDto,
+  ) {
+    if (actor.role !== UserRole.ADMIN) {
+      throw new ForbiddenException(
+        'Only Admin can explicitly reassign the responsible reviewer of an assignment.',
+      );
+    }
+
+    const existing = await this.prisma.studentAssignment.findUnique({
+      where: { id: assignmentId },
+      include: {
+        assignedBy: { select: { id: true, fullName: true, role: true } },
+        responsibleReviewer: { select: { id: true, fullName: true, role: true } },
+      },
+    });
+    if (!existing) {
+      throw new NotFoundException(`Assignment "${assignmentId}" not found.`);
+    }
+
+    const targetUser = await this.prisma.user.findUnique({
+      where: { id: dto.responsibleReviewerId },
+      select: {
+        id: true,
+        fullName: true,
+        role: true,
+        isActive: true,
+        archivedAt: true,
+        curatorProfile: { select: { id: true } },
+        mentorProfile: { select: { id: true } },
+      },
+    });
+    if (!targetUser || !targetUser.isActive || targetUser.archivedAt) {
+      throw new NotFoundException(
+        `Active reviewer user "${dto.responsibleReviewerId}" not found.`,
+      );
+    }
+    if (targetUser.role === UserRole.STUDENT) {
+      throw new BadRequestException(
+        'A student cannot be assigned as the responsible reviewer.',
+      );
+    }
+
+    const reason = dto.reason.trim();
+    const updated = await this.prisma.$transaction(async (tx) => {
+      // Preserve original assignedById & creatorRole — only update responsibleReviewerId
+      const saved = await tx.studentAssignment.update({
+        where: { id: assignmentId },
+        data: { responsibleReviewerId: targetUser.id },
+        include: ASSIGNMENT_DETAIL_INCLUDE,
+      });
+
+      await tx.activityLog.create({
+        data: {
+          actorUserId: actor.id,
+          studentId: existing.studentId,
+          curatorId: existing.curatorId,
+          mentorId: existing.mentorId,
+          category: 'assignment',
+          actionType: 'ASSIGNMENT_REVIEWER_REASSIGNED',
+          actionDescription: `${actor.fullName} (Admin) reassigned reviewer for "${existing.title}" to ${targetUser.fullName} (${targetUser.role}): ${reason}`,
+          entityType: 'student_assignment',
+          entityId: existing.id,
+          metadata: {
+            isAdminOverride: true,
+            reason,
+            originalCreatorId: existing.assignedById,
+            originalCreatorRole: resolveAssignmentOwnerRole(existing),
+            previousResponsibleReviewerId: existing.responsibleReviewerId,
+            newResponsibleReviewerId: targetUser.id,
+            newResponsibleReviewerRole: targetUser.role,
+          },
+        },
+      });
+
+      return saved;
+    });
+
+    return this.enrichAssignmentRow(actor, updated, null, false);
   }
 
   async startAssignment(actor: AuthenticatedUser, assignmentId: string) {
@@ -2115,6 +2556,7 @@ export class AssignmentsService {
       [ReviewDecision.UNDER_REVIEW]: AssignmentStatus.UNDER_REVIEW,
       [ReviewDecision.APPROVED]: AssignmentStatus.APPROVED,
       [ReviewDecision.REVISION_REQUIRED]: AssignmentStatus.REVISION_REQUIRED,
+      [ReviewDecision.NOT_ACCEPTED]: AssignmentStatus.NOT_ACCEPTED,
     };
     const nextStatus = nextStatusMap[dto.decision];
 
@@ -2122,10 +2564,36 @@ export class AssignmentsService {
       [ReviewDecision.UNDER_REVIEW]: NotificationEventType.NEW_FEEDBACK,
       [ReviewDecision.APPROVED]: NotificationEventType.SUBMISSION_APPROVED,
       [ReviewDecision.REVISION_REQUIRED]: NotificationEventType.REVISION_REQUIRED,
+      [ReviewDecision.NOT_ACCEPTED]: NotificationEventType.NEW_FEEDBACK,
     };
 
     const now = new Date();
     const trimmedFeedback = dto.feedback?.trim() || null;
+    const resolvedRejectionReason =
+      dto.decision === ReviewDecision.NOT_ACCEPTED
+        ? (dto.rejectionReason?.trim() || trimmedFeedback || '')
+        : null;
+
+    if (
+      dto.decision === ReviewDecision.NOT_ACCEPTED &&
+      !resolvedRejectionReason
+    ) {
+      throw new BadRequestException(
+        'A rejection reason is required when marking an assignment as Not Accepted.',
+      );
+    }
+
+    const isAdminOverride = access.isAdminOverride;
+    const overrideReason = isAdminOverride
+      ? dto.overrideReason?.trim() ||
+        `Administrative override by ${actor.fullName}`
+      : null;
+    const reviewerRoleLabel =
+      actor.role === UserRole.MENTOR
+        ? 'Mentor'
+        : actor.role === UserRole.CURATOR
+          ? 'Curator'
+          : 'Admin';
 
     const result = await this.prisma.$transaction(async (tx) => {
       // Atomic conditional claim prevents concurrent duplicate approvals/reviews
@@ -2140,6 +2608,17 @@ export class AssignmentsService {
           ...(dto.decision === ReviewDecision.REVISION_REQUIRED
             ? { revisionCount: { increment: 1 } }
             : {}),
+          ...(dto.decision === ReviewDecision.NOT_ACCEPTED
+            ? {
+                rejectedAt: now,
+                rejectedById: actor.id,
+                rejectionReason: resolvedRejectionReason,
+              }
+            : {
+                rejectedAt: null,
+                rejectedById: null,
+                rejectionReason: null,
+              }),
         },
       });
       if (claimed.count !== 1) {
@@ -2154,7 +2633,10 @@ export class AssignmentsService {
           submissionId,
           reviewerId: actor.id,
           decision: dto.decision,
-          feedback: trimmedFeedback,
+          feedback: trimmedFeedback ?? resolvedRejectionReason,
+          rejectionReason: resolvedRejectionReason,
+          isAdminOverride,
+          overrideReason,
           reviewedAt: now,
         },
         include: {
@@ -2170,7 +2652,10 @@ export class AssignmentsService {
           where: { assignmentId: assignment.id, archivedAt: null },
           data: { isCompleted: true, actualCompletedAt: completedTimestamp },
         });
-      } else if (dto.decision === ReviewDecision.REVISION_REQUIRED) {
+      } else if (
+        dto.decision === ReviewDecision.REVISION_REQUIRED ||
+        dto.decision === ReviewDecision.NOT_ACCEPTED
+      ) {
         await tx.deadline.updateMany({
           where: { assignmentId: assignment.id, archivedAt: null },
           data: { isCompleted: false, actualCompletedAt: null },
@@ -2182,22 +2667,40 @@ export class AssignmentsService {
         include: ASSIGNMENT_DETAIL_INCLUDE,
       });
 
+      const baseActionType =
+        dto.decision === ReviewDecision.APPROVED
+          ? 'ASSIGNMENT_APPROVED'
+          : dto.decision === ReviewDecision.REVISION_REQUIRED
+            ? 'ASSIGNMENT_REVISION_REQUESTED'
+            : dto.decision === ReviewDecision.NOT_ACCEPTED
+              ? 'ASSIGNMENT_NOT_ACCEPTED'
+              : 'ASSIGNMENT_MARKED_UNDER_REVIEW';
+
       await tx.activityLog.create({
         data: {
           actorUserId: actor.id,
           studentId: assignment.studentId,
-          curatorId: assignment.curatorId ?? actor.curatorProfileId,
+          curatorId: assignment.curatorId ?? (actor.role === UserRole.CURATOR ? actor.curatorProfileId : null),
+          mentorId: assignment.mentorId ?? (actor.role === UserRole.MENTOR ? actor.mentorProfileId : null),
           category: 'assignment',
-          actionType:
-            dto.decision === ReviewDecision.APPROVED
-              ? 'ASSIGNMENT_APPROVED'
-              : dto.decision === ReviewDecision.REVISION_REQUIRED
-                ? 'ASSIGNMENT_REVISION_REQUESTED'
-                : 'ASSIGNMENT_MARKED_UNDER_REVIEW',
-          actionDescription: `${actor.fullName} reviewed "${assignment.title}" (${dto.decision})`,
+          actionType: isAdminOverride
+            ? `ADMIN_OVERRIDE_${baseActionType}`
+            : baseActionType,
+          actionDescription: isAdminOverride
+            ? `${actor.fullName} (Admin Override) reviewed ${access.creatorRole}-owned assignment "${assignment.title}" (${dto.decision})${resolvedRejectionReason ? ` — Reason: ${resolvedRejectionReason}` : ''}`
+            : `${actor.fullName} (${reviewerRoleLabel}) reviewed "${assignment.title}" (${dto.decision})${resolvedRejectionReason ? ` — Reason: ${resolvedRejectionReason}` : ''}`,
           entityType: 'student_assignment',
           entityId: assignment.id,
-          metadata: { reviewId: review.id, decision: dto.decision },
+          metadata: {
+            reviewId: review.id,
+            decision: dto.decision,
+            reviewerRole: actor.role,
+            rejectionReason: resolvedRejectionReason,
+            isAdminOverride,
+            overrideReason,
+            originalOwnerId: access.assignedById,
+            originalOwnerRole: access.creatorRole,
+          },
         },
       });
 
@@ -2273,13 +2776,17 @@ export class AssignmentsService {
       eventType: notifEventMap[dto.decision],
       title:
         dto.decision === ReviewDecision.APPROVED
-          ? `Approved: ${assignment.title}`
+          ? `Accepted (${reviewerRoleLabel}): ${assignment.title}`
           : dto.decision === ReviewDecision.REVISION_REQUIRED
-            ? `Revision Requested: ${assignment.title}`
-            : `Under Review: ${assignment.title}`,
+            ? `Revision Requested (${reviewerRoleLabel}): ${assignment.title}`
+            : dto.decision === ReviewDecision.NOT_ACCEPTED
+              ? `Not Accepted (${reviewerRoleLabel}): ${assignment.title}`
+              : `Under Review (${reviewerRoleLabel}): ${assignment.title}`,
       message:
-        trimmedFeedback ||
-        `Your assignment "${assignment.title}" status is now ${nextStatus}.`,
+        dto.decision === ReviewDecision.NOT_ACCEPTED
+          ? `${reviewerRoleLabel} ${actor.fullName} marked "${assignment.title}" as Not Accepted. Reason: ${resolvedRejectionReason}`
+          : trimmedFeedback ||
+            `${reviewerRoleLabel} ${actor.fullName} updated "${assignment.title}" status to ${nextStatus}.`,
       relatedEntityType: 'student_assignment',
       relatedEntityId: assignment.id,
       targetHref: '/student/assignments',
@@ -2373,11 +2880,18 @@ export class AssignmentsService {
       return created;
     });
 
-    // TZ §9 #5: Notify student when staff comments; notify Primary Curator when student comments
+    // Notify student when staff comments; notify responsible reviewer (Mentor/Curator/Admin) when student comments
     const assignInfo = await this.prisma.studentAssignment.findUnique({
       where: { id: access.id },
       select: {
         title: true,
+        creatorRole: true,
+        assignedById: true,
+        responsibleReviewerId: true,
+        assignedBy: { select: { id: true, role: true } },
+        responsibleReviewer: { select: { id: true, role: true } },
+        mentor: { select: { userId: true } },
+        curator: { select: { userId: true } },
         student: {
           select: {
             userId: true,
@@ -2408,23 +2922,38 @@ export class AssignmentsService {
           });
         }
       } else {
-        await Promise.all(
-          assignInfo.student.curatorAssignments
-            .filter((ca) => ca.curator.userId !== actor.id)
-            .map((ca) =>
-              this.notificationsService.dispatch({
-                recipientUserId: ca.curator.userId,
-                senderUserId: actor.id,
-                eventType: NotificationEventType.NEW_FEEDBACK,
-                title: `Student Comment on "${assignInfo.title}"`,
-                message: `${actor.fullName}: ${preview}`,
-                relatedEntityType: 'student_assignment',
-                relatedEntityId: access.id,
-                targetHref: '/curator/assignments',
-                adminHref: '/admin/assignments',
-              }),
-            ),
-        );
+        const ownerRole = resolveAssignmentOwnerRole(assignInfo);
+        const targetUserId =
+          assignInfo.responsibleReviewerId ??
+          assignInfo.assignedById ??
+          (ownerRole === UserRole.MENTOR
+            ? assignInfo.mentor?.userId
+            : assignInfo.curator?.userId) ??
+          assignInfo.student.curatorAssignments[0]?.curator?.userId;
+        const targetRole =
+          assignInfo.responsibleReviewer?.role ??
+          assignInfo.assignedBy?.role ??
+          ownerRole;
+        const targetHref =
+          targetRole === UserRole.MENTOR
+            ? '/mentor/assignments'
+            : targetRole === UserRole.ADMIN
+              ? '/admin/assignments'
+              : '/curator/assignments';
+
+        if (targetUserId && targetUserId !== actor.id) {
+          await this.notificationsService.dispatch({
+            recipientUserId: targetUserId,
+            senderUserId: actor.id,
+            eventType: NotificationEventType.NEW_FEEDBACK,
+            title: `Student Comment on "${assignInfo.title}"`,
+            message: `${actor.fullName}: ${preview}`,
+            relatedEntityType: 'student_assignment',
+            relatedEntityId: access.id,
+            targetHref,
+            adminHref: '/admin/assignments',
+          });
+        }
       }
     }
 

@@ -295,6 +295,7 @@ export default function MentorStudentsPage() {
                     <th>{tr("Student", "Студент")}</th>
                     <th>{tr("Country", "Страна")}</th>
                     <th>{tr("Major & Cycle", "Специальность и цикл")}</th>
+                    <th>{tr("Assigned Curator", "Куратор")}</th>
                     <th>{tr("Progress", "Прогресс")}</th>
                     <th>{tr("Presence", "Присутствие")}</th>
                     <th>{tr("Status", "Статус")}</th>
@@ -350,6 +351,20 @@ export default function MentorStudentsPage() {
                             <strong>{stu.major || tr("Undecided", "Не указана")}</strong>
                             <span>{stu.cycle || "—"}</span>
                           </div>
+                        </td>
+                        <td>
+                          {stu.primaryCurator?.curatorName ? (
+                            <span
+                              className={`${styles.badge} ${styles.badgeBlue}`}
+                              style={{ fontWeight: 600 }}
+                            >
+                              {stu.primaryCurator.curatorName}
+                            </span>
+                          ) : (
+                            <span style={{ fontSize: 12, color: "var(--wise-muted)" }}>
+                              {tr("Not assigned", "Не назначен")}
+                            </span>
+                          )}
                         </td>
                         <td>
                           <div className={styles.progressMiniWrap}>

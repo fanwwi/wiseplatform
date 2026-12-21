@@ -47,6 +47,7 @@ export const ASSIGNMENT_STATUS_TO_UI = {
   APPROVED: "Approved",
   COMPLETED: "Approved",
   OVERDUE: "Overdue",
+  NOT_ACCEPTED: "Not Accepted",
 };
 
 export const ASSIGNMENT_STATUS_OPTIONS = [
@@ -58,18 +59,21 @@ export const ASSIGNMENT_STATUS_OPTIONS = [
   { value: "REVISION_REQUIRED", label: "Revision Required" },
   { value: "APPROVED", label: "Approved" },
   { value: "OVERDUE", label: "Overdue" },
+  { value: "NOT_ACCEPTED", label: "Not Accepted" },
 ];
 
 export const REVIEW_DECISION_TO_UI = {
   UNDER_REVIEW: "Under Review",
   APPROVED: "Approved",
   REVISION_REQUIRED: "Revision Required",
+  NOT_ACCEPTED: "Not Accepted",
 };
 
 export const REVIEW_DECISION_OPTIONS = [
   { value: "UNDER_REVIEW", label: "Under Review" },
   { value: "APPROVED", label: "Approved" },
   { value: "REVISION_REQUIRED", label: "Revision Required" },
+  { value: "NOT_ACCEPTED", label: "Not Accepted" },
 ];
 
 const APPLICATION_STATUS_TO_UI = {
@@ -267,6 +271,7 @@ export function mapUiStatusToCuratorEnum(status) {
 export function mapCuratorAssignment(raw) {
   if (!raw) return null;
   const curatorUser = raw.curator?.user || {};
+  const curatorName = curatorUser.fullName || raw.curator?.fullName || "Curator";
   return {
     id: raw.id,
     curatorId: raw.curatorId,
@@ -277,15 +282,24 @@ export function mapCuratorAssignment(raw) {
     unassignedAt: raw.unassignedAt || null,
     unassignReason: raw.unassignReason || null,
     assignedBy: raw.assignedBy || null,
-    curatorName: curatorUser.fullName || raw.curator?.fullName || "Curator",
+    curatorName,
+    curatorInitials: curatorUser.initials || deriveInitials(curatorName),
     curatorEmail: curatorUser.email || raw.curator?.email || "",
     curatorPhone: curatorUser.phone || raw.curator?.phone || "",
+    curatorPhotoUrl: curatorUser.photoUrl || null,
+    specialization: raw.curator?.specialization || "",
+    region: raw.curator?.region || "",
+    status: mapCuratorStatusToUi(raw.curator?.status),
+    rawStatus: raw.curator?.status || "ACTIVE",
+    bio: raw.curator?.bio || "",
+    joinedAt: raw.curator?.joinedAt || null,
   };
 }
 
 export function mapMentorAssignment(raw) {
   if (!raw) return null;
   const mentorUser = raw.mentor?.user || {};
+  const mentorName = mentorUser.fullName || raw.mentor?.fullName || "Mentor";
   return {
     id: raw.id,
     mentorId: raw.mentorId,
@@ -295,9 +309,17 @@ export function mapMentorAssignment(raw) {
     unassignedAt: raw.unassignedAt || null,
     unassignReason: raw.unassignReason || null,
     assignedBy: raw.assignedBy || null,
-    mentorName: mentorUser.fullName || raw.mentor?.fullName || "Mentor",
+    mentorName,
+    mentorInitials: mentorUser.initials || deriveInitials(mentorName),
     mentorEmail: mentorUser.email || raw.mentor?.email || "",
     mentorPhone: mentorUser.phone || raw.mentor?.phone || "",
+    mentorPhotoUrl: mentorUser.photoUrl || null,
+    specialization: raw.mentor?.specialization || "",
+    region: raw.mentor?.region || "",
+    status: mapCuratorStatusToUi(raw.mentor?.status),
+    rawStatus: raw.mentor?.status || "ACTIVE",
+    bio: raw.mentor?.bio || "",
+    joinedAt: raw.mentor?.joinedAt || null,
   };
 }
 
@@ -727,6 +749,20 @@ export function mapGoalMilestone(raw) {
             submittedDate: formatIsoDate(a.actualSubmittedAt),
             rawPriority: a.priority || "MEDIUM",
             priority: PRIORITY_TO_UI[a.priority] || a.priority || "Medium",
+            creatorRole:
+              a.creatorRole ||
+              a.assignedBy?.role ||
+              (a.mentorId && !a.curatorId ? "MENTOR" : a.curatorId ? "CURATOR" : "ADMIN"),
+            assignedByName:
+              a.assignedBy?.fullName ||
+              a.mentor?.user?.fullName ||
+              a.curator?.user?.fullName ||
+              "",
+            isOverdue:
+              a.status === "OVERDUE" ||
+              (["ASSIGNED", "IN_PROGRESS", "REVISION_REQUIRED"].includes(a.status) &&
+                Boolean(a.currentDeadlineAt) &&
+                new Date(a.currentDeadlineAt).getTime() < Date.now()),
             checklistItems: Array.isArray(a.checklistItems)
               ? a.checklistItems.map(mapAssignmentChecklistItem).filter(Boolean)
               : [],
@@ -1162,6 +1198,9 @@ export function mapAssignmentReview(raw) {
     rawDecision: raw.decision || "UNDER_REVIEW",
     decision: REVIEW_DECISION_TO_UI[raw.decision] || raw.decision || "Under Review",
     feedback: raw.feedback || "",
+    rejectionReason: raw.rejectionReason || "",
+    isAdminOverride: Boolean(raw.isAdminOverride),
+    overrideReason: raw.overrideReason || "",
     reviewedAt: raw.reviewedAt || raw.createdAt || null,
     reviewedDate: formatIsoDate(raw.reviewedAt || raw.createdAt),
     comments: Array.isArray(raw.comments)
@@ -1234,6 +1273,42 @@ export function mapAssignment(raw) {
     studentCurators.find((a) => a.assignmentRole === "PRIMARY") ||
     studentCurators[0] ||
     null;
+  const studentMentors = Array.isArray(raw.student?.mentorAssignments)
+    ? raw.student.mentorAssignments
+    : [];
+  const activeStudentMentor = studentMentors[0] || null;
+
+  const creatorRole =
+    raw.creatorRole ||
+    raw.ownerRole ||
+    raw.assignedBy?.role ||
+    (raw.mentorId && !raw.curatorId
+      ? "MENTOR"
+      : raw.curatorId
+        ? "CURATOR"
+        : "ADMIN");
+
+  const assignedByName =
+    raw.assignedBy?.fullName ||
+    (creatorRole === "MENTOR"
+      ? raw.mentor?.user?.fullName
+      : creatorRole === "CURATOR"
+        ? raw.curator?.user?.fullName
+        : "") ||
+    "";
+
+  const responsibleReviewerName =
+    raw.responsibleReviewer?.fullName || assignedByName || "";
+  const responsibleReviewerRole =
+    raw.responsibleReviewer?.role || creatorRole;
+
+  const computedIsOverdue =
+    typeof raw.isOverdue === "boolean"
+      ? raw.isOverdue
+      : raw.status === "OVERDUE" ||
+        (["ASSIGNED", "IN_PROGRESS", "REVISION_REQUIRED"].includes(raw.status) &&
+          Boolean(raw.currentDeadlineAt) &&
+          new Date(raw.currentDeadlineAt).getTime() < Date.now());
 
   return {
     id: raw.id,
@@ -1244,13 +1319,38 @@ export function mapAssignment(raw) {
     studentId: raw.studentId || raw.student?.id || null,
     studentName: raw.student?.user?.fullName || "",
     studentEmail: raw.student?.user?.email || "",
-    curatorId: primaryStudentCurator?.curatorId || raw.curatorId || raw.curator?.id || null,
-    curatorName:
-      primaryStudentCurator?.curator?.user?.fullName ||
-      raw.curator?.user?.fullName ||
-      "",
+    // Independent ownership fields (never attribute Mentor assignments to the student's Curator)
+    curatorId: raw.curatorId || raw.curator?.id || null,
+    curatorName: raw.curator?.user?.fullName || "",
+    mentorId: raw.mentorId || raw.mentor?.id || null,
+    mentorName: raw.mentor?.user?.fullName || "",
+    studentCuratorId: primaryStudentCurator?.curatorId || null,
+    studentCuratorName: primaryStudentCurator?.curator?.user?.fullName || "",
+    studentMentorId: activeStudentMentor?.mentorId || null,
+    studentMentorName: activeStudentMentor?.mentor?.user?.fullName || "",
     assignedById: raw.assignedById || raw.assignedBy?.id || null,
-    assignedByName: raw.assignedBy?.fullName || "",
+    assignedByName,
+    assignedByRole: creatorRole,
+    creatorRole,
+    ownerRole: creatorRole,
+    creatorName: assignedByName,
+    responsibleReviewerId:
+      raw.responsibleReviewerId || raw.responsibleReviewer?.id || raw.assignedById || null,
+    responsibleReviewerName,
+    responsibleReviewerRole,
+    rejectedAt: raw.rejectedAt || null,
+    rejectedDate: formatIsoDate(raw.rejectedAt),
+    rejectedById: raw.rejectedById || raw.rejectedBy?.id || null,
+    rejectedByName: raw.rejectedBy?.fullName || "",
+    rejectedByRole: raw.rejectedBy?.role || null,
+    rejectionReason: raw.rejectionReason || latestReview?.rejectionReason || "",
+    missedDeadlineCount: Number(raw.missedDeadlineCount ?? 0),
+    lastMissedDeadlineAt: raw.lastMissedDeadlineAt || null,
+    canManage:
+      typeof raw.canManage === "boolean" ? raw.canManage : undefined,
+    canReview:
+      typeof raw.canReview === "boolean" ? raw.canReview : undefined,
+    isAdminOverrideEligible: Boolean(raw.isAdminOverrideEligible),
     goalId: raw.goalId || raw.goal?.id || null,
     goalTitle: raw.goal?.title || "",
     milestoneId: raw.milestoneId || raw.milestone?.id || null,
@@ -1285,12 +1385,7 @@ export function mapAssignment(raw) {
     rawStatus: raw.status || "ASSIGNED",
     status: ASSIGNMENT_STATUS_TO_UI[raw.status] || raw.status || "Assigned",
     sortOrder: Number(raw.sortOrder ?? 0),
-    templateId: raw.templateId || raw.template?.id || null,
-    isOverdue:
-      raw.status === "OVERDUE" ||
-      (["ASSIGNED", "IN_PROGRESS", "REVISION_REQUIRED"].includes(raw.status) &&
-        Boolean(raw.currentDeadlineAt) &&
-        new Date(raw.currentDeadlineAt).getTime() < Date.now()),
+    isOverdue: computedIsOverdue,
     allowResubmission: raw.allowResubmission !== false,
     initialDeadlineAt: raw.initialDeadlineAt || null,
     originalDeadline: formatIsoDate(raw.initialDeadlineAt || raw.originalDeadlineAt),
@@ -1362,6 +1457,8 @@ export function mapAssignmentHistory(raw) {
       ? raw.activityLogs.map((l) => ({
           ...mapActivityLog(l),
           actorName: l.actor?.fullName || l.actorUser?.fullName || "",
+          actorRole: l.actor?.role || l.actorUser?.role || null,
+          metadata: l.metadata || null,
         }))
       : [],
     deadlineHistory: Array.isArray(raw.deadlineHistory)
@@ -1459,6 +1556,7 @@ export function mapStudentDetail(raw) {
     goalsCount: goals.length,
     completedGoalsCount,
     assignments,
+    assignmentOverview: raw.assignmentOverview || null,
     deadlines,
     documents,
     universities,

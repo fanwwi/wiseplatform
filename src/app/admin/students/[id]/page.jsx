@@ -48,6 +48,7 @@ import {
   ViewRoadmapButton,
 } from "../../../../components/common/RoadmapBadge";
 import StudentRoadmapSection from "../../../../components/common/StudentRoadmapSection";
+import StudentSupportTeamCard from "../../../../components/common/StudentSupportTeamCard";
 import { toSafeExternalUrl } from "../../../../lib/urlSafety";
 import StudentLearningAccessPanel from "../../../../components/learning/components/StudentLearningAccessPanel/StudentLearningAccessPanel";
 import AcademicProfilePanel from "../../../../components/phase3/AcademicProfilePanel";
@@ -359,7 +360,10 @@ export default function AdminStudentProfilePage() {
       setPrimaryReason("");
       setFeedback({
         type: "success",
-        text: tr("Primary curator updated.", "Основной куратор обновлён."),
+        text: tr(
+          "Primary curator updated. Student Mentor assignment preserved.",
+          "Основной куратор обновлён. Назначение ментора сохранено.",
+        ),
       });
       await loadAll();
     } catch (err) {
@@ -369,6 +373,36 @@ export default function AdminStudentProfilePage() {
           err instanceof Error
             ? err.message
             : tr("Failed to assign primary curator.", "Не удалось назначить основного куратора."),
+      });
+    } finally {
+      setCuratorBusy(false);
+    }
+  }
+
+  async function handleRemovePrimaryCurator() {
+    if (!student || !student.curatorId) return;
+    setCuratorBusy(true);
+    try {
+      await studentsApi.removePrimaryCurator(
+        student.id,
+        primaryReason || "Removed by Admin",
+      );
+      setPrimaryReason("");
+      setFeedback({
+        type: "success",
+        text: tr(
+          "Curator removed from student. Mentor assignment preserved.",
+          "Куратор откреплён от студента. Назначение ментора сохранено.",
+        ),
+      });
+      await loadAll();
+    } catch (err) {
+      setFeedback({
+        type: "error",
+        text:
+          err instanceof Error
+            ? err.message
+            : tr("Failed to remove curator.", "Не удалось открепить куратора."),
       });
     } finally {
       setCuratorBusy(false);
@@ -627,7 +661,7 @@ export default function AdminStudentProfilePage() {
             />
             {!student.isArchived && (
               <>
-              <div style={{ width: 215 }}>
+              <div style={{ width: 205 }}>
                 <WiseSelect
                   compact
                   ariaLabel={tr("Quick assign curator", "Быстрое назначение куратора")}
@@ -641,6 +675,24 @@ export default function AdminStudentProfilePage() {
                     ...activeCurators.map((c) => ({
                       value: c.id,
                       label: `${tr("Curator:", "Куратор:")} ${c.name}`,
+                    })),
+                  ]}
+                />
+              </div>
+              <div style={{ width: 205 }}>
+                <WiseSelect
+                  compact
+                  ariaLabel={tr("Quick assign mentor", "Быстрое назначение ментора")}
+                  disabled={mentorBusy}
+                  value={student.mentorId || ""}
+                  onChange={(val) => {
+                    if (val) void handleAssignMentor(val);
+                  }}
+                  options={[
+                    { value: "", label: tr("Select Mentor...", "Выберите ментора...") },
+                    ...activeMentors.map((m) => ({
+                      value: m.id,
+                      label: `${tr("Mentor:", "Ментор:")} ${m.name}`,
                     })),
                   ]}
                 />
@@ -745,6 +797,7 @@ export default function AdminStudentProfilePage() {
       {/* TAB: OVERVIEW */}
       {activeTab === "overview" && (
         <>
+        <StudentSupportTeamCard student={student} viewerRole="ADMIN" />
         <StudentDisciplineBar studentId={student.id} />
         <StudentRoadmapSection
           student={student}
@@ -977,14 +1030,27 @@ export default function AdminStudentProfilePage() {
                     placeholder={tr("e.g. Specialization match", "напр. Соответствие специализации")}
                   />
                 </div>
-                <button
-                  type="button"
-                  className={styles.primaryButton}
-                  disabled={curatorBusy || !primarySelect || primarySelect === student.curatorId}
-                  onClick={() => handleAssignPrimary(primarySelect)}
-                >
-                  {tr("Assign Curator", "Назначить куратора")}
-                </button>
+                <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                  <button
+                    type="button"
+                    className={styles.primaryButton}
+                    disabled={curatorBusy || !primarySelect || primarySelect === student.curatorId}
+                    onClick={() => handleAssignPrimary(primarySelect)}
+                  >
+                    {tr("Assign Curator", "Назначить куратора")}
+                  </button>
+                  {student.curatorId && (
+                    <button
+                      type="button"
+                      className={styles.secondaryButton}
+                      style={{ color: "var(--wise-danger-text)" }}
+                      disabled={curatorBusy}
+                      onClick={handleRemovePrimaryCurator}
+                    >
+                      {tr("Remove Curator", "Открепить куратора")}
+                    </button>
+                  )}
+                </div>
               </>
             )}
           </section>
@@ -1171,6 +1237,8 @@ export default function AdminStudentProfilePage() {
           studentId={student.id}
           mode="admin"
           readOnly={student.isArchived}
+          curatorName={student.primaryCurator?.curatorName || ""}
+          mentorName={student.assignedMentor?.mentorName || ""}
           onUpdated={loadAll}
         />
       )}

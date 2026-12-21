@@ -1,6 +1,6 @@
 "use client";
 
-import { Calendar, GraduationCap, Mail, UserCheck } from "lucide-react";
+import { Calendar, GraduationCap, Mail, Sparkles, UserCheck } from "lucide-react";
 import { StatusBadge } from "../../../../app/admin/components/AdminUI";
 import { useLanguage } from "../../../../i18n/LanguageContext";
 import styles from "./StatisticsOverview.module.css";
@@ -12,7 +12,7 @@ function fmtDate(iso) {
   return d.toISOString().slice(0, 10);
 }
 
-export default function StatisticsOverview({ scope, role, student, curator }) {
+export default function StatisticsOverview({ scope, role, student, curator, mentor }) {
   const { tr } = useLanguage();
 
   if (scope === "STUDENT" && student) {
@@ -29,16 +29,19 @@ export default function StatisticsOverview({ scope, role, student, curator }) {
         sub: `${student.assignments.completionRatePercent}% ${tr("approved", "одобрено")}`,
       },
       {
-        label: tr("Approved Tasks", "Одобрено"),
+        label: tr("Accepted Tasks", "Принято"),
         value: student.assignments.approved,
         sub: `${student.assignments.awaitingReview} ${tr("awaiting review", "на проверке")}`,
         tone: styles.toneGreen,
       },
       {
-        label: tr("Pending / Revision", "В работе / Доработка"),
-        value: `${student.assignments.pending} / ${student.assignments.requiresRevision}`,
-        sub: `${student.assignments.overdue} ${tr("overdue", "просрочено")}`,
-        tone: student.assignments.overdue > 0 ? styles.toneRed : styles.toneAmber,
+        label: tr("Not Accepted / Revision", "Не принято / Доработка"),
+        value: `${student.assignments.notAccepted ?? 0} / ${student.assignments.requiresRevision}`,
+        sub: `${student.assignments.overdue} ${tr("overdue", "просроч.")} · ${student.assignments.missedDeadlines ?? 0} ${tr("missed", "пропущ.")}`,
+        tone:
+          (student.assignments.overdue > 0 || (student.assignments.notAccepted ?? 0) > 0)
+            ? styles.toneRed
+            : styles.toneAmber,
       },
       {
         label: tr("Goals & Milestones", "Цели и этапы"),
@@ -86,6 +89,11 @@ export default function StatisticsOverview({ scope, role, student, curator }) {
                     <UserCheck size={13} /> {tr("Curator:", "Куратор:")} {p.primaryCuratorName}
                   </span>
                 )}
+                {p.assignedMentorName && (
+                  <span className={styles.metaItem}>
+                    <Sparkles size={13} /> {tr("Mentor:", "Ментор:")} {p.assignedMentorName}
+                  </span>
+                )}
                 {(p.targetCountry || p.major) && (
                   <span className={styles.metaItem}>
                     <GraduationCap size={13} /> {[p.major, p.targetCountry].filter(Boolean).join(" · ")}
@@ -114,49 +122,49 @@ export default function StatisticsOverview({ scope, role, student, curator }) {
     );
   }
 
-  if (scope === "CURATOR" && curator) {
-    const p = curator.profile;
+  const staffStats = scope === "MENTOR" ? (mentor || curator) : curator;
+  if ((scope === "CURATOR" || scope === "MENTOR") && staffStats) {
+    const p = staffStats.profile;
+    const isMentorScope = scope === "MENTOR" || role === "MENTOR";
     const kpis = [
       {
         label: tr("Assigned Students", "Студенты"),
-        value: curator.students.totalAssigned,
-        sub: `${curator.students.onlineStudents} ${tr("online", "в сети")}`,
+        value: staffStats.students.totalAssigned,
+        sub: `${staffStats.students.onlineStudents} ${tr("online", "в сети")}`,
         tone: styles.toneBlue,
       },
       {
         label: tr("Active / Inactive (3d+)", "Активные / Неакт."),
-        value: `${curator.students.activeStudents} / ${curator.students.inactiveStudents}`,
-        sub:
-          role === "MENTOR"
-            ? tr("based on mentor workflow", "по рабочей активности")
-            : tr("based on curator workflow", "по рабочей активности"),
-        tone: curator.students.inactiveStudents > 0 ? styles.toneOrange : styles.toneGreen,
+        value: `${staffStats.students.activeStudents} / ${staffStats.students.inactiveStudents}`,
+        sub: isMentorScope
+          ? tr("based on mentor workflow", "по рабочей активности ментора")
+          : tr("based on curator workflow", "по рабочей активности куратора"),
+        tone: staffStats.students.inactiveStudents > 0 ? styles.toneOrange : styles.toneGreen,
       },
       {
         label: tr("Awaiting Review", "Ожидают проверки"),
-        value: curator.assignments.awaitingReview,
-        sub: `${curator.assignments.requiresCheck} ${tr("requires initial check", "требуют проверки")}`,
+        value: staffStats.assignments.awaitingReview,
+        sub: `${staffStats.assignments.requiresCheck} ${tr("requires initial check", "требуют проверки")}`,
         tone: styles.toneAmber,
       },
       {
-        label: tr("Approved Tasks", "Одобрено заданий"),
-        value: curator.assignments.approved,
-        sub: `${curator.assignments.tasksAssigned} ${tr("total assigned", "всего выдано")}`,
+        label: tr("Accepted / Not Accepted", "Принято / Не принято"),
+        value: `${staffStats.assignments.approved} / ${staffStats.assignments.notAccepted ?? 0}`,
+        sub: `${staffStats.assignments.tasksAssigned} ${tr("total owned", "всего своих")}`,
         tone: styles.toneGreen,
       },
       {
         label: tr("Revision / Overdue", "Доработка / Просроч."),
-        value: `${curator.assignments.requiresRevision} / ${curator.assignments.overdue}`,
-        sub:
-          role === "MENTOR"
-            ? tr("needs mentor follow-up", "требует внимания")
-            : tr("needs curator follow-up", "требует внимания"),
-        tone: curator.assignments.overdue > 0 ? styles.toneRed : styles.toneOrange,
+        value: `${staffStats.assignments.requiresRevision} / ${staffStats.assignments.overdue}`,
+        sub: isMentorScope
+          ? tr("mentor-owned tasks", "задания ментора")
+          : tr("curator-owned tasks", "задания куратора"),
+        tone: staffStats.assignments.overdue > 0 ? styles.toneRed : styles.toneOrange,
       },
       {
         label: tr("Meetings (Done / Next)", "Встречи (Пров. / След.)"),
-        value: `${curator.meetings.completed} / ${curator.meetings.upcoming}`,
-        sub: `${curator.meetings.cancelled} ${tr("cancelled", "отменено")}`,
+        value: `${staffStats.meetings.completed} / ${staffStats.meetings.upcoming}`,
+        sub: `${staffStats.meetings.cancelled} ${tr("cancelled", "отменено")}`,
         tone: styles.toneTeal,
       },
     ];
@@ -168,6 +176,7 @@ export default function StatisticsOverview({ scope, role, student, curator }) {
             <div className={styles.subjectMain}>
               <div className={styles.subjectTitleRow}>
                 <h2 className={styles.subjectName}>{p.fullName}</h2>
+                <StatusBadge value={isMentorScope ? "Mentor" : "Curator"} />
                 {p.status && (
                   <StatusBadge
                     value={
@@ -188,7 +197,7 @@ export default function StatisticsOverview({ scope, role, student, curator }) {
                 )}
                 {p.capacity != null && (
                   <span className={styles.metaItem}>
-                    {tr("Capacity:", "Квота:")} {curator.students.totalAssigned}/{p.capacity}
+                    {tr("Capacity:", "Квота:")} {staffStats.students.totalAssigned}/{p.capacity}
                   </span>
                 )}
                 {(p.specialization || p.region) && (

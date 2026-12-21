@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { AlertTriangle, CheckCircle2, Clock, RefreshCw, RotateCcw } from "lucide-react";
+import { AlertTriangle, CheckCircle2, Clock, RefreshCw, RotateCcw, XCircle } from "lucide-react";
 
 import styles from "../../app/admin/Admin.module.css";
 import { useLanguage } from "../../i18n/LanguageContext";
@@ -59,6 +59,22 @@ export default function StudentDisciplineBar({ studentId }) {
       icon: AlertTriangle,
     },
     {
+      label: tr("Missed Deadlines", "Пропущ. дедлайны"),
+      value: String(data.missedDeadlineCount ?? 0),
+      tone: (data.missedDeadlineCount ?? 0) > 0 ? "var(--wise-danger-text)" : "var(--wise-text)",
+      bg: (data.missedDeadlineCount ?? 0) > 0 ? "var(--wise-danger-bg)" : "var(--wise-surface-alt)",
+      border: (data.missedDeadlineCount ?? 0) > 0 ? "var(--wise-danger-border)" : "var(--wise-border)",
+      icon: AlertTriangle,
+    },
+    {
+      label: tr("Not Accepted", "Не принято"),
+      value: String(data.notAcceptedCount ?? 0),
+      tone: (data.notAcceptedCount ?? 0) > 0 ? "var(--wise-danger-text)" : "var(--wise-text)",
+      bg: (data.notAcceptedCount ?? 0) > 0 ? "var(--wise-danger-bg)" : "var(--wise-surface-alt)",
+      border: (data.notAcceptedCount ?? 0) > 0 ? "var(--wise-danger-border)" : "var(--wise-border)",
+      icon: XCircle,
+    },
+    {
       label: tr("Reschedules", "Переносы"),
       value: String(data.rescheduleCount ?? 0),
       tone: "var(--wise-purple-text)",
@@ -90,6 +106,12 @@ export default function StudentDisciplineBar({ studentId }) {
             )}
           </p>
         </div>
+        {data.repeatedMissedDeadlines && (
+          <span className={`${styles.badge} ${styles.badgeDanger}`}>
+            <AlertTriangle size={12} />
+            {tr("Repeated Missed Deadlines", "Повторные пропуски сроков")}
+          </span>
+        )}
       </div>
       <div
         style={{

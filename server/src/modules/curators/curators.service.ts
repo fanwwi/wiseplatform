@@ -1049,32 +1049,77 @@ export class CuratorsService {
       (a) => a.studentId,
     );
 
-    const [pendingReviewsCount, overdueAssignmentsCount] =
+    const now = new Date();
+    const curatorOwnedWhere = {
+      studentId: { in: assignedStudentIds },
+      archivedAt: null,
+      OR: [
+        { curatorId },
+        { responsibleReviewerId: curator.user.id },
+        { creatorRole: UserRole.CURATOR, assignedById: curator.user.id },
+      ],
+    };
+
+    const [
+      totalCreatedAssignments,
+      pendingReviewsCount,
+      acceptedAssignmentsCount,
+      rejectedAssignmentsCount,
+      overdueAssignmentsCount,
+    ] =
       assignedStudentIds.length > 0
         ? await Promise.all([
             this.prisma.studentAssignment.count({
+              where: curatorOwnedWhere,
+            }),
+            this.prisma.studentAssignment.count({
               where: {
-                studentId: { in: assignedStudentIds },
-                archivedAt: null,
+                ...curatorOwnedWhere,
                 status: {
                   in: [
                     AssignmentStatus.REQUIRES_CHECK,
                     AssignmentStatus.SUBMITTED,
                     AssignmentStatus.UNDER_REVIEW,
-                    AssignmentStatus.REVISION_REQUIRED,
                   ],
                 },
               },
             }),
             this.prisma.studentAssignment.count({
               where: {
-                studentId: { in: assignedStudentIds },
-                archivedAt: null,
-                status: AssignmentStatus.OVERDUE,
+                ...curatorOwnedWhere,
+                status: AssignmentStatus.APPROVED,
+              },
+            }),
+            this.prisma.studentAssignment.count({
+              where: {
+                ...curatorOwnedWhere,
+                status: AssignmentStatus.NOT_ACCEPTED,
+              },
+            }),
+            this.prisma.studentAssignment.count({
+              where: {
+                ...curatorOwnedWhere,
+                AND: [
+                  {
+                    OR: [
+                      { status: AssignmentStatus.OVERDUE },
+                      {
+                        currentDeadlineAt: { lt: now },
+                        status: {
+                          in: [
+                            AssignmentStatus.ASSIGNED,
+                            AssignmentStatus.IN_PROGRESS,
+                            AssignmentStatus.REVISION_REQUIRED,
+                          ],
+                        },
+                      },
+                    ],
+                  },
+                ],
               },
             }),
           ])
-        : [0, 0];
+        : [0, 0, 0, 0, 0];
 
     const students = curator.studentAssignments.map((a) => ({
       studentId: a.student.id,
@@ -1112,7 +1157,10 @@ export class CuratorsService {
           ? Math.round((activePrimaryCount / curator.capacity) * 100)
           : 0,
       averageStudentProgressPercent,
+      totalCreatedAssignments,
       pendingReviewsCount,
+      acceptedAssignmentsCount,
+      rejectedAssignmentsCount,
       overdueAssignmentsCount,
       students,
     };

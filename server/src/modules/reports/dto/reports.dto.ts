@@ -31,6 +31,11 @@ export class ReportsAnalyticsQueryDto {
   @IsUUID()
   curatorId?: string;
 
+  @ApiPropertyOptional({ format: 'uuid' })
+  @IsOptional()
+  @IsUUID()
+  mentorId?: string;
+
   @ApiPropertyOptional({ enum: StudentStatus })
   @IsOptional()
   @IsEnum(StudentStatus)

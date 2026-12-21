@@ -5,6 +5,7 @@ import Link from "next/link";
 import {
   BookOpen,
   Calendar,
+  ClipboardList,
   FileText,
   GraduationCap,
   Mail,
@@ -13,6 +14,7 @@ import {
   Pencil,
   Phone,
   RefreshCw,
+  Sparkles,
   Target,
   UserCheck,
   UserRound,
@@ -33,15 +35,18 @@ import {
   ViewRoadmapButton,
 } from "../../components/common/RoadmapBadge";
 import StudentRoadmapSection from "../../components/common/StudentRoadmapSection";
+import StudentSupportTeamCard from "../../components/common/StudentSupportTeamCard";
 import AcademicProfilePanel from "../../components/phase3/AcademicProfilePanel";
 import StudentGoalsPanel from "../../components/phase3/StudentGoalsPanel";
 import StudentApplicationsPanel from "../../components/phase3/StudentApplicationsPanel";
+import StudentAssignmentsPanel from "../../components/phase4/StudentAssignmentsPanel";
 import StudentDocumentsPanel from "../../components/phase5/StudentDocumentsPanel";
 import StudentNotesIssuesPanel from "../../components/phase5/StudentNotesIssuesPanel";
 import StudentDisciplineBar from "../../components/phase5/StudentDisciplineBar";
 
 const studentSections = [
   { id: "academic", en: "Academic Profile", ru: "Академический профиль", icon: BookOpen },
+  { id: "assignments", en: "Homework & Assignments", ru: "Задания", icon: ClipboardList },
   { id: "goals", en: "Goals & Plan", ru: "Цели и план", icon: Target },
   { id: "applications", en: "University Applications", ru: "Заявки в вузы", icon: GraduationCap },
   { id: "documents", en: "Documents", ru: "Документы", icon: FileText },
@@ -349,6 +354,26 @@ export default function StudentSelfProfilePage() {
                   </div>
                   <div>
                     <div style={{ fontSize: 11.5, color: "var(--wise-muted)" }}>
+                      {tr("Assigned Mentor (read-only)", "Назначенный ментор")}
+                    </div>
+                    <div
+                      style={{
+                        fontSize: 14,
+                        fontWeight: 600,
+                        color: "var(--wise-navy)",
+                        marginTop: 3,
+                        display: "flex",
+                        alignItems: "center",
+                        gap: 6,
+                      }}
+                    >
+                      <Sparkles size={14} color="var(--wise-purple-text)" />
+                      {student.assignedMentor?.mentorName ||
+                        tr("Not assigned yet", "Не назначен")}
+                    </div>
+                  </div>
+                  <div>
+                    <div style={{ fontSize: 11.5, color: "var(--wise-muted)" }}>
                       {tr("Target Major & Country", "Специальность и страна")}
                     </div>
                     <div style={{ fontSize: 14, fontWeight: 600, color: "var(--wise-navy)", marginTop: 3 }}>
@@ -421,6 +446,8 @@ export default function StudentSelfProfilePage() {
                 </div>
               </section>
 
+              <StudentSupportTeamCard student={student} viewerRole="STUDENT" />
+
               <StudentRoadmapSection
                 student={student}
                 canEdit={false}
@@ -454,6 +481,16 @@ export default function StudentSelfProfilePage() {
                 <AcademicProfilePanel
                   studentId={student.id}
                   mode="student"
+                  onUpdated={reload}
+                />
+              )}
+
+              {activeTab === "assignments" && (
+                <StudentAssignmentsPanel
+                  studentId={student.id}
+                  mode="student"
+                  curatorName={student.primaryCurator?.curatorName || ""}
+                  mentorName={student.assignedMentor?.mentorName || ""}
                   onUpdated={reload}
                 />
               )}

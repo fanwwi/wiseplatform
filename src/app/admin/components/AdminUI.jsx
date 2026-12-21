@@ -132,6 +132,8 @@ const badgeToneMap = {
   Waitlisted: "badgeWarning",
   Urgent: "badgeDanger",
   Overdue: "badgeDanger",
+  "Not Accepted": "badgeDanger",
+  NOT_ACCEPTED: "badgeDanger",
   Rejected: "badgeDanger",
   Unread: "badgeDanger",
   Inactive: "badgeMuted",

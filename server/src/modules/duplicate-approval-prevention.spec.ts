@@ -205,23 +205,40 @@ describe('Duplicate Approvals & Concurrent Status Transition Protection', () => 
     });
 
     it('pendingReview summary counts only SUBMITTED and UNDER_REVIEW and excludes APPROVED and REVISION_REQUIRED', async () => {
-      const findManyMock = jest.fn().mockResolvedValue([
-        {
-          id: 'assign-sub',
-          studentId: 'stu-prof-1',
-          status: AssignmentStatus.SUBMITTED,
-        },
-      ]);
+      const future = new Date(Date.now() + 7 * 86_400_000);
+      const summaryRows = [
+        { status: AssignmentStatus.SUBMITTED, currentDeadlineAt: future, creatorRole: UserRole.CURATOR },
+        { status: AssignmentStatus.SUBMITTED, currentDeadlineAt: future, creatorRole: UserRole.CURATOR },
+        { status: AssignmentStatus.UNDER_REVIEW, currentDeadlineAt: future, creatorRole: UserRole.CURATOR },
+        { status: AssignmentStatus.REVISION_REQUIRED, currentDeadlineAt: future, creatorRole: UserRole.CURATOR },
+        { status: AssignmentStatus.REVISION_REQUIRED, currentDeadlineAt: future, creatorRole: UserRole.CURATOR },
+        { status: AssignmentStatus.REVISION_REQUIRED, currentDeadlineAt: future, creatorRole: UserRole.CURATOR },
+        { status: AssignmentStatus.REVISION_REQUIRED, currentDeadlineAt: future, creatorRole: UserRole.CURATOR },
+        { status: AssignmentStatus.APPROVED, currentDeadlineAt: future, creatorRole: UserRole.CURATOR },
+        { status: AssignmentStatus.APPROVED, currentDeadlineAt: future, creatorRole: UserRole.CURATOR },
+        { status: AssignmentStatus.APPROVED, currentDeadlineAt: future, creatorRole: UserRole.CURATOR },
+        { status: AssignmentStatus.APPROVED, currentDeadlineAt: future, creatorRole: UserRole.CURATOR },
+        { status: AssignmentStatus.APPROVED, currentDeadlineAt: future, creatorRole: UserRole.CURATOR },
+      ];
+      const findManyMock = jest.fn().mockImplementation((args?: any) => {
+        if (args?.select) {
+          return Promise.resolve(summaryRows);
+        }
+        return Promise.resolve([
+          {
+            id: 'assign-sub',
+            studentId: 'stu-prof-1',
+            status: AssignmentStatus.SUBMITTED,
+            currentDeadlineAt: future,
+            creatorRole: UserRole.CURATOR,
+          },
+        ]);
+      });
       const prismaMock = {
         studentAssignment: {
           findMany: findManyMock,
           count: jest.fn().mockResolvedValue(1),
-          groupBy: jest.fn().mockResolvedValue([
-            { status: AssignmentStatus.SUBMITTED, _count: { _all: 2 } },
-            { status: AssignmentStatus.UNDER_REVIEW, _count: { _all: 1 } },
-            { status: AssignmentStatus.REVISION_REQUIRED, _count: { _all: 4 } },
-            { status: AssignmentStatus.APPROVED, _count: { _all: 5 } },
-          ]),
+          groupBy: jest.fn().mockResolvedValue([]),
         },
       };
       const ownershipMock = {

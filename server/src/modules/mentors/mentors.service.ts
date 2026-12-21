@@ -1131,22 +1131,64 @@ export class MentorsService {
     }
 
     const assignedStudentIds = mentor.studentAssignments.map((a) => a.studentId);
+    const now = new Date();
+    const mentorOwnedWhere = {
+      studentId: { in: assignedStudentIds },
+      archivedAt: null,
+      OR: [
+        { mentorId },
+        { responsibleReviewerId: mentor.user.id },
+        { creatorRole: UserRole.MENTOR, assignedById: mentor.user.id },
+      ],
+    };
 
-    const [pendingReviewsCount, overdueAssignmentsCount, upcomingMeetingsCount] =
+    const [
+      totalCreatedAssignments,
+      pendingReviewsCount,
+      acceptedAssignmentsCount,
+      rejectedAssignmentsCount,
+      overdueAssignmentsCount,
+      upcomingMeetingsCount,
+    ] =
       assignedStudentIds.length > 0
         ? await Promise.all([
             this.prisma.studentAssignment.count({
+              where: mentorOwnedWhere,
+            }),
+            this.prisma.studentAssignment.count({
               where: {
-                studentId: { in: assignedStudentIds },
-                archivedAt: null,
+                ...mentorOwnedWhere,
                 status: { in: ['SUBMITTED', 'UNDER_REVIEW', 'REQUIRES_CHECK'] },
               },
             }),
             this.prisma.studentAssignment.count({
               where: {
-                studentId: { in: assignedStudentIds },
-                archivedAt: null,
-                status: 'OVERDUE',
+                ...mentorOwnedWhere,
+                status: 'APPROVED',
+              },
+            }),
+            this.prisma.studentAssignment.count({
+              where: {
+                ...mentorOwnedWhere,
+                status: 'NOT_ACCEPTED',
+              },
+            }),
+            this.prisma.studentAssignment.count({
+              where: {
+                ...mentorOwnedWhere,
+                AND: [
+                  {
+                    OR: [
+                      { status: 'OVERDUE' },
+                      {
+                        currentDeadlineAt: { lt: now },
+                        status: {
+                          in: ['ASSIGNED', 'IN_PROGRESS', 'REVISION_REQUIRED'],
+                        },
+                      },
+                    ],
+                  },
+                ],
               },
             }),
             this.prisma.meeting.count({
@@ -1154,11 +1196,11 @@ export class MentorsService {
                 mentorId,
                 archivedAt: null,
                 status: { in: ['SCHEDULED', 'RESCHEDULED'] },
-                scheduledStartAt: { gte: new Date() },
+                scheduledStartAt: { gte: now },
               },
             }),
           ])
-        : [0, 0, 0];
+        : [0, 0, 0, 0, 0, 0];
 
     const studentsBreakdown = mentor.studentAssignments.map((a) => ({
       studentId: a.studentId,
@@ -1188,7 +1230,10 @@ export class MentorsService {
           ? Math.round((activeStudentCount / mentor.capacity) * 100)
           : 0,
       averageStudentProgressPercent,
+      totalCreatedAssignments,
       pendingReviewsCount,
+      acceptedAssignmentsCount,
+      rejectedAssignmentsCount,
       overdueAssignmentsCount,
       upcomingMeetingsCount,
       students: studentsBreakdown,

@@ -7,6 +7,7 @@ import { useLanguage } from "../../i18n/LanguageContext";
 import { formatDateTime } from "../../lib/formatters";
 import { statisticsApi } from "../../lib/services/statisticsApi";
 import CuratorSelector from "./components/CuratorSelector/CuratorSelector";
+import MentorSelector from "./components/MentorSelector/MentorSelector";
 import StatisticsCharts from "./components/StatisticsCharts/StatisticsCharts";
 import StatisticsExport from "./components/StatisticsExport/StatisticsExport";
 import StatisticsOverview from "./components/StatisticsOverview/StatisticsOverview";
@@ -20,9 +21,8 @@ import styles from "./StatisticsWorkspace.module.css";
  * - STUDENT: View personal progress statistics & export personal PDF.
  */
 export default function StatisticsWorkspace({ role = "STUDENT" }) {
-  const { tr } = useLanguage();
+  const { tr, lang } = useLanguage();
   const { user } = useAuth();
-  const timezone = user?.timezone || "UTC";
 
   const isAdmin = role === "ADMIN";
   const isMentor = role === "MENTOR";
@@ -31,6 +31,7 @@ export default function StatisticsWorkspace({ role = "STUDENT" }) {
 
   const [selectedStudent, setSelectedStudent] = useState(null);
   const [selectedCurator, setSelectedCurator] = useState(null);
+  const [selectedMentor, setSelectedMentor] = useState(null);
   const [curatorViewMode, setCuratorViewMode] = useState("workload"); // "workload" | "student"
 
   const [fromDate, setFromDate] = useState("");
@@ -44,7 +45,7 @@ export default function StatisticsWorkspace({ role = "STUDENT" }) {
     ? true
     : isCurator
       ? curatorViewMode === "workload" || Boolean(selectedStudent)
-      : Boolean(selectedStudent || selectedCurator);
+      : Boolean(selectedStudent || selectedCurator || selectedMentor);
 
   const buildQueryParams = useCallback(() => {
     const params = {};
@@ -53,11 +54,12 @@ export default function StatisticsWorkspace({ role = "STUDENT" }) {
     if (isAdmin) {
       if (selectedStudent?.id) params.studentId = selectedStudent.id;
       else if (selectedCurator?.id) params.curatorId = selectedCurator.id;
+      else if (selectedMentor?.id) params.mentorId = selectedMentor.id;
     } else if (isCurator && curatorViewMode === "student" && selectedStudent?.id) {
       params.studentId = selectedStudent.id;
     }
     return params;
-  }, [curatorViewMode, fromDate, isAdmin, isCurator, selectedCurator, selectedStudent, toDate]);
+  }, [curatorViewMode, fromDate, isAdmin, isCurator, selectedCurator, selectedMentor, selectedStudent, toDate]);
 
   const fetchStats = useCallback(async () => {
     if (!hasTarget) {
@@ -114,6 +116,7 @@ export default function StatisticsWorkspace({ role = "STUDENT" }) {
       setSelectedStudent(studentItem);
     } else if (isAdmin) {
       setSelectedCurator(null);
+      setSelectedMentor(null);
       setSelectedStudent(studentItem);
     }
   };
@@ -169,6 +172,7 @@ export default function StatisticsWorkspace({ role = "STUDENT" }) {
             selected={selectedStudent}
             onSelect={(stu) => {
               setSelectedCurator(null);
+              setSelectedMentor(null);
               setSelectedStudent(stu);
             }}
             onClear={() => setSelectedStudent(null)}
@@ -177,9 +181,19 @@ export default function StatisticsWorkspace({ role = "STUDENT" }) {
             selected={selectedCurator}
             onSelect={(cur) => {
               setSelectedStudent(null);
+              setSelectedMentor(null);
               setSelectedCurator(cur);
             }}
             onClear={() => setSelectedCurator(null)}
+          />
+          <MentorSelector
+            selected={selectedMentor}
+            onSelect={(men) => {
+              setSelectedStudent(null);
+              setSelectedCurator(null);
+              setSelectedMentor(men);
+            }}
+            onClear={() => setSelectedMentor(null)}
           />
         </section>
       )}
@@ -249,22 +263,24 @@ export default function StatisticsWorkspace({ role = "STUDENT" }) {
       ) : stats ? (
         <>
           <StatisticsOverview
-            scope={stats.scope || (stats.student ? "STUDENT" : "CURATOR")}
-            role={role}
+            scope={stats.scope || (stats.student ? "STUDENT" : stats.mentor ? "MENTOR" : "CURATOR")}
+            role={stats.scope === "MENTOR" ? "MENTOR" : role}
             student={stats.student}
             curator={stats.curator}
+            mentor={stats.mentor}
           />
           <StatisticsCharts
-            scope={stats.scope || (stats.student ? "STUDENT" : "CURATOR")}
+            scope={stats.scope || (stats.student ? "STUDENT" : stats.mentor ? "MENTOR" : "CURATOR")}
             student={stats.student}
             curator={stats.curator}
+            mentor={stats.mentor}
             onSelectStudent={
               isAdmin || isCurator ? handleSelectStudentFromTable : undefined
             }
           />
           <div className={styles.footerMeta}>
             {tr("Reporting period:", "Период:")} {stats.periodLabel} ·{" "}
-            {tr("Updated:", "Обновлено:")} {formatDateTime(stats.generatedAt, timezone)}
+            {tr("Updated:", "Обновлено:")} {formatDateTime(stats.generatedAt, lang)}
           </div>
         </>
       ) : null}

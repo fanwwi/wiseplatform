@@ -18,6 +18,9 @@ export const statisticsApi = {
     if (params.curatorId) {
       query.set('curatorId', params.curatorId);
     }
+    if (params.mentorId) {
+      query.set('mentorId', params.mentorId);
+    }
     const qs = query.toString();
     const url = `${API_BASE_URL}/statistics/export/pdf${qs ? `?${qs}` : ''}`;
 

@@ -380,24 +380,50 @@ describe('Phase 2 — Student Fields, Inactivity Reminders, Test Links & Curator
       expect(assignmentFindMany).toHaveBeenCalledWith(
         expect.objectContaining({
           where: expect.objectContaining({
-            student: {
-              curatorAssignments: {
-                some: expect.objectContaining({
-                  isActive: true,
-                  curatorId: 'cur-99',
-                }),
-              },
-            },
             AND: expect.arrayContaining([
               expect.objectContaining({
-                student: {
-                  curatorAssignments: {
-                    some: expect.objectContaining({
-                      isActive: true,
-                      curator: expect.objectContaining({ user: expect.any(Object) }),
-                    }),
+                OR: expect.arrayContaining([
+                  { curatorId: 'cur-99' },
+                  {
+                    creatorRole: UserRole.CURATOR,
+                    assignedBy: { curatorProfile: { id: 'cur-99' } },
                   },
-                },
+                ]),
+              }),
+              expect.objectContaining({
+                OR: expect.arrayContaining([
+                  {
+                    curator: {
+                      user: expect.objectContaining({ OR: expect.any(Array) }),
+                    },
+                  },
+                  {
+                    creatorRole: UserRole.CURATOR,
+                    assignedBy: expect.objectContaining({ OR: expect.any(Array) }),
+                  },
+                ]),
+              }),
+            ]),
+          }),
+        }),
+      );
+
+      await assignmentsService.findAll(adminActor, {
+        mentorId: 'men-42',
+        mentorSearch: 'Marco',
+      } as any);
+      expect(assignmentFindMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: expect.objectContaining({
+            AND: expect.arrayContaining([
+              expect.objectContaining({
+                OR: expect.arrayContaining([
+                  { mentorId: 'men-42' },
+                  {
+                    creatorRole: UserRole.MENTOR,
+                    assignedBy: { mentorProfile: { id: 'men-42' } },
+                  },
+                ]),
               }),
             ]),
           }),

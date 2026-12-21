@@ -18,6 +18,7 @@ import { useLanguage } from "../../../i18n/LanguageContext";
 import { reportsApi } from "../../../lib/services/reportsApi";
 import { settingsApi } from "../../../lib/services/settingsApi";
 import { curatorsApi } from "../../../lib/services/curatorsApi";
+import { mentorsApi } from "../../../lib/services/mentorsApi";
 import WiseSelect from "../../../components/common/WiseSelect";
 
 export default function AdminReportsPage() {
@@ -26,6 +27,7 @@ export default function AdminReportsPage() {
   const [analytics, setAnalytics] = useState(null);
   const [cycles, setCycles] = useState([]);
   const [curators, setCurators] = useState([]);
+  const [mentors, setMentors] = useState([]);
 
   const [filters, setFilters] = useState({
     from: "",
@@ -33,6 +35,7 @@ export default function AdminReportsPage() {
     admissionCycleId: "",
     country: "",
     curatorId: "",
+    mentorId: "",
     studentStatus: "",
   });
 
@@ -45,10 +48,12 @@ export default function AdminReportsPage() {
     Promise.all([
       settingsApi.getReference().catch(() => null),
       curatorsApi.list({ limit: 100 }).catch(() => ({ data: [] })),
-    ]).then(([ref, curRes]) => {
+      mentorsApi.list({ limit: 100 }).catch(() => ({ data: [] })),
+    ]).then(([ref, curRes, menRes]) => {
       if (!active) return;
       setCycles(ref?.cycles || []);
       setCurators(curRes?.data || []);
+      setMentors(menRes?.data || []);
     });
     return () => {
       active = false;
@@ -113,6 +118,7 @@ export default function AdminReportsPage() {
       admissionCycleId: "",
       country: "",
       curatorId: "",
+      mentorId: "",
       studentStatus: "",
     });
   };
@@ -211,6 +217,17 @@ export default function AdminReportsPage() {
               options={[
                 { value: "", label: tr("All Curators", "Все кураторы") },
                 ...curators.map((c) => ({ value: c.id, label: c.name })),
+              ]}
+            />
+          </div>
+          <div className={styles.formGroup} style={{ margin: 0 }}>
+            <label>{tr("Mentor", "Ментор")}</label>
+            <WiseSelect
+              value={filters.mentorId}
+              onChange={(val) => setFilters((f) => ({ ...f, mentorId: val }))}
+              options={[
+                { value: "", label: tr("All Mentors", "Все менторы") },
+                ...mentors.map((m) => ({ value: m.id, label: m.name })),
               ]}
             />
           </div>
@@ -405,7 +422,8 @@ export default function AdminReportsPage() {
                     <th>{tr("Utilization", "Загрузка")}</th>
                     <th>{tr("Awaiting Review", "На проверке")}</th>
                     <th>{tr("Overdue", "Просрочено")}</th>
-                    <th>{tr("Approved / Total", "Одобрено / Всего")}</th>
+                    <th>{tr("Not Accepted", "Не принято")}</th>
+                    <th>{tr("Accepted / Total", "Принято / Всего")}</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -425,8 +443,61 @@ export default function AdminReportsPage() {
                       <td style={{ color: c.overdueAssignments > 0 ? "var(--wise-danger-text)" : "inherit", fontWeight: 600 }}>
                         {c.overdueAssignments}
                       </td>
+                      <td style={{ color: (c.notAcceptedAssignments ?? 0) > 0 ? "var(--wise-danger-text)" : "inherit", fontWeight: 600 }}>
+                        {c.notAcceptedAssignments ?? 0}
+                      </td>
                       <td>
                         {c.approvedAssignments} / {c.totalAssignments}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </section>
+
+          {/* Mentor Workload Table (Independent from Curators) */}
+          <section className={styles.panelFlush} style={{ marginTop: 18 }}>
+            <div style={{ padding: "16px 20px", borderBottom: "1px solid var(--wise-border)" }}>
+              <h2 style={{ margin: 0, fontSize: 16 }}>
+                {tr("Mentor Workload & Review Performance", "Загрузка и эффективность менторов")}
+              </h2>
+            </div>
+            <div className={styles.tableWrap}>
+              <table className={styles.table}>
+                <thead>
+                  <tr>
+                    <th>{tr("Mentor", "Ментор")}</th>
+                    <th>{tr("Students / Capacity", "Студентов / Лимит")}</th>
+                    <th>{tr("Utilization", "Загрузка")}</th>
+                    <th>{tr("Awaiting Review", "На проверке")}</th>
+                    <th>{tr("Overdue", "Просрочено")}</th>
+                    <th>{tr("Not Accepted", "Не принято")}</th>
+                    <th>{tr("Accepted / Total", "Принято / Всего")}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {(analytics.mentors || []).map((m) => (
+                    <tr key={m.mentorId}>
+                      <td>
+                        <div style={{ fontWeight: 650 }}>{m.name}</div>
+                        <div style={{ fontSize: 11.5, color: "var(--wise-muted)" }}>{m.email}</div>
+                      </td>
+                      <td>
+                        <strong>{m.assignedStudents}</strong> / {m.maxStudents}
+                      </td>
+                      <td>
+                        <strong>{m.utilizationPercent}%</strong>
+                      </td>
+                      <td>{m.awaitingReview}</td>
+                      <td style={{ color: m.overdueAssignments > 0 ? "var(--wise-danger-text)" : "inherit", fontWeight: 600 }}>
+                        {m.overdueAssignments}
+                      </td>
+                      <td style={{ color: (m.notAcceptedAssignments ?? 0) > 0 ? "var(--wise-danger-text)" : "inherit", fontWeight: 600 }}>
+                        {m.notAcceptedAssignments ?? 0}
+                      </td>
+                      <td>
+                        {m.approvedAssignments} / {m.totalAssignments}
                       </td>
                     </tr>
                   ))}

@@ -484,7 +484,8 @@ function AdminStudentsContent() {
 
   async function handlePrimaryAssignSubmit(e) {
     e.preventDefault();
-    if (!assignModalStudent || !selectedPrimaryId) {
+    if (!assignModalStudent) return;
+    if (!selectedPrimaryId && !assignModalStudent.curatorId) {
       setModalError(
         tr("Please choose a Curator.", "Выберите куратора."),
       );
@@ -493,24 +494,38 @@ function AdminStudentsContent() {
     setAssignBusy(true);
     setModalError("");
     try {
-      await studentsApi.assignPrimaryCurator(assignModalStudent.id, {
-        curatorId: selectedPrimaryId,
-        reason: assignReason,
-      });
-      setFeedback({
-        type: "success",
-        text: tr(
-          `Curator updated for ${assignModalStudent.name}.`,
-          `Куратор обновлён для ${assignModalStudent.name}.`,
-        ),
-      });
+      if (!selectedPrimaryId) {
+        await studentsApi.removePrimaryCurator(
+          assignModalStudent.id,
+          assignReason || "Removed by Admin",
+        );
+        setFeedback({
+          type: "success",
+          text: tr(
+            `Curator removed from ${assignModalStudent.name}. Mentor assignment preserved.`,
+            `Куратор откреплён от ${assignModalStudent.name}. Назначение ментора сохранено.`,
+          ),
+        });
+      } else {
+        await studentsApi.assignPrimaryCurator(assignModalStudent.id, {
+          curatorId: selectedPrimaryId,
+          reason: assignReason,
+        });
+        setFeedback({
+          type: "success",
+          text: tr(
+            `Curator updated for ${assignModalStudent.name}. Mentor assignment preserved.`,
+            `Куратор обновлён для ${assignModalStudent.name}. Назначение ментора сохранено.`,
+          ),
+        });
+      }
       setAssignModalStudent(null);
       refreshAll();
     } catch (err) {
       setModalError(
         err instanceof Error
           ? err.message
-          : tr("Failed to assign Curator.", "Не удалось назначить куратора."),
+          : tr("Failed to update Curator.", "Не удалось обновить назначение куратора."),
       );
     } finally {
       setAssignBusy(false);
@@ -973,6 +988,7 @@ function AdminStudentsContent() {
                   setLoading(true);
                   setStatusFilter("All");
                   setCuratorFilter("all");
+                  setMentorFilter("all");
                   setGroupCategoryFilter("all");
                   setMainGroupFilter("all");
                   setGroupFilter("all");
@@ -1622,8 +1638,8 @@ function AdminStudentsContent() {
         <Modal
           title={tr("Assign Curator", "Назначить куратора")}
           subtitle={tr(
-            `Select the curator responsible for ${assignModalStudent.name}`,
-            `Выберите куратора для ${assignModalStudent.name}`,
+            `Assign, replace, or remove ${assignModalStudent.name}'s Curator independently of their Mentor.`,
+            `Назначьте, смените или открепите куратора для ${assignModalStudent.name} независимо от ментора.`,
           )}
           onClose={() => setAssignModalStudent(null)}
           maxWidth={480}
@@ -1651,10 +1667,15 @@ function AdminStudentsContent() {
                 value={selectedPrimaryId}
                 onChange={setSelectedPrimaryId}
                 placeholder={tr("Select curator...", "Выберите куратора...")}
-                options={activeCurators.map((c) => ({
-                  value: c.id,
-                  label: `${c.name} (${c.workload.activePrimaryCount}/${c.capacity})`,
-                }))}
+                options={[
+                  ...(assignModalStudent.curatorId
+                    ? [{ value: "", label: tr("Remove Curator (unassign)", "Открепить куратора") }]
+                    : [{ value: "", label: tr("Select active curator...", "Выберите активного куратора...") }]),
+                  ...activeCurators.map((c) => ({
+                    value: c.id,
+                    label: `${c.name} (${c.workload.activePrimaryCount}/${c.capacity})`,
+                  })),
+                ]}
               />
             </div>
 
@@ -1678,11 +1699,13 @@ function AdminStudentsContent() {
               <button
                 type="submit"
                 className={styles.primaryButton}
-                disabled={assignBusy || !selectedPrimaryId}
+                disabled={assignBusy || (!selectedPrimaryId && !assignModalStudent.curatorId)}
               >
                 {assignBusy
                   ? tr("Saving...", "Сохранение...")
-                  : tr("Save Curator", "Сохранить куратора")}
+                  : !selectedPrimaryId && assignModalStudent.curatorId
+                    ? tr("Remove Curator", "Открепить куратора")
+                    : tr("Save Curator", "Сохранить куратора")}
               </button>
             </div>
           </form>

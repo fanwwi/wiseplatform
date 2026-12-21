@@ -16,6 +16,7 @@ export const reportsApi = {
         admissionCycleId: params.admissionCycleId || undefined,
         country: params.country?.trim() || undefined,
         curatorId: params.curatorId || undefined,
+        mentorId: params.mentorId || undefined,
         studentStatus: params.studentStatus || undefined,
       },
     });

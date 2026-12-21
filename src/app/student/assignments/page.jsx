@@ -20,9 +20,12 @@ import {
   RotateCcw,
   Search,
   Send,
+  Sparkles,
   Target,
   Upload,
+  UserCheck,
   X,
+  XCircle,
 } from "lucide-react";
 
 import Sidebar from "../dashboard/components/Sidebar";
@@ -30,6 +33,7 @@ import Header from "../dashboard/components/Header";
 import styles from "./Assignments.module.css";
 import adminStyles from "../../admin/Admin.module.css";
 import { Modal, StatusBadge } from "../../admin/components/AdminUI";
+import CreatorRoleBadge from "../../../components/common/CreatorRoleBadge";
 import { useAuth } from "../../providers/AuthProvider";
 import { useLanguage } from "../../../i18n/LanguageContext";
 import { toSafeDownloadUrl, toSafeExternalUrl } from "../../../lib/urlSafety";
@@ -68,9 +72,13 @@ export default function StudentAssignmentsPage() {
     revisionRequired: 0,
     pendingReview: 0,
     approved: 0,
+    notAccepted: 0,
     overdue: 0,
+    missedDeadlines: 0,
+    byRole: null,
   });
   const [page, setPage] = useState(1);
+  const [ownerTab, setOwnerTab] = useState("ALL"); // "ALL" | "CURATOR" | "MENTOR"
   const [statusFilter, setStatusFilter] = useState("ALL");
   const [searchInput, setSearchInput] = useState("");
   const [debouncedSearch, setDebouncedSearch] = useState("");
@@ -144,6 +152,7 @@ export default function StudentAssignmentsPage() {
           {
             page,
             limit: PAGE_SIZE,
+            ownerRole: ownerTab === "ALL" ? undefined : ownerTab,
             status:
               statusFilter === "ALL" || statusFilter === "OVERDUE"
                 ? undefined
@@ -177,7 +186,7 @@ export default function StudentAssignmentsPage() {
       active = false;
       controller.abort();
     };
-  }, [authLoading, studentId, page, statusFilter, debouncedSearch, reloadTick, tr]);
+  }, [authLoading, studentId, page, ownerTab, statusFilter, debouncedSearch, reloadTick, tr]);
 
   async function handleStartTask(task) {
     try {
@@ -453,6 +462,7 @@ export default function StudentAssignmentsPage() {
   const canSubmitActiveTask =
     activeTask &&
     activeTask.rawStatus !== "APPROVED" &&
+    activeTask.rawStatus !== "NOT_ACCEPTED" &&
     (activeTask.submissions.length === 0 || activeTask.allowResubmission);
 
   return (
@@ -560,8 +570,8 @@ export default function StudentAssignmentsPage() {
                 <h2>{tr("Your Assignments", "Ваши задания")}</h2>
                 <p>
                   {tr(
-                    "All submission attempts are preserved in history and never overwritten.",
-                    "Все попытки сдачи сохраняются в истории без перезаписи.",
+                    "All assignments from your Curator and Mentor appear in All, or filter by Curator / Mentor below.",
+                    "Все задания от куратора и ментора отображаются во вкладке «Все», либо фильтруйте по автору ниже.",
                   )}
                 </p>
               </div>
@@ -569,6 +579,90 @@ export default function StudentAssignmentsPage() {
                 {meta.total} {tr("total", "всего")}
               </span>
             </div>
+
+            {/* 3 Clear Tabs: All | Curator Assignments | Mentor Assignments */}
+            <div
+              className={adminStyles.tabsBar}
+              role="tablist"
+              aria-label={tr("Assignment owner tabs", "Вкладки по автору задания")}
+              style={{ marginBottom: 14 }}
+            >
+              <button
+                type="button"
+                role="tab"
+                aria-selected={ownerTab === "ALL"}
+                className={`${adminStyles.tabBtn} ${ownerTab === "ALL" ? adminStyles.tabBtnActive : ""}`}
+                onClick={() => {
+                  setAssignments([]);
+                  setOwnerTab("ALL");
+                  setPage(1);
+                }}
+              >
+                <ClipboardList size={14} />
+                {tr("All", "Все")}
+                <span className={adminStyles.filterCount}>{summary.total ?? 0}</span>
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={ownerTab === "CURATOR"}
+                className={`${adminStyles.tabBtn} ${ownerTab === "CURATOR" ? adminStyles.tabBtnActive : ""}`}
+                onClick={() => {
+                  setAssignments([]);
+                  setOwnerTab("CURATOR");
+                  setPage(1);
+                }}
+              >
+                <UserCheck size={14} />
+                {tr("Curator Assignments", "Задания куратора")}
+                <span className={adminStyles.filterCount}>
+                  {summary.byRole?.CURATOR?.total ?? 0}
+                </span>
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={ownerTab === "MENTOR"}
+                className={`${adminStyles.tabBtn} ${ownerTab === "MENTOR" ? adminStyles.tabBtnActive : ""}`}
+                onClick={() => {
+                  setAssignments([]);
+                  setOwnerTab("MENTOR");
+                  setPage(1);
+                }}
+              >
+                <Sparkles size={14} />
+                {tr("Mentor Assignments", "Задания ментора")}
+                <span className={adminStyles.filterCount}>
+                  {summary.byRole?.MENTOR?.total ?? 0}
+                </span>
+              </button>
+            </div>
+
+            {(summary.missedDeadlines >= 2 || summary.overdue >= 2) && (
+              <div
+                role="alert"
+                style={{
+                  marginBottom: 14,
+                  padding: "10px 14px",
+                  borderRadius: 10,
+                  background: "var(--wise-danger-bg)",
+                  border: "1px solid var(--wise-danger-border)",
+                  color: "var(--wise-danger-text)",
+                  fontSize: 13,
+                  display: "flex",
+                  alignItems: "center",
+                  gap: 8,
+                }}
+              >
+                <AlertTriangle size={15} />
+                <span>
+                  {tr(
+                    `You have ${summary.missedDeadlines} missed deadline(s) (${summary.overdue} currently overdue). Please submit overdue assignments promptly.`,
+                    `Зафиксировано пропущенных дедлайнов: ${summary.missedDeadlines} (просрочено сейчас: ${summary.overdue}). Пожалуйста, сдайте просроченные задания как можно скорее.`,
+                  )}
+                </span>
+              </div>
+            )}
 
             <div className={styles.toolbar}>
               <div className={styles.filters}>
@@ -593,16 +687,18 @@ export default function StudentAssignmentsPage() {
                     REVISION_REQUIRED: summary.revisionRequired,
                     APPROVED: summary.approved,
                     OVERDUE: summary.overdue,
+                    NOT_ACCEPTED: summary.notAccepted ?? 0,
                   };
                   const labelByStatus = {
-                    ASSIGNED: tr("Not Started", "Не начато"),
+                    ASSIGNED: tr("Assigned", "Назначено"),
                     IN_PROGRESS: tr("In Progress", "В работе"),
                     REQUIRES_CHECK: tr("Requires Check", "Требует проверки"),
                     SUBMITTED: tr("Submitted", "Сдано"),
                     UNDER_REVIEW: tr("Under Review", "На проверке"),
-                    REVISION_REQUIRED: tr("Needs Revision", "На доработку"),
-                    APPROVED: tr("Approved", "Одобрено"),
+                    REVISION_REQUIRED: tr("Revision Required", "На доработку"),
+                    APPROVED: tr("Accepted", "Принято"),
                     OVERDUE: tr("Overdue", "Просрочено"),
+                    NOT_ACCEPTED: tr("Not Accepted", "Не принято"),
                   };
                   const count = countByStatus[opt.value] ?? 0;
                   return (
@@ -678,10 +774,19 @@ export default function StudentAssignmentsPage() {
                 <div className={styles.assignmentList}>
                   {assignments.map((task) => {
                     const needsRevision = task.rawStatus === "REVISION_REQUIRED";
+                    const isNotAccepted = task.rawStatus === "NOT_ACCEPTED";
                     const isOverdueTask = Boolean(task.isOverdue);
-                    const isAlert = needsRevision || isOverdueTask;
+                    const isAlert = needsRevision || isOverdueTask || isNotAccepted;
                     const isApproved = task.rawStatus === "APPROVED";
                     const attemptsCount = task.submissions.length;
+                    const reviewerRoleLabel =
+                      task.latestReview?.reviewerRole === "MENTOR"
+                        ? tr("Mentor", "Ментор")
+                        : task.latestReview?.reviewerRole === "CURATOR"
+                          ? tr("Curator", "Куратор")
+                          : task.latestReview?.reviewerRole === "ADMIN"
+                            ? tr("Admin", "Админ")
+                            : tr("Reviewer", "Проверяющий");
                     return (
                       <article
                         key={task.id}
@@ -711,6 +816,11 @@ export default function StudentAssignmentsPage() {
                             >
                               {task.title}
                             </h3>
+                            <CreatorRoleBadge
+                              role={task.creatorRole || task.assignedByRole}
+                              name={task.assignedByName || task.creatorName}
+                              compact
+                            />
                             <StatusBadge value={task.status} />
                             <StatusBadge value={task.priority} />
                             {isOverdueTask && task.rawStatus !== "OVERDUE" && (
@@ -731,6 +841,27 @@ export default function StudentAssignmentsPage() {
                             </p>
                           )}
 
+                          {isNotAccepted && (
+                            <div
+                              style={{
+                                margin: "8px 0",
+                                padding: "9px 12px",
+                                borderRadius: 8,
+                                background: "var(--wise-surface)",
+                                border: "1px solid var(--wise-danger-border)",
+                                color: "var(--wise-danger-text)",
+                                fontSize: 13,
+                              }}
+                            >
+                              <XCircle size={13} style={{ verticalAlign: "-2px", marginRight: 5 }} />
+                              <strong>
+                                {tr("Not Accepted", "Не принято")}
+                                {task.rejectedByName ? ` (${reviewerRoleLabel} — ${task.rejectedByName})` : ""}:
+                              </strong>{" "}
+                              {task.rejectionReason || task.feedback || tr("Rejected by reviewer.", "Отклонено проверяющим.")}
+                            </div>
+                          )}
+
                           {needsRevision && task.feedback && (
                             <div
                               style={{
@@ -743,7 +874,11 @@ export default function StudentAssignmentsPage() {
                                 fontSize: 13,
                               }}
                             >
-                              <strong>{tr("Curator Revision Comment:", "Комментарий на доработку:")}</strong>{" "}
+                              <strong>
+                                {reviewerRoleLabel}
+                                {task.latestReview?.reviewerName ? ` (${task.latestReview.reviewerName})` : ""}{" "}
+                                {tr("Revision Comment:", "— комментарий на доработку:")}
+                              </strong>{" "}
                               {task.feedback}
                             </div>
                           )}
@@ -760,15 +895,19 @@ export default function StudentAssignmentsPage() {
                                 fontSize: 13,
                               }}
                             >
-                              <strong>{tr("Curator Feedback:", "Отзыв куратора:")}</strong>{" "}
+                              <strong>
+                                {reviewerRoleLabel}
+                                {task.latestReview?.reviewerName ? ` (${task.latestReview.reviewerName})` : ""}{" "}
+                                {tr("Feedback:", "— отзыв:")}
+                              </strong>{" "}
                               {task.feedback}
                             </div>
                           )}
 
                           <div className={styles.assignmentMeta}>
                             <span>{task.category}</span>
-                            {task.curatorName && (
-                              <span>• {tr("Curator", "Куратор")}: {task.curatorName}</span>
+                            {task.createdAt && (
+                              <span>• {tr("Assigned", "Создано")}: {String(task.createdAt).slice(0, 10)}</span>
                             )}
                             {task.submittedDate && (
                               <span>
@@ -778,6 +917,7 @@ export default function StudentAssignmentsPage() {
                             {task.latestReview?.decision && (
                               <span>
                                 • {tr("Review", "Проверка")}: {translateStatus(task.latestReview.decision)}
+                                {task.latestReview.reviewerName ? ` (${task.latestReview.reviewerName})` : ""}
                               </span>
                             )}
                             <span>

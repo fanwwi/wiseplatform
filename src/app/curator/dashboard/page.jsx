@@ -181,15 +181,19 @@ export default function CuratorDashboardPage() {
           </div>
         </Link>
 
-        <Link href="/curator/goals" className={styles.statCard}>
+        <Link href="/curator/assignments" className={styles.statCard}>
           <div className={`${styles.statIcon} ${styles.warning}`}>
             <Clock3 size={20} />
           </div>
           <div className={styles.statInfo}>
-            <span>{tr("Goals / Pending Review", "Цели / На проверке")}</span>
+            <span>{tr("Curator Review Queue", "Проверка (куратор)")}</span>
             <strong>
-              {loading ? "…" : `${goalStats.total} / ${goalStats.readyForReview}`}
+              {loading ? "…" : `${workload?.pendingReviewsCount ?? 0} / ${workload?.totalCreatedAssignments ?? 0}`}
             </strong>
+            <small style={{ color: "var(--wise-muted)", fontSize: 11.5 }}>
+              {tr("Accepted", "Принято")}: {workload?.acceptedAssignmentsCount ?? 0} ·{" "}
+              {tr("Not Accepted", "Не принято")}: {workload?.rejectedAssignmentsCount ?? 0}
+            </small>
           </div>
         </Link>
 

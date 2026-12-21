@@ -9,6 +9,7 @@ import {
   Clock3,
   GraduationCap,
   RefreshCw,
+  Sparkles,
   Target,
   UserCheck,
 } from "lucide-react";
@@ -22,6 +23,7 @@ import { studentsApi } from "../../../lib/services/studentsApi";
 import { goalsApi } from "../../../lib/services/goalsApi";
 import { applicationsApi } from "../../../lib/services/applicationsApi";
 import { RoadmapStatusBadge } from "../../../components/common/RoadmapBadge";
+import CreatorRoleBadge from "../../../components/common/CreatorRoleBadge";
 
 export default function StudentDashboard() {
   const { user, isLoading: authLoading } = useAuth();
@@ -366,8 +368,15 @@ export default function StudentDashboard() {
                         }}
                       >
                         <div>
-                          <strong style={{ fontSize: 14, color: "var(--navy)" }}>{a.title}</strong>
-                          <div style={{ fontSize: 12, color: "var(--muted)" }}>
+                          <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+                            <strong style={{ fontSize: 14, color: "var(--navy)" }}>{a.title}</strong>
+                            <CreatorRoleBadge
+                              role={a.creatorRole || a.assignedByRole}
+                              name={a.assignedByName || a.creatorName}
+                              compact
+                            />
+                          </div>
+                          <div style={{ fontSize: 12, color: "var(--muted)", marginTop: 3 }}>
                             {a.category} · {tr("Due", "Срок")}: {a.deadline || "—"}
                           </div>
                         </div>
@@ -375,7 +384,12 @@ export default function StudentDashboard() {
                           style={{
                             fontSize: 12,
                             fontWeight: 600,
-                            color: a.rawStatus === "REVISION_REQUIRED" ? "var(--wise-danger-text)" : "var(--wise-accent-text)",
+                            color:
+                              a.rawStatus === "REVISION_REQUIRED" ||
+                              a.rawStatus === "NOT_ACCEPTED" ||
+                              a.isOverdue
+                                ? "var(--wise-danger-text)"
+                                : "var(--wise-accent-text)",
                           }}
                         >
                           {a.status}
@@ -392,7 +406,7 @@ export default function StudentDashboard() {
               <section className={styles.panel}>
                 <div className={styles.panelHeader}>
                   <div>
-                    <h2>{tr("My Primary Curator", "Мой основной куратор")}</h2>
+                    <h2>{tr("My Curator", "Мой куратор")}</h2>
                   </div>
                 </div>
                 {student?.primaryCurator ? (
@@ -417,11 +431,59 @@ export default function StudentDashboard() {
                       <div style={{ fontSize: 12.5, color: "var(--muted)" }}>
                         {student.primaryCurator.curatorEmail}
                       </div>
+                      {student.primaryCurator.specialization && (
+                        <div style={{ fontSize: 11.5, color: "var(--wise-text-secondary)", marginTop: 2 }}>
+                          {student.primaryCurator.specialization}
+                        </div>
+                      )}
                     </div>
                   </div>
                 ) : (
                   <p style={{ color: "var(--muted)", fontSize: 13.5, margin: 0 }}>
-                    {tr("Primary curator not assigned yet.", "Основной куратор ещё не назначен.")}
+                    {tr("Curator not assigned yet.", "Куратор ещё не назначен.")}
+                  </p>
+                )}
+              </section>
+
+              {/* Assigned Mentor Card (Independent from Curator) */}
+              <section className={styles.panel}>
+                <div className={styles.panelHeader}>
+                  <div>
+                    <h2>{tr("My Mentor", "Мой ментор")}</h2>
+                  </div>
+                </div>
+                {student?.assignedMentor ? (
+                  <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+                    <div
+                      style={{
+                        width: 44,
+                        height: 44,
+                        borderRadius: 12,
+                        background: "var(--wise-purple-bg)",
+                        color: "var(--wise-purple-text)",
+                        display: "grid",
+                        placeItems: "center",
+                      }}
+                    >
+                      <Sparkles size={20} />
+                    </div>
+                    <div>
+                      <strong style={{ fontSize: 15, color: "var(--navy)" }}>
+                        {student.assignedMentor.mentorName}
+                      </strong>
+                      <div style={{ fontSize: 12.5, color: "var(--muted)" }}>
+                        {student.assignedMentor.mentorEmail}
+                      </div>
+                      {student.assignedMentor.specialization && (
+                        <div style={{ fontSize: 11.5, color: "var(--wise-text-secondary)", marginTop: 2 }}>
+                          {student.assignedMentor.specialization}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                ) : (
+                  <p style={{ color: "var(--muted)", fontSize: 13.5, margin: 0 }}>
+                    {tr("Mentor not assigned yet.", "Ментор ещё не назначен.")}
                   </p>
                 )}
               </section>

@@ -41,6 +41,7 @@ import {
   DistributeAssignmentDto,
   ListAssignmentsQueryDto,
   ListAssignmentTemplatesQueryDto,
+  ReassignAssignmentReviewerDto,
   ToggleChecklistItemDto,
   UpdateAssignmentCategoryDto,
   UpdateAssignmentTemplateDto,
@@ -267,13 +268,14 @@ export class AssignmentsController {
   @UseGuards(StudentOwnershipGuard)
   @ApiOperation({
     summary:
-      'List individual assignments for a student (guard + service ownership enforced)',
+      'List individual assignments for a student with optional ownerRole/status/search filters (guard + service ownership enforced)',
   })
   findByStudent(
     @CurrentUser() user: AuthenticatedUser,
     @Param('studentId', ParseUUIDPipe) studentId: string,
+    @Query() query?: ListAssignmentsQueryDto,
   ) {
-    return this.assignmentsService.findByStudent(user, studentId);
+    return this.assignmentsService.findByStudent(user, studentId, query);
   }
 
   @Post('students/:studentId')
@@ -312,7 +314,7 @@ export class AssignmentsController {
   @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.MENTOR)
   @ApiOperation({
     summary:
-      'Update an individual student assignment (Admin or active Primary Curator only)',
+      'Update an individual student assignment (Admin or owning Curator/Mentor only)',
   })
   updateAssignment(
     @CurrentUser() user: AuthenticatedUser,
@@ -320,6 +322,20 @@ export class AssignmentsController {
     @Body() dto: UpdateStudentAssignmentDto,
   ) {
     return this.assignmentsService.updateAssignment(user, assignmentId, dto);
+  }
+
+  @Patch(':assignmentId/reassign-reviewer')
+  @Roles(UserRole.ADMIN)
+  @ApiOperation({
+    summary:
+      'Explicitly reassign the responsible reviewer of an assignment with audit logging (Admin only)',
+  })
+  reassignReviewer(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('assignmentId', ParseUUIDPipe) assignmentId: string,
+    @Body() dto: ReassignAssignmentReviewerDto,
+  ) {
+    return this.assignmentsService.reassignReviewer(user, assignmentId, dto);
   }
 
   @Post(':assignmentId/start')

@@ -23,6 +23,7 @@ import {
 import styles from "../../app/admin/Admin.module.css";
 import { Modal, StatusBadge } from "../../app/admin/components/AdminUI";
 import WiseSelect from "../common/WiseSelect";
+import CreatorRoleBadge from "../common/CreatorRoleBadge";
 import { useLanguage } from "../../i18n/LanguageContext";
 import {
   GOAL_STAGE_OPTIONS,
@@ -921,9 +922,14 @@ export default function StudentGoalsPanel({
                                     fontSize: 12,
                                   }}
                                 >
-                                  <span style={{ display: "inline-flex", alignItems: "center", gap: 6, fontWeight: 600 }}>
+                                  <span style={{ display: "inline-flex", alignItems: "center", gap: 6, fontWeight: 600, flexWrap: "wrap" }}>
                                     <ClipboardList size={12} />
                                     {task.title}
+                                    <CreatorRoleBadge
+                                      role={task.creatorRole}
+                                      name={task.assignedByName}
+                                      compact
+                                    />
                                   </span>
                                   <div style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
                                     {task.deadline && (

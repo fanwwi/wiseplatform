@@ -110,4 +110,13 @@ export class UpdateStudentAssignmentDto {
   @IsOptional()
   @IsBoolean()
   allowResubmission?: boolean;
+
+  @ApiPropertyOptional({
+    maxLength: 1000,
+    description: 'Audit reason when Admin overrides another owner assignment',
+  })
+  @IsOptional()
+  @IsString()
+  @MaxLength(1000)
+  overrideReason?: string;
 }

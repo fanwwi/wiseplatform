@@ -740,7 +740,20 @@ export class NotificationsService implements OnModuleInit, OnModuleDestroy {
             },
           },
         },
-        assignment: { select: { id: true, status: true } },
+        assignment: {
+          select: {
+            id: true,
+            status: true,
+            creatorRole: true,
+            assignedById: true,
+            responsibleReviewerId: true,
+            lastMissedDeadlineAt: true,
+            assignedBy: { select: { id: true, role: true } },
+            responsibleReviewer: { select: { id: true, role: true } },
+            mentor: { select: { id: true, userId: true } },
+            curator: { select: { id: true, userId: true } },
+          },
+        },
       },
     });
 
@@ -757,7 +770,8 @@ export class NotificationsService implements OnModuleInit, OnModuleDestroy {
         (dl.assignment.status === AssignmentStatus.REQUIRES_CHECK ||
           dl.assignment.status === AssignmentStatus.SUBMITTED ||
           dl.assignment.status === AssignmentStatus.UNDER_REVIEW ||
-          dl.assignment.status === AssignmentStatus.APPROVED)
+          dl.assignment.status === AssignmentStatus.APPROVED ||
+          dl.assignment.status === AssignmentStatus.NOT_ACCEPTED)
       ) {
         continue;
       }
@@ -780,11 +794,24 @@ export class NotificationsService implements OnModuleInit, OnModuleDestroy {
           dl.assignment &&
           (dl.assignment.status === AssignmentStatus.ASSIGNED ||
             dl.assignment.status === AssignmentStatus.IN_PROGRESS ||
-            dl.assignment.status === AssignmentStatus.REVISION_REQUIRED)
+            dl.assignment.status === AssignmentStatus.REVISION_REQUIRED ||
+            dl.assignment.status === AssignmentStatus.OVERDUE)
         ) {
+          const alreadyCountedForThisDeadline =
+            Boolean(dl.assignment.lastMissedDeadlineAt) &&
+            dl.assignment.lastMissedDeadlineAt!.getTime() >=
+              dl.currentDueAt.getTime();
           await this.prisma.studentAssignment.update({
             where: { id: dl.assignment.id },
-            data: { status: AssignmentStatus.OVERDUE },
+            data: {
+              status: AssignmentStatus.OVERDUE,
+              ...(!alreadyCountedForThisDeadline
+                ? {
+                    missedDeadlineCount: { increment: 1 },
+                    lastMissedDeadlineAt: now,
+                  }
+                : {}),
+            },
           });
         }
 
@@ -855,19 +882,52 @@ export class NotificationsService implements OnModuleInit, OnModuleDestroy {
         });
         if (studentNotif) sentOverdue += 1;
 
-        for (const ca of dl.student.curatorAssignments) {
+        const ownerReviewerId =
+          dl.assignment?.responsibleReviewerId ??
+          dl.assignment?.assignedById ??
+          dl.assignment?.mentor?.userId ??
+          dl.assignment?.curator?.userId ??
+          null;
+        const ownerReviewerRole =
+          dl.assignment?.responsibleReviewer?.role ??
+          dl.assignment?.assignedBy?.role ??
+          dl.assignment?.creatorRole ??
+          null;
+
+        if (dl.assignment && ownerReviewerId) {
+          const staffHref =
+            ownerReviewerRole === UserRole.MENTOR
+              ? '/mentor/deadlines'
+              : ownerReviewerRole === UserRole.ADMIN
+                ? '/admin/deadlines'
+                : '/curator/deadlines';
           await this.dispatch({
-            recipientUserId: ca.curator.userId,
+            recipientUserId: ownerReviewerId,
             eventType: NotificationEventType.OVERDUE,
             title: `Student Missed Deadline: ${dl.student.user.fullName}`,
             message: `${dl.student.user.fullName} missed "${dl.title}" (due ${dueDateKey}).`,
             relatedEntityType: 'deadline',
             relatedEntityId: dl.id,
-            targetHref: '/curator/deadlines',
+            targetHref: staffHref,
             adminHref: '/admin/deadlines',
             sendEmail: true,
-            dedupeKey: `deadline:${dl.id}:overdue:curator:${ca.curatorId}:${dueDateKey}`,
+            dedupeKey: `deadline:${dl.id}:overdue:reviewer:${ownerReviewerId}:${dueDateKey}`,
           });
+        } else {
+          for (const ca of dl.student.curatorAssignments) {
+            await this.dispatch({
+              recipientUserId: ca.curator.userId,
+              eventType: NotificationEventType.OVERDUE,
+              title: `Student Missed Deadline: ${dl.student.user.fullName}`,
+              message: `${dl.student.user.fullName} missed "${dl.title}" (due ${dueDateKey}).`,
+              relatedEntityType: 'deadline',
+              relatedEntityId: dl.id,
+              targetHref: '/curator/deadlines',
+              adminHref: '/admin/deadlines',
+              sendEmail: true,
+              dedupeKey: `deadline:${dl.id}:overdue:curator:${ca.curatorId}:${dueDateKey}`,
+            });
+          }
         }
       } else if (diffMs <= hours3Ms) {
         const notif = await this.dispatch({

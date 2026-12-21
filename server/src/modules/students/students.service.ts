@@ -24,6 +24,10 @@ import { StudentWorkTrackerService } from '../../common/services/student-work-tr
 import { isValidIanaTimezone } from '../../common/utils/date-time.util';
 import { calculateWeightedGoalProgress } from '../../common/utils/goal-progress.util';
 import {
+  isAssignmentOverdue,
+  resolveAssignmentOwnerRole,
+} from '../../common/utils/overdue.util';
+import {
   buildPaginatedResponse,
   deriveInitials,
 } from '../../common/utils/pagination.util';
@@ -766,8 +770,24 @@ export class StudentsService {
           where: { isActive: true },
           include: {
             curator: {
-              include: {
-                user: { select: { id: true, fullName: true, email: true, phone: true } },
+              select: {
+                id: true,
+                specialization: true,
+                region: true,
+                status: true,
+                bio: true,
+                joinedAt: true,
+                user: {
+                  select: {
+                    id: true,
+                    fullName: true,
+                    initials: true,
+                    email: true,
+                    phone: true,
+                    photoUrl: true,
+                    lastSeenAt: true,
+                  },
+                },
               },
             },
           },
@@ -777,8 +797,24 @@ export class StudentsService {
           where: { isActive: true },
           include: {
             mentor: {
-              include: {
-                user: { select: { id: true, fullName: true, email: true, phone: true } },
+              select: {
+                id: true,
+                specialization: true,
+                region: true,
+                status: true,
+                bio: true,
+                joinedAt: true,
+                user: {
+                  select: {
+                    id: true,
+                    fullName: true,
+                    initials: true,
+                    email: true,
+                    phone: true,
+                    photoUrl: true,
+                    lastSeenAt: true,
+                  },
+                },
               },
             },
           },
@@ -814,6 +850,28 @@ export class StudentsService {
           include: {
             category: true,
             goal: { select: { id: true, title: true } },
+            milestone: { select: { id: true, title: true, status: true, dueAt: true } },
+            curator: {
+              select: {
+                id: true,
+                user: { select: { id: true, fullName: true, initials: true, role: true, email: true } },
+              },
+            },
+            mentor: {
+              select: {
+                id: true,
+                user: { select: { id: true, fullName: true, initials: true, role: true, email: true } },
+              },
+            },
+            assignedBy: {
+              select: { id: true, fullName: true, initials: true, role: true, email: true },
+            },
+            responsibleReviewer: {
+              select: { id: true, fullName: true, initials: true, role: true, email: true },
+            },
+            rejectedBy: {
+              select: { id: true, fullName: true, initials: true, role: true, email: true },
+            },
             submissions: {
               include: { attachments: true },
               orderBy: { attemptNumber: 'desc' },
@@ -874,8 +932,95 @@ export class StudentsService {
           ) ?? null
         : undefined;
 
+    const now = new Date();
+    const makeRoleBucket = () => ({
+      total: 0,
+      pending: 0,
+      underReview: 0,
+      revisionRequired: 0,
+      accepted: 0,
+      notAccepted: 0,
+      overdue: 0,
+      missedDeadlines: 0,
+    });
+    const assignmentOverview = {
+      curator: makeRoleBucket(),
+      mentor: makeRoleBucket(),
+      admin: makeRoleBucket(),
+      overall: {
+        total: 0,
+        accepted: 0,
+        pending: 0,
+        underReview: 0,
+        revisionRequired: 0,
+        overdue: 0,
+        notAccepted: 0,
+        missedDeadlines: 0,
+        repeatedMissedDeadlines: false,
+      },
+    };
+
+    const enrichedAssignments = (student.assignments || []).map((a) => {
+      const ownerRole = resolveAssignmentOwnerRole(a);
+      const overdue = isAssignmentOverdue(a.status, a.currentDeadlineAt, now);
+      const missedCount = Math.max(
+        Number((a as { missedDeadlineCount?: number }).missedDeadlineCount ?? 0),
+        overdue ? 1 : 0,
+      );
+      const bucket =
+        ownerRole === UserRole.CURATOR
+          ? assignmentOverview.curator
+          : ownerRole === UserRole.MENTOR
+            ? assignmentOverview.mentor
+            : assignmentOverview.admin;
+
+      bucket.total += 1;
+      assignmentOverview.overall.total += 1;
+
+      if (overdue) {
+        bucket.overdue += 1;
+        assignmentOverview.overall.overdue += 1;
+      }
+      bucket.missedDeadlines += missedCount;
+      assignmentOverview.overall.missedDeadlines += missedCount;
+
+      if (a.status === 'APPROVED') {
+        bucket.accepted += 1;
+        assignmentOverview.overall.accepted += 1;
+      } else if (a.status === 'NOT_ACCEPTED') {
+        bucket.notAccepted += 1;
+        assignmentOverview.overall.notAccepted += 1;
+      } else if (a.status === 'REVISION_REQUIRED') {
+        bucket.revisionRequired += 1;
+        assignmentOverview.overall.revisionRequired += 1;
+      } else if (
+        a.status === 'REQUIRES_CHECK' ||
+        a.status === 'SUBMITTED' ||
+        a.status === 'UNDER_REVIEW'
+      ) {
+        bucket.underReview += 1;
+        assignmentOverview.overall.underReview += 1;
+      } else {
+        bucket.pending += 1;
+        assignmentOverview.overall.pending += 1;
+      }
+
+      return {
+        ...a,
+        creatorRole: ownerRole,
+        ownerRole,
+        isOverdue: overdue,
+      };
+    });
+
+    assignmentOverview.overall.repeatedMissedDeadlines =
+      assignmentOverview.overall.missedDeadlines >= 2 ||
+      assignmentOverview.overall.overdue >= 2;
+
     return {
       ...student,
+      assignments: enrichedAssignments,
+      assignmentOverview,
       ...(isStaff
         ? { presence }
         : {
@@ -911,7 +1056,12 @@ export class StudentsService {
           status: true,
           currentDeadlineAt: true,
           revisionCount: true,
+          missedDeadlineCount: true,
           actualSubmittedAt: true,
+          creatorRole: true,
+          curatorId: true,
+          mentorId: true,
+          assignedBy: { select: { role: true } },
         },
       }),
       this.prisma.deadline.findMany({
@@ -937,11 +1087,11 @@ export class StudentsService {
     ]);
 
     const totalWithDeadlines = assignments.length;
-    const activeIncompleteStatuses = new Set(['ASSIGNED', 'IN_PROGRESS', 'REVISION_REQUIRED', 'OVERDUE']);
-    const currentOverdueCount = assignments.filter(
-      (a) =>
-        a.status === 'OVERDUE' ||
-        (activeIncompleteStatuses.has(a.status) && a.currentDeadlineAt < now),
+    const currentOverdueCount = assignments.filter((a) =>
+      isAssignmentOverdue(a.status, a.currentDeadlineAt, now),
+    ).length;
+    const notAcceptedCount = assignments.filter(
+      (a) => a.status === 'NOT_ACCEPTED',
     ).length;
 
     const latestSubByAssignment = new Map<string, (typeof submissions)[number]>();
@@ -962,6 +1112,55 @@ export class StudentsService {
       } else {
         onTimeCount += 1;
       }
+    }
+
+    const missedDeadlineCount = assignments.reduce((sum, a) => {
+      const overdueNow = isAssignmentOverdue(a.status, a.currentDeadlineAt, now);
+      const latest = latestSubByAssignment.get(a.id);
+      const recorded = Number(a.missedDeadlineCount ?? 0);
+      const inferred = overdueNow || latest?.isLate ? 1 : 0;
+      return sum + Math.max(recorded, inferred);
+    }, 0);
+
+    const makeRoleStats = () => ({
+      total: 0,
+      accepted: 0,
+      pending: 0,
+      underReview: 0,
+      revisionRequired: 0,
+      notAccepted: 0,
+      overdue: 0,
+      missedDeadlines: 0,
+    });
+    const curatorStats = makeRoleStats();
+    const mentorStats = makeRoleStats();
+    for (const a of assignments) {
+      const ownerRole = resolveAssignmentOwnerRole(a);
+      const target =
+        ownerRole === UserRole.CURATOR
+          ? curatorStats
+          : ownerRole === UserRole.MENTOR
+            ? mentorStats
+            : null;
+      if (!target) continue;
+      const overdueNow = isAssignmentOverdue(a.status, a.currentDeadlineAt, now);
+      const latest = latestSubByAssignment.get(a.id);
+      target.total += 1;
+      if (overdueNow) target.overdue += 1;
+      target.missedDeadlines += Math.max(
+        Number(a.missedDeadlineCount ?? 0),
+        overdueNow || latest?.isLate ? 1 : 0,
+      );
+      if (a.status === 'APPROVED') target.accepted += 1;
+      else if (a.status === 'NOT_ACCEPTED') target.notAccepted += 1;
+      else if (a.status === 'REVISION_REQUIRED') target.revisionRequired += 1;
+      else if (
+        a.status === 'REQUIRES_CHECK' ||
+        a.status === 'SUBMITTED' ||
+        a.status === 'UNDER_REVIEW'
+      )
+        target.underReview += 1;
+      else target.pending += 1;
     }
 
     const submittedAssignments = onTimeCount + lateCount;
@@ -1003,11 +1202,17 @@ export class StudentsService {
       onTimeCount,
       lateCount,
       currentOverdueCount,
+      missedDeadlineCount,
+      notAcceptedCount,
+      repeatedMissedDeadlines:
+        missedDeadlineCount >= 2 || currentOverdueCount >= 2,
       averageDelayDays,
       rescheduleCount,
       revisionCount,
       averageAttemptsToApproval,
       onTimeRatePercent,
+      curatorStats,
+      mentorStats,
     };
   }
 
@@ -1585,6 +1790,64 @@ export class StudentsService {
     });
 
     return { assignment };
+  }
+
+  async removePrimaryCurator(
+    actor: AuthenticatedUser,
+    studentId: string,
+    reason?: string,
+  ) {
+    if (actor.role !== UserRole.ADMIN) {
+      throw new ForbiddenException(
+        'Only Admin can remove a student Primary Curator.',
+      );
+    }
+
+    const now = new Date();
+    return this.prisma.$transaction(async (tx) => {
+      const active = await tx.curatorStudentAssignment.findFirst({
+        where: {
+          studentId,
+          assignmentRole: CuratorAssignmentRole.PRIMARY,
+          isActive: true,
+        },
+        include: {
+          curator: { include: { user: { select: { fullName: true } } } },
+          student: { include: { user: { select: { fullName: true } } } },
+        },
+      });
+
+      if (!active) {
+        throw new NotFoundException(
+          'No active Primary Curator assignment found for this student.',
+        );
+      }
+
+      // Deactivate only the Curator assignment; Mentor assignment is completely independent and NEVER touched.
+      const updated = await tx.curatorStudentAssignment.update({
+        where: { id: active.id },
+        data: {
+          isActive: false,
+          unassignedAt: now,
+          unassignReason: reason || 'Primary curator removed by Admin',
+        },
+      });
+
+      await tx.activityLog.create({
+        data: {
+          actorUserId: actor.id,
+          studentId,
+          curatorId: active.curatorId,
+          category: 'student',
+          actionType: 'PRIMARY_CURATOR_REMOVED',
+          actionDescription: `${actor.fullName} removed Primary Curator ${active.curator.user.fullName} from ${active.student.user.fullName}`,
+          entityType: 'curator_student_assignment',
+          entityId: active.id,
+        },
+      });
+
+      return updated;
+    });
   }
 
   async assignSecondaryCurator(

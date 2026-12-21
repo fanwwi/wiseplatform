@@ -1,10 +1,12 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import {
+  AlertTriangle,
   Archive,
   BookOpen,
-  CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
   ClipboardList,
   History,
   Lock,
@@ -13,12 +15,20 @@ import {
   PencilLine,
   Plus,
   RefreshCw,
+  Search,
+  Sparkles,
+  UserCheck,
   X,
+  XCircle,
 } from "lucide-react";
 
 import styles from "../../app/admin/Admin.module.css";
 import { Modal, StatusBadge } from "../../app/admin/components/AdminUI";
 import WiseSelect from "../common/WiseSelect";
+import CreatorRoleBadge from "../common/CreatorRoleBadge";
+import StudentAssignmentOverviewCard, {
+  computeAssignmentOverviewFromList,
+} from "../common/StudentAssignmentOverviewCard";
 import AssignmentReviewModal from "../assignments/AssignmentReviewModal";
 import AssignmentHistoryModal from "../assignments/AssignmentHistoryModal";
 import TaskBankPicker from "../assignments/TaskBankPicker";
@@ -34,21 +44,26 @@ import { goalsApi } from "../../lib/services/goalsApi";
 
 /**
  * Reusable live Assignments, Submissions & Reviews panel for Student 360° profiles.
- * RBAC modes:
- * - "admin" | "primary-curator": create, edit, review (approve/under-review/revision), comment, archive
- * - "secondary-curator" | readOnly: strictly read-only (view attempts, review history, comments, history)
+ * Includes:
+ * - Unified Assignment Overview (Curator vs Mentor vs Overall stats + repeated missed deadlines)
+ * - Three tabs: All | Curator Assignments | Mentor Assignments
+ * - Search & status filtering across all tabs
+ * - Strict per-assignment ownership enforcement (Curator cannot review/edit Mentor tasks & vice versa)
  */
 export default function StudentAssignmentsPanel({
   studentId,
   mode = "admin",
   readOnly = false,
+  curatorName = "",
+  mentorName = "",
   onUpdated,
 }) {
   const { lang, tr, translateStatus } = useLanguage();
   const locale = lang;
   const isRu = lang === "ru";
-  const isReadOnly = readOnly || mode === "secondary-curator";
-  const canManage =
+  const isStudentMode = mode === "student";
+  const isReadOnly = readOnly || mode === "secondary-curator" || isStudentMode;
+  const canCreate =
     !isReadOnly && (mode === "admin" || mode === "primary-curator" || mode === "mentor");
 
   const [assignments, setAssignments] = useState([]);
@@ -58,6 +73,14 @@ export default function StudentAssignmentsPanel({
   const [error, setError] = useState("");
   const [feedback, setFeedback] = useState(null);
   const [reloadTick, setReloadTick] = useState(0);
+
+  // Homework tabs, filters, sorting & pagination
+  const PAGE_SIZE = 10;
+  const [ownerTab, setOwnerTab] = useState("ALL"); // "ALL" | "CURATOR" | "MENTOR"
+  const [statusFilter, setStatusFilter] = useState("ALL");
+  const [sortBy, setSortBy] = useState("deadline_asc");
+  const [searchTerm, setSearchTerm] = useState("");
+  const [page, setPage] = useState(1);
 
   // Create modal
   const [showCreateModal, setShowCreateModal] = useState(false);
@@ -123,6 +146,116 @@ export default function StudentAssignmentsPanel({
     setReloadTick((n) => n + 1);
   }, []);
 
+  const canManageItem = useCallback(
+    (item) => {
+      if (isReadOnly || !item) return false;
+      if (mode === "admin") return true;
+      if (typeof item.canManage === "boolean") return item.canManage;
+      const ownerRole = String(item.creatorRole || item.ownerRole || "").toUpperCase();
+      if (mode === "primary-curator") return ownerRole === "CURATOR";
+      if (mode === "mentor") return ownerRole === "MENTOR";
+      return false;
+    },
+    [isReadOnly, mode],
+  );
+
+  const getReadOnlyReasonForItem = useCallback(
+    (item) => {
+      if (!item || canManageItem(item)) return "";
+      if (isStudentMode) {
+        return tr(
+          "Students can view assignments and feedback here, or submit work from the Assignments workspace.",
+          "Студент может просматривать задания и отзывы здесь, а сдавать работы в разделе «Задания».",
+        );
+      }
+      if (mode === "secondary-curator") {
+        return tr(
+          "Secondary Curators have read-only advisory access.",
+          "Дополнительный куратор имеет доступ только для чтения.",
+        );
+      }
+      const ownerRole = String(item.creatorRole || item.ownerRole || "").toUpperCase();
+      if (mode === "primary-curator" && ownerRole === "MENTOR") {
+        return tr(
+          "This assignment belongs to the student's Mentor. Curators cannot accept, reject, or modify Mentor-owned assignments.",
+          "Это задание принадлежит ментору студента. Куратор не может принимать, отклонять или изменять задания ментора.",
+        );
+      }
+      if (mode === "mentor" && ownerRole === "CURATOR") {
+        return tr(
+          "This assignment belongs to the student's Curator. Mentors cannot accept, reject, or modify Curator-owned assignments.",
+          "Это задание принадлежит куратору студента. Ментор не может принимать, отклонять или изменять задания куратора.",
+        );
+      }
+      return tr(
+        "Only the responsible reviewer who owns this assignment or an Admin can review or modify it.",
+        "Проверять или изменять это задание может только его ответственный автор или администратор.",
+      );
+    },
+    [canManageItem, isStudentMode, mode, tr],
+  );
+
+  const overview = useMemo(
+    () => computeAssignmentOverviewFromList(assignments),
+    [assignments],
+  );
+
+  const filteredAssignments = useMemo(() => {
+    const q = searchTerm.trim().toLowerCase();
+    const list = assignments.filter((item) => {
+      const role = String(item.creatorRole || item.ownerRole || "").toUpperCase();
+      if (ownerTab === "CURATOR" && role !== "CURATOR") return false;
+      if (ownerTab === "MENTOR" && role !== "MENTOR") return false;
+      if (statusFilter === "OVERDUE") {
+        if (!item.isOverdue && item.rawStatus !== "OVERDUE") return false;
+      } else if (statusFilter !== "ALL" && item.rawStatus !== statusFilter) {
+        return false;
+      }
+      if (q) {
+        const hay = [
+          item.title,
+          item.description,
+          item.personalInstruction,
+          item.assignedByName,
+          item.category,
+          item.goalTitle,
+          item.milestoneTitle,
+        ]
+          .filter(Boolean)
+          .join(" ")
+          .toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+
+    const getTime = (val, fallback) => {
+      if (!val) return fallback;
+      const t = new Date(val).getTime();
+      return Number.isFinite(t) ? t : fallback;
+    };
+
+    return [...list].sort((a, b) => {
+      if (sortBy === "deadline_desc") {
+        return getTime(b.deadlineAt || b.deadline, 0) - getTime(a.deadlineAt || a.deadline, 0);
+      }
+      if (sortBy === "created_desc") {
+        return getTime(b.createdAt, 0) - getTime(a.createdAt, 0);
+      }
+      return (
+        getTime(a.deadlineAt || a.deadline, Number.MAX_SAFE_INTEGER) -
+        getTime(b.deadlineAt || b.deadline, Number.MAX_SAFE_INTEGER)
+      );
+    });
+  }, [assignments, ownerTab, statusFilter, sortBy, searchTerm]);
+
+  const totalPages = Math.max(1, Math.ceil(filteredAssignments.length / PAGE_SIZE));
+  const safePage = Math.min(page, totalPages);
+  const paginatedAssignments = useMemo(() => {
+    const start = (safePage - 1) * PAGE_SIZE;
+    return filteredAssignments.slice(start, start + PAGE_SIZE);
+  }, [filteredAssignments, safePage]);
+
   useEffect(() => {
     if (!studentId) return;
     let active = true;
@@ -131,7 +264,7 @@ export default function StudentAssignmentsPanel({
     async function load() {
       try {
         const [items, cats, goalsRes] = await Promise.all([
-          assignmentsApi.listByStudent(studentId, { signal: controller.signal }),
+          assignmentsApi.listByStudent(studentId, {}, { signal: controller.signal }),
           assignmentsApi.listCategories({}, { signal: controller.signal }),
           goalsApi.listByStudent(studentId, {}, { signal: controller.signal }),
         ]);
@@ -157,7 +290,7 @@ export default function StudentAssignmentsPanel({
       active = false;
       controller.abort();
     };
-  }, [studentId, canManage, reloadTick, tr]);
+  }, [studentId, canCreate, reloadTick, tr]);
 
   function notify(text) {
     setFeedback({ type: "success", text });
@@ -321,10 +454,10 @@ export default function StudentAssignmentsPanel({
     }
   }
 
-  async function handleSubmitReview(decision) {
+  async function handleSubmitReview(decision, extra = {}) {
     if (
       !reviewTarget ||
-      !canManage ||
+      !canManageItem(reviewTarget) ||
       reviewTarget.rawStatus === "APPROVED" ||
       reviewTarget.status === "APPROVED"
     ) {
@@ -336,16 +469,20 @@ export default function StudentAssignmentsPanel({
       await assignmentsApi.createReview(reviewTarget.id, {
         decision,
         feedback: reviewFeedback,
+        rejectionReason: extra.rejectionReason,
+        overrideReason: extra.overrideReason,
         submissionId: reviewTarget.latestSubmission?.id,
       });
       setReviewTarget(null);
       setReviewFeedback("");
       notify(
         decision === "APPROVED"
-          ? tr("Submission approved.", "Работа одобрена.")
-          : decision === "REVISION_REQUIRED"
-            ? tr("Revision requested.", "Отправлено на доработку.")
-            : tr("Marked as under review.", "Статус обновлён: на проверке."),
+          ? tr("Submission accepted.", "Работа принята.")
+          : decision === "NOT_ACCEPTED"
+            ? tr("Assignment marked as Not Accepted.", "Задание отмечено как «Не принято».")
+            : decision === "REVISION_REQUIRED"
+              ? tr("Revision requested.", "Отправлено на доработку.")
+              : tr("Marked as under review.", "Статус обновлён: на проверке."),
       );
     } catch (err) {
       setModalError(err instanceof Error ? err.message : "Failed.");
@@ -358,7 +495,7 @@ export default function StudentAssignmentsPanel({
 
   async function handleAddComment(e) {
     e.preventDefault();
-    if (!reviewTarget || !canManage || !commentBody.trim()) return;
+    if (!reviewTarget || !canManageItem(reviewTarget) || !commentBody.trim()) return;
     setBusy(true);
     setModalError("");
     try {
@@ -388,7 +525,7 @@ export default function StudentAssignmentsPanel({
   }
 
   async function handleArchive(item) {
-    if (!canManage) return;
+    if (!canManageItem(item)) return;
     try {
       await assignmentsApi.archive(item.id);
       notify(tr(`Archived "${item.title}".`, `Задание «${item.title}» архивировано.`));
@@ -478,14 +615,25 @@ export default function StudentAssignmentsPanel({
         </div>
       )}
 
+      {/* Unified Assignment Overview: Curator vs Mentor vs Overall */}
+      <StudentAssignmentOverviewCard
+        overview={overview}
+        curatorName={curatorName}
+        mentorName={mentorName}
+        onSelectTab={(tab) => {
+          setOwnerTab(tab);
+          setPage(1);
+        }}
+      />
+
       <section className={styles.panel}>
         <div className={styles.panelHeader}>
           <div>
             <h2>{tr("Student Assignments & Submissions", "Задания и проверки студента")}</h2>
             <p>
               {tr(
-                `${assignments.length} active assignment(s) with preserved submission & review history.`,
-                `Активных заданий: ${assignments.length} с сохранением всех версий сдачи и проверок.`,
+                `${assignments.length} active assignment(s) across Curator, Mentor, and Admin with independent ownership.`,
+                `Активных заданий: ${assignments.length} (куратор, ментор, админ) с независимым владением и проверкой.`,
               )}
             </p>
           </div>
@@ -493,7 +641,7 @@ export default function StudentAssignmentsPanel({
             <button type="button" className={styles.smallButton} onClick={reload}>
               <RefreshCw size={13} /> {tr("Refresh", "Обновить")}
             </button>
-            {canManage && (
+            {canCreate && (
               <button type="button" className={styles.primaryButton} onClick={openCreateModal}>
                 <Plus size={14} /> {tr("Assign Task", "Назначить задание")}
               </button>
@@ -501,94 +649,298 @@ export default function StudentAssignmentsPanel({
           </div>
         </div>
 
-        {assignments.length === 0 ? (
+        {/* 3 Clear Homework Tabs: All | Curator Assignments | Mentor Assignments */}
+        <div
+          className={styles.tabsBar}
+          role="tablist"
+          aria-label={tr("Homework ownership tabs", "Вкладки заданий по автору")}
+          style={{ marginBottom: 14 }}
+        >
+          <button
+            type="button"
+            role="tab"
+            aria-selected={ownerTab === "ALL"}
+            className={`${styles.tabBtn} ${ownerTab === "ALL" ? styles.tabBtnActive : ""}`}
+            onClick={() => {
+              setOwnerTab("ALL");
+              setPage(1);
+            }}
+          >
+            <ClipboardList size={14} />
+            {tr("All", "Все")}
+            <span className={styles.filterCount}>{overview.overall.total}</span>
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={ownerTab === "CURATOR"}
+            className={`${styles.tabBtn} ${ownerTab === "CURATOR" ? styles.tabBtnActive : ""}`}
+            onClick={() => {
+              setOwnerTab("CURATOR");
+              setPage(1);
+            }}
+          >
+            <UserCheck size={14} />
+            {tr("Curator Assignments", "Задания куратора")}
+            <span className={styles.filterCount}>{overview.curator.total}</span>
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={ownerTab === "MENTOR"}
+            className={`${styles.tabBtn} ${ownerTab === "MENTOR" ? styles.tabBtnActive : ""}`}
+            onClick={() => {
+              setOwnerTab("MENTOR");
+              setPage(1);
+            }}
+          >
+            <Sparkles size={14} />
+            {tr("Mentor Assignments", "Задания ментора")}
+            <span className={styles.filterCount}>{overview.mentor.total}</span>
+          </button>
+        </div>
+
+        {/* Search, Status & Deadline Sort Filter Bar */}
+        <div
+          style={{
+            display: "flex",
+            flexWrap: "wrap",
+            gap: 10,
+            alignItems: "center",
+            justifyContent: "space-between",
+            marginBottom: 14,
+          }}
+        >
+          <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
+            <WiseSelect
+              ariaLabel={tr("Filter by status", "Фильтр по статусу")}
+              value={statusFilter}
+              onChange={(val) => {
+                setStatusFilter(val);
+                setPage(1);
+              }}
+              options={[
+                { value: "ALL", label: tr("All statuses", "Все статусы") },
+                ...ASSIGNMENT_STATUS_OPTIONS.map((opt) => ({
+                  value: opt.value,
+                  label: translateStatus(opt.label),
+                })),
+              ]}
+              style={{ minWidth: 165 }}
+            />
+            <WiseSelect
+              ariaLabel={tr("Sort by deadline", "Сортировка по сроку")}
+              value={sortBy}
+              onChange={(val) => {
+                setSortBy(val);
+                setPage(1);
+              }}
+              options={[
+                { value: "deadline_asc", label: tr("Deadline: Earliest", "Дедлайн: ближайшие") },
+                { value: "deadline_desc", label: tr("Deadline: Latest", "Дедлайн: поздние") },
+                { value: "created_desc", label: tr("Newest created", "Сначала новые") },
+              ]}
+              style={{ minWidth: 165 }}
+            />
+          </div>
+          <div className={styles.searchInputWrap} style={{ maxWidth: 260 }}>
+            <Search size={14} />
+            <input
+              type="search"
+              value={searchTerm}
+              onChange={(e) => {
+                setSearchTerm(e.target.value);
+                setPage(1);
+              }}
+              placeholder={tr("Search title, creator, goal...", "Поиск по названию, автору...")}
+            />
+          </div>
+        </div>
+
+        {filteredAssignments.length === 0 ? (
           <div className={styles.emptyState}>
             <ClipboardList size={28} />
-            <h3>{tr("No assignments yet", "Заданий пока нет")}</h3>
+            <h3>{tr("No assignments found", "Задания не найдены")}</h3>
             <p>
-              {canManage
-                ? tr("Assign a task from scratch or a template.", "Назначьте задание вручную или из шаблона.")
-                : tr("No assignments have been assigned to this student yet.", "Этому студенту задания ещё не назначены.")}
+              {assignments.length > 0
+                ? tr("Try switching tabs or clearing your filters.", "Попробуйте переключить вкладку или сбросить фильтры.")
+                : canCreate
+                  ? tr("Assign a task from scratch or a template.", "Назначьте задание вручную или из шаблона.")
+                  : tr("No assignments have been assigned to this student yet.", "Этому студенту задания ещё не назначены.")}
             </p>
           </div>
         ) : (
+          <>
           <div className={styles.listStack}>
-            {assignments.map((item) => (
-              <div key={item.id} className={styles.listItem}>
-                <div style={{ flex: 1, minWidth: 220 }}>
-                  <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-                    <strong style={{ fontSize: 14 }}>{item.title}</strong>
-                    <StatusBadge value={item.status} />
-                    <StatusBadge value={item.priority} />
-                    {!item.allowResubmission && (
-                      <span className={`${styles.badge} ${styles.badgeGray}`}>
-                        {tr("Single attempt", "1 попытка")}
-                      </span>
+            {paginatedAssignments.map((item) => {
+              const itemCanManage = canManageItem(item);
+              const isNotAccepted = item.rawStatus === "NOT_ACCEPTED";
+              const isOverdueItem = Boolean(item.isOverdue);
+              return (
+                <div
+                  key={item.id}
+                  className={styles.listItem}
+                  style={
+                    isNotAccepted || isOverdueItem
+                      ? {
+                          borderColor: "var(--wise-danger-border)",
+                          background: "var(--wise-danger-bg)",
+                        }
+                      : undefined
+                  }
+                >
+                  <div style={{ flex: 1, minWidth: 240 }}>
+                    <div style={{ display: "flex", alignItems: "center", gap: 7, flexWrap: "wrap" }}>
+                      <strong style={{ fontSize: 14 }}>{item.title}</strong>
+                      <CreatorRoleBadge
+                        role={item.creatorRole || item.assignedByRole}
+                        name={item.assignedByName || item.creatorName}
+                        compact
+                      />
+                      <StatusBadge value={item.status} />
+                      <StatusBadge value={item.priority} />
+                      {isOverdueItem && item.rawStatus !== "OVERDUE" && (
+                        <StatusBadge value="Overdue" />
+                      )}
+                      {item.missedDeadlineCount > 0 && (
+                        <span className={`${styles.badge} ${styles.badgeDanger}`}>
+                          <AlertTriangle size={11} />
+                          {tr("Missed", "Пропущ.")}: {item.missedDeadlineCount}
+                        </span>
+                      )}
+                      {!item.allowResubmission && (
+                        <span className={`${styles.badge} ${styles.badgeGray}`}>
+                          {tr("Single attempt", "1 попытка")}
+                        </span>
+                      )}
+                    </div>
+                    {(item.personalInstruction || item.description) && (
+                      <p style={{ margin: "4px 0 0", fontSize: 12.5, color: "var(--wise-text-secondary)" }}>
+                        {item.personalInstruction || item.description}
+                      </p>
+                    )}
+                    {isNotAccepted && item.rejectionReason && (
+                      <div
+                        style={{
+                          marginTop: 6,
+                          padding: "6px 10px",
+                          borderRadius: 8,
+                          background: "var(--wise-surface)",
+                          border: "1px solid var(--wise-danger-border)",
+                          color: "var(--wise-danger-text)",
+                          fontSize: 12,
+                        }}
+                      >
+                        <XCircle size={12} style={{ verticalAlign: "-2px", marginRight: 5 }} />
+                        <strong>{tr("Not Accepted:", "Не принято:")}</strong> {item.rejectionReason}
+                        {item.rejectedByName && ` — ${item.rejectedByName}`}
+                      </div>
+                    )}
+                    <div style={{ fontSize: 12, color: "var(--wise-muted)", marginTop: 5 }}>
+                      {[
+                        item.category,
+                        item.createdAt ? `${tr("Created", "Создано")}: ${String(item.createdAt).slice(0, 10)}` : "",
+                        `${tr("Due", "Срок")}: ${item.deadline || "—"}`,
+                        `${item.submissions.length} ${tr("attempt(s)", "попыт.")}`,
+                        item.latestReview
+                          ? `${tr("Review", "Проверка")}: ${translateStatus(item.latestReview.decision)} (${item.latestReview.reviewerName})`
+                          : "",
+                        item.goalTitle ? `${tr("Goal", "Цель")}: ${item.goalTitle}` : "",
+                        item.milestoneTitle ? `${tr("Milestone", "Этап")}: ${item.milestoneTitle}` : "",
+                        item.submittedDate ? `${tr("Submitted", "Сдано")}: ${item.submittedDate}` : "",
+                      ]
+                        .filter(Boolean)
+                        .join(" · ")}
+                    </div>
+                  </div>
+
+                  <div className={styles.rowActions}>
+                    <button
+                      type="button"
+                      className={styles.smallButton}
+                      onClick={() => openReviewModal(item)}
+                    >
+                      {itemCanManage ? <MessageSquare size={12} /> : <Lock size={12} />}
+                      {itemCanManage && item.rawStatus !== "APPROVED"
+                        ? tr("Review", "Проверить")
+                        : tr("Inspect", "Просмотр")}
+                    </button>
+                    <button
+                      type="button"
+                      className={styles.iconActionBtn}
+                      onClick={() => openHistory(item)}
+                      title={tr("History", "История")}
+                    >
+                      <History size={13} />
+                    </button>
+                    {itemCanManage && (
+                      <>
+                        <button
+                          type="button"
+                          className={styles.iconActionBtn}
+                          onClick={() => openEditModal(item)}
+                          title={tr("Edit", "Редактировать")}
+                        >
+                          <Pencil size={13} />
+                        </button>
+                        <button
+                          type="button"
+                          className={`${styles.iconActionBtn} ${styles.iconActionDanger}`}
+                          onClick={() => handleArchive(item)}
+                          title={tr("Archive", "Архивировать")}
+                        >
+                          <Archive size={13} />
+                        </button>
+                      </>
                     )}
                   </div>
-                  {(item.personalInstruction || item.description) && (
-                    <p style={{ margin: "4px 0 0", fontSize: 12.5, color: "var(--wise-text-secondary)" }}>
-                      {item.personalInstruction || item.description}
-                    </p>
-                  )}
-                  <div style={{ fontSize: 12, color: "var(--wise-muted)", marginTop: 4 }}>
-                    {[
-                      item.category,
-                      `${tr("Due", "Срок")}: ${item.deadline || "—"}`,
-                      `${item.submissions.length} ${tr("attempt(s)", "попыт.")}`,
-                      item.reviews.length > 0
-                        ? `${item.reviews.length} ${tr("review(s)", "провер.")}`
-                        : "",
-                      item.goalTitle ? `${tr("Goal", "Цель")}: ${item.goalTitle}` : "",
-                      item.milestoneTitle ? `${tr("Milestone", "Этап")}: ${item.milestoneTitle}` : "",
-                      item.submittedDate ? `${tr("Submitted", "Сдано")}: ${item.submittedDate}` : "",
-                    ]
-                      .filter(Boolean)
-                      .join(" · ")}
-                  </div>
                 </div>
-
-                <div className={styles.rowActions}>
-                  <button
-                    type="button"
-                    className={styles.smallButton}
-                    onClick={() => openReviewModal(item)}
-                  >
-                    <MessageSquare size={12} />
-                    {canManage ? tr("Review", "Проверить") : tr("Inspect", "Просмотр")}
-                  </button>
-                  <button
-                    type="button"
-                    className={styles.iconActionBtn}
-                    onClick={() => openHistory(item)}
-                    title={tr("History", "История")}
-                  >
-                    <History size={13} />
-                  </button>
-                  {canManage && (
-                    <>
-                      <button
-                        type="button"
-                        className={styles.iconActionBtn}
-                        onClick={() => openEditModal(item)}
-                        title={tr("Edit", "Редактировать")}
-                      >
-                        <Pencil size={13} />
-                      </button>
-                      <button
-                        type="button"
-                        className={`${styles.iconActionBtn} ${styles.iconActionDanger}`}
-                        onClick={() => handleArchive(item)}
-                        title={tr("Archive", "Архивировать")}
-                      >
-                        <Archive size={13} />
-                      </button>
-                    </>
-                  )}
-                </div>
-              </div>
-            ))}
+              );
+            })}
           </div>
+          {totalPages > 1 && (
+            <div
+              style={{
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "space-between",
+                gap: 10,
+                marginTop: 14,
+                paddingTop: 12,
+                borderTop: "1px solid var(--wise-border)",
+                fontSize: 12.5,
+                color: "var(--wise-muted)",
+              }}
+            >
+              <span>
+                {tr(
+                  `Page ${safePage} of ${totalPages} (${filteredAssignments.length} total)`,
+                  `Стр. ${safePage} из ${totalPages} (всего: ${filteredAssignments.length})`,
+                )}
+              </span>
+              <div style={{ display: "flex", gap: 6 }}>
+                <button
+                  type="button"
+                  className={styles.smallButton}
+                  disabled={safePage <= 1}
+                  onClick={() => setPage((p) => Math.max(1, p - 1))}
+                >
+                  <ChevronLeft size={13} />
+                  {tr("Previous", "Назад")}
+                </button>
+                <button
+                  type="button"
+                  className={styles.smallButton}
+                  disabled={safePage >= totalPages}
+                  onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+                >
+                  {tr("Next", "Далее")}
+                  <ChevronRight size={13} />
+                </button>
+              </div>
+            </div>
+          )}
+          </>
         )}
       </section>
 
@@ -915,7 +1267,8 @@ export default function StudentAssignmentsPanel({
           target={reviewTarget}
           subtitle={`${tr("Due", "Срок")}: ${reviewTarget.deadline || "—"} · ${translateStatus(reviewTarget.status)}`}
           onClose={() => setReviewTarget(null)}
-          canReview={canManage}
+          canReview={canManageItem(reviewTarget)}
+          readOnlyReason={getReadOnlyReasonForItem(reviewTarget)}
           reviewFeedback={reviewFeedback}
           setReviewFeedback={setReviewFeedback}
           commentBody={commentBody}

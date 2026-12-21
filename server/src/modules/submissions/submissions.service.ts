@@ -17,6 +17,7 @@ import { SAFE_USER_SELECT } from '../../common/constants/prisma-selects';
 import { AuthenticatedUser } from '../../common/interfaces/authenticated-user.interface';
 import { OwnershipService } from '../../common/services/ownership.service';
 import { computeDaysLateUtc } from '../../common/utils/date-time.util';
+import { resolveAssignmentOwnerRole } from '../../common/utils/overdue.util';
 import {
   assertBufferMatchesMimeType,
   assertFilenameMatchesMimeType,
@@ -124,6 +125,10 @@ export class SubmissionsService {
     const assignment = await this.prisma.studentAssignment.findUnique({
       where: { id: assignmentId },
       include: {
+        assignedBy: { select: { id: true, role: true } },
+        responsibleReviewer: { select: { id: true, role: true } },
+        mentor: { select: { id: true, userId: true } },
+        curator: { select: { id: true, userId: true } },
         student: {
           select: {
             id: true,
@@ -164,6 +169,12 @@ export class SubmissionsService {
     if (assignment.status === AssignmentStatus.APPROVED) {
       throw new ConflictException(
         'This assignment has already been approved and cannot be resubmitted.',
+      );
+    }
+
+    if (assignment.status === AssignmentStatus.NOT_ACCEPTED) {
+      throw new ConflictException(
+        'This assignment has been marked Not Accepted by the reviewer and cannot be resubmitted unless reopened.',
       );
     }
 
@@ -307,11 +318,17 @@ export class SubmissionsService {
 
       const freshAssignment = await tx.studentAssignment.findUnique({
         where: { id: assignment.id },
-        select: { status: true, allowResubmission: true },
+        select: { status: true, allowResubmission: true, missedDeadlineCount: true },
       });
-      if (!freshAssignment || freshAssignment.status === AssignmentStatus.APPROVED) {
+      if (
+        !freshAssignment ||
+        freshAssignment.status === AssignmentStatus.APPROVED ||
+        freshAssignment.status === AssignmentStatus.NOT_ACCEPTED
+      ) {
         throw new ConflictException(
-          'This assignment has already been approved and cannot be resubmitted.',
+          freshAssignment?.status === AssignmentStatus.NOT_ACCEPTED
+            ? 'This assignment has been marked Not Accepted by the reviewer.'
+            : 'This assignment has already been approved and cannot be resubmitted.',
         );
       }
 
@@ -372,6 +389,9 @@ export class SubmissionsService {
         include: SUBMISSION_INCLUDE,
       });
 
+      const shouldRecordMissedDeadline =
+        isLate && (freshAssignment.missedDeadlineCount ?? 0) === 0;
+
       const updatedAssignment = await tx.studentAssignment.update({
         where: { id: assignment.id },
         data: {
@@ -379,6 +399,12 @@ export class SubmissionsService {
             ? AssignmentStatus.REQUIRES_CHECK
             : AssignmentStatus.SUBMITTED,
           actualSubmittedAt: now,
+          ...(shouldRecordMissedDeadline
+            ? {
+                missedDeadlineCount: { increment: 1 },
+                lastMissedDeadlineAt: assignment.currentDeadlineAt,
+              }
+            : {}),
         },
       });
 
@@ -388,8 +414,8 @@ export class SubmissionsService {
         data: {
           actorUserId: actor.id,
           studentId: assignment.studentId,
-          curatorId:
-            assignment.curatorId ?? primaryCurators[0]?.curatorId ?? null,
+          curatorId: assignment.curatorId ?? null,
+          mentorId: assignment.mentorId ?? null,
           category: 'assignment',
           actionType: lockedIsResubmission
             ? 'ASSIGNMENT_RESUBMITTED'
@@ -419,14 +445,49 @@ export class SubmissionsService {
       where: { id: 'default' },
       select: { notifyOnSubmission: true },
     });
-    if (
-      (sysSetting?.notifyOnSubmission ?? true) &&
-      txResult.primaryCurators.length > 0
-    ) {
+    if (sysSetting?.notifyOnSubmission ?? true) {
+      const ownerRole = resolveAssignmentOwnerRole(assignment);
+      const reviewerTargets: Array<{ userId: string; href: string }> = [];
+
+      const responsibleUserId =
+        assignment.responsibleReviewerId ?? assignment.assignedById ?? null;
+      const responsibleRole =
+        assignment.responsibleReviewer?.role ??
+        assignment.assignedBy?.role ??
+        ownerRole;
+
+      if (responsibleUserId) {
+        reviewerTargets.push({
+          userId: responsibleUserId,
+          href:
+            responsibleRole === UserRole.MENTOR
+              ? '/mentor/assignments'
+              : responsibleRole === UserRole.ADMIN
+                ? '/admin/assignments'
+                : '/curator/assignments',
+        });
+      } else if (ownerRole === UserRole.MENTOR && assignment.mentor?.userId) {
+        reviewerTargets.push({
+          userId: assignment.mentor.userId,
+          href: '/mentor/assignments',
+        });
+      } else {
+        for (const pc of txResult.primaryCurators) {
+          reviewerTargets.push({
+            userId: pc.curator.userId,
+            href: '/curator/assignments',
+          });
+        }
+      }
+
+      const uniqueTargets = Array.from(
+        new Map(reviewerTargets.map((t) => [t.userId, t])).values(),
+      );
+
       await Promise.all(
-        txResult.primaryCurators.map((pc) =>
+        uniqueTargets.map((target) =>
           this.notificationsService.dispatch({
-            recipientUserId: pc.curator.userId,
+            recipientUserId: target.userId,
             senderUserId: actor.id,
             eventType: NotificationEventType.NEW_FEEDBACK,
             title: txResult.lockedIsResubmission
@@ -437,9 +498,9 @@ export class SubmissionsService {
               : `${actor.fullName} submitted "${assignment.title}" for the first time. Initial check required.`,
             relatedEntityType: 'student_assignment',
             relatedEntityId: assignment.id,
-            targetHref: '/curator/assignments',
+            targetHref: target.href,
             adminHref: '/admin/assignments',
-            dedupeKey: `assignment-submission:${assignment.id}:${txResult.submission.id}:${pc.curator.userId}`,
+            dedupeKey: `assignment-submission:${assignment.id}:${txResult.submission.id}:${target.userId}`,
             sendEmail: true,
           }),
         ),

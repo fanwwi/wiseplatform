@@ -397,6 +397,50 @@ export class ListAssignmentsQueryDto extends PaginationQueryDto {
   @MaxLength(150)
   curatorSearch?: string;
 
+  @ApiPropertyOptional({ format: 'uuid', description: 'Filter by Mentor profile UUID' })
+  @IsOptional()
+  @IsUUID('4')
+  mentorId?: string;
+
+  @ApiPropertyOptional({ description: 'Admin filter by mentor name or email' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(150)
+  mentorSearch?: string;
+
+  @ApiPropertyOptional({
+    enum: ['ALL', 'CURATOR', 'MENTOR', 'ADMIN'],
+    description: 'Filter by assignment creator/owner role tab (ALL, CURATOR, MENTOR, ADMIN)',
+  })
+  @IsOptional()
+  @Transform(({ value }) =>
+    typeof value === 'string' ? value.trim().toUpperCase() : value,
+  )
+  @IsIn(['ALL', 'CURATOR', 'MENTOR', 'ADMIN'])
+  ownerRole?: 'ALL' | 'CURATOR' | 'MENTOR' | 'ADMIN';
+
+  @ApiPropertyOptional({
+    enum: ['ALL', 'CURATOR', 'MENTOR', 'ADMIN'],
+    description: 'Alias for ownerRole',
+  })
+  @IsOptional()
+  @Transform(({ value }) =>
+    typeof value === 'string' ? value.trim().toUpperCase() : value,
+  )
+  @IsIn(['ALL', 'CURATOR', 'MENTOR', 'ADMIN'])
+  creatorRole?: 'ALL' | 'CURATOR' | 'MENTOR' | 'ADMIN';
+
+  @ApiPropertyOptional({
+    enum: ['ALL', 'MINE'],
+    description: 'Staff convenience scope: ALL assigned students tasks vs MINE (owned/reviewable by caller)',
+  })
+  @IsOptional()
+  @Transform(({ value }) =>
+    typeof value === 'string' ? value.trim().toUpperCase() : value,
+  )
+  @IsIn(['ALL', 'MINE'])
+  scope?: 'ALL' | 'MINE';
+
   @ApiPropertyOptional({ format: 'uuid' })
   @IsOptional()
   @IsUUID('4')
@@ -737,10 +781,40 @@ export class CreateAssignmentReviewDto {
   @MaxLength(4000)
   feedback?: string;
 
+  @ApiPropertyOptional({
+    maxLength: 2000,
+    description: 'Required reason when decision is NOT_ACCEPTED (rejection)',
+  })
+  @IsOptional()
+  @IsString()
+  @MaxLength(2000)
+  rejectionReason?: string;
+
+  @ApiPropertyOptional({
+    maxLength: 1000,
+    description: 'Optional audit reason recorded when an Admin overrides a Curator or Mentor assignment',
+  })
+  @IsOptional()
+  @IsString()
+  @MaxLength(1000)
+  overrideReason?: string;
+
   @ApiPropertyOptional({ format: 'uuid' })
   @IsOptional()
   @IsUUID('4')
   submissionId?: string;
+}
+
+export class ReassignAssignmentReviewerDto {
+  @ApiProperty({ format: 'uuid', description: 'User ID of the new responsible reviewer' })
+  @IsUUID('4')
+  responsibleReviewerId!: string;
+
+  @ApiProperty({ maxLength: 1000, description: 'Audit reason for reassigning review responsibility' })
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(1000)
+  reason!: string;
 }
 
 export class CreateReviewCommentDto {

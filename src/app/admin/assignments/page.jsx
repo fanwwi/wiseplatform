@@ -20,14 +20,17 @@ import {
   RotateCcw,
   Search,
   Send,
+  Sparkles,
   Tag,
   Trash2,
+  UserCheck,
   X,
 } from "lucide-react";
 
 import styles from "../Admin.module.css";
 import { ConfirmDialog, Modal, StatusBadge } from "../components/AdminUI";
 import WiseSelect from "../../../components/common/WiseSelect";
+import CreatorRoleBadge from "../../../components/common/CreatorRoleBadge";
 import AssignmentReviewModal from "../../../components/assignments/AssignmentReviewModal";
 import AssignmentHistoryModal from "../../../components/assignments/AssignmentHistoryModal";
 import AssignmentTemplateGrid from "../../../components/assignments/AssignmentTemplateGrid";
@@ -40,6 +43,7 @@ import {
 } from "../../../lib/apiMappers";
 import { assignmentsApi } from "../../../lib/services/assignmentsApi";
 import { curatorsApi } from "../../../lib/services/curatorsApi";
+import { mentorsApi } from "../../../lib/services/mentorsApi";
 import { studentsApi } from "../../../lib/services/studentsApi";
 import AssignmentDistributionWizard from "../../../components/phase5/AssignmentDistributionWizard";
 
@@ -82,9 +86,12 @@ function AdminAssignmentsContent() {
     inProgress: 0,
     pendingReview: 0,
     approved: 0,
+    notAccepted: 0,
     overdue: 0,
+    byRole: null,
   });
   const [tasksPage, setTasksPage] = useState(1);
+  const [ownerRoleFilter, setOwnerRoleFilter] = useState("ALL");
   const [statusFilter, setStatusFilter] = useState(
     validStatuses.has(initialStatusParam.toUpperCase())
       ? initialStatusParam.toUpperCase()
@@ -92,6 +99,7 @@ function AdminAssignmentsContent() {
   );
   const [categoryFilter, setCategoryFilter] = useState("");
   const [curatorFilter, setCuratorFilter] = useState("");
+  const [mentorFilter, setMentorFilter] = useState("");
   const [curatorSearchInput, setCuratorSearchInput] = useState("");
   const [debouncedCuratorSearch, setDebouncedCuratorSearch] = useState("");
   const [searchInput, setSearchInput] = useState("");
@@ -136,6 +144,7 @@ function AdminAssignmentsContent() {
   // Reference data
   const [categories, setCategories] = useState([]);
   const [curators, setCurators] = useState([]);
+  const [mentors, setMentors] = useState([]);
   const [activeStudents, setActiveStudents] = useState([]);
 
   const [feedback, setFeedback] = useState(null);
@@ -225,15 +234,17 @@ function AdminAssignmentsContent() {
     let active = true;
     async function loadRefs() {
       try {
-        const [cats, stuRes, curRes] = await Promise.all([
+        const [cats, stuRes, curRes, menRes] = await Promise.all([
           assignmentsApi.listCategories(),
           studentsApi.list({ page: 1, limit: 100, status: "ACTIVE" }),
           curatorsApi.list({ page: 1, limit: 100 }).catch(() => ({ data: [] })),
+          mentorsApi.list({ page: 1, limit: 100 }).catch(() => ({ data: [] })),
         ]);
         if (!active) return;
         setCategories(cats);
         setActiveStudents(stuRes.data || []);
         setCurators(curRes.data || []);
+        setMentors(menRes.data || []);
       } catch {
         // non-fatal
       }
@@ -256,9 +267,15 @@ function AdminAssignmentsContent() {
             page: tasksPage,
             limit: PAGE_SIZE,
             includeArchived: showArchived,
-            status: statusFilter === "ALL" ? undefined : statusFilter,
+            ownerRole: ownerRoleFilter === "ALL" ? undefined : ownerRoleFilter,
+            status:
+              statusFilter === "ALL" || statusFilter === "OVERDUE"
+                ? undefined
+                : statusFilter,
+            overdueOnly: statusFilter === "OVERDUE" ? true : undefined,
             categoryId: categoryFilter || undefined,
             curatorId: curatorFilter || undefined,
+            mentorId: mentorFilter || undefined,
             curatorSearch: debouncedCuratorSearch || undefined,
             search: debouncedSearch || undefined,
             sortBy: "currentDeadlineAt",
@@ -290,9 +307,11 @@ function AdminAssignmentsContent() {
   }, [
     tasksPage,
     showArchived,
+    ownerRoleFilter,
     statusFilter,
     categoryFilter,
     curatorFilter,
+    mentorFilter,
     debouncedCuratorSearch,
     debouncedSearch,
     reloadTick,
@@ -499,7 +518,7 @@ function AdminAssignmentsContent() {
     }
   }
 
-  async function handleReviewDecision(decision) {
+  async function handleReviewDecision(decision, extra = {}) {
     if (
       !reviewTarget ||
       reviewTarget.rawStatus === "APPROVED" ||
@@ -513,6 +532,8 @@ function AdminAssignmentsContent() {
       await assignmentsApi.createReview(reviewTarget.id, {
         decision,
         feedback: reviewFeedback,
+        rejectionReason: extra.rejectionReason,
+        overrideReason: extra.overrideReason,
         submissionId: reviewTarget.latestSubmission?.id,
       });
       setReviewTarget(null);
@@ -521,10 +542,12 @@ function AdminAssignmentsContent() {
         type: "success",
         text:
           decision === "APPROVED"
-            ? tr("Submission approved.", "Работа одобрена.")
-            : decision === "REVISION_REQUIRED"
-              ? tr("Revision requested.", "Запрошена доработка.")
-              : tr("Marked as under review.", "Статус: на проверке."),
+            ? tr("Submission accepted.", "Работа принята.")
+            : decision === "NOT_ACCEPTED"
+              ? tr("Assignment marked Not Accepted.", "Задание отмечено как «Не принято».")
+              : decision === "REVISION_REQUIRED"
+                ? tr("Revision requested.", "Запрошена доработка.")
+                : tr("Marked as under review.", "Статус: на проверке."),
       });
       reloadAll();
     } catch (err) {
@@ -747,6 +770,43 @@ function AdminAssignmentsContent() {
       {activeTab === "tasks" && (
         <section className={styles.panelFlush}>
           <div className={styles.toolbar}>
+            {/* Owner Role Tabs: All | Curator Assignments | Mentor Assignments */}
+            <div style={{ width: "100%", display: "flex", gap: 8, flexWrap: "wrap", marginBottom: 8 }}>
+              <button
+                type="button"
+                className={`${styles.filterPill} ${ownerRoleFilter === "ALL" ? styles.filterPillActive : ""}`}
+                onClick={() => {
+                  setOwnerRoleFilter("ALL");
+                  setTasksPage(1);
+                }}
+              >
+                <ClipboardList size={13} />
+                {tr("All Assignments", "Все задания")} ({summary.total ?? 0})
+              </button>
+              <button
+                type="button"
+                className={`${styles.filterPill} ${ownerRoleFilter === "CURATOR" ? styles.filterPillActive : ""}`}
+                onClick={() => {
+                  setOwnerRoleFilter("CURATOR");
+                  setTasksPage(1);
+                }}
+              >
+                <UserCheck size={13} />
+                {tr("Curator Assignments", "Задания куратора")} ({summary.byRole?.CURATOR?.total ?? 0})
+              </button>
+              <button
+                type="button"
+                className={`${styles.filterPill} ${ownerRoleFilter === "MENTOR" ? styles.filterPillActive : ""}`}
+                onClick={() => {
+                  setOwnerRoleFilter("MENTOR");
+                  setTasksPage(1);
+                }}
+              >
+                <Sparkles size={13} />
+                {tr("Mentor Assignments", "Задания ментора")} ({summary.byRole?.MENTOR?.total ?? 0})
+              </button>
+            </div>
+
             <div className={styles.filterGroup}>
               <button
                 type="button"
@@ -785,9 +845,22 @@ function AdminAssignmentsContent() {
                   { value: "", label: tr("All Curators", "Все кураторы") },
                   ...curators.map((c) => ({ value: c.id, label: c.name })),
                 ]}
-                style={{ minWidth: 165 }}
+                style={{ minWidth: 155 }}
               />
-              <div className={styles.searchInputWrap} style={{ maxWidth: 190 }}>
+              <WiseSelect
+                ariaLabel={tr("Filter by mentor", "Фильтр по ментору")}
+                value={mentorFilter}
+                onChange={(val) => {
+                  setMentorFilter(val);
+                  setTasksPage(1);
+                }}
+                options={[
+                  { value: "", label: tr("All Mentors", "Все менторы") },
+                  ...mentors.map((m) => ({ value: m.id, label: m.name })),
+                ]}
+                style={{ minWidth: 155 }}
+              />
+              <div className={styles.searchInputWrap} style={{ maxWidth: 175 }}>
                 <Search size={14} />
                 <input
                   type="search"
@@ -796,18 +869,19 @@ function AdminAssignmentsContent() {
                   placeholder={tr("Curator name...", "Имя куратора...")}
                 />
               </div>
-              {(curatorFilter || curatorSearchInput) && (
+              {(curatorFilter || mentorFilter || curatorSearchInput) && (
                 <button
                   type="button"
                   className={styles.smallButton}
                   onClick={() => {
                     setCuratorFilter("");
+                    setMentorFilter("");
                     setCuratorSearchInput("");
                     setDebouncedCuratorSearch("");
                     setTasksPage(1);
                   }}
                 >
-                  <X size={13} /> {tr("Clear curator", "Сброс")}
+                  <X size={13} /> {tr("Clear", "Сброс")}
                 </button>
               )}
               <WiseSelect
@@ -876,11 +950,16 @@ function AdminAssignmentsContent() {
                     {tasks.map((item) => (
                       <tr key={item.id} style={{ opacity: item.isArchived ? 0.65 : 1 }}>
                         <td>
-                          <strong>{item.title}</strong>
-                          <div style={{ fontSize: 12, color: "var(--wise-muted)", marginTop: 2 }}>
-                            {item.personalInstruction ||
-                              item.description ||
-                              (item.curatorName ? `${tr("Curator", "Куратор")}: ${item.curatorName}` : "—")}
+                          <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+                            <strong>{item.title}</strong>
+                            <CreatorRoleBadge
+                              role={item.creatorRole || item.assignedByRole}
+                              name={item.assignedByName || item.creatorName}
+                              compact
+                            />
+                          </div>
+                          <div style={{ fontSize: 12, color: "var(--wise-muted)", marginTop: 3 }}>
+                            {item.personalInstruction || item.description || "—"}
                           </div>
                         </td>
                         <td>
@@ -890,11 +969,11 @@ function AdminAssignmentsContent() {
                           >
                             {item.studentName || item.studentEmail}
                           </Link>
-                          {item.curatorName && (
-                            <div style={{ fontSize: 11.5, color: "var(--wise-muted)", marginTop: 2 }}>
-                              {tr("Curator", "Куратор")}: {item.curatorName}
-                            </div>
-                          )}
+                          <div style={{ fontSize: 11.5, color: "var(--wise-muted)", marginTop: 2 }}>
+                            {item.studentCuratorName ? `${tr("Curator", "Куратор")}: ${item.studentCuratorName}` : ""}
+                            {item.studentCuratorName && item.studentMentorName ? " · " : ""}
+                            {item.studentMentorName ? `${tr("Mentor", "Ментор")}: ${item.studentMentorName}` : ""}
+                          </div>
                         </td>
                         <td>
                           <span>{item.category}</span>

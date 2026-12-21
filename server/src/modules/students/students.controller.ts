@@ -277,6 +277,19 @@ export class StudentsController {
     return this.studentsService.assignPrimaryCurator(user, studentId, dto);
   }
 
+  @Delete(':studentId/primary-curator')
+  @Roles(UserRole.ADMIN)
+  @ApiOperation({
+    summary: 'Remove the active Primary Curator from a student while preserving history and Mentor assignments (Admin only)',
+  })
+  removePrimaryCurator(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('studentId', ParseUUIDPipe) studentId: string,
+    @Body() dto?: UnassignCuratorDto,
+  ) {
+    return this.studentsService.removePrimaryCurator(user, studentId, dto?.reason);
+  }
+
   @Post(':studentId/secondary-curators')
   @Roles(UserRole.ADMIN)
   @ApiOperation({

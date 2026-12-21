@@ -296,6 +296,13 @@ export const studentsApi = {
     };
   },
 
+  async removePrimaryCurator(studentId, reason) {
+    return apiClient.delete(
+      `/students/${studentId}/primary-curator`,
+      reason ? { body: { reason } } : {},
+    );
+  },
+
   async assignSecondaryCurator(studentId, curatorId) {
     const raw = await apiClient.post(
       `/students/${studentId}/secondary-curators`,

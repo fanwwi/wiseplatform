@@ -46,6 +46,7 @@ import {
   ViewRoadmapButton,
 } from "../../../../components/common/RoadmapBadge";
 import StudentRoadmapSection from "../../../../components/common/StudentRoadmapSection";
+import StudentSupportTeamCard from "../../../../components/common/StudentSupportTeamCard";
 import { toSafeExternalUrl } from "../../../../lib/urlSafety";
 import TargetCountryPicker from "../../../../components/common/TargetCountryPicker";
 import StudentLearningAccessPanel from "../../../../components/learning/components/StudentLearningAccessPanel/StudentLearningAccessPanel";
@@ -525,6 +526,7 @@ export default function CuratorStudentProfilePage() {
       {/* OVERVIEW */}
       {activeTab === "overview" && (
         <>
+        <StudentSupportTeamCard student={student} viewerRole="CURATOR" />
         <StudentDisciplineBar studentId={student.id} />
         <StudentRoadmapSection
           student={student}
@@ -629,6 +631,12 @@ export default function CuratorStudentProfilePage() {
                 <span style={{ color: "#7d8ba0", fontSize: 13 }}>{tr("Cohort Group", "Группа")}</span>
                 <strong style={{ fontSize: 13 }}>{student.group || "—"}</strong>
               </div>
+              <div className={styles.listRow}>
+                <span style={{ color: "#7d8ba0", fontSize: 13 }}>{tr("Assigned Mentor", "Назначенный ментор")}</span>
+                <strong style={{ fontSize: 13, color: student.assignedMentor ? "var(--wise-purple-text)" : "var(--wise-muted)" }}>
+                  {student.assignedMentor?.mentorName || tr("Not assigned", "Не назначен")}
+                </strong>
+              </div>
             </div>
           </section>
 
@@ -714,6 +722,8 @@ export default function CuratorStudentProfilePage() {
           studentId={student.id}
           mode={isPrimaryCurator ? "primary-curator" : "secondary-curator"}
           readOnly={student.isArchived}
+          curatorName={student.primaryCurator?.curatorName || ""}
+          mentorName={student.assignedMentor?.mentorName || ""}
           onUpdated={loadProfile}
         />
       )}

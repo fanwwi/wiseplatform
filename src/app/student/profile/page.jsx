@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import {
   BookOpen,
+  ClipboardList,
   GraduationCap,
   History,
   RefreshCw,
@@ -23,10 +24,13 @@ import { reportsApi } from "../../../lib/services/reportsApi";
 import AcademicProfilePanel from "../../../components/phase3/AcademicProfilePanel";
 import StudentGoalsPanel from "../../../components/phase3/StudentGoalsPanel";
 import StudentApplicationsPanel from "../../../components/phase3/StudentApplicationsPanel";
+import StudentAssignmentsPanel from "../../../components/phase4/StudentAssignmentsPanel";
+import StudentSupportTeamCard from "../../../components/common/StudentSupportTeamCard";
 import { RoadmapStatusBadge } from "../../../components/common/RoadmapBadge";
 
 const tabs = [
   { id: "overview", en: "Academic & Profile", ru: "Академический профиль", icon: BookOpen },
+  { id: "assignments", en: "Assignments", ru: "Задания", icon: ClipboardList },
   { id: "goals", en: "Goals & Plan", ru: "Цели и план", icon: Target },
   { id: "universities", en: "Applications", ru: "Заявки в вузы", icon: GraduationCap },
   { id: "history", en: "Activity History", ru: "История активности", icon: History },
@@ -173,9 +177,22 @@ function StudentProfileContent() {
               </div>
 
               {activeTab === "overview" && (
-                <AcademicProfilePanel
+                <>
+                  <StudentSupportTeamCard student={student} viewerRole="STUDENT" />
+                  <AcademicProfilePanel
+                    studentId={student.id}
+                    mode="student"
+                    onUpdated={reload}
+                  />
+                </>
+              )}
+
+              {activeTab === "assignments" && (
+                <StudentAssignmentsPanel
                   studentId={student.id}
                   mode="student"
+                  curatorName={student.primaryCurator?.curatorName || ""}
+                  mentorName={student.assignedMentor?.mentorName || ""}
                   onUpdated={reload}
                 />
               )}

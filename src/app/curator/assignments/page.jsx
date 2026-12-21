@@ -17,13 +17,16 @@ import {
   RefreshCw,
   Search,
   Send,
+  Sparkles,
   Tag,
+  UserCheck,
   X,
 } from "lucide-react";
 
 import styles from "../../admin/Admin.module.css";
 import { ConfirmDialog, Modal, StatusBadge } from "../../admin/components/AdminUI";
 import WiseSelect from "../../../components/common/WiseSelect";
+import CreatorRoleBadge from "../../../components/common/CreatorRoleBadge";
 import AssignmentReviewModal from "../../../components/assignments/AssignmentReviewModal";
 import AssignmentHistoryModal from "../../../components/assignments/AssignmentHistoryModal";
 import AssignmentTemplateGrid from "../../../components/assignments/AssignmentTemplateGrid";
@@ -69,9 +72,12 @@ export default function CuratorAssignmentsPage() {
     inProgress: 0,
     pendingReview: 0,
     approved: 0,
+    notAccepted: 0,
     overdue: 0,
+    byRole: null,
   });
   const [page, setPage] = useState(1);
+  const [ownerRoleFilter, setOwnerRoleFilter] = useState("CURATOR"); // default to Curator's own assignments, with All & Mentor visibility tabs
   const [statusFilter, setStatusFilter] = useState("ALL");
   const [studentFilter, setStudentFilter] = useState("");
   const [searchInput, setSearchInput] = useState("");
@@ -239,7 +245,12 @@ export default function CuratorAssignmentsPage() {
           {
             page,
             limit: PAGE_SIZE,
-            status: statusFilter === "ALL" ? undefined : statusFilter,
+            ownerRole: ownerRoleFilter === "ALL" ? undefined : ownerRoleFilter,
+            status:
+              statusFilter === "ALL" || statusFilter === "OVERDUE"
+                ? undefined
+                : statusFilter,
+            overdueOnly: statusFilter === "OVERDUE" ? true : undefined,
             studentId: studentFilter || undefined,
             search: debouncedSearch || undefined,
             sortBy: "currentDeadlineAt",
@@ -268,7 +279,7 @@ export default function CuratorAssignmentsPage() {
       active = false;
       controller.abort();
     };
-  }, [page, statusFilter, studentFilter, debouncedSearch, reloadTick, tr]);
+  }, [page, ownerRoleFilter, statusFilter, studentFilter, debouncedSearch, reloadTick, tr]);
 
   const filteredTemplates = templates;
 
@@ -285,10 +296,17 @@ export default function CuratorAssignmentsPage() {
     }
   }
 
-  async function handleReviewDecision(decision) {
+  const canManageItem = useCallback((item) => {
+    if (!item) return false;
+    if (typeof item.canManage === "boolean") return item.canManage;
+    const ownerRole = String(item.creatorRole || item.ownerRole || "").toUpperCase();
+    return item.assignmentRole === "PRIMARY" && ownerRole === "CURATOR";
+  }, []);
+
+  async function handleReviewDecision(decision, extra = {}) {
     if (
       !reviewTarget ||
-      reviewTarget.assignmentRole !== "PRIMARY" ||
+      !canManageItem(reviewTarget) ||
       reviewTarget.rawStatus === "APPROVED" ||
       reviewTarget.status === "APPROVED"
     ) {
@@ -300,6 +318,8 @@ export default function CuratorAssignmentsPage() {
       await assignmentsApi.createReview(reviewTarget.id, {
         decision,
         feedback: reviewFeedback,
+        rejectionReason: extra.rejectionReason,
+        overrideReason: extra.overrideReason,
         submissionId: reviewTarget.latestSubmission?.id,
       });
       setReviewTarget(null);
@@ -308,10 +328,12 @@ export default function CuratorAssignmentsPage() {
         type: "success",
         text:
           decision === "APPROVED"
-            ? tr("Submission approved.", "Работа одобрена.")
-            : decision === "REVISION_REQUIRED"
-              ? tr("Revision requested.", "Отправлено на доработку.")
-              : tr("Marked under review.", "Статус: на проверке."),
+            ? tr("Submission accepted.", "Работа принята.")
+            : decision === "NOT_ACCEPTED"
+              ? tr("Assignment marked Not Accepted.", "Задание отмечено как «Не принято».")
+              : decision === "REVISION_REQUIRED"
+                ? tr("Revision requested.", "Отправлено на доработку.")
+                : tr("Marked under review.", "Статус: на проверке."),
       });
       reload();
     } catch (err) {
@@ -327,7 +349,7 @@ export default function CuratorAssignmentsPage() {
     e.preventDefault();
     if (
       !reviewTarget ||
-      reviewTarget.assignmentRole !== "PRIMARY" ||
+      !canManageItem(reviewTarget) ||
       !commentBody.trim()
     ) {
       return;
@@ -416,7 +438,7 @@ export default function CuratorAssignmentsPage() {
     }
   }
 
-  const canMutateTarget = reviewTarget?.assignmentRole === "PRIMARY";
+  const canMutateTarget = canManageItem(reviewTarget);
 
   return (
     <div>
@@ -551,6 +573,41 @@ export default function CuratorAssignmentsPage() {
       {activeTab === "tasks" && (
         <section className={styles.panelFlush}>
           <div className={styles.toolbar}>
+            <div style={{ width: "100%", display: "flex", gap: 8, flexWrap: "wrap", marginBottom: 8 }}>
+              <button
+                type="button"
+                className={`${styles.filterPill} ${ownerRoleFilter === "CURATOR" ? styles.filterPillActive : ""}`}
+                onClick={() => {
+                  setOwnerRoleFilter("CURATOR");
+                  setPage(1);
+                }}
+              >
+                <UserCheck size={13} />
+                {tr("Curator Assignments", "Задания куратора")} ({summary.byRole?.CURATOR?.total ?? 0})
+              </button>
+              <button
+                type="button"
+                className={`${styles.filterPill} ${ownerRoleFilter === "ALL" ? styles.filterPillActive : ""}`}
+                onClick={() => {
+                  setOwnerRoleFilter("ALL");
+                  setPage(1);
+                }}
+              >
+                <ClipboardList size={13} />
+                {tr("All", "Все")} ({summary.total ?? 0})
+              </button>
+              <button
+                type="button"
+                className={`${styles.filterPill} ${ownerRoleFilter === "MENTOR" ? styles.filterPillActive : ""}`}
+                onClick={() => {
+                  setOwnerRoleFilter("MENTOR");
+                  setPage(1);
+                }}
+              >
+                <Sparkles size={13} />
+                {tr("Mentor Assignments (View Only)", "Задания ментора (просмотр)")} ({summary.byRole?.MENTOR?.total ?? 0})
+              </button>
+            </div>
             <div className={styles.filterGroup}>
               <button
                 type="button"
@@ -648,11 +705,18 @@ export default function CuratorAssignmentsPage() {
                   </thead>
                   <tbody>
                     {tasks.map((item) => {
-                      const isPrimary = item.assignmentRole === "PRIMARY";
+                      const canManageThis = canManageItem(item);
                       return (
                         <tr key={item.id}>
                           <td>
-                            <strong>{item.title}</strong>
+                            <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+                              <strong>{item.title}</strong>
+                              <CreatorRoleBadge
+                                role={item.creatorRole || item.assignedByRole}
+                                name={item.assignedByName || item.creatorName}
+                                compact
+                              />
+                            </div>
                             <div style={{ fontSize: 12, color: "var(--wise-muted)", marginTop: 2 }}>
                               {item.personalInstruction || item.category}
                             </div>
@@ -672,7 +736,12 @@ export default function CuratorAssignmentsPage() {
                           </td>
                           <td>{item.deadline || "—"}</td>
                           <td>
-                            <StatusBadge value={item.status} />
+                            <div style={{ display: "flex", gap: 4, flexWrap: "wrap" }}>
+                              <StatusBadge value={item.status} />
+                              {item.isOverdue && item.rawStatus !== "OVERDUE" && (
+                                <StatusBadge value="Overdue" />
+                              )}
+                            </div>
                           </td>
                           <td>
                             <div className={styles.rowActions} style={{ justifyContent: "flex-end" }}>
@@ -681,8 +750,8 @@ export default function CuratorAssignmentsPage() {
                                 className={styles.smallButton}
                                 onClick={() => openReviewModal(item)}
                               >
-                                {isPrimary ? <MessageSquare size={12} /> : <Lock size={12} />}
-                                {isPrimary && item.rawStatus !== "APPROVED"
+                                {canManageThis ? <MessageSquare size={12} /> : <Lock size={12} />}
+                                {canManageThis && item.rawStatus !== "APPROVED"
                                   ? tr("Review", "Проверить")
                                   : tr("View", "Просмотр")}
                               </button>
@@ -932,6 +1001,19 @@ export default function CuratorAssignmentsPage() {
           target={reviewTarget}
           onClose={() => setReviewTarget(null)}
           canReview={canMutateTarget}
+          readOnlyReason={
+            !canMutateTarget
+              ? reviewTarget.creatorRole === "MENTOR"
+                ? tr(
+                    "Mentor-owned assignment: Curators cannot accept, reject, or modify assignments created by a Mentor.",
+                    "Задание принадлежит ментору: куратор не может принимать, отклонять или изменять задания ментора.",
+                  )
+                : tr(
+                    "Read-only view: Only the responsible Primary Curator or Admin can review this assignment.",
+                    "Только чтение: проверять это задание может только ответственный основной куратор или администратор.",
+                  )
+              : ""
+          }
           reviewFeedback={reviewFeedback}
           setReviewFeedback={setReviewFeedback}
           commentBody={commentBody}
@@ -942,29 +1024,6 @@ export default function CuratorAssignmentsPage() {
           feedbackPlaceholder={tr("Provide feedback or revision instructions...", "Введите отзыв или правки...")}
           onReviewDecision={handleReviewDecision}
           onPostComment={handlePostComment}
-          bannerNode={
-            !canMutateTarget ? (
-              <div
-                style={{
-                  padding: "10px 12px",
-                  borderRadius: 10,
-                  background: "var(--wise-purple-bg)",
-                  border: "1px solid var(--wise-purple-border)",
-                  color: "var(--wise-purple-text)",
-                  fontSize: 12.5,
-                  display: "flex",
-                  alignItems: "center",
-                  gap: 8,
-                }}
-              >
-                <Lock size={14} />
-                {tr(
-                  "Secondary Curator (Read-Only): Review and comment actions are restricted to the Primary Curator and Admin.",
-                  "Дополнительный куратор (только чтение): проверки и комментарии доступны только основному куратору и Администратору.",
-                )}
-              </div>
-            ) : null
-          }
           locale={locale}
           tr={tr}
         />

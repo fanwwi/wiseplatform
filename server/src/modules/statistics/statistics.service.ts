@@ -21,6 +21,10 @@ import {
 } from '@prisma/client';
 import { AuthenticatedUser } from '../../common/interfaces/authenticated-user.interface';
 import { OwnershipService } from '../../common/services/ownership.service';
+import {
+  isAssignmentOverdue,
+  resolveAssignmentOwnerRole,
+} from '../../common/utils/overdue.util';
 import { WisePdfBuilder } from '../../common/utils/pdf-builder.util';
 import { PrismaService } from '../../prisma/prisma.service';
 import { PresenceService } from '../presence/presence.service';
@@ -217,11 +221,12 @@ export class StatisticsService {
       );
       return {
         role: UserRole.MENTOR,
-        scope: 'CURATOR' as const,
+        scope: 'MENTOR' as const,
         subjectId: actor.mentorProfileId,
         subjectName: data.profile?.fullName || actor.fullName,
         generatedAt: new Date().toISOString(),
         periodLabel,
+        mentor: data,
         curator: data,
       };
     }
@@ -293,11 +298,12 @@ export class StatisticsService {
       );
       return {
         role: UserRole.ADMIN,
-        scope: 'CURATOR' as const,
+        scope: 'MENTOR' as const,
         subjectId: query.mentorId,
         subjectName: data.profile?.fullName || 'Mentor',
         generatedAt: new Date().toISOString(),
         periodLabel,
+        mentor: data,
         curator: data,
       };
     }
@@ -398,6 +404,7 @@ export class StatisticsService {
       studentProfile,
       testScores,
       quizAgg,
+      detailedAssignments,
     ] = await Promise.all([
       this.prisma.studentAssignment.groupBy({
         by: ['status'],
@@ -529,6 +536,18 @@ export class StatisticsService {
                   },
                 },
               },
+              mentorAssignments: {
+                where: { isActive: true },
+                take: 1,
+                select: {
+                  mentor: {
+                    select: {
+                      id: true,
+                      user: { select: { fullName: true, email: true } },
+                    },
+                  },
+                },
+              },
             },
           })
         : Promise.resolve(null),
@@ -555,11 +574,54 @@ export class StatisticsService {
             _count: { _all: true },
           })
         : Promise.resolve({ _avg: { scorePercent: null }, _count: { _all: 0 } }),
+      this.prisma.studentAssignment?.findMany
+        ? this.prisma.studentAssignment.findMany({
+            where: { studentId, archivedAt: null, ...dateFilter },
+            orderBy: [{ currentDeadlineAt: 'asc' }, { createdAt: 'desc' }],
+            select: {
+              id: true,
+              title: true,
+              status: true,
+              creatorRole: true,
+              curatorId: true,
+              mentorId: true,
+              assignedById: true,
+              responsibleReviewerId: true,
+              currentDeadlineAt: true,
+              actualSubmittedAt: true,
+              revisionCount: true,
+              missedDeadlineCount: true,
+              rejectedAt: true,
+              rejectionReason: true,
+              createdAt: true,
+              assignedBy: { select: { id: true, fullName: true, role: true } },
+              responsibleReviewer: { select: { id: true, fullName: true, role: true } },
+              rejectedBy: { select: { id: true, fullName: true, role: true } },
+              submissions: {
+                select: { id: true, attemptNumber: true, submittedAt: true, isLate: true, daysLate: true },
+                orderBy: { attemptNumber: 'desc' },
+              },
+              reviews: {
+                select: {
+                  id: true,
+                  decision: true,
+                  feedback: true,
+                  rejectionReason: true,
+                  isAdminOverride: true,
+                  reviewedAt: true,
+                  reviewer: { select: { id: true, fullName: true, role: true } },
+                },
+                orderBy: { reviewedAt: 'desc' },
+              },
+            },
+          })
+        : Promise.resolve([]),
     ]);
 
     const aMap = mapStatusCounts(assignmentGroups);
     const totalAssigned = Object.values(aMap).reduce((s, v) => s + v, 0);
     const approvedTasks = aMap[AssignmentStatus.APPROVED] ?? 0;
+    const notAcceptedTasks = aMap[AssignmentStatus.NOT_ACCEPTED] ?? 0;
     const requiresRevisionTasks = aMap[AssignmentStatus.REVISION_REQUIRED] ?? 0;
     const awaitingReviewTasks =
       (aMap[AssignmentStatus.REQUIRES_CHECK] ?? 0) +
@@ -569,6 +631,90 @@ export class StatisticsService {
       (aMap[AssignmentStatus.ASSIGNED] ?? 0) +
       (aMap[AssignmentStatus.IN_PROGRESS] ?? 0);
     const completedTasks = approvedTasks + awaitingReviewTasks;
+
+    const makeRoleBucket = () => ({
+      total: 0,
+      pending: 0,
+      underReview: 0,
+      revisionRequired: 0,
+      accepted: 0,
+      notAccepted: 0,
+      overdue: 0,
+      missedDeadlines: 0,
+    });
+    const byRole = {
+      curator: makeRoleBucket(),
+      mentor: makeRoleBucket(),
+      admin: makeRoleBucket(),
+    };
+
+    let totalMissedDeadlines = 0;
+    const assignmentDetails = (detailedAssignments || []).map((a: any) => {
+      const ownerRole = resolveAssignmentOwnerRole(a);
+      const overdueNow = isAssignmentOverdue(a.status, a.currentDeadlineAt, now);
+      const latestSub = a.submissions?.[0] ?? null;
+      const latestRev = a.reviews?.[0] ?? null;
+      const missed = Math.max(
+        Number(a.missedDeadlineCount ?? 0),
+        overdueNow || latestSub?.isLate ? 1 : 0,
+      );
+      totalMissedDeadlines += missed;
+
+      const bucket =
+        ownerRole === UserRole.CURATOR
+          ? byRole.curator
+          : ownerRole === UserRole.MENTOR
+            ? byRole.mentor
+            : byRole.admin;
+
+      bucket.total += 1;
+      if (overdueNow) bucket.overdue += 1;
+      bucket.missedDeadlines += missed;
+      if (a.status === AssignmentStatus.APPROVED) bucket.accepted += 1;
+      else if (a.status === AssignmentStatus.NOT_ACCEPTED) bucket.notAccepted += 1;
+      else if (a.status === AssignmentStatus.REVISION_REQUIRED) bucket.revisionRequired += 1;
+      else if (
+        a.status === AssignmentStatus.REQUIRES_CHECK ||
+        a.status === AssignmentStatus.SUBMITTED ||
+        a.status === AssignmentStatus.UNDER_REVIEW
+      ) {
+        bucket.underReview += 1;
+      } else {
+        bucket.pending += 1;
+      }
+
+      return {
+        id: a.id,
+        title: a.title,
+        status: a.status,
+        isOverdue: overdueNow,
+        creatorName: a.assignedBy?.fullName ?? 'Staff',
+        creatorRole: ownerRole,
+        responsibleReviewerName:
+          a.responsibleReviewer?.fullName ?? a.assignedBy?.fullName ?? 'Staff',
+        responsibleReviewerRole:
+          a.responsibleReviewer?.role ?? a.assignedBy?.role ?? ownerRole,
+        createdAt: a.createdAt,
+        deadlineAt: a.currentDeadlineAt,
+        submissionCount: a.submissions?.length ?? 0,
+        latestSubmissionAt: latestSub?.submittedAt ?? a.actualSubmittedAt ?? null,
+        latestSubmissionLate: Boolean(latestSub?.isLate),
+        reviewCount: a.reviews?.length ?? 0,
+        latestReviewAt: latestRev?.reviewedAt ?? null,
+        latestReviewDecision: latestRev?.decision ?? null,
+        latestReviewerName: latestRev?.reviewer?.fullName ?? null,
+        latestReviewerRole: latestRev?.reviewer?.role ?? null,
+        latestFeedback: latestRev?.feedback ?? null,
+        rejectionReason: a.rejectionReason ?? latestRev?.rejectionReason ?? null,
+        rejectedAt: a.rejectedAt ?? null,
+        revisionCount: Number(a.revisionCount ?? 0),
+        missedDeadlineCount: missed,
+      };
+    });
+
+    if (assignmentDetails.length === 0 && overdueAssignments > 0) {
+      totalMissedDeadlines = overdueAssignments;
+    }
 
     const mMap = mapStatusCounts(milestoneGroups);
     const totalMilestones = Object.values(mMap).reduce((s, v) => s + v, 0);
@@ -586,6 +732,7 @@ export class StatisticsService {
     const totalApplications = Object.values(appMap).reduce((s, v) => s + v, 0);
 
     const primaryCurator = studentProfile?.curatorAssignments?.[0]?.curator ?? null;
+    const assignedMentor = studentProfile?.mentorAssignments?.[0]?.mentor ?? null;
 
     return {
       profile: studentProfile
@@ -601,6 +748,9 @@ export class StatisticsService {
             programStartDate: studentProfile.programStartDate ?? null,
             programEndDate: studentProfile.programEndDate ?? null,
             primaryCuratorName: primaryCurator?.user?.fullName ?? null,
+            primaryCuratorEmail: primaryCurator?.user?.email ?? null,
+            assignedMentorName: assignedMentor?.user?.fullName ?? null,
+            assignedMentorEmail: assignedMentor?.user?.email ?? null,
             gpa: studentProfile.academicProfile?.gpa ?? null,
             gradingScale: studentProfile.academicProfile?.gradingScale ?? null,
           }
@@ -609,13 +759,19 @@ export class StatisticsService {
         totalAssigned,
         completed: completedTasks,
         approved: approvedTasks,
+        notAccepted: notAcceptedTasks,
         pending: pendingTasks,
         awaitingReview: awaitingReviewTasks,
         requiresRevision: requiresRevisionTasks,
         overdue: overdueAssignments,
+        missedDeadlines: totalMissedDeadlines,
+        repeatedMissedDeadlines:
+          totalMissedDeadlines >= 2 || overdueAssignments >= 2,
         completionRatePercent:
           totalAssigned > 0 ? Math.round((approvedTasks / totalAssigned) * 100) : 0,
+        byRole,
       },
+      assignmentDetails,
       goalsAndMilestones: {
         totalGoals: goals.length,
         completedGoals: goals.filter((g) => g.status === GoalStatus.COMPLETED)
@@ -751,6 +907,20 @@ export class StatisticsService {
     }).length;
     const activeStudents = Math.max(0, assignedLinks.length - inactiveStudents);
 
+    const curatorOwnerFilter: Prisma.StudentAssignmentWhereInput =
+      curatorProfile?.user?.id
+        ? {
+            OR: [
+              { curatorId },
+              { responsibleReviewerId: curatorProfile.user.id },
+              {
+                creatorRole: UserRole.CURATOR,
+                assignedById: curatorProfile.user.id,
+              },
+            ],
+          }
+        : { curatorId };
+
     const [
       assignmentStatusGroups,
       overdueAssignmentsCount,
@@ -766,6 +936,7 @@ export class StatisticsService {
             where: {
               studentId: { in: studentIds },
               archivedAt: null,
+              ...curatorOwnerFilter,
               ...dateFilter,
             },
             _count: { _all: true },
@@ -776,6 +947,7 @@ export class StatisticsService {
             where: {
               studentId: { in: studentIds },
               archivedAt: null,
+              ...curatorOwnerFilter,
               ...dateFilter,
               currentDeadlineAt: { lt: now },
               status: {
@@ -808,6 +980,7 @@ export class StatisticsService {
             where: {
               studentId: { in: studentIds },
               archivedAt: null,
+              ...curatorOwnerFilter,
               ...dateFilter,
             },
             _count: { _all: true },
@@ -827,6 +1000,7 @@ export class StatisticsService {
             where: {
               studentId: { in: studentIds },
               archivedAt: null,
+              ...curatorOwnerFilter,
               currentDeadlineAt: { lt: now },
               status: {
                 in: [
@@ -951,6 +1125,7 @@ export class StatisticsService {
           (aMap[AssignmentStatus.SUBMITTED] ?? 0) +
           (aMap[AssignmentStatus.UNDER_REVIEW] ?? 0),
         approved: aMap[AssignmentStatus.APPROVED] ?? 0,
+        notAccepted: aMap[AssignmentStatus.NOT_ACCEPTED] ?? 0,
         requiresRevision: aMap[AssignmentStatus.REVISION_REQUIRED] ?? 0,
         overdue: overdueAssignmentsCount,
       },
@@ -1043,6 +1218,20 @@ export class StatisticsService {
     }).length;
     const activeStudents = Math.max(0, assignedLinks.length - inactiveStudents);
 
+    const mentorOwnerFilter: Prisma.StudentAssignmentWhereInput =
+      mentorProfile?.user?.id
+        ? {
+            OR: [
+              { mentorId },
+              { responsibleReviewerId: mentorProfile.user.id },
+              {
+                creatorRole: UserRole.MENTOR,
+                assignedById: mentorProfile.user.id,
+              },
+            ],
+          }
+        : { mentorId };
+
     const [
       assignmentStatusGroups,
       overdueAssignmentsCount,
@@ -1058,6 +1247,7 @@ export class StatisticsService {
             where: {
               studentId: { in: studentIds },
               archivedAt: null,
+              ...mentorOwnerFilter,
               ...dateFilter,
             },
             _count: { _all: true },
@@ -1068,6 +1258,7 @@ export class StatisticsService {
             where: {
               studentId: { in: studentIds },
               archivedAt: null,
+              ...mentorOwnerFilter,
               currentDeadlineAt: { lt: now },
               status: {
                 in: [
@@ -1101,7 +1292,12 @@ export class StatisticsService {
       studentIds.length > 0
         ? this.prisma.studentAssignment.groupBy({
             by: ['studentId', 'status'],
-            where: { studentId: { in: studentIds }, archivedAt: null },
+            where: {
+              studentId: { in: studentIds },
+              archivedAt: null,
+              ...mentorOwnerFilter,
+              ...dateFilter,
+            },
             _count: { _all: true },
           })
         : Promise.resolve([]),
@@ -1119,6 +1315,7 @@ export class StatisticsService {
             where: {
               studentId: { in: studentIds },
               archivedAt: null,
+              ...mentorOwnerFilter,
               currentDeadlineAt: { lt: now },
               status: {
                 in: [
@@ -1243,6 +1440,7 @@ export class StatisticsService {
           (aMap[AssignmentStatus.SUBMITTED] ?? 0) +
           (aMap[AssignmentStatus.UNDER_REVIEW] ?? 0),
         approved: aMap[AssignmentStatus.APPROVED] ?? 0,
+        notAccepted: aMap[AssignmentStatus.NOT_ACCEPTED] ?? 0,
         requiresRevision: aMap[AssignmentStatus.REVISION_REQUIRED] ?? 0,
         overdue: overdueAssignmentsCount,
       },
@@ -1476,6 +1674,7 @@ export class StatisticsService {
       const subjectName = s.profile?.fullName || stats.subjectName || actor.fullName;
       const profileDetails = [
         s.profile?.primaryCuratorName ? `Curator: ${s.profile.primaryCuratorName}` : null,
+        s.profile?.assignedMentorName ? `Mentor: ${s.profile.assignedMentorName}` : null,
         s.profile?.admissionCycleName ? `Cycle: ${s.profile.admissionCycleName}` : null,
         s.profile?.programStartDate
           ? `Dates: ${new Date(s.profile.programStartDate).toISOString().slice(0, 10)} - ${s.profile.programEndDate ? new Date(s.profile.programEndDate).toISOString().slice(0, 10) : 'TBD'}`
@@ -1497,17 +1696,17 @@ export class StatisticsService {
         {
           label: 'Total Assigned Tasks',
           value: s.assignments.totalAssigned,
-          sublabel: `${s.assignments.completionRatePercent}% approval rate`,
+          sublabel: `${s.assignments.completionRatePercent}% accepted`,
         },
         {
-          label: 'Approved / Completed',
-          value: s.assignments.approved,
-          sublabel: `${s.assignments.awaitingReview} awaiting review`,
-        },
-        {
-          label: 'Needs Revision / Overdue',
-          value: `${s.assignments.requiresRevision} / ${s.assignments.overdue}`,
+          label: 'Accepted / In Review',
+          value: `${s.assignments.approved} / ${s.assignments.awaitingReview}`,
           sublabel: `${s.assignments.pending} pending`,
+        },
+        {
+          label: 'Not Accepted / Revision',
+          value: `${s.assignments.notAccepted ?? 0} / ${s.assignments.requiresRevision}`,
+          sublabel: `${s.assignments.overdue} overdue · ${s.assignments.missedDeadlines ?? 0} missed deadlines`,
         },
         {
           label: 'Goals Avg Progress',
@@ -1526,12 +1725,70 @@ export class StatisticsService {
       ]);
 
       pdf.addBarChart('Task Status Distribution', [
-        { label: 'Approved', value: s.assignments.approved, colorRgb: [0.12, 0.56, 0.34] },
+        { label: 'Accepted', value: s.assignments.approved, colorRgb: [0.12, 0.56, 0.34] },
         { label: 'Awaiting Review', value: s.assignments.awaitingReview, colorRgb: [0.85, 0.52, 0.1] },
         { label: 'Pending / In Progress', value: s.assignments.pending, colorRgb: [0.18, 0.45, 0.8] },
         { label: 'Revision Required', value: s.assignments.requiresRevision, colorRgb: [0.82, 0.32, 0.14] },
         { label: 'Overdue', value: s.assignments.overdue, colorRgb: [0.76, 0.18, 0.2] },
+        { label: 'Not Accepted', value: s.assignments.notAccepted ?? 0, colorRgb: [0.55, 0.1, 0.16] },
       ]);
+
+      if (s.assignments.byRole) {
+        const curB = s.assignments.byRole.curator;
+        const menB = s.assignments.byRole.mentor;
+        pdf.addSectionTitle('Curator vs Mentor Assignment Breakdown');
+        pdf.addTable(
+          [
+            { header: 'Owner Role', width: 120 },
+            { header: 'Total', width: 55 },
+            { header: 'Pending', width: 65 },
+            { header: 'Accepted', width: 70 },
+            { header: 'Not Accepted', width: 85 },
+            { header: 'Overdue / Missed', width: 115 },
+          ],
+          [
+            [
+              `Curator (${s.profile?.primaryCuratorName || 'Unassigned'})`,
+              curB.total,
+              curB.pending + curB.underReview + curB.revisionRequired,
+              curB.accepted,
+              curB.notAccepted,
+              `${curB.overdue} / ${curB.missedDeadlines}`,
+            ],
+            [
+              `Mentor (${s.profile?.assignedMentorName || 'Unassigned'})`,
+              menB.total,
+              menB.pending + menB.underReview + menB.revisionRequired,
+              menB.accepted,
+              menB.notAccepted,
+              `${menB.overdue} / ${menB.missedDeadlines}`,
+            ],
+          ],
+        );
+      }
+
+      if (Array.isArray(s.assignmentDetails) && s.assignmentDetails.length > 0) {
+        pdf.addSectionTitle('Assignment Ownership & Review History');
+        pdf.addTable(
+          [
+            { header: 'Assignment', width: 145 },
+            { header: 'Creator', width: 115 },
+            { header: 'Reviewer', width: 100 },
+            { header: 'Status', width: 75 },
+            { header: 'Notes / Reason', width: 75 },
+          ],
+          s.assignmentDetails.slice(0, 25).map((item: any) => [
+            item.title,
+            `${item.creatorRole}: ${item.creatorName}`,
+            item.latestReviewerName
+              ? `${item.latestReviewerRole}: ${item.latestReviewerName}`
+              : `${item.responsibleReviewerRole}: ${item.responsibleReviewerName}`,
+            item.status,
+            item.rejectionReason ||
+              (item.missedDeadlineCount > 0 ? `Missed: ${item.missedDeadlineCount}` : '-'),
+          ]),
+        );
+      }
 
       pdf.addSectionTitle('Academic, Deadlines & Learning Summary');
       pdf.addTable(
@@ -1578,8 +1835,12 @@ export class StatisticsService {
       };
     }
 
-    if (stats.scope === 'CURATOR' && stats.curator) {
-      const c = stats.curator;
+    if (stats.scope === 'CURATOR' || stats.scope === 'MENTOR') {
+      const isMentorReport = stats.scope === 'MENTOR';
+      const c = stats.scope === 'MENTOR' ? stats.mentor : stats.curator;
+      if (!c) {
+        throw new NotFoundException('Statistics payload unavailable.');
+      }
       const subjectName = c.profile?.fullName || stats.subjectName || actor.fullName;
       const curatorSubtitle = [
         subjectName,
@@ -1590,7 +1851,9 @@ export class StatisticsService {
         .join('  |  ');
 
       const pdf = new WisePdfBuilder(
-        'WISE Curator Caseload & Performance Report',
+        isMentorReport
+          ? 'WISE Mentor Caseload & Performance Report'
+          : 'WISE Curator Caseload & Performance Report',
         curatorSubtitle,
         metaLine,
       );
@@ -1612,9 +1875,9 @@ export class StatisticsService {
           sublabel: `${c.assignments.requiresCheck} requires initial check`,
         },
         {
-          label: 'Approved Tasks',
-          value: c.assignments.approved,
-          sublabel: `${c.assignments.tasksAssigned} total assigned`,
+          label: 'Accepted / Not Accepted',
+          value: `${c.assignments.approved} / ${c.assignments.notAccepted ?? 0}`,
+          sublabel: `${c.assignments.tasksAssigned} total owned`,
         },
         {
           label: 'Revision / Overdue',
@@ -1629,9 +1892,10 @@ export class StatisticsService {
       pdf.addBarChart('Workload Task Breakdown', [
         { label: 'Requires Check (1st Sub)', value: c.assignments.requiresCheck, colorRgb: [0.85, 0.52, 0.1] },
         { label: 'Total Awaiting Review', value: c.assignments.awaitingReview, colorRgb: [0.22, 0.48, 0.82] },
-        { label: 'Approved', value: c.assignments.approved, colorRgb: [0.12, 0.56, 0.34] },
+        { label: 'Accepted', value: c.assignments.approved, colorRgb: [0.12, 0.56, 0.34] },
         { label: 'Revision Required', value: c.assignments.requiresRevision, colorRgb: [0.84, 0.35, 0.14] },
         { label: 'Overdue', value: c.assignments.overdue, colorRgb: [0.76, 0.18, 0.2] },
+        { label: 'Not Accepted', value: c.assignments.notAccepted ?? 0, colorRgb: [0.55, 0.1, 0.16] },
       ]);
 
       pdf.addSectionTitle('Assigned Student Progress Summary');
@@ -1655,7 +1919,7 @@ export class StatisticsService {
       );
 
       return {
-        filename: `wise-curator-${slug(subjectName)}-${dateStamp}.pdf`,
+        filename: `${isMentorReport ? 'wise-mentor' : 'wise-curator'}-${slug(subjectName)}-${dateStamp}.pdf`,
         buffer: pdf.build(),
       };
     }

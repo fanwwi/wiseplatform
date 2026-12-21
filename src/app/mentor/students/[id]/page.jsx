@@ -40,6 +40,7 @@ import {
   ViewRoadmapButton,
 } from "../../../../components/common/RoadmapBadge";
 import StudentRoadmapSection from "../../../../components/common/StudentRoadmapSection";
+import StudentSupportTeamCard from "../../../../components/common/StudentSupportTeamCard";
 import { toSafeExternalUrl } from "../../../../lib/urlSafety";
 import TargetCountryPicker from "../../../../components/common/TargetCountryPicker";
 import StudentLearningAccessPanel from "../../../../components/learning/components/StudentLearningAccessPanel/StudentLearningAccessPanel";
@@ -486,6 +487,7 @@ export default function MentorStudentProfilePage() {
       {/* OVERVIEW */}
       {activeTab === "overview" && (
         <>
+          <StudentSupportTeamCard student={student} viewerRole="MENTOR" />
           <StudentDisciplineBar studentId={student.id} />
           <StudentRoadmapSection
             student={student}
@@ -545,7 +547,15 @@ export default function MentorStudentProfilePage() {
                 </div>
                 <div className={styles.listRow}>
                   <span style={{ color: "var(--wise-muted)", fontSize: 13 }}>{tr("Primary Curator", "Основной куратор")}</span>
-                  <strong style={{ fontSize: 13 }}>{student.primaryCurator?.curatorName || "—"}</strong>
+                  <strong style={{ fontSize: 13, color: student.primaryCurator ? "var(--wise-info-text)" : "var(--wise-muted)" }}>
+                    {student.primaryCurator?.curatorName || tr("Not assigned", "Не назначен")}
+                  </strong>
+                </div>
+                <div className={styles.listRow}>
+                  <span style={{ color: "var(--wise-muted)", fontSize: 13 }}>{tr("Assigned Mentor", "Назначенный ментор")}</span>
+                  <strong style={{ fontSize: 13, color: student.assignedMentor ? "var(--wise-purple-text)" : "var(--wise-muted)" }}>
+                    {student.assignedMentor?.mentorName || tr("Not assigned", "Не назначен")}
+                  </strong>
                 </div>
               </div>
             </section>
@@ -619,6 +629,8 @@ export default function MentorStudentProfilePage() {
           studentId={student.id}
           mode="mentor"
           readOnly={student.isArchived}
+          curatorName={student.primaryCurator?.curatorName || ""}
+          mentorName={student.assignedMentor?.mentorName || ""}
           onUpdated={loadProfile}
         />
       )}
