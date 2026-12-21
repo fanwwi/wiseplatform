@@ -66,69 +66,79 @@ export default function CurriculumGroupsPanel({ role = "ADMIN", onAccessChanged 
     return () => clearTimeout(t);
   }, [notice]);
 
-  const loadGroupsAndStudents = useCallback(async () => {
+  const [reloadTick, setReloadTick] = useState(0);
+  const loadGroupsAndStudents = useCallback(() => {
     setLoading(true);
     setError("");
-    try {
-      const [grpList, stuRes] = await Promise.all([
-        studentsApi.listGroups(),
-        studentsApi.list({ status: "ACTIVE", limit: 200 }).catch(() => ({ data: [] })),
-      ]);
-      const list = Array.isArray(grpList) ? grpList : [];
-      setGroups(list);
-      setStudents(stuRes?.data || []);
-      setSelectedGroupId((prev) => {
-        if (prev && list.some((g) => g.id === prev)) return prev;
-        return list[0]?.id || null;
-      });
-    } catch (err) {
-      setError(
-        err instanceof Error
-          ? err.message
-          : tr("Failed to load curriculum groups.", "Не удалось загрузить группы."),
-      );
-    } finally {
-      setLoading(false);
-    }
-  }, [tr]);
+    setReloadTick((n) => n + 1);
+  }, []);
 
   useEffect(() => {
-    void loadGroupsAndStudents();
-  }, [loadGroupsAndStudents]);
+    let active = true;
+    Promise.all([
+      studentsApi.listGroups(),
+      studentsApi.list({ status: "ACTIVE", limit: 200 }).catch(() => ({ data: [] })),
+    ])
+      .then(([grpList, stuRes]) => {
+        if (!active) return;
+        const list = Array.isArray(grpList) ? grpList : [];
+        setGroups(list);
+        setStudents(stuRes?.data || []);
+        setSelectedGroupId((prev) => {
+          if (prev && list.some((g) => g.id === prev)) return prev;
+          return list[0]?.id || null;
+        });
+        setError("");
+      })
+      .catch((err) => {
+        if (!active) return;
+        setError(
+          err instanceof Error
+            ? err.message
+            : tr("Failed to load curriculum groups.", "Не удалось загрузить группы."),
+        );
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [reloadTick, tr]);
 
-  const loadGroupAccess = useCallback(
-    async (groupId) => {
-      if (!groupId) {
-        setGroupAccessData(null);
-        return;
-      }
-      setLoadingAccess(true);
-      setError("");
-      try {
-        const res = await learningApi.getGroupAccess(groupId);
+  const [accessReloadTick, setAccessReloadTick] = useState(0);
+  const loadGroupAccess = useCallback(() => {
+    setLoadingAccess(true);
+    setAccessReloadTick((n) => n + 1);
+  }, []);
+
+  useEffect(() => {
+    if (!selectedGroupId) return;
+    let active = true;
+    learningApi
+      .getGroupAccess(selectedGroupId)
+      .then((res) => {
+        if (!active) return;
         setGroupAccessData(res);
         setSelectedModuleIds(new Set(res?.moduleIds || []));
         setSelectedLessonIds(new Set(res?.lessonIds || []));
-      } catch (err) {
+        setError("");
+      })
+      .catch((err) => {
+        if (!active) return;
         setError(
           err instanceof Error
             ? err.message
             : tr("Failed to load group access rules.", "Не удалось загрузить доступы группы."),
         );
-      } finally {
-        setLoadingAccess(false);
-      }
-    },
-    [tr],
-  );
-
-  useEffect(() => {
-    if (selectedGroupId) {
-      void loadGroupAccess(selectedGroupId);
-    } else {
-      setGroupAccessData(null);
-    }
-  }, [selectedGroupId, loadGroupAccess]);
+      })
+      .finally(() => {
+        if (active) setLoadingAccess(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [selectedGroupId, accessReloadTick, tr]);
 
   const selectedGroup = useMemo(
     () => groups.find((g) => g.id === selectedGroupId) || null,

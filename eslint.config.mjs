@@ -10,6 +10,8 @@ const eslintConfig = defineConfig([
     "out/**",
     "build/**",
     "next-env.d.ts",
+    // NestJS backend has its own TypeScript/Jest toolchain:
+    "server/**",
   ]),
 ]);
 

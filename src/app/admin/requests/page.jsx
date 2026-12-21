@@ -5,7 +5,7 @@ import { Send, Tag } from "lucide-react";
 
 import styles from "../Admin.module.css";
 import { useLanguage } from "../../../i18n/LanguageContext";
-import StudentRequestsPanel from "../../../components/phase5/StudentRequestsPanel";
+import StudentRequestsPanel from "../../../components/requests/StudentRequestsPanel";
 import RequestCategoriesManager from "../../../components/requests/RequestCategoriesManager";
 
 export default function AdminRequestsPage() {
@@ -19,16 +19,16 @@ export default function AdminRequestsPage() {
         <div>
           <div className={styles.eyebrow}>
             <span className={styles.eyebrowDot} />
-            {tr("STUDENT REQUESTS & CATEGORIES", "ЗАПРОСЫ СТУДЕНТОВ И КАТЕГОРИИ")}
+            {tr("REQUESTS & CATEGORIES", "ЗАПРОСЫ И КАТЕГОРИИ")}
           </div>
           <h1 style={{ display: "flex", alignItems: "center", gap: 10 }}>
             <Send size={24} />
-            {tr("Student Requests", "Запросы студентов")}
+            {tr("Requests", "Запросы")}
           </h1>
           <p>
             {tr(
-              "Filter and review all student requests by category, status, student, or date, and manage customizable request categories.",
-              "Фильтруйте и проверяйте все запросы студентов по категории, статусу, студенту и дате, а также управляйте категориями запросов.",
+              "Filter and review all requests addressed to Curators and Mentors by category, status, student, or date, and manage request categories.",
+              "Фильтруйте и проверяйте все запросы кураторам и менторам по категории, статусу, студенту и дате, а также управляйте категориями запросов.",
             )}
           </p>
         </div>

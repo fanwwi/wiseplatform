@@ -99,39 +99,49 @@ export default function StudentLearningAccessPanel({
   const [expandedModules, setExpandedModules] = useState({});
   const [selectedAddGroupId, setSelectedAddGroupId] = useState("");
 
-  const loadData = useCallback(async () => {
-    if (!studentId) return;
+  const [reloadTick, setReloadTick] = useState(0);
+  const loadData = useCallback(() => {
     setLoading(true);
     setError("");
-    try {
-      const [accessRes, groupsRes] = await Promise.all([
-        learningApi.getStudentAccess(studentId),
-        studentsApi.listGroups().catch(() => []),
-      ]);
-      setData(accessRes || null);
-      setAllGroups(Array.isArray(groupsRes) ? groupsRes : []);
-      setExpandedModules((prev) => {
-        if (Object.keys(prev).length > 0) return prev;
-        const init = {};
-        (accessRes?.modules || []).slice(0, 3).forEach((m) => {
-          init[m.id] = true;
-        });
-        return init;
-      });
-    } catch (err) {
-      setError(
-        err instanceof Error
-          ? err.message
-          : tr("Failed to load student learning access.", "Не удалось загрузить учебные доступы студента."),
-      );
-    } finally {
-      setLoading(false);
-    }
-  }, [studentId, tr]);
+    setReloadTick((n) => n + 1);
+  }, []);
 
   useEffect(() => {
-    void loadData();
-  }, [loadData]);
+    if (!studentId) return;
+    let active = true;
+    Promise.all([
+      learningApi.getStudentAccess(studentId),
+      studentsApi.listGroups().catch(() => []),
+    ])
+      .then(([accessRes, groupsRes]) => {
+        if (!active) return;
+        setData(accessRes || null);
+        setAllGroups(Array.isArray(groupsRes) ? groupsRes : []);
+        setExpandedModules((prev) => {
+          if (Object.keys(prev).length > 0) return prev;
+          const init = {};
+          (accessRes?.modules || []).slice(0, 3).forEach((m) => {
+            init[m.id] = true;
+          });
+          return init;
+        });
+        setError("");
+      })
+      .catch((err) => {
+        if (!active) return;
+        setError(
+          err instanceof Error
+            ? err.message
+            : tr("Failed to load student learning access.", "Не удалось загрузить учебные доступы студента."),
+        );
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [studentId, reloadTick, tr]);
 
   useEffect(() => {
     if (!notice) return;

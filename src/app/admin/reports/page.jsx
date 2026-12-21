@@ -134,8 +134,8 @@ export default function AdminReportsPage() {
           <h1>{tr("Reports & Analytics", "Отчёты и аналитика")}</h1>
           <p>
             {tr(
-              "Real-time PostgreSQL aggregations across students, curators, assignment timeliness, deadlines, and goal completion.",
-              "Аналитика в реальном времени из PostgreSQL по студентам, кураторам, срокам сдачи заданий, дедлайнам и целям.",
+              "Real-time PostgreSQL aggregations across students, curators, mentors, assignment timeliness, deadlines, and goal completion.",
+              "Аналитика в реальном времени из PostgreSQL по студентам, кураторам, менторам, срокам сдачи заданий, дедлайнам и целям.",
             )}
           </p>
         </div>

@@ -33,7 +33,7 @@ import { useLanguage } from "../../../i18n/LanguageContext";
 import { ASSIGNMENT_STATUS_OPTIONS } from "../../../lib/apiMappers";
 import { assignmentsApi } from "../../../lib/services/assignmentsApi";
 import { mentorsApi } from "../../../lib/services/mentorsApi";
-import AssignmentDistributionWizard from "../../../components/phase5/AssignmentDistributionWizard";
+import AssignmentDistributionWizard from "../../../components/assignments/AssignmentDistributionWizard";
 
 const PAGE_SIZE = 20;
 

@@ -27,7 +27,7 @@ import { useLanguage } from "../../../i18n/LanguageContext";
 import { curatorsApi } from "../../../lib/services/curatorsApi";
 import { studentsApi } from "../../../lib/services/studentsApi";
 import { settingsApi } from "../../../lib/services/settingsApi";
-import StudentGroupsManager from "../../../components/phase5/StudentGroupsManager";
+import StudentGroupsManager from "../../../components/students/StudentGroupsManager";
 import CredentialsRevealModal from "../../../components/common/CredentialsRevealModal";
 import GroupColorBadge from "../../../components/common/GroupColorBadge";
 import FieldVisibilityBadge from "../../../components/common/FieldVisibilityBadge";

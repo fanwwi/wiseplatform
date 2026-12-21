@@ -21,10 +21,10 @@ import { useAuth } from "../../providers/AuthProvider";
 import { useLanguage } from "../../../i18n/LanguageContext";
 import { studentsApi } from "../../../lib/services/studentsApi";
 import { reportsApi } from "../../../lib/services/reportsApi";
-import AcademicProfilePanel from "../../../components/phase3/AcademicProfilePanel";
-import StudentGoalsPanel from "../../../components/phase3/StudentGoalsPanel";
-import StudentApplicationsPanel from "../../../components/phase3/StudentApplicationsPanel";
-import StudentAssignmentsPanel from "../../../components/phase4/StudentAssignmentsPanel";
+import AcademicProfilePanel from "../../../components/academic-profile/AcademicProfilePanel";
+import StudentGoalsPanel from "../../../components/goals/StudentGoalsPanel";
+import StudentApplicationsPanel from "../../../components/applications/StudentApplicationsPanel";
+import StudentAssignmentsPanel from "../../../components/assignments/StudentAssignmentsPanel";
 import StudentSupportTeamCard from "../../../components/common/StudentSupportTeamCard";
 import { RoadmapStatusBadge } from "../../../components/common/RoadmapBadge";
 

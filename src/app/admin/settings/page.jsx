@@ -458,22 +458,22 @@ export default function AdminSettingsPage() {
                 {
                   key: "autoDeadlineReminders",
                   label: tr("Enable automatic deadline reminders", "Включить авто-напоминания о дедлайнах"),
-                  desc: tr("Notify students and curators before upcoming deadlines.", "Напоминать студентам и кураторам о приближающихся дедлайнах."),
+                  desc: tr("Notify students, curators, and mentors before upcoming deadlines.", "Напоминать студентам, кураторам и менторам о приближающихся дедлайнах."),
                 },
                 {
                   key: "escalateOverdueTasks",
-                  label: tr("Escalate overdue assignments to curators", "Эскалировать просроченные задания кураторам"),
-                  desc: tr("Alert assigned curators when a student misses a due date.", "Отправлять оповещения кураторам при просрочке заданий."),
+                  label: tr("Escalate overdue assignments to responsible staff", "Эскалировать просроченные задания кураторам и менторам"),
+                  desc: tr("Alert the responsible Curator or Mentor when a student misses a due date.", "Отправлять оповещения ответственному куратору или ментору при просрочке заданий."),
                 },
                 {
                   key: "requireCuratorApproval",
-                  label: tr("Require curator approval for goal completion", "Требовать подтверждение куратора для целей"),
-                  desc: tr("Keep student goal milestones aligned with mentor review.", "Согласовывать завершение целей с проверкой куратора."),
+                  label: tr("Require staff approval for goal completion", "Требовать подтверждение куратора или ментора для целей"),
+                  desc: tr("Keep student goal milestones aligned with Curator and Mentor review.", "Согласовывать завершение целей с проверкой куратора или ментора."),
                 },
                 {
                   key: "notifyOnSubmission",
-                  label: tr("Notify curator on every student submission", "Уведомлять куратора о каждой сдаче"),
-                  desc: tr("Instant notification whenever a student uploads or submits work.", "Мгновенное уведомление при отправке работы студентом."),
+                  label: tr("Notify responsible reviewer on every student submission", "Уведомлять проверяющего о каждой сдаче"),
+                  desc: tr("Instant notification to the responsible Curator or Mentor whenever a student submits work.", "Мгновенное уведомление ответственному куратору или ментору при отправке работы студентом."),
                 },
                 {
                   key: "allowStudentSelfArchive",

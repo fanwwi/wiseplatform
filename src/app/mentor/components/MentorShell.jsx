@@ -232,7 +232,7 @@ function MentorShellContent({ children }) {
         { label: tr("Video Lessons", "Видеоуроки"), href: "/mentor/lessons", icon: PlayCircle },
         { label: t("nav.deadlines"), href: "/mentor/deadlines", icon: CalendarClock },
         { label: tr("Meetings", "Встречи"), href: "/mentor/meetings", icon: CalendarClock },
-        { label: tr("Student Requests", "Запросы студентов"), href: "/mentor/requests", icon: Send },
+        { label: tr("Requests", "Запросы"), href: "/mentor/requests", icon: Send },
       ],
     },
     {
@@ -248,7 +248,7 @@ function MentorShellContent({ children }) {
 
   const currentTitle =
     routeTitleKeys[pathname] === "nav.studentRequests"
-      ? tr("Student Requests", "Запросы студентов")
+      ? tr("Requests", "Запросы")
       : routeTitleKeys[pathname]
         ? t(routeTitleKeys[pathname])
         : pathname.startsWith("/mentor/students/")

@@ -10,7 +10,7 @@ import styles from "./Universities.module.css";
 import adminStyles from "../../admin/Admin.module.css";
 import { useAuth } from "../../providers/AuthProvider";
 import { useLanguage } from "../../../i18n/LanguageContext";
-import StudentApplicationsPanel from "../../../components/phase3/StudentApplicationsPanel";
+import StudentApplicationsPanel from "../../../components/applications/StudentApplicationsPanel";
 
 export default function StudentUniversitiesPage() {
   const { user, isLoading: authLoading } = useAuth();
@@ -45,8 +45,8 @@ export default function StudentUniversitiesPage() {
               </h1>
               <p>
                 {tr(
-                  "Add universities to your college list, submit the list for curator approval, and track deadlines.",
-                  "Добавляйте университеты в свой список, отправляйте его куратору на согласование и отслеживайте дедлайны.",
+                  "Add universities to your college list, submit the list for review and approval, and track deadlines.",
+                  "Добавляйте университеты в свой список, отправляйте его на согласование и отслеживайте дедлайны.",
                 )}
               </p>
             </div>

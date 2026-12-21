@@ -61,19 +61,19 @@ describe("Frontend Duplicate Approval Prevention & Pending Queue Integrity", () 
     assert.match(reviewModal, /canReview && !isAlreadyApproved/);
 
     const requestsPanel = fs.readFileSync(
-      path.join(root, "src/components/phase5/StudentRequestsPanel.jsx"),
+      path.join(root, "src/components/requests/StudentRequestsPanel.jsx"),
       "utf8",
     );
     assert.match(requestsPanel, /item\.rawStatus !== "APPROVED"/);
 
     const docsPanel = fs.readFileSync(
-      path.join(root, "src/components/phase5/StudentDocumentsPanel.jsx"),
+      path.join(root, "src/components/documents/StudentDocumentsPanel.jsx"),
       "utf8",
     );
     assert.match(docsPanel, /doc\.rawVerificationStatus !== "VERIFIED"/);
 
     const appsPanel = fs.readFileSync(
-      path.join(root, "src/components/phase3/StudentApplicationsPanel.jsx"),
+      path.join(root, "src/components/applications/StudentApplicationsPanel.jsx"),
       "utf8",
     );
     assert.match(appsPanel, /collegeListInfo\?\.collegeListStatus !== "APPROVED"/);

@@ -45,15 +45,15 @@ import StudentSupportTeamCard from "../../../../components/common/StudentSupport
 import { toSafeExternalUrl } from "../../../../lib/urlSafety";
 import TargetCountryPicker from "../../../../components/common/TargetCountryPicker";
 import StudentLearningAccessPanel from "../../../../components/learning/components/StudentLearningAccessPanel/StudentLearningAccessPanel";
-import AcademicProfilePanel from "../../../../components/phase3/AcademicProfilePanel";
-import StudentGoalsPanel from "../../../../components/phase3/StudentGoalsPanel";
-import StudentApplicationsPanel from "../../../../components/phase3/StudentApplicationsPanel";
-import StudentAssignmentsPanel from "../../../../components/phase4/StudentAssignmentsPanel";
-import StudentDeadlinesPanel from "../../../../components/phase5/StudentDeadlinesPanel";
-import StudentDocumentsPanel from "../../../../components/phase5/StudentDocumentsPanel";
-import StudentNotesIssuesPanel from "../../../../components/phase5/StudentNotesIssuesPanel";
-import StudentRequestsPanel from "../../../../components/phase5/StudentRequestsPanel";
-import StudentDisciplineBar from "../../../../components/phase5/StudentDisciplineBar";
+import AcademicProfilePanel from "../../../../components/academic-profile/AcademicProfilePanel";
+import StudentGoalsPanel from "../../../../components/goals/StudentGoalsPanel";
+import StudentApplicationsPanel from "../../../../components/applications/StudentApplicationsPanel";
+import StudentAssignmentsPanel from "../../../../components/assignments/StudentAssignmentsPanel";
+import StudentDeadlinesPanel from "../../../../components/deadlines/StudentDeadlinesPanel";
+import StudentDocumentsPanel from "../../../../components/documents/StudentDocumentsPanel";
+import StudentNotesIssuesPanel from "../../../../components/students/StudentNotesIssuesPanel";
+import StudentRequestsPanel from "../../../../components/requests/StudentRequestsPanel";
+import StudentDisciplineBar from "../../../../components/students/StudentDisciplineBar";
 
 const profileTabs = [
   { id: "overview", en: "Overview", ru: "Обзор", icon: UserRound },

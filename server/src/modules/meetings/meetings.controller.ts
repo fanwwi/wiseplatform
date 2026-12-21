@@ -56,7 +56,7 @@ export class MeetingsController {
   @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.MENTOR, UserRole.STUDENT)
   @ApiOperation({
     summary:
-      'Get curator availability windows and privacy-safe busy intervals for booking',
+      'Get Curator and/or Mentor availability windows and privacy-safe busy intervals for booking',
   })
   getAvailability(
     @CurrentUser() user: AuthenticatedUser,
@@ -67,7 +67,7 @@ export class MeetingsController {
 
   @Put('availability')
   @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.MENTOR)
-  @ApiOperation({ summary: 'Configure curator weekly availability windows' })
+  @ApiOperation({ summary: 'Configure Curator or Mentor weekly availability windows' })
   updateAvailability(
     @CurrentUser() user: AuthenticatedUser,
     @Body() dto: UpdateAvailabilityDto,

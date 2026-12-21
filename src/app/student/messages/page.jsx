@@ -4,7 +4,7 @@ import { useState } from "react";
 import Sidebar from "../dashboard/components/Sidebar";
 import Header from "../dashboard/components/Header";
 import styles from "./Messages.module.css";
-import NotificationCenterWorkspace from "../../../components/phase5/NotificationCenterWorkspace";
+import NotificationCenterWorkspace from "../../../components/notifications/NotificationCenterWorkspace";
 
 export default function StudentMessagesPage() {
   const [sidebarOpen, setSidebarOpen] = useState(false);

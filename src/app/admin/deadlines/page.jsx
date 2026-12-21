@@ -1,6 +1,6 @@
 "use client";
 
-import DeadlinesWorkspace from "../../../components/phase5/DeadlinesWorkspace";
+import DeadlinesWorkspace from "../../../components/deadlines/DeadlinesWorkspace";
 
 export default function AdminDeadlinesPage() {
   return <DeadlinesWorkspace role="ADMIN" />;

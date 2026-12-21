@@ -19,33 +19,33 @@ export default function DeleteModuleModal({
   onClose,
 }) {
   const { tr } = useLanguage();
-  const [impact, setImpact] = useState(null);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState("");
+  const [impactState, setImpactState] = useState({
+    moduleId: null,
+    impact: null,
+    error: "",
+  });
   const [confirmed, setConfirmed] = useState(false);
 
   useEffect(() => {
     if (!moduleTarget?.id) return;
     let active = true;
-    setLoading(true);
-    setError("");
-    setConfirmed(false);
+    const targetId = moduleTarget.id;
     learningApi
-      .getModuleDeleteImpact(moduleTarget.id)
+      .getModuleDeleteImpact(targetId)
       .then((res) => {
-        if (active) setImpact(res);
+        if (active) setImpactState({ moduleId: targetId, impact: res, error: "" });
       })
       .catch((err) => {
         if (active) {
-          setError(
-            err instanceof Error
-              ? err.message
-              : tr("Could not inspect module dependencies.", "Не удалось проверить связанные данные модуля."),
-          );
+          setImpactState({
+            moduleId: targetId,
+            impact: null,
+            error:
+              err instanceof Error
+                ? err.message
+                : tr("Could not inspect module dependencies.", "Не удалось проверить связанные данные модуля."),
+          });
         }
-      })
-      .finally(() => {
-        if (active) setLoading(false);
       });
     return () => {
       active = false;
@@ -53,6 +53,9 @@ export default function DeleteModuleModal({
   }, [moduleTarget?.id, tr]);
 
   if (!moduleTarget) return null;
+  const loading = impactState.moduleId !== moduleTarget.id;
+  const impact = impactState.moduleId === moduleTarget.id ? impactState.impact : null;
+  const error = impactState.moduleId === moduleTarget.id ? impactState.error : "";
 
   return (
     <Modal

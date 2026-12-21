@@ -140,7 +140,7 @@ test("validateAssignmentSubmissionFile strictly enforces 5 MB limit and allowed 
 
 test("StudentRequestsPanel enforces link-only submissions without file upload inputs", () => {
   const panelSource = fs.readFileSync(
-    path.resolve(process.cwd(), "src/components/phase5/StudentRequestsPanel.jsx"),
+    path.resolve(process.cwd(), "src/components/requests/StudentRequestsPanel.jsx"),
     "utf8",
   );
   assert.equal(

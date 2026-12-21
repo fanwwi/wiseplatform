@@ -1,7 +1,7 @@
 "use client";
 
 import styles from "../../admin/Admin.module.css";
-import StudentRequestsPanel from "../../../components/phase5/StudentRequestsPanel";
+import StudentRequestsPanel from "../../../components/requests/StudentRequestsPanel";
 import { useLanguage } from "../../../i18n/LanguageContext";
 
 export default function MentorRequestsPage() {
@@ -14,7 +14,7 @@ export default function MentorRequestsPage() {
             <span className={styles.eyebrowDot} />
             {tr("MENTOR WORKSPACE", "КАБИНЕТ МЕНТОРА")}
           </div>
-          <h1>{tr("Student Requests", "Запросы студентов")}</h1>
+          <h1>{tr("Requests", "Запросы")}</h1>
           <p>
             {tr(
               "Review, approve, or request revisions on submissions from your assigned students.",

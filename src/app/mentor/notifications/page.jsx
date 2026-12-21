@@ -1,6 +1,6 @@
 "use client";
 
-import NotificationCenterWorkspace from "../../../components/phase5/NotificationCenterWorkspace";
+import NotificationCenterWorkspace from "../../../components/notifications/NotificationCenterWorkspace";
 
 export default function MentorNotificationsPage() {
   return <NotificationCenterWorkspace role="MENTOR" />;

@@ -131,16 +131,8 @@ function DirectAssignModalInner({
       : null;
 
   useEffect(() => {
-    if (!singleSelectedStudentId) {
-      setStudentGoals([]);
-      setLinkMode("none");
-      setGoalId("");
-      setMilestoneId("");
-      setNewMilestone({ title: "", description: "", dueAt: "" });
-      return;
-    }
+    if (!singleSelectedStudentId) return;
     let active = true;
-    setLoadingGoals(true);
     goalsApi
       .listByStudent(singleSelectedStudentId)
       .then((res) => {

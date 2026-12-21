@@ -485,7 +485,7 @@ export default function StudentAssignmentsPage() {
               <p>
                 {tr(
                   "View your assigned tasks, deadlines, review feedback, and submit or resubmit work with preserved attempt history.",
-                  "Просматривайте назначенные задания, дедлайны, отзывы куратора и отправляйте работы с сохранением всех попыток.",
+                  "Просматривайте назначенные задания, дедлайны, отзывы куратора и ментора и отправляйте работы с сохранением всех попыток.",
                 )}
               </p>
             </div>
@@ -1277,8 +1277,8 @@ export default function StudentAssignmentsPage() {
                     <Info size={13} style={{ flexShrink: 0, marginTop: 2 }} />
                     <span>
                       {tr(
-                        "Tip: We recommend submitting files through a shareable link whenever possible. This makes it easier for your curator to access and review your work.",
-                        "Совет: по возможности рекомендуем прикреплять работы через общую ссылку (Google Drive, Google Docs, Notion). Это упрощает куратору доступ и проверку.",
+                        "Tip: We recommend submitting files through a shareable link whenever possible. This makes it easier for your Curator or Mentor to access and review your work.",
+                        "Совет: по возможности рекомендуем прикреплять работы через общую ссылку (Google Drive, Google Docs, Notion). Это упрощает куратору и ментору доступ и проверку.",
                       )}
                     </span>
                   </div>

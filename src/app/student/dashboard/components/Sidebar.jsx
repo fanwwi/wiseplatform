@@ -83,12 +83,12 @@ export default function Sidebar({ isOpen, onClose }) {
           icon: MessageCircle,
         },
         {
-          label: tr("Requests to Curator", "Запросы куратору"),
+          label: tr("Requests", "Запросы"),
           href: "/student/requests",
           icon: Send,
         },
         {
-          label: t("nav.helpSupport", "Help & Curator"),
+          label: t("nav.helpSupport", "Help & Support"),
           href: "/student/help",
           icon: HelpCircle,
         },

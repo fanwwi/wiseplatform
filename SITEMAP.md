@@ -1,111 +1,134 @@
-# WISE Platform — Sitemap & Routes Reference
+# WISE Admissions Platform — Application Sitemap
 
-Полный реестр всех маршрутов приложения (`src/app/**/page.jsx`), ролей доступа, защитных редиректов и назначения каждой страницы.
-
----
-
-## Сводная карта путей
-
-```text
-/
-├── /login
-├── /admin
-│   ├── /admin/dashboard
-│   ├── /admin/students
-│   │   └── /admin/students/[id]
-│   ├── /admin/curators
-│   ├── /admin/assignments
-│   ├── /admin/goals
-│   ├── /admin/deadlines
-│   ├── /admin/resources
-│   ├── /admin/notifications
-│   ├── /admin/reports
-│   └── /admin/settings
-├── /curator
-│   ├── /curator/dashboard
-│   ├── /curator/students
-│   │   └── /curator/students/[id]
-│   ├── /curator/assignments
-│   ├── /curator/goals
-│   ├── /curator/deadlines
-│   └── /curator/notifications
-├── /profile
-│   └── /profile/curator
-└── /student
-    ├── /student/dashboard
-    ├── /student/profile
-    │   ├── ?tab=overview
-    │   ├── ?tab=goals
-    │   ├── ?tab=assignments
-    │   ├── ?tab=deadlines
-    │   ├── ?tab=resources
-    │   ├── ?tab=history
-    │   └── ?tab=feedback
-    ├── /student/assignments
-    ├── /student/universities
-    ├── /student/resources
-    └── /student/messages
-```
+This sitemap reflects every live route in `src/app/` organized by role. Access to every portal is enforced by both client route guards and server-side NestJS RBAC (`JwtAuthGuard`, `RolesGuard`, `OwnershipService`).
 
 ---
 
-## 1. Публичные страницы и аутентификация
+## 1. Public & Authentication
 
-| Маршрут  | Файл                                               | Доступ | Назначение                                                                                 |
-| -------- | -------------------------------------------------- | ------ | ------------------------------------------------------------------------------------------ |
-| `/`      | [src/app/page.jsx](./src/app/page.jsx)             | Все    | Главная страница платформы WISE (Landing Page).                                            |
-| `/login` | [src/app/login/page.jsx](./src/app/login/page.jsx) | Все    | Страница входа по email/паролю и быстрый выбор демо-ролей (`Admin`, `Curator`, `Student`). |
-
----
-
-## 2. Admin Panel (`/admin/*`)
-
-> **Guard:** доступ только для единственного **Admin** (`admin@wise.edu`). При попытке входа под ролью `Curator` или `Student` через прямой URL интерфейс не рендерится, срабатывает редирект на `/curator/dashboard` или `/student/dashboard`.
-
-| Маршрут                | Файл                                                                           | Доступ | Назначение                                                                                                                                                                                                             |
-| ---------------------- | ------------------------------------------------------------------------------ | ------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `/admin`               | [src/app/admin/page.jsx](./src/app/admin/page.jsx)                             | Admin  | Серверный редирект на `/admin/dashboard`.                                                                                                                                                                              |
-| `/admin/dashboard`     | [src/app/admin/dashboard/page.jsx](./src/app/admin/dashboard/page.jsx)         | Admin  | Глобальная сводка платформы: метрики, студенты без куратора, распределение заданий, дедлайны, активность.                                                                                                              |
-| `/admin/students`      | [src/app/admin/students/page.jsx](./src/app/admin/students/page.jsx)           | Admin  | Каталог всех студентов: создание, архивация, назначение кураторов, фильтры (`?status=`, `?curator=`).                                                                                                                  |
-| `/admin/students/[id]` | [src/app/admin/students/[id]/page.jsx](./src/app/admin/students/[id]/page.jsx) | Admin  | Полный 360° профиль студента (10 вкладок: Overview, Goals & Plan, Assignments, Deadlines, Documents & Essays, Universities, Resources, Activity History, Issues & Feedback, Internal Notes + `Admin-only` заметки).    |
-| `/admin/curators`      | [src/app/admin/curators/page.jsx](./src/app/admin/curators/page.jsx)           | Admin  | Управление кураторами: создание, редактирование, просмотр профиля и нагрузки, распределение студентов, деактивация/удаление аккаунтов.                                                                                 |
-| `/admin/assignments`   | [src/app/admin/assignments/page.jsx](./src/app/admin/assignments/page.jsx)     | Admin  | Библиотека шаблонов (создание, редактирование, копирование, архивирование), создание категорий, назначение группам/студентам с индивидуальными сроками и инструкциями, история назначений, проверка сдач (`?status=`). |
-| `/admin/goals`         | [src/app/admin/goals/page.jsx](./src/app/admin/goals/page.jsx)                 | Admin  | Глобальное управление долгосрочными целями, весами, вехами и подтверждением завершения.                                                                                                                                |
-| `/admin/deadlines`     | [src/app/admin/deadlines/page.jsx](./src/app/admin/deadlines/page.jsx)         | Admin  | Списочный и календарный контроль дедлайнов, переносы с причиной, отметка просрочек.                                                                                                                                    |
-| `/admin/resources`     | [src/app/admin/resources/page.jsx](./src/app/admin/resources/page.jsx)         | Admin  | Библиотека материалов: создание, редактирование, архивирование, удаление, категории, типы (`PDF`, `Video`, `Article`, `Link`, `Guide`) и таргетинг.                                                                    |
-| `/admin/notifications` | [src/app/admin/notifications/page.jsx](./src/app/admin/notifications/page.jsx) | Admin  | Рассылка уведомлений (студентам, группам, кураторам), фильтры по 9 типам событий и ролям, переходы к связанным объектам.                                                                                               |
-| `/admin/reports`       | [src/app/admin/reports/page.jsx](./src/app/admin/reports/page.jsx)             | Admin  | Аналитика и отчёты по прогрессу студентов, просрочкам и эффективности кураторов.                                                                                                                                       |
-| `/admin/settings`      | [src/app/admin/settings/page.jsx](./src/app/admin/settings/page.jsx)           | Admin  | Настройки платформы: профиль Admin, циклы поступления, группы, категории заданий/ресурсов, уведомления.                                                                                                                |
+| Route | Type | Description |
+| --- | --- | --- |
+| `/` | Public Page | WISE landing page with platform overview, EN/RU switcher, theme toggle, and login entry. |
+| `/login` | Public Page | Email/password authentication (`POST /api/v1/auth/login`) with automatic role-based redirect to the user's workspace. |
 
 ---
 
-## 3. Curator Workspace (`/curator/*` и `/profile/curator`)
+## 2. Admin Portal (`/admin/*`)
 
-> **Guard:** доступ только для **Curator** (`cur-*`). Отдельный `CuratorShell` и собственный Sidebar. Все данные фильтруются строго по назначенным данному куратору студентам. При доступе под ролью `Admin` или `Student` выполняется редирект на `/admin/dashboard` или `/student/dashboard`.
+**Access:** `ADMIN` role only (wrapped in `AdminShell`).
 
-| Маршрут                  | Файл                                                                               | Доступ                        | Назначение                                                                                                                                                                                                                                                                              |
-| ------------------------ | ---------------------------------------------------------------------------------- | ----------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `/curator/dashboard`     | [src/app/curator/dashboard/page.jsx](./src/app/curator/dashboard/page.jsx)         | Curator                       | Рабочий дашборд куратора: количество назначенных студентов, очередь проверок, просрочки, средний прогресс, ближайшие дедлайны и своя активность.                                                                                                                                        |
-| `/curator/students`      | [src/app/curator/students/page.jsx](./src/app/curator/students/page.jsx)           | Curator                       | Список только назначенных текущему куратору студентов (поиск, фильтры по статусу и циклу).                                                                                                                                                                                              |
-| `/curator/students/[id]` | [src/app/curator/students/[id]/page.jsx](./src/app/curator/students/[id]/page.jsx) | Curator (только свой студент) | Детальный профиль назначенного студента (Goals & Plan, Assignments, Deadlines, Documents & Essays, Universities, Resources read-only, Issues & Feedback, Internal Notes без `Admin-only`, Activity History). Чужие/неназначенные студенты недоступны (редирект на `/curator/students`). |
-| `/curator/assignments`   | [src/app/curator/assignments/page.jsx](./src/app/curator/assignments/page.jsx)     | Curator                       | Проверка работ назначенных студентов (`Approve` / `Request Revision` / история попыток) и назначение заданий из read-only библиотеки шаблонов своим студентам.                                                                                                                          |
-| `/curator/goals`         | [src/app/curator/goals/page.jsx](./src/app/curator/goals/page.jsx)                 | Curator                       | Создание, редактирование и подтверждение целей только для своих студентов.                                                                                                                                                                                                              |
-| `/curator/deadlines`     | [src/app/curator/deadlines/page.jsx](./src/app/curator/deadlines/page.jsx)         | Curator                       | Планирование, перенос с причиной и закрытие дедлайнов своих студентов.                                                                                                                                                                                                                  |
-| `/curator/notifications` | [src/app/curator/notifications/page.jsx](./src/app/curator/notifications/page.jsx) | Curator                       | Входящие уведомления куратора о сдачах, просрочках и дедлайнах своих студентов с переходом в профиль студента.                                                                                                                                                                          |
-| `/profile/curator`       | [src/app/profile/curator/page.jsx](./src/app/profile/curator/page.jsx)             | Curator                       | Личный профиль куратора (Personal Information, Work Overview, My Students, Submissions & Reviews, My Activity, Notifications, Settings — редактирование собственного профиля, фото, языка и уведомлений).                                                                               |
+### Navigation Pages
+
+| Section | Route | Description |
+| --- | --- | --- |
+| Overview | `/admin` | Redirects to `/admin/dashboard`. |
+| Overview | `/admin/dashboard` | Platform KPI overview, active student/staff metrics, pending reviews, and upcoming deadlines. |
+| Overview | `/admin/students` | Student directory with search, status/cycle/group/curator/mentor filters, student creation modal, group management (`StudentGroupsManager`), and independent Curator/Mentor assignment actions. |
+| Overview | `/admin/curators` | Curator directory, account creation, activation status, workload summary, and profile management. |
+| Overview | `/admin/mentors` | Mentor directory, account creation, activation/deactivation, capacity/workload tracking, and profile management. |
+| Academic Operations | `/admin/assignments` | Platform-wide assignments queue (with `All`, `Curator`, `Mentor` filters), Task Bank templates, and 3-mode Assignment Distribution Wizard (`ALL`, `GROUPS`, `INDIVIDUAL`). |
+| Academic Operations | `/admin/goals` | Platform-wide Goals & Milestones workspace with student/staff filters and progress tracking. |
+| Academic Operations | `/admin/requests` | All **Requests** addressed to Curators and Mentors + **Request Categories** manager tab. |
+| Academic Operations | `/admin/resources` | Study Resources library management (guides, categories, audience targeting). |
+| Academic Operations | `/admin/lessons` | Learning Library & Video Lessons authoring, modules, quizzes, curriculum groups, and learning reports. |
+| Academic Operations | `/admin/deadlines` | Platform-wide Deadlines (List view with Curator/Mentor source filters, combined Calendar view, and Reschedule Audit History). |
+| Academic Operations | `/admin/meetings` | Curator & Mentor Meetings calendar/list, host role filters (`All`, `Curator Meetings`, `Mentor Meetings`), booking modal, and Google Calendar sync card. |
+| System & Insights | `/admin/notifications` | Notification Center (Inbox with `From Curator` / `From Mentor` filters, Broadcast Announcements, Preferences, and Reminder Sweep trigger). |
+| System & Insights | `/admin/reports` | Live PostgreSQL cohort reports, Curator vs Mentor workload breakdown, and CSV/PDF export. |
+| System & Insights | `/admin/statistics` | Interactive Statistics workspace with Student, Curator, and Mentor selectors, charts, and PDF export. |
+| System & Insights | `/admin/archive` | Archive Center by category with restore and permanent delete controls. |
+| System & Insights | `/admin/settings` | Platform settings (cycles, notification toggles, timezone, safe runtime status). |
+
+### Nested Detail Pages
+
+| Route | Description |
+| --- | --- |
+| `/admin/students/[id]` | **Student 360° Profile**: Header & Support Team (`Assigned Curator & Mentor` card), Discipline Bar, Roadmap, and tabs for **Overview** (including dynamic Academic Snapshot), **Learning Access**, **Academic Profile** (Academic Headlines & flexible exams, schools, records, activities), **Goals & Milestones**, **Assignments** (`All` / `Curator Assignments` / `Mentor Assignments` + explicit owner selector), **Deadlines**, **Documents**, **Universities**, **Notes & Issues**, and **Requests**. |
+| `/admin/mentors/[id]` | **Mentor Profile & Management**: Profile edit, activate/deactivate, credential reveal, KPI cards, and tabs for **Students & Activity** (assign/reassign/remove students independently of Curator), **Mentor Assignments**, **Mentor Meetings**, and **Mentor Deadlines**. |
 
 ---
 
-## 4. Student Workspace (`/student/*`)
+## 3. Curator Portal (`/curator/*`, `/profile/curator`)
 
-> **Guard / Scope:** интерфейс студента (демо-профиль `stu-1` Alex Morgan). Студент видит только свои данные, не имеет доступа к Admin Panel, другим студентам и внутренним заметкам (`Internal Notes`).
+**Access:** `CURATOR` role only (wrapped in `CuratorShell`; `PENDING` curators see the self-activation gate first).
 
-| Маршрут                 | Файл                                                                             | Доступ  | Назначение                                                                                                                                                                                                           |
-| ----------------------- | -------------------------------------------------------------------------------- | ------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `/student`              | [src/app/student/page.jsx](./src/app/student/page.jsx)                           | Student | Полноценная страница **My Profile**: Personal Information, Academic Background (школы, GPA, шкала, записи, SAT/IELTS/TOEFL/прочие тесты), Activities & Achievements, Universities, загрузка фото и быстрые переходы. |
-| `/student/dashboard`    | [src/app/student/dashboard/page.jsx](./src/app/student/dashboard/page.jsx)       | Student | Основной Student Dashboard: общий прогресс, статистика задач, цели, дедлайны, карточка куратора, быстрые действия.                                                                                                   |
-| `/student/profile`      | [src/app/student/profile/page.jsx](./src/app/student/profile/page.jsx)           | Student | Вкладочный профиль и план поступления (`?tab=overview\|goals\|assignments\|deadlines\|resources\|history\|feedback`), включая запрос проверки целей без права самостоятельного подтверждения `Completed`.            |
-| `/student/assignments`  | [src/app/student/assignments/page.jsx](./src/app/student/assignments/page.jsx)   | Student | Список заданий со всеми 7 статусами, индикатором возврата на доработку, формой сдачи/пересдачи (текст, ссылка, множественные файлы) и историей всех попыток.                                                         |
-| `/student/universities` | [src/app/student/universities/page.jsx](./src/app/student/universities/page.jsx) | Student | Шортлист университетов с фильтрацией по стране и добавлением нового вуза.                                                                                                                                            |
-| `/student/resources`    | [src/app/student/resources/page.jsx](./src/app/student/resources/page.jsx)       | Student | Библиотека опубликованных материалов, доступных студенту/его группе, с фильтрами по категориям и типам.                                                                                                              |
-| `/student/messages`     | [src/app/student/messages/page.jsx](./src/app/student/messages/page.jsx)         | Student | Однонаправленный центр уведомлений (без возможности ответа), фильтры по статусу прочтения и типу события, `Mark as read` / `Mark all as read` и переход к связанным объектам.                                        |
+### Navigation Pages
+
+| Section | Route | Description |
+| --- | --- | --- |
+| Workspace | `/curator` | Redirects to `/curator/dashboard`. |
+| Workspace | `/curator/dashboard` | Curator dashboard: assigned students, Curator review queue, overdue/rejected counts, and upcoming activity. |
+| Workspace | `/curator/students` | Assigned student roster (showing each student's assigned Mentor alongside Curator role), student onboarding modal, and Student Groups manager. |
+| Workspace | `/curator/assignments` | Curator-owned assignments & review queue, Task Bank, Distribution Wizard, acceptance/revision/rejection (`Not Accepted`) modals. |
+| Workspace | `/curator/goals` | Goals & Milestones workspace for assigned students (independent Curator ownership). |
+| Workspace | `/curator/resources` | Study Resources library authoring and distribution. |
+| Workspace | `/curator/lessons` | Learning Library & Video Lessons authoring and student access management. |
+| Workspace | `/curator/deadlines` | Curator Deadlines & Calendar (Curator meetings + Curator deadlines separated from Mentor events). |
+| Workspace | `/curator/meetings` | Curator Meetings calendar/list, weekly availability editor, booking modal, and Google Calendar sync. |
+| Workspace | `/curator/requests` | Incoming **Requests** addressed to the Curator (review, approve, or request revisions). |
+| Account | `/curator/notifications` | Notification Center (Inbox, Broadcasts to assigned students, Preferences). |
+| Account | `/curator/statistics` | Statistics & analytics for the Curator's assigned students. |
+| Account | `/curator/archive` | Archive Center for Curator-scoped archived records. |
+| Account | `/profile/curator` | Curator personal profile, timezone/locale settings, and resources shortcut. |
+
+### Nested Detail Pages
+
+| Route | Description |
+| --- | --- |
+| `/curator/students/[id]` | Assigned Student 360° Profile (`PRIMARY` = read/write on Curator-owned records; `SECONDARY` = read-only). Displays both Curator and Mentor independently and blocks modifying Mentor-owned assignments, goals, or requests. |
+
+---
+
+## 4. Mentor Portal (`/mentor/*`, `/profile/mentor`)
+
+**Access:** `MENTOR` role only (wrapped in `MentorShell`; `PENDING` mentors see the self-activation gate first).
+
+### Navigation Pages
+
+| Section | Route | Description |
+| --- | --- | --- |
+| Workspace | `/mentor` | Redirects to `/mentor/dashboard`. |
+| Workspace | `/mentor/dashboard` | Mentor dashboard: assigned students, Mentor-created assignments, review queue, overdue & rejected stats. |
+| Workspace | `/mentor/students` | Assigned student roster (showing each student's Primary Curator alongside Mentor assignment), **Onboard New Student** modal, and Student Groups manager. |
+| Workspace | `/mentor/assignments` | Mentor-owned assignments & review queue, Task Bank, Distribution Wizard, review/revision/rejection modals. |
+| Workspace | `/mentor/goals` | Goals & Milestones workspace for assigned students (independent Mentor ownership). |
+| Workspace | `/mentor/resources` | Study Resources library authoring and assignment. |
+| Workspace | `/mentor/lessons` | Learning Library & Video Lessons authoring and student access management. |
+| Workspace | `/mentor/deadlines` | Mentor Deadlines & Calendar (Mentor meetings + Mentor deadlines, isolated from Curator-only events). |
+| Workspace | `/mentor/meetings` | Mentor Meetings calendar/list, Mentor weekly availability editor, booking modal, and Google Calendar sync. |
+| Workspace | `/mentor/requests` | Incoming **Requests** addressed to the Mentor (review, approve, or request revisions). |
+| Account | `/mentor/notifications` | Notification Center (Inbox, Broadcasts to assigned students, Preferences). |
+| Account | `/mentor/statistics` | Statistics & analytics for the Mentor's assigned students. |
+| Account | `/mentor/archive` | Archive Center for Mentor-scoped archived records. |
+| Account | `/profile/mentor` | Mentor personal profile and timezone/locale settings. |
+
+### Nested Detail Pages
+
+| Route | Description |
+| --- | --- |
+| `/mentor/students/[id]` | Assigned Student 360° Profile with full functional parity with Curator (Academic Profile & flexible exams, Goals & Milestones, Assignments, Deadlines, Documents, Universities, Notes & Issues, Requests, Learning Access) while keeping Curator-owned work isolated. |
+
+---
+
+## 5. Student Portal (`/student/*`)
+
+**Access:** `STUDENT` role only (wrapped in Student `Sidebar` + `Header`).
+
+### Navigation Pages
+
+| Section | Route | Description |
+| --- | --- | --- |
+| Workspace | `/student/dashboard` | Student dashboard: weighted goal progress, KPI summary, **My Curator** and **My Mentor** cards (with direct Book Meeting / Send Request actions and clear empty state if Mentor is unassigned), **Upcoming Meetings** (Curator vs Mentor), active goals, applications, and assignments. |
+| Workspace | `/student` | **My Profile** (primary student profile): personal info edit modal, **Assigned Curator & Mentor** support team card with quick actions, Roadmap, Discipline Bar, and section tabs for **Academic Profile** (**Academic Headlines** with dynamic predefined + custom exams, schools, records, activities), **Homework & Assignments** (`All` / `Curator Assignments` / `Mentor Assignments`), **Goals & Plan**, **University Applications**, **Documents**, and **Notes & Feedback**. |
+| Workspace | `/student/profile` | Deep-link alias for student profile sections (supports `?tab=goals`, `?tab=academic`, `?tab=assignments`, etc.). |
+| Workspace | `/student/assignments` | Full Homework & Assignments workspace with **All**, **Curator Assignments**, and **Mentor Assignments** tabs, creator role badges, submission/resubmission modal, checklist tracking, and review/rejection history. |
+| Workspace | `/student/universities` | University catalog browser and personal University Applications checklist tracker. |
+| Workspace | `/student/deadlines` | Read-only Deadlines List (with Curator/Mentor source filters) and **Student Calendar** combining Curator Meetings, Mentor Meetings, Curator Deadlines, Mentor Deadlines, and academic deadlines. |
+| Workspace | `/student/meetings` | **Meetings**: Displays both Assigned Curator and Assigned Mentor, lets the student book/reschedule/cancel 1:1 sessions with either **Curator** or **Mentor** against their real availability, filter by host role, and sync Google Calendar. |
+| Workspace | `/student/statistics` | Personal academic, assignment, and goal progress statistics with Curator/Mentor breakdown. |
+| Study Materials | `/student/resources` | Audience-targeted study resources with bookmarks and reading progress. |
+| Study Materials | `/student/lessons` | Video Lessons player (sequential progress enforcement, protected video playback, and module quizzes). |
+| Communication | `/student/notifications` | Notification Center with **From Curator** / **From Mentor** filters, sender role badges, read/archive actions, and notification preferences. |
+| Communication | `/student/messages` | Alias route rendering the Student Notification Center. |
+| Communication | `/student/requests` | **Requests**: Submit essay/document/general review requests and explicitly select the recipient (**Curator**, **Mentor**, or **Both**), view responses, and resubmit revisions. |
+| Communication | `/student/help` | Help & Support FAQ plus separate **My Curator** and **My Mentor** contact cards. |

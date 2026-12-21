@@ -4,7 +4,7 @@ import { useState } from "react";
 import Sidebar from "../dashboard/components/Sidebar";
 import Header from "../dashboard/components/Header";
 import styles from "./Resources.module.css";
-import ResourcesWorkspace from "../../../components/phase5/ResourcesWorkspace";
+import ResourcesWorkspace from "../../../components/resources/ResourcesWorkspace";
 
 export default function StudentResourcesPage() {
   const [sidebarOpen, setSidebarOpen] = useState(false);

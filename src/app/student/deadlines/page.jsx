@@ -4,7 +4,7 @@ import { useState } from "react";
 import Sidebar from "../dashboard/components/Sidebar";
 import Header from "../dashboard/components/Header";
 import styles from "../resources/Resources.module.css";
-import DeadlinesWorkspace from "../../../components/phase5/DeadlinesWorkspace";
+import DeadlinesWorkspace from "../../../components/deadlines/DeadlinesWorkspace";
 
 export default function StudentDeadlinesPage() {
   const [sidebarOpen, setSidebarOpen] = useState(false);

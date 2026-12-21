@@ -133,7 +133,7 @@ function AdminShellContent({ children }) {
           icon: Target,
         },
         {
-          label: t("nav.requests") === "nav.requests" ? "Student Requests" : t("nav.requests"),
+          label: tr("Requests", "Запросы"),
           href: "/admin/requests",
           icon: Send,
         },

@@ -533,10 +533,10 @@ export default function StudentRequestsPanel({
           <div>
             <h2>
               {mode === "mentor"
-                ? tr("Mentor Review Requests", "Запросы ментору")
-                : mode === "curator"
-                  ? tr("Curator Review Requests", "Запросы куратору")
-                  : tr("Student Review Requests", "Запросы на проверку")}
+                ? tr("Mentor Requests", "Запросы ментору")
+                : mode === "curator" || mode === "primary-curator"
+                  ? tr("Curator Requests", "Запросы куратору")
+                  : tr("Requests", "Запросы")}
             </h2>
             <p>
               {isStudent

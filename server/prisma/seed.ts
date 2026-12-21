@@ -190,7 +190,7 @@ async function seedAdminAndDefaults(): Promise<void> {
           nameEn: 'General Questions',
           nameRu: 'Общие вопросы',
           description: 'General advising requests, deadlines, and other inquiries.',
-          descriptionRu: 'Общие вопросы куратору, дедлайны и прочие обращения.',
+          descriptionRu: 'Общие вопросы куратору или ментору, дедлайны и прочие обращения.',
           color: '#475569',
           sortOrder: 7,
           isActive: true,

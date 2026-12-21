@@ -28,7 +28,7 @@ import adminStyles from "../../admin/Admin.module.css";
 import { Modal, StatusBadge } from "../../admin/components/AdminUI";
 import PresenceBadge from "../../../components/common/PresenceBadge";
 import WiseSelect from "../../../components/common/WiseSelect";
-import ResourcesWorkspace from "../../../components/phase5/ResourcesWorkspace";
+import ResourcesWorkspace from "../../../components/resources/ResourcesWorkspace";
 import { useAuth } from "../../providers/AuthProvider";
 import { useLanguage } from "../../../i18n/LanguageContext";
 import { curatorsApi } from "../../../lib/services/curatorsApi";

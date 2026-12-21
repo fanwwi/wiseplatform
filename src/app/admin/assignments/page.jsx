@@ -45,7 +45,7 @@ import { assignmentsApi } from "../../../lib/services/assignmentsApi";
 import { curatorsApi } from "../../../lib/services/curatorsApi";
 import { mentorsApi } from "../../../lib/services/mentorsApi";
 import { studentsApi } from "../../../lib/services/studentsApi";
-import AssignmentDistributionWizard from "../../../components/phase5/AssignmentDistributionWizard";
+import AssignmentDistributionWizard from "../../../components/assignments/AssignmentDistributionWizard";
 
 const PAGE_SIZE = 20;
 

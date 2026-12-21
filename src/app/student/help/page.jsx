@@ -21,14 +21,14 @@ const STUDENT_FAQS = [
   {
     qEn: "Can I change my own assignment or application deadline?",
     qRu: "Могу ли я самостоятельно изменить дедлайн задания?",
-    aEn: "No. Deadlines are managed by your Primary Curator or Admin so your admission schedule stays synchronized. Contact your curator if you need an extension.",
-    aRu: "Нет. Дедлайны управляются вашим основным куратором или администратором, чтобы план поступления оставался актуальным. Свяжитесь с куратором, если нужен перенос.",
+    aEn: "No. Deadlines are managed by your Curator, Mentor, or Admin so your admission schedule stays synchronized. Contact the responsible person if you need an extension.",
+    aRu: "Нет. Дедлайны управляются вашим куратором, ментором или администратором, чтобы план поступления оставался актуальным. Свяжитесь с ответственным специалистом, если нужен перенос.",
   },
   {
     qEn: "How is my overall progress percentage calculated?",
     qRu: "Как рассчитывается мой общий процент прогресса?",
-    aEn: "Your progress is calculated from your weighted admission goals confirmed by your Primary Curator. Submitting a goal for review lets your curator approve its completion.",
-    aRu: "Ваш прогресс рассчитывается по весам целей поступления, подтверждённых вашим основным куратором. Отправьте цель на проверку после завершения всех этапов.",
+    aEn: "Your progress is calculated from your weighted admission goals confirmed by your Curator or Mentor. Submitting a goal for review lets the responsible reviewer approve its completion.",
+    aRu: "Ваш прогресс рассчитывается по весам целей поступления, подтверждённых вашим куратором или ментором. Отправьте цель на проверку после завершения всех этапов.",
   },
   {
     qEn: "Where can I find templates, essay guides, and test prep materials?",

@@ -30,7 +30,7 @@ import { studentsApi } from "../../../lib/services/studentsApi";
 import { curatorsApi } from "../../../lib/services/curatorsApi";
 import { mentorsApi } from "../../../lib/services/mentorsApi";
 import { mapUiStatusToStudentEnum } from "../../../lib/apiMappers";
-import StudentGroupsManager from "../../../components/phase5/StudentGroupsManager";
+import StudentGroupsManager from "../../../components/students/StudentGroupsManager";
 import CredentialsRevealModal from "../../../components/common/CredentialsRevealModal";
 import GroupColorBadge from "../../../components/common/GroupColorBadge";
 import FieldVisibilityBadge from "../../../components/common/FieldVisibilityBadge";

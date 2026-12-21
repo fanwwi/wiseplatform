@@ -36,13 +36,13 @@ import {
 } from "../../components/common/RoadmapBadge";
 import StudentRoadmapSection from "../../components/common/StudentRoadmapSection";
 import StudentSupportTeamCard from "../../components/common/StudentSupportTeamCard";
-import AcademicProfilePanel from "../../components/phase3/AcademicProfilePanel";
-import StudentGoalsPanel from "../../components/phase3/StudentGoalsPanel";
-import StudentApplicationsPanel from "../../components/phase3/StudentApplicationsPanel";
-import StudentAssignmentsPanel from "../../components/phase4/StudentAssignmentsPanel";
-import StudentDocumentsPanel from "../../components/phase5/StudentDocumentsPanel";
-import StudentNotesIssuesPanel from "../../components/phase5/StudentNotesIssuesPanel";
-import StudentDisciplineBar from "../../components/phase5/StudentDisciplineBar";
+import AcademicProfilePanel from "../../components/academic-profile/AcademicProfilePanel";
+import StudentGoalsPanel from "../../components/goals/StudentGoalsPanel";
+import StudentApplicationsPanel from "../../components/applications/StudentApplicationsPanel";
+import StudentAssignmentsPanel from "../../components/assignments/StudentAssignmentsPanel";
+import StudentDocumentsPanel from "../../components/documents/StudentDocumentsPanel";
+import StudentNotesIssuesPanel from "../../components/students/StudentNotesIssuesPanel";
+import StudentDisciplineBar from "../../components/students/StudentDisciplineBar";
 
 const studentSections = [
   { id: "academic", en: "Academic Profile", ru: "Академический профиль", icon: BookOpen },

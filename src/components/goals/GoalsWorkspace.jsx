@@ -210,6 +210,7 @@ export default function GoalsWorkspace({ mode = "admin" }) {
     };
   }, [
     isCurator,
+    isMentor,
     reloadTick,
     tr,
     goalsPage,

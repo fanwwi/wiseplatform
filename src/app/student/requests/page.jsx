@@ -10,7 +10,7 @@ import styles from "../universities/Universities.module.css";
 import adminStyles from "../../admin/Admin.module.css";
 import { useAuth } from "../../providers/AuthProvider";
 import { useLanguage } from "../../../i18n/LanguageContext";
-import StudentRequestsPanel from "../../../components/phase5/StudentRequestsPanel";
+import StudentRequestsPanel from "../../../components/requests/StudentRequestsPanel";
 
 export default function StudentRequestsPage() {
   const { user, isLoading: authLoading } = useAuth();
@@ -30,23 +30,23 @@ export default function StudentRequestsPage() {
           <div className={styles.breadcrumb}>
             <Link href="/student/dashboard">{tr("Dashboard", "Главная")}</Link>
             <ChevronRight size={14} />
-            <span>{tr("Requests to Curator", "Запросы куратору")}</span>
+            <span>{tr("Requests", "Запросы")}</span>
           </div>
 
           <section className={adminStyles.pageHeader} style={{ marginBottom: 18 }}>
             <div>
               <div className={adminStyles.eyebrow}>
                 <span className={adminStyles.eyebrowDot} />
-                {tr("ESSAY & DOCUMENT REVIEW REQUESTS", "ЗАПРОСЫ НА ПРОВЕРКУ КУРАТОРУ")}
+                {tr("REVIEW REQUESTS", "ЗАПРОСЫ НА ПРОВЕРКУ")}
               </div>
               <h1 style={{ display: "flex", alignItems: "center", gap: 10 }}>
                 <Send size={24} />
-                {tr("Requests to Curator", "Запросы куратору")}
+                {tr("Requests", "Запросы")}
               </h1>
               <p>
                 {tr(
-                  "Upload essays or documents, set a review deadline, and receive approval or revision feedback from your curator.",
-                  "Прикрепляйте эссе или документы, задавайте дедлайн и получайте фидбек или утверждение от куратора.",
+                  "Share essays, documents, or questions with your Curator or Mentor, set a target deadline, and track feedback and approval.",
+                  "Отправляйте эссе, документы или вопросы куратору или ментору, задавайте дедлайн и отслеживайте обратную связь и утверждение.",
                 )}
               </p>
             </div>

@@ -1,6 +1,6 @@
 "use client";
 
-import ResourcesWorkspace from "../../../components/phase5/ResourcesWorkspace";
+import ResourcesWorkspace from "../../../components/resources/ResourcesWorkspace";
 
 export default function MentorResourcesPage() {
   return <ResourcesWorkspace role="MENTOR" />;

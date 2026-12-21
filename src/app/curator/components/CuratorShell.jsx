@@ -275,7 +275,7 @@ function CuratorShellContent({ children }) {
           icon: CalendarClock,
         },
         {
-          label: tr("Student Requests", "Запросы студентов"),
+          label: tr("Requests", "Запросы"),
           href: "/curator/requests",
           icon: Send,
         },

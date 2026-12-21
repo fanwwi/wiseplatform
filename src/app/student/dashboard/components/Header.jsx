@@ -44,7 +44,7 @@ export default function Header({ onMenuClick }) {
     titleKey === "nav.helpSupport"
       ? tr("Help & Support", "Помощь и поддержка")
       : titleKey === "nav.requests"
-        ? tr("Requests to Curator", "Запросы куратору")
+        ? tr("Requests", "Запросы")
         : t(titleKey);
   const displayName = user?.fullName || user?.email || t("common.student");
   const displayInitials = user?.initials || getInitials(displayName) || "ST";
