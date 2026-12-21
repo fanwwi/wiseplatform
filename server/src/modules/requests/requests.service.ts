@@ -51,6 +51,12 @@ const REQUEST_INCLUDE = {
       user: { select: SAFE_USER_SELECT },
     },
   },
+  mentor: {
+    select: {
+      id: true,
+      user: { select: SAFE_USER_SELECT },
+    },
+  },
   category: {
     select: {
       id: true,
@@ -123,9 +129,53 @@ export class RequestsService {
     return normalized;
   }
 
-  private serialize(req: RequestWithRelations) {
+  private canActorReviewRequest(
+    actor: AuthenticatedUser,
+    req: {
+      targetRole?: UserRole | null;
+      curatorId?: string | null;
+      mentorId?: string | null;
+    },
+  ): { allowed: boolean; isAdminOverride: boolean; reason?: string } {
+    if (actor.role === UserRole.ADMIN) {
+      const isOverride =
+        req.targetRole === UserRole.CURATOR || req.targetRole === UserRole.MENTOR;
+      return { allowed: true, isAdminOverride: isOverride };
+    }
+    if (actor.role === UserRole.CURATOR) {
+      if (req.targetRole === UserRole.MENTOR || (req.mentorId && !req.curatorId)) {
+        return {
+          allowed: false,
+          isAdminOverride: false,
+          reason:
+            'This request is addressed to the student’s Mentor. Curators cannot approve or reject Mentor-targeted requests.',
+        };
+      }
+      return { allowed: true, isAdminOverride: false };
+    }
+    if (actor.role === UserRole.MENTOR) {
+      if (req.targetRole === UserRole.CURATOR || (req.curatorId && !req.mentorId)) {
+        return {
+          allowed: false,
+          isAdminOverride: false,
+          reason:
+            'This request is addressed to the student’s Curator. Mentors cannot approve or reject Curator-targeted requests.',
+        };
+      }
+      return { allowed: true, isAdminOverride: false };
+    }
+    return {
+      allowed: false,
+      isAdminOverride: false,
+      reason: 'Only Admin, assigned Curator, or assigned Mentor can review requests.',
+    };
+  }
+
+  private serialize(req: RequestWithRelations, actor?: AuthenticatedUser) {
+    const access = actor ? this.canActorReviewRequest(actor, req) : null;
     return {
       ...req,
+      canReview: access ? access.allowed : undefined,
       links: Array.isArray(req.links) ? req.links : [],
       attachments: Array.isArray(req.attachments)
         ? req.attachments.map((att) => ({
@@ -388,6 +438,17 @@ export class RequestsService {
     if (query.status) where.status = query.status;
     if (query.categoryId) where.categoryId = query.categoryId;
     if (query.requestType) where.requestType = query.requestType;
+    if (query.targetRole === UserRole.CURATOR) {
+      where.OR = [
+        { targetRole: UserRole.CURATOR },
+        { targetRole: null, curatorId: { not: null } },
+      ];
+    } else if (query.targetRole === UserRole.MENTOR) {
+      where.OR = [
+        { targetRole: UserRole.MENTOR },
+        { targetRole: null, mentorId: { not: null } },
+      ];
+    }
 
     if (query.dateFrom || query.dateTo) {
       const createdAtFilter: Prisma.DateTimeFilter = {};
@@ -431,7 +492,7 @@ export class RequestsService {
     ]);
 
     return buildPaginatedResponse(
-      rows.map((r) => this.serialize(r)),
+      rows.map((r) => this.serialize(r, actor)),
       total,
       page,
       limit,
@@ -485,6 +546,14 @@ export class RequestsService {
           },
           take: 1,
         },
+        mentorAssignments: {
+          where: { isActive: true },
+          select: {
+            mentorId: true,
+            mentor: { select: { userId: true } },
+          },
+          take: 1,
+        },
       },
     });
 
@@ -493,13 +562,36 @@ export class RequestsService {
     }
 
     const primaryAssignment = student.curatorAssignments[0] ?? null;
+    const mentorAssignment = student.mentorAssignments[0] ?? null;
+    const requestedTargetRole =
+      dto.targetRole === UserRole.CURATOR || dto.targetRole === UserRole.MENTOR
+        ? dto.targetRole
+        : actor.role === UserRole.CURATOR
+          ? UserRole.CURATOR
+          : actor.role === UserRole.MENTOR
+            ? UserRole.MENTOR
+            : null;
+
+    const resolvedCuratorId =
+      requestedTargetRole === UserRole.MENTOR
+        ? null
+        : (primaryAssignment?.curatorId ??
+          (actor.role === UserRole.CURATOR ? actor.curatorProfileId : null));
+    const resolvedMentorId =
+      requestedTargetRole === UserRole.CURATOR
+        ? null
+        : (mentorAssignment?.mentorId ??
+          (actor.role === UserRole.MENTOR ? actor.mentorProfileId : null));
+
     const deadlineDate = dto.deadlineAt ? new Date(dto.deadlineAt) : null;
 
     const created = await this.prisma.$transaction(async (tx) => {
       const req = await tx.studentRequest.create({
         data: {
           studentId,
-          curatorId: primaryAssignment?.curatorId ?? null,
+          curatorId: resolvedCuratorId,
+          mentorId: resolvedMentorId,
+          targetRole: requestedTargetRole,
           categoryId: category.id,
           title: dto.title.trim(),
           requestType: dto.requestType ?? StudentRequestType.GENERAL,
@@ -515,10 +607,11 @@ export class RequestsService {
         data: {
           actorUserId: actor.id,
           studentId,
-          curatorId: primaryAssignment?.curatorId ?? null,
+          curatorId: resolvedCuratorId,
+          mentorId: resolvedMentorId,
           category: 'request',
           actionType: 'STUDENT_REQUEST_CREATED',
-          actionDescription: `${actor.fullName} submitted request "${req.title}" (${category.nameEn})`,
+          actionDescription: `${actor.fullName} submitted request "${req.title}" (${category.nameEn})${requestedTargetRole ? ` to ${requestedTargetRole}` : ''}`,
           entityType: 'student_request',
           entityId: req.id,
         },
@@ -531,23 +624,46 @@ export class RequestsService {
       ? ` Deadline: ${deadlineDate.toISOString().slice(0, 10)}.`
       : '';
 
+    const staffRecipients: Array<{ userId: string; targetHref: string }> = [];
     if (
+      requestedTargetRole !== UserRole.MENTOR &&
       primaryAssignment?.curator.userId &&
       primaryAssignment.curator.userId !== actor.id
     ) {
-      await this.notificationsService.dispatch({
-        recipientUserId: primaryAssignment.curator.userId,
-        senderUserId: actor.id,
-        eventType: NotificationEventType.NEW_FEEDBACK,
-        title: `New Student Request: ${created.title}`,
-        message: `${student.user.fullName} sent a request (${category.nameEn}).${deadlineText}`,
-        relatedEntityType: 'StudentRequest',
-        relatedEntityId: created.id,
-        targetHref: `/curator/students/${studentId}`,
-        adminHref: `/admin/students/${studentId}`,
-        sendEmail: true,
-        dedupeKey: `req-create:${created.id}:${primaryAssignment.curator.userId}`,
+      staffRecipients.push({
+        userId: primaryAssignment.curator.userId,
+        targetHref: `/curator/students/${studentId}?tab=requests`,
       });
+    }
+    if (
+      requestedTargetRole !== UserRole.CURATOR &&
+      mentorAssignment?.mentor.userId &&
+      mentorAssignment.mentor.userId !== actor.id
+    ) {
+      staffRecipients.push({
+        userId: mentorAssignment.mentor.userId,
+        targetHref: `/mentor/students/${studentId}?tab=requests`,
+      });
+    }
+
+    if (staffRecipients.length > 0) {
+      await Promise.all(
+        staffRecipients.map((r) =>
+          this.notificationsService.dispatch({
+            recipientUserId: r.userId,
+            senderUserId: actor.id,
+            eventType: NotificationEventType.NEW_FEEDBACK,
+            title: `New Student Request: ${created.title}`,
+            message: `${student.user.fullName} sent a request (${category.nameEn}).${deadlineText}`,
+            relatedEntityType: 'StudentRequest',
+            relatedEntityId: created.id,
+            targetHref: r.targetHref,
+            adminHref: `/admin/students/${studentId}?tab=requests`,
+            sendEmail: true,
+            dedupeKey: `req-create:${created.id}:${r.userId}`,
+          }),
+        ),
+      );
     } else if (actor.role === UserRole.STUDENT) {
       const admins = await this.prisma.user.findMany({
         where: { role: UserRole.ADMIN, isActive: true, archivedAt: null },
@@ -563,15 +679,15 @@ export class RequestsService {
             message: `${student.user.fullName} sent a request (${category.nameEn}).${deadlineText}`,
             relatedEntityType: 'StudentRequest',
             relatedEntityId: created.id,
-            targetHref: `/admin/students/${studentId}`,
-            adminHref: `/admin/students/${studentId}`,
+            targetHref: `/admin/students/${studentId}?tab=requests`,
+            adminHref: `/admin/students/${studentId}?tab=requests`,
             dedupeKey: `req-create:${created.id}:${adm.id}`,
           }),
         ),
       );
     }
 
-    return this.serialize(created);
+    return this.serialize(created, actor);
   }
 
   async resubmit(
@@ -601,8 +717,15 @@ export class RequestsService {
               select: { curator: { select: { userId: true } } },
               take: 1,
             },
+            mentorAssignments: {
+              where: { isActive: true },
+              select: { mentor: { select: { userId: true } } },
+              take: 1,
+            },
           },
         },
+        curator: { select: { userId: true } },
+        mentor: { select: { userId: true } },
       },
     });
     if (!existing) {
@@ -670,22 +793,54 @@ export class RequestsService {
       });
     });
 
-    const curatorUserId = existing.student.curatorAssignments[0]?.curator.userId;
-    if (curatorUserId && curatorUserId !== actor.id) {
-      await this.notificationsService.dispatch({
-        recipientUserId: curatorUserId,
-        senderUserId: actor.id,
-        eventType: NotificationEventType.NEW_FEEDBACK,
-        title: `Request Resubmitted: ${updated.title}`,
-        message: `${existing.student.user.fullName} updated and resubmitted their request.`,
-        relatedEntityType: 'StudentRequest',
-        relatedEntityId: updated.id,
-        targetHref: `/curator/students/${existing.studentId}`,
-        adminHref: `/admin/students/${existing.studentId}`,
+    const resubmitRecipients: Array<{ userId: string; targetHref: string }> = [];
+    const curatorUserId =
+      existing.curator?.userId ??
+      existing.student.curatorAssignments[0]?.curator.userId;
+    const mentorUserId =
+      existing.mentor?.userId ??
+      existing.student.mentorAssignments[0]?.mentor.userId;
+
+    if (
+      existing.targetRole !== UserRole.MENTOR &&
+      curatorUserId &&
+      curatorUserId !== actor.id
+    ) {
+      resubmitRecipients.push({
+        userId: curatorUserId,
+        targetHref: `/curator/students/${existing.studentId}?tab=requests`,
+      });
+    }
+    if (
+      existing.targetRole !== UserRole.CURATOR &&
+      mentorUserId &&
+      mentorUserId !== actor.id
+    ) {
+      resubmitRecipients.push({
+        userId: mentorUserId,
+        targetHref: `/mentor/students/${existing.studentId}?tab=requests`,
       });
     }
 
-    return this.serialize(updated);
+    if (resubmitRecipients.length > 0) {
+      await Promise.all(
+        resubmitRecipients.map((r) =>
+          this.notificationsService.dispatch({
+            recipientUserId: r.userId,
+            senderUserId: actor.id,
+            eventType: NotificationEventType.NEW_FEEDBACK,
+            title: `Request Resubmitted: ${updated.title}`,
+            message: `${existing.student.user.fullName} updated and resubmitted their request.`,
+            relatedEntityType: 'StudentRequest',
+            relatedEntityId: updated.id,
+            targetHref: r.targetHref,
+            adminHref: `/admin/students/${existing.studentId}?tab=requests`,
+          }),
+        ),
+      );
+    }
+
+    return this.serialize(updated, actor);
   }
 
   async review(
@@ -708,6 +863,13 @@ export class RequestsService {
       existing.studentId,
       false,
     );
+
+    const reviewAccess = this.canActorReviewRequest(actor, existing);
+    if (!reviewAccess.allowed) {
+      throw new ForbiddenException(
+        reviewAccess.reason || 'You do not have permission to review this request.',
+      );
+    }
 
     if (existing.status === StudentRequestStatus.APPROVED) {
       throw new ConflictException(
@@ -733,6 +895,12 @@ export class RequestsService {
           feedback: trimmedFeedback,
           reviewedById: actor.id,
           reviewedAt: now,
+          ...(actor.role === UserRole.MENTOR && actor.mentorProfileId && !existing.mentorId
+            ? { mentorId: actor.mentorProfileId }
+            : {}),
+          ...(actor.role === UserRole.CURATOR && actor.curatorProfileId && !existing.curatorId
+            ? { curatorId: actor.curatorProfileId }
+            : {}),
           ...(isApproved ? {} : { revisionCount: { increment: 1 } }),
         },
       });
@@ -747,18 +915,26 @@ export class RequestsService {
         include: REQUEST_INCLUDE,
       });
 
+      const baseAction = isApproved
+        ? 'STUDENT_REQUEST_APPROVED'
+        : 'STUDENT_REQUEST_REVISION_REQUESTED';
+
       await tx.activityLog.create({
         data: {
           actorUserId: actor.id,
           studentId: existing.studentId,
-          curatorId: actor.curatorProfileId,
+          curatorId: actor.curatorProfileId ?? (actor.role === UserRole.ADMIN ? existing.curatorId : null),
+          mentorId: actor.mentorProfileId ?? (actor.role === UserRole.ADMIN ? existing.mentorId : null),
           category: 'request',
-          actionType: isApproved
-            ? 'STUDENT_REQUEST_APPROVED'
-            : 'STUDENT_REQUEST_REVISION_REQUESTED',
-          actionDescription: `${actor.fullName} ${isApproved ? 'approved' : 'requested revision on'} request "${req.title}"`,
+          actionType: reviewAccess.isAdminOverride
+            ? `ADMIN_OVERRIDE_${baseAction}`
+            : baseAction,
+          actionDescription: `${actor.fullName} (${actor.role}) ${isApproved ? 'approved' : 'requested revision on'} request "${req.title}"`,
           entityType: 'student_request',
           entityId: req.id,
+          metadata: reviewAccess.isAdminOverride
+            ? { isAdminOverride: true, targetRole: existing.targetRole }
+            : undefined,
         },
       });
 
@@ -781,12 +957,12 @@ export class RequestsService {
         relatedEntityType: 'StudentRequest',
         relatedEntityId: updated.id,
         targetHref: '/student/requests',
-        adminHref: `/admin/students/${existing.studentId}`,
+        adminHref: `/admin/students/${existing.studentId}?tab=requests`,
         sendEmail: true,
       });
     }
 
-    return this.serialize(updated);
+    return this.serialize(updated, actor);
   }
 
   async archive(actor: AuthenticatedUser, requestId: string) {

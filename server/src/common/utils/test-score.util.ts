@@ -1,16 +1,45 @@
 import { BadRequestException } from '@nestjs/common';
 import { TestType } from '@prisma/client';
 
+export const EXAM_RESULT_STATUSES = [
+  'PLANNED',
+  'REGISTERED',
+  'AWAITING_RESULTS',
+  'COMPLETED',
+  'OFFICIAL',
+  'CANCELLED',
+] as const;
+
+export type ExamResultStatus = (typeof EXAM_RESULT_STATUSES)[number];
+
+const STATUSES_ALLOWING_EMPTY_SCORE = new Set<string>([
+  'PLANNED',
+  'REGISTERED',
+  'AWAITING_RESULTS',
+  'CANCELLED',
+]);
+
 /**
- * Validates numeric standardized test scores against known exam ranges.
- * Supports formats like "1490", "7.5", "5 / 5", "108/120".
+ * Validates standardized and custom examination scores flexibly:
+ * - Planned / Registered / Awaiting Results / Cancelled exams may have an empty or pending score.
+ * - Well-known numeric exams (SAT, ACT, IELTS, TOEFL, AP, IB, Duolingo) validate known ranges when a score is entered.
+ * - Custom / institution-specific / additional exams (CSCA, PTE Academic, Cambridge English, GRE, GMAT, HSK, JLPT, TOPIK, OTHER)
+ *   accept any non-empty scoring format (band, numeric, grade, level, percentage, pass/fail, etc.).
  */
 export function validateStandardizedTestScore(
   testType: TestType,
-  rawScore: string,
+  rawScore?: string | null,
+  options?: { resultStatus?: string | null },
 ): void {
-  const cleaned = rawScore.trim();
+  const cleaned = String(rawScore ?? '').trim();
+  const normalizedStatus = String(options?.resultStatus ?? 'COMPLETED')
+    .trim()
+    .toUpperCase();
+
   if (!cleaned) {
+    if (STATUSES_ALLOWING_EMPTY_SCORE.has(normalizedStatus)) {
+      return;
+    }
     throw new BadRequestException('Test score cannot be empty.');
   }
 

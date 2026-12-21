@@ -10,6 +10,7 @@ import {
   IsBoolean,
   IsDateString,
   IsEnum,
+  IsIn,
   IsInt,
   IsNotEmpty,
   IsObject,
@@ -20,6 +21,7 @@ import {
   MaxLength,
   Min,
 } from 'class-validator';
+import { EXAM_RESULT_STATUSES } from '../../../common/utils/test-score.util';
 import { IsSafeHttpUrl } from '../../../common/validators/safe-url.validator';
 
 export class UpdateAcademicProfileDto {
@@ -280,27 +282,45 @@ export class UpdateAcademicRecordDto {
 }
 
 export class CreateTestScoreDto {
-  @ApiProperty({ enum: TestType, example: TestType.SAT })
+  @ApiPropertyOptional({ enum: TestType, example: TestType.OTHER, default: TestType.OTHER })
+  @IsOptional()
   @IsEnum(TestType)
-  testType!: TestType;
+  testType?: TestType;
 
-  @ApiProperty({ example: 'Digital SAT' })
+  @ApiProperty({ example: 'CSCA / Digital SAT / HSK Level 5' })
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
   @IsString()
   @IsNotEmpty()
   @MaxLength(150)
   name!: string;
 
-  @ApiProperty({ example: '1510' })
+  @ApiPropertyOptional({ example: 'Language Proficiency' })
+  @IsOptional()
+  @Transform(({ value }) => (value === '' ? null : typeof value === 'string' ? value.trim() : value))
   @IsString()
-  @IsNotEmpty()
-  @MaxLength(40)
-  score!: string;
+  @MaxLength(100)
+  examCategory?: string | null;
+
+  @ApiPropertyOptional({ example: '1510', description: 'Optional for PLANNED / REGISTERED / AWAITING_RESULTS exams' })
+  @IsOptional()
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
+  @IsString()
+  @MaxLength(80)
+  score?: string;
 
   @ApiPropertyOptional({ example: '1600' })
   @IsOptional()
+  @Transform(({ value }) => (value === '' ? null : typeof value === 'string' ? value.trim() : value))
   @IsString()
-  @MaxLength(40)
-  maxScore?: string;
+  @MaxLength(80)
+  maxScore?: string | null;
+
+  @ApiPropertyOptional({ example: 'Band Score / Numerical / Grade / Custom' })
+  @IsOptional()
+  @Transform(({ value }) => (value === '' ? null : typeof value === 'string' ? value.trim() : value))
+  @IsString()
+  @MaxLength(80)
+  scoreFormat?: string | null;
 
   @ApiPropertyOptional({
     example: { math: 780, readingWriting: 730 },
@@ -312,8 +332,21 @@ export class CreateTestScoreDto {
 
   @ApiPropertyOptional({ example: '2026-05-14T00:00:00.000Z' })
   @IsOptional()
+  @Transform(({ value }) => (value === '' ? null : value))
   @IsDateString()
-  testDate?: string;
+  testDate?: string | null;
+
+  @ApiPropertyOptional({ example: '2026-04-01T00:00:00.000Z' })
+  @IsOptional()
+  @Transform(({ value }) => (value === '' ? null : value))
+  @IsDateString()
+  registrationDate?: string | null;
+
+  @ApiPropertyOptional({ enum: EXAM_RESULT_STATUSES, default: 'COMPLETED' })
+  @IsOptional()
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim().toUpperCase() : value))
+  @IsIn(EXAM_RESULT_STATUSES)
+  resultStatus?: string;
 
   @ApiPropertyOptional({ example: 'https://studentscores.collegeboard.org/viewscore/12345' })
   @IsOptional()
@@ -331,11 +364,19 @@ export class CreateTestScoreDto {
   @ApiPropertyOptional()
   @IsOptional()
   @IsString()
-  @MaxLength(1000)
+  @MaxLength(2000)
   notes?: string;
 
   @ApiPropertyOptional({
-    description: 'Admin & Primary Curator only',
+    example: { targetScore: '7.5', testCenter: 'Bishkek British Council', registrationId: 'REG-1234' },
+    description: 'Flexible additional examination metadata',
+  })
+  @IsOptional()
+  @IsObject()
+  additionalDetails?: Record<string, unknown> | null;
+
+  @ApiPropertyOptional({
+    description: 'Admin, Primary Curator, or assigned Mentor only',
   })
   @IsOptional()
   @IsBoolean()
@@ -350,31 +391,62 @@ export class UpdateTestScoreDto {
 
   @ApiPropertyOptional()
   @IsOptional()
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
   @IsString()
+  @IsNotEmpty()
   @MaxLength(150)
   name?: string;
 
-  @ApiPropertyOptional()
+  @ApiPropertyOptional({ nullable: true })
   @IsOptional()
+  @Transform(({ value }) => (value === '' ? null : typeof value === 'string' ? value.trim() : value))
   @IsString()
-  @MaxLength(40)
-  score?: string;
+  @MaxLength(100)
+  examCategory?: string | null;
 
   @ApiPropertyOptional()
   @IsOptional()
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
   @IsString()
-  @MaxLength(40)
-  maxScore?: string;
+  @MaxLength(80)
+  score?: string;
+
+  @ApiPropertyOptional({ nullable: true })
+  @IsOptional()
+  @Transform(({ value }) => (value === '' ? null : typeof value === 'string' ? value.trim() : value))
+  @IsString()
+  @MaxLength(80)
+  maxScore?: string | null;
+
+  @ApiPropertyOptional({ nullable: true })
+  @IsOptional()
+  @Transform(({ value }) => (value === '' ? null : typeof value === 'string' ? value.trim() : value))
+  @IsString()
+  @MaxLength(80)
+  scoreFormat?: string | null;
 
   @ApiPropertyOptional()
   @IsOptional()
   @IsObject()
   sectionScores?: Record<string, unknown>;
 
-  @ApiPropertyOptional()
+  @ApiPropertyOptional({ nullable: true })
   @IsOptional()
+  @Transform(({ value }) => (value === '' ? null : value))
   @IsDateString()
-  testDate?: string;
+  testDate?: string | null;
+
+  @ApiPropertyOptional({ nullable: true })
+  @IsOptional()
+  @Transform(({ value }) => (value === '' ? null : value))
+  @IsDateString()
+  registrationDate?: string | null;
+
+  @ApiPropertyOptional({ enum: EXAM_RESULT_STATUSES })
+  @IsOptional()
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim().toUpperCase() : value))
+  @IsIn(EXAM_RESULT_STATUSES)
+  resultStatus?: string;
 
   @ApiPropertyOptional({ nullable: true })
   @IsOptional()
@@ -392,10 +464,15 @@ export class UpdateTestScoreDto {
   @ApiPropertyOptional()
   @IsOptional()
   @IsString()
-  @MaxLength(1000)
+  @MaxLength(2000)
   notes?: string;
 
-  @ApiPropertyOptional({ description: 'Admin & Primary Curator only' })
+  @ApiPropertyOptional({ nullable: true })
+  @IsOptional()
+  @IsObject()
+  additionalDetails?: Record<string, unknown> | null;
+
+  @ApiPropertyOptional({ description: 'Admin, Primary Curator, or assigned Mentor only' })
   @IsOptional()
   @IsBoolean()
   isVerified?: boolean;

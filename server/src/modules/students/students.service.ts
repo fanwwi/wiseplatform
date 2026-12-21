@@ -152,13 +152,19 @@ export class StudentsService {
   }
 
   async createStudent(actor: AuthenticatedUser, dto: CreateStudentDto) {
-    if (actor.role !== UserRole.ADMIN && actor.role !== UserRole.CURATOR) {
+    if (
+      actor.role !== UserRole.ADMIN &&
+      actor.role !== UserRole.CURATOR &&
+      actor.role !== UserRole.MENTOR
+    ) {
       throw new ForbiddenException(
-        'Only Admin and active Curators can create student accounts.',
+        'Only Admin, active Curators, and active Mentors can create student accounts.',
       );
     }
 
     let resolvedPrimaryCuratorId = dto.primaryCuratorId ?? null;
+    let resolvedMentorId = dto.mentorId ?? null;
+
     if (actor.role === UserRole.CURATOR) {
       if (!actor.curatorProfileId) {
         throw new ForbiddenException('Curator profile is not linked.');
@@ -172,6 +178,18 @@ export class StudentsService {
         );
       }
       resolvedPrimaryCuratorId = actor.curatorProfileId;
+    } else if (actor.role === UserRole.MENTOR) {
+      if (!actor.mentorProfileId) {
+        throw new ForbiddenException('Mentor profile is not linked.');
+      }
+      if (dto.mentorId && dto.mentorId !== actor.mentorProfileId) {
+        throw new ForbiddenException(
+          'Mentors can only onboard students assigned to themselves as Mentor.',
+        );
+      }
+      resolvedMentorId = actor.mentorProfileId;
+      // Mentors never silently assign themselves or someone else as Curator
+      resolvedPrimaryCuratorId = null;
     }
 
     const timezone = dto.timezone || 'UTC';
@@ -263,6 +281,36 @@ export class StudentsService {
         await this.validateCuratorAvailableForPrimary(tx, resolvedPrimaryCuratorId);
       }
 
+      if (resolvedMentorId) {
+        const mentor = await tx.mentorProfile.findUnique({
+          where: { id: resolvedMentorId },
+          include: { user: { select: { isActive: true } } },
+        });
+        if (!mentor || mentor.archivedAt || !mentor.user.isActive) {
+          throw new NotFoundException(`Active mentor "${resolvedMentorId}" not found.`);
+        }
+        if (mentor.status === 'PENDING') {
+          throw new ConflictException(
+            'Mentor profile is PENDING activation and cannot onboard students until activated.',
+          );
+        }
+        if (mentor.status === 'INACTIVE') {
+          throw new ConflictException('Inactive mentor cannot be assigned students.');
+        }
+        const activeMentorCount = await tx.mentorStudentAssignment.count({
+          where: {
+            mentorId: resolvedMentorId,
+            isActive: true,
+            student: { archivedAt: null },
+          },
+        });
+        if (activeMentorCount >= mentor.capacity) {
+          throw new ConflictException(
+            `Mentor has reached maximum active student capacity (${mentor.capacity}).`,
+          );
+        }
+      }
+
       const createdUser = await tx.user.create({
         data: {
           email: dto.email,
@@ -344,6 +392,17 @@ export class StudentsService {
                 },
               }
             : {}),
+          ...(resolvedMentorId
+            ? {
+                mentorAssignments: {
+                  create: {
+                    mentorId: resolvedMentorId,
+                    isActive: true,
+                    assignedById: actor.id,
+                  },
+                },
+              }
+            : {}),
           ...(dto.initialNote?.trim()
             ? {
                 curatorNotes: {
@@ -382,6 +441,16 @@ export class StudentsService {
               },
             },
           },
+          mentorAssignments: {
+            where: { isActive: true },
+            include: {
+              mentor: {
+                include: {
+                  user: { select: { id: true, fullName: true, email: true } },
+                },
+              },
+            },
+          },
         },
       });
 
@@ -390,6 +459,7 @@ export class StudentsService {
           actorUserId: actor.id,
           studentId: createdStudent.id,
           curatorId: resolvedPrimaryCuratorId,
+          mentorId: resolvedMentorId,
           category: 'student',
           actionType: 'STUDENT_CREATED',
           actionDescription: `${actor.fullName} created student ${createdUser.fullName}`,

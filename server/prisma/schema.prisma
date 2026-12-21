@@ -397,10 +397,12 @@ model User {
   verifiedAcademicRecords     AcademicRecord[]              @relation("AcademicRecordVerifiedBy")
   academicRecordChanges       AcademicRecordHistory[]       @relation("AcademicRecordHistoryChangedBy")
   verifiedTestScores          TestScore[]                   @relation("TestScoreVerifiedBy")
+  createdTestScores           TestScore[]                   @relation("TestScoreCreatedBy")
   goalHistoryEntries          GoalHistory[]                 @relation("GoalHistoryChangedBy")
   reviewedApplications        UniversityApplication[]       @relation("ApplicationReadinessReviewedBy")
   reviewedCollegeLists        StudentProfile[]              @relation("StudentCollegeListReviewedBy")
   reviewedStudentRequests     StudentRequest[]              @relation("StudentRequestReviewedBy")
+  createdMilestones           GoalMilestone[]               @relation("MilestoneCreatedBy")
   submittedMilestones         GoalMilestone[]               @relation("MilestoneSubmittedBy")
   reviewedMilestones          GoalMilestone[]               @relation("MilestoneReviewedBy")
   milestoneReviews            MilestoneReview[]             @relation("MilestoneReviewActor")
@@ -665,6 +667,9 @@ model MentorProfile {
   user               User                      @relation(fields: [userId], references: [id], onDelete: Restrict)
   studentAssignments MentorStudentAssignment[]
   assignments        StudentAssignment[]
+  goals              Goal[]
+  milestones         GoalMilestone[]
+  studentRequests    StudentRequest[]
   activityLogs       ActivityLog[]
   availabilities     MentorAvailability[]
   meetings           Meeting[]
@@ -785,29 +790,37 @@ model AcademicRecordHistory {
 }
 
 model TestScore {
-  id            String    @id @default(uuid()) @db.Uuid
-  studentId     String    @map("student_id") @db.Uuid
-  testType      TestType  @default(OTHER) @map("test_type")
-  name          String
-  score         String
-  maxScore      String?   @map("max_score")
-  sectionScores Json?     @map("section_scores")
-  testDate      DateTime? @map("test_date") @db.Timestamptz(3)
-  reportUrl     String?   @map("report_url")
-  documentId    String?   @map("document_id") @db.Uuid
-  notes         String?
-  isVerified    Boolean   @default(false) @map("is_verified")
-  verifiedById  String?   @map("verified_by_id") @db.Uuid
-  verifiedAt    DateTime? @map("verified_at") @db.Timestamptz(3)
-  archivedAt    DateTime? @map("archived_at") @db.Timestamptz(3)
-  createdAt     DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt     DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+  id                String    @id @default(uuid()) @db.Uuid
+  studentId         String    @map("student_id") @db.Uuid
+  testType          TestType  @default(OTHER) @map("test_type")
+  name              String
+  examCategory      String?   @map("exam_category")
+  score             String    @default("")
+  maxScore          String?   @map("max_score")
+  scoreFormat       String?   @map("score_format")
+  sectionScores     Json?     @map("section_scores")
+  testDate          DateTime? @map("test_date") @db.Timestamptz(3)
+  registrationDate  DateTime? @map("registration_date") @db.Timestamptz(3)
+  resultStatus      String    @default("COMPLETED") @map("result_status")
+  reportUrl         String?   @map("report_url")
+  documentId        String?   @map("document_id") @db.Uuid
+  notes             String?
+  additionalDetails Json?     @map("additional_details")
+  createdById       String?   @map("created_by_id") @db.Uuid
+  isVerified        Boolean   @default(false) @map("is_verified")
+  verifiedById      String?   @map("verified_by_id") @db.Uuid
+  verifiedAt        DateTime? @map("verified_at") @db.Timestamptz(3)
+  archivedAt        DateTime? @map("archived_at") @db.Timestamptz(3)
+  createdAt         DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt         DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   student    StudentProfile @relation(fields: [studentId], references: [id], onDelete: Restrict)
+  createdBy  User?          @relation("TestScoreCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
   verifiedBy User?          @relation("TestScoreVerifiedBy", fields: [verifiedById], references: [id], onDelete: SetNull)
   document   Document?      @relation(fields: [documentId], references: [id], onDelete: SetNull)
 
   @@index([studentId, testType, archivedAt])
+  @@index([studentId, resultStatus, archivedAt])
   @@map("test_scores")
 }
 
@@ -964,7 +977,9 @@ model Goal {
   id                   String        @id @default(uuid()) @db.Uuid
   studentId            String        @map("student_id") @db.Uuid
   curatorId            String?       @map("curator_id") @db.Uuid
+  mentorId             String?       @map("mentor_id") @db.Uuid
   createdById          String        @map("created_by_id") @db.Uuid
+  creatorRole          UserRole?     @map("creator_role")
   title                String
   description          String?
   category             String?
@@ -989,6 +1004,7 @@ model Goal {
 
   student             StudentProfile                @relation(fields: [studentId], references: [id], onDelete: Restrict)
   curator             CuratorProfile?               @relation(fields: [curatorId], references: [id], onDelete: SetNull)
+  mentor              MentorProfile?                @relation(fields: [mentorId], references: [id], onDelete: SetNull)
   createdBy           User                          @relation("GoalCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
   confirmedBy         User?                         @relation("GoalConfirmedBy", fields: [confirmedById], references: [id], onDelete: SetNull)
   milestones          GoalMilestone[]
@@ -999,6 +1015,7 @@ model Goal {
 
   @@index([studentId, status, archivedAt])
   @@index([curatorId, status])
+  @@index([mentorId, status])
   @@index([targetDate])
   @@map("goals")
 }
@@ -1029,6 +1046,8 @@ model GoalMilestone {
   id              String          @id @default(uuid()) @db.Uuid
   goalId          String          @map("goal_id") @db.Uuid
   curatorId       String?         @map("curator_id") @db.Uuid
+  mentorId        String?         @map("mentor_id") @db.Uuid
+  createdById     String?         @map("created_by_id") @db.Uuid
   title           String
   description     String?
   links           Json            @default("[]")
@@ -1051,6 +1070,8 @@ model GoalMilestone {
 
   goal        Goal                      @relation(fields: [goalId], references: [id], onDelete: Cascade)
   curator     CuratorProfile?           @relation(fields: [curatorId], references: [id], onDelete: SetNull)
+  mentor      MentorProfile?            @relation(fields: [mentorId], references: [id], onDelete: SetNull)
+  createdBy   User?                     @relation("MilestoneCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
   submittedBy User?                     @relation("MilestoneSubmittedBy", fields: [submittedById], references: [id], onDelete: SetNull)
   reviewedBy  User?                     @relation("MilestoneReviewedBy", fields: [reviewedById], references: [id], onDelete: SetNull)
   assignments StudentAssignment[]
@@ -1060,6 +1081,7 @@ model GoalMilestone {
   @@index([goalId, sortOrder])
   @@index([goalId, status, archivedAt])
   @@index([curatorId, status])
+  @@index([mentorId, status])
   @@index([dueAt])
   @@map("goal_milestones")
 }
@@ -1783,6 +1805,8 @@ model StudentRequest {
   id            String               @id @default(uuid()) @db.Uuid
   studentId     String               @map("student_id") @db.Uuid
   curatorId     String?              @map("curator_id") @db.Uuid
+  mentorId      String?              @map("mentor_id") @db.Uuid
+  targetRole    UserRole?            @map("target_role")
   categoryId    String?              @map("category_id") @db.Uuid
   title         String
   requestType   StudentRequestType   @default(GENERAL) @map("request_type")
@@ -1801,12 +1825,14 @@ model StudentRequest {
 
   student     StudentProfile             @relation(fields: [studentId], references: [id], onDelete: Restrict)
   curator     CuratorProfile?            @relation(fields: [curatorId], references: [id], onDelete: SetNull)
+  mentor      MentorProfile?             @relation(fields: [mentorId], references: [id], onDelete: SetNull)
   category    StudentRequestCategory?    @relation(fields: [categoryId], references: [id], onDelete: Restrict)
   reviewedBy  User?                      @relation("StudentRequestReviewedBy", fields: [reviewedById], references: [id], onDelete: SetNull)
   attachments StudentRequestAttachment[]
 
   @@index([studentId, status, archivedAt])
   @@index([curatorId, status, archivedAt])
+  @@index([mentorId, status, archivedAt])
   @@index([categoryId, status, archivedAt])
   @@index([createdAt])
   @@index([deadlineAt])

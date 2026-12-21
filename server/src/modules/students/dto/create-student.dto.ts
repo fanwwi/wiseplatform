@@ -167,6 +167,11 @@ export class CreateStudentDto {
   @IsUUID()
   primaryCuratorId?: string;
 
+  @ApiPropertyOptional({ description: 'Initial Mentor profile UUID' })
+  @IsOptional()
+  @IsUUID()
+  mentorId?: string;
+
   @ApiPropertyOptional({
     default: true,
     description:

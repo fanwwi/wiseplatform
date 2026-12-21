@@ -4,7 +4,7 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { Prisma, UserRole, VerificationStatus } from '@prisma/client';
+import { Prisma, TestType, UserRole, VerificationStatus } from '@prisma/client';
 import { AuthenticatedUser } from '../../common/interfaces/authenticated-user.interface';
 import { OwnershipService } from '../../common/services/ownership.service';
 import { validateStandardizedTestScore } from '../../common/utils/test-score.util';
@@ -31,6 +31,12 @@ const TEST_SCORE_INCLUDE = {
       fileSizeBytes: true,
       verificationStatus: true,
     },
+  },
+  createdBy: {
+    select: { id: true, fullName: true, role: true },
+  },
+  verifiedBy: {
+    select: { id: true, fullName: true, role: true },
   },
 } as const;
 
@@ -180,7 +186,8 @@ export class AcademicProfileService {
         data: {
           actorUserId: actor.id,
           studentId,
-          curatorId: actor.curatorProfileId,
+          curatorId: actor.curatorProfileId ?? null,
+          mentorId: actor.mentorProfileId ?? null,
           category: 'academic',
           actionType: 'ACADEMIC_PROFILE_UPDATED',
           actionDescription: `${actor.fullName} updated academic profile`,
@@ -229,7 +236,8 @@ export class AcademicProfileService {
         data: {
           actorUserId: actor.id,
           studentId,
-          curatorId: actor.curatorProfileId,
+          curatorId: actor.curatorProfileId ?? null,
+          mentorId: actor.mentorProfileId ?? null,
           category: 'academic',
           actionType: 'SCHOOL_ADDED',
           actionDescription: `${actor.fullName} added school "${school.name}"`,
@@ -353,7 +361,8 @@ export class AcademicProfileService {
         data: {
           actorUserId: actor.id,
           studentId,
-          curatorId: actor.curatorProfileId,
+          curatorId: actor.curatorProfileId ?? null,
+          mentorId: actor.mentorProfileId ?? null,
           category: 'academic',
           actionType: 'ACADEMIC_RECORD_ADDED',
           actionDescription: `${actor.fullName} added academic record for "${record.term}"`,
@@ -497,7 +506,8 @@ export class AcademicProfileService {
         data: {
           actorUserId: actor.id,
           studentId,
-          curatorId: actor.curatorProfileId,
+          curatorId: actor.curatorProfileId ?? null,
+          mentorId: actor.mentorProfileId ?? null,
           category: 'academic',
           actionType: 'ACADEMIC_RECORD_UPDATED',
           actionDescription: `${actor.fullName} updated academic record "${updated.term}"`,
@@ -552,7 +562,7 @@ export class AcademicProfileService {
       existing.verificationStatus === VerificationStatus.VERIFIED
     ) {
       throw new ForbiddenException(
-        'Verified academic records can only be archived by Admin or Primary Curator.',
+        'Verified academic records can only be archived by Admin, Primary Curator, or assigned Mentor.',
       );
     }
 
@@ -562,7 +572,7 @@ export class AcademicProfileService {
     });
   }
 
-  // --- Standardized Test Scores ---
+  // --- Flexible Examinations & Test Scores ---
 
   async addTestScore(
     actor: AuthenticatedUser,
@@ -573,11 +583,16 @@ export class AcademicProfileService {
 
     if (actor.role === UserRole.STUDENT && dto.isVerified === true) {
       throw new ForbiddenException(
-        'Students cannot self-verify standardized test scores.',
+        'Students cannot self-verify examination scores.',
       );
     }
 
-    validateStandardizedTestScore(dto.testType, dto.score);
+    const resolvedTestType = dto.testType ?? TestType.OTHER;
+    const resolvedStatus = dto.resultStatus ?? 'COMPLETED';
+    const resolvedScore = String(dto.score ?? '').trim();
+    validateStandardizedTestScore(resolvedTestType, resolvedScore, {
+      resultStatus: resolvedStatus,
+    });
 
     const isVerified =
       actor.role === UserRole.STUDENT ? false : Boolean(dto.isVerified);
@@ -588,18 +603,29 @@ export class AcademicProfileService {
       const score = await tx.testScore.create({
         data: {
           studentId,
-          testType: dto.testType,
+          testType: resolvedTestType,
           name: dto.name.trim(),
-          score: dto.score.trim(),
+          examCategory: dto.examCategory ?? null,
+          score: resolvedScore,
           maxScore: dto.maxScore ?? null,
+          scoreFormat: dto.scoreFormat ?? null,
           sectionScores:
             dto.sectionScores !== undefined
               ? (dto.sectionScores as Prisma.InputJsonValue)
               : undefined,
           testDate: dto.testDate ? new Date(dto.testDate) : null,
+          registrationDate: dto.registrationDate
+            ? new Date(dto.registrationDate)
+            : null,
+          resultStatus: resolvedStatus,
           reportUrl: dto.reportUrl ?? null,
           documentId: dto.documentId ?? null,
           notes: dto.notes ?? null,
+          additionalDetails:
+            dto.additionalDetails !== undefined
+              ? (dto.additionalDetails as Prisma.InputJsonValue)
+              : undefined,
+          createdById: actor.id,
           isVerified,
           verifiedById: isVerified ? actor.id : null,
           verifiedAt: isVerified ? new Date() : null,
@@ -611,10 +637,11 @@ export class AcademicProfileService {
         data: {
           actorUserId: actor.id,
           studentId,
-          curatorId: actor.curatorProfileId,
+          curatorId: actor.curatorProfileId ?? null,
+          mentorId: actor.mentorProfileId ?? null,
           category: 'academic',
           actionType: 'TEST_SCORE_ADDED',
-          actionDescription: `${actor.fullName} added ${score.testType} score (${score.score})`,
+          actionDescription: `${actor.fullName} added examination "${score.name}"${score.score ? ` (${score.score})` : ` [${score.resultStatus}]`}`,
           entityType: 'test_score',
           entityId: score.id,
         },
@@ -641,7 +668,7 @@ export class AcademicProfileService {
 
     if (actor.role === UserRole.STUDENT && dto.isVerified !== undefined) {
       throw new ForbiddenException(
-        'Students cannot modify verification status on test scores.',
+        'Students cannot modify verification status on examinations.',
       );
     }
 
@@ -657,18 +684,58 @@ export class AcademicProfileService {
     }
 
     const nextType = dto.testType ?? existing.testType;
-    const nextScore = dto.score ?? existing.score;
-    validateStandardizedTestScore(nextType, nextScore);
+    const nextStatus = dto.resultStatus ?? existing.resultStatus ?? 'COMPLETED';
+    const nextScore = dto.score !== undefined ? dto.score : existing.score;
+    validateStandardizedTestScore(nextType, nextScore, {
+      resultStatus: nextStatus,
+    });
 
     const studentModifiedVerifiedScore =
       actor.role === UserRole.STUDENT &&
       existing.isVerified &&
       (dto.testType !== undefined ||
         dto.name !== undefined ||
+        dto.examCategory !== undefined ||
         dto.score !== undefined ||
         dto.maxScore !== undefined ||
+        dto.scoreFormat !== undefined ||
         dto.sectionScores !== undefined ||
-        dto.testDate !== undefined);
+        dto.testDate !== undefined ||
+        dto.resultStatus !== undefined);
+
+    const commonFields: Prisma.TestScoreUpdateManyMutationInput = {
+      ...(dto.testType !== undefined ? { testType: dto.testType } : {}),
+      ...(dto.name !== undefined ? { name: dto.name.trim() } : {}),
+      ...(dto.examCategory !== undefined ? { examCategory: dto.examCategory } : {}),
+      ...(dto.score !== undefined ? { score: dto.score.trim() } : {}),
+      ...(dto.maxScore !== undefined ? { maxScore: dto.maxScore } : {}),
+      ...(dto.scoreFormat !== undefined ? { scoreFormat: dto.scoreFormat } : {}),
+      ...(dto.sectionScores !== undefined
+        ? { sectionScores: dto.sectionScores as Prisma.InputJsonValue }
+        : {}),
+      ...(dto.testDate !== undefined
+        ? { testDate: dto.testDate ? new Date(dto.testDate) : null }
+        : {}),
+      ...(dto.registrationDate !== undefined
+        ? {
+            registrationDate: dto.registrationDate
+              ? new Date(dto.registrationDate)
+              : null,
+          }
+        : {}),
+      ...(dto.resultStatus !== undefined ? { resultStatus: dto.resultStatus } : {}),
+      ...(dto.reportUrl !== undefined ? { reportUrl: dto.reportUrl } : {}),
+      ...(dto.documentId !== undefined ? { documentId: dto.documentId } : {}),
+      ...(dto.notes !== undefined ? { notes: dto.notes } : {}),
+      ...(dto.additionalDetails !== undefined
+        ? {
+            additionalDetails:
+              dto.additionalDetails === null
+                ? Prisma.JsonNull
+                : (dto.additionalDetails as Prisma.InputJsonValue),
+          }
+        : {}),
+    };
 
     if (dto.isVerified === true) {
       return this.prisma.$transaction(async (tx) => {
@@ -681,19 +748,7 @@ export class AcademicProfileService {
             isVerified: false,
           },
           data: {
-            ...(dto.testType !== undefined ? { testType: dto.testType } : {}),
-            ...(dto.name !== undefined ? { name: dto.name.trim() } : {}),
-            ...(dto.score !== undefined ? { score: dto.score.trim() } : {}),
-            ...(dto.maxScore !== undefined ? { maxScore: dto.maxScore } : {}),
-            ...(dto.sectionScores !== undefined
-              ? { sectionScores: dto.sectionScores as Prisma.InputJsonValue }
-              : {}),
-            ...(dto.testDate !== undefined
-              ? { testDate: new Date(dto.testDate) }
-              : {}),
-            ...(dto.reportUrl !== undefined ? { reportUrl: dto.reportUrl } : {}),
-            ...(dto.documentId !== undefined ? { documentId: dto.documentId } : {}),
-            ...(dto.notes !== undefined ? { notes: dto.notes } : {}),
+            ...commonFields,
             isVerified: true,
             verifiedById: actor.id,
             verifiedAt: new Date(),
@@ -704,6 +759,19 @@ export class AcademicProfileService {
             'This test score has already been verified or is no longer active.',
           );
         }
+        await tx.activityLog.create({
+          data: {
+            actorUserId: actor.id,
+            studentId,
+            curatorId: actor.curatorProfileId ?? null,
+            mentorId: actor.mentorProfileId ?? null,
+            category: 'academic',
+            actionType: 'TEST_SCORE_VERIFIED',
+            actionDescription: `${actor.fullName} verified examination "${dto.name ?? existing.name}"`,
+            entityType: 'test_score',
+            entityId: testScoreId,
+          },
+        });
         if (actor.role === UserRole.ADMIN || actor.role === UserRole.CURATOR || actor.role === UserRole.MENTOR) {
           await tx.studentProfile.update({
             where: { id: studentId },
@@ -722,17 +790,7 @@ export class AcademicProfileService {
       const updated = await tx.testScore.update({
         where: { id: testScoreId },
         data: {
-          ...(dto.testType !== undefined ? { testType: dto.testType } : {}),
-          ...(dto.name !== undefined ? { name: dto.name.trim() } : {}),
-          ...(dto.score !== undefined ? { score: dto.score.trim() } : {}),
-          ...(dto.maxScore !== undefined ? { maxScore: dto.maxScore } : {}),
-          ...(dto.sectionScores !== undefined
-            ? { sectionScores: dto.sectionScores as Prisma.InputJsonValue }
-            : {}),
-          ...(dto.testDate !== undefined ? { testDate: new Date(dto.testDate) } : {}),
-          ...(dto.reportUrl !== undefined ? { reportUrl: dto.reportUrl } : {}),
-          ...(dto.documentId !== undefined ? { documentId: dto.documentId } : {}),
-          ...(dto.notes !== undefined ? { notes: dto.notes } : {}),
+          ...commonFields,
           ...(studentModifiedVerifiedScore
             ? {
                 isVerified: false,
@@ -748,6 +806,19 @@ export class AcademicProfileService {
               : {}),
         },
         include: TEST_SCORE_INCLUDE,
+      });
+      await tx.activityLog.create({
+        data: {
+          actorUserId: actor.id,
+          studentId,
+          curatorId: actor.curatorProfileId ?? null,
+          mentorId: actor.mentorProfileId ?? null,
+          category: 'academic',
+          actionType: 'TEST_SCORE_UPDATED',
+          actionDescription: `${actor.fullName} updated examination "${updated.name}"`,
+          entityType: 'test_score',
+          entityId: updated.id,
+        },
       });
       if (actor.role === UserRole.ADMIN || actor.role === UserRole.CURATOR || actor.role === UserRole.MENTOR) {
         await tx.studentProfile.update({
@@ -774,7 +845,7 @@ export class AcademicProfileService {
     }
     if (actor.role === UserRole.STUDENT && existing.isVerified) {
       throw new ForbiddenException(
-        'Verified test scores can only be archived by Admin or Primary Curator.',
+        'Verified examination scores can only be archived by Admin, Primary Curator, or assigned Mentor.',
       );
     }
 

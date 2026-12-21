@@ -53,6 +53,15 @@ const MILESTONE_INCLUDE = {
       user: { select: SAFE_USER_SELECT },
     },
   },
+  mentor: {
+    select: {
+      id: true,
+      user: { select: SAFE_USER_SELECT },
+    },
+  },
+  createdBy: {
+    select: { id: true, fullName: true, role: true },
+  },
   submittedBy: {
     select: { id: true, fullName: true, role: true },
   },
@@ -195,9 +204,97 @@ export class GoalsService {
     });
   }
 
+  private resolveGoalOwnerRole(goal: {
+    creatorRole?: UserRole | null;
+    mentorId?: string | null;
+    curatorId?: string | null;
+    createdBy?: { role?: UserRole | null } | null;
+  }): UserRole {
+    if (goal.creatorRole) return goal.creatorRole;
+    if (goal.createdBy?.role) return goal.createdBy.role;
+    if (goal.mentorId && !goal.curatorId) return UserRole.MENTOR;
+    if (goal.curatorId) return UserRole.CURATOR;
+    return UserRole.ADMIN;
+  }
+
+  private evaluateGoalManagementAccess(
+    actor: AuthenticatedUser,
+    goal: {
+      creatorRole?: UserRole | null;
+      mentorId?: string | null;
+      curatorId?: string | null;
+      createdById?: string | null;
+      createdBy?: { id?: string; role?: UserRole | null } | null;
+    },
+  ): { allowed: boolean; isAdminOverride: boolean; ownerRole: UserRole; reason?: string } {
+    const ownerRole = this.resolveGoalOwnerRole(goal);
+    if (actor.role === UserRole.ADMIN) {
+      const isAdminOverride =
+        ownerRole !== UserRole.ADMIN && goal.createdById !== actor.id;
+      return { allowed: true, isAdminOverride, ownerRole };
+    }
+    if (actor.role === UserRole.STUDENT) {
+      return {
+        allowed: false,
+        isAdminOverride: false,
+        ownerRole,
+        reason: 'Students cannot manage or approve goals.',
+      };
+    }
+    if (actor.role === UserRole.CURATOR) {
+      if (ownerRole === UserRole.MENTOR || Boolean(goal.mentorId)) {
+        return {
+          allowed: false,
+          isAdminOverride: false,
+          ownerRole,
+          reason:
+            'This goal belongs to the student’s Mentor. Curators cannot edit, review, approve, or archive Mentor-owned goals or milestones.',
+        };
+      }
+      return { allowed: true, isAdminOverride: false, ownerRole };
+    }
+    if (actor.role === UserRole.MENTOR) {
+      if (ownerRole === UserRole.CURATOR || Boolean(goal.curatorId)) {
+        return {
+          allowed: false,
+          isAdminOverride: false,
+          ownerRole,
+          reason:
+            'This goal belongs to the student’s Curator. Mentors cannot edit, review, approve, or archive Curator-owned goals or milestones.',
+        };
+      }
+      return { allowed: true, isAdminOverride: false, ownerRole };
+    }
+    return { allowed: false, isAdminOverride: false, ownerRole, reason: 'Access denied.' };
+  }
+
+  private assertCanManageGoal(
+    actor: AuthenticatedUser,
+    goal: {
+      creatorRole?: UserRole | null;
+      mentorId?: string | null;
+      curatorId?: string | null;
+      createdById?: string | null;
+      createdBy?: { id?: string; role?: UserRole | null } | null;
+    },
+  ) {
+    const result = this.evaluateGoalManagementAccess(actor, goal);
+    if (!result.allowed) {
+      throw new ForbiddenException(
+        result.reason || 'You do not have permission to manage this goal.',
+      );
+    }
+    return result;
+  }
+
   private enrichGoalResponse<
     G extends {
       requireSequential?: boolean;
+      creatorRole?: UserRole | null;
+      mentorId?: string | null;
+      curatorId?: string | null;
+      createdById?: string | null;
+      createdBy?: { id?: string; role?: UserRole | null } | null;
       milestones?: Array<{
         id: string;
         status?: MilestoneStatus;
@@ -205,12 +302,18 @@ export class GoalsService {
         createdAt?: Date | string;
       }>;
     },
-  >(goal: G): G {
+  >(goal: G, actor?: AuthenticatedUser): G & { canManage?: boolean; ownerRole?: UserRole } {
+    const ownerRole = this.resolveGoalOwnerRole(goal);
+    const canManage = actor
+      ? this.evaluateGoalManagementAccess(actor, goal).allowed
+      : undefined;
     if (!Array.isArray(goal.milestones)) {
-      return goal;
+      return { ...goal, ownerRole, ...(canManage !== undefined ? { canManage } : {}) };
     }
     return {
       ...goal,
+      ownerRole,
+      ...(canManage !== undefined ? { canManage } : {}),
       milestones: this.enrichSequentialLocks(
         goal.milestones,
         Boolean(goal.requireSequential),
@@ -687,6 +790,21 @@ export class GoalsService {
     const goal = await this.prisma.goal.findUnique({
       where: { id: goalId },
       include: {
+        createdBy: {
+          select: { id: true, fullName: true, role: true },
+        },
+        curator: {
+          select: {
+            id: true,
+            user: { select: SAFE_USER_SELECT },
+          },
+        },
+        mentor: {
+          select: {
+            id: true,
+            user: { select: SAFE_USER_SELECT },
+          },
+        },
         milestones: {
           where: { archivedAt: null },
           include: MILESTONE_INCLUDE,
@@ -877,6 +995,15 @@ export class GoalsService {
               user: { select: SAFE_USER_SELECT },
             },
           },
+          mentor: {
+            select: {
+              id: true,
+              user: { select: SAFE_USER_SELECT },
+            },
+          },
+          createdBy: {
+            select: { id: true, fullName: true, role: true },
+          },
           confirmedBy: {
             select: { id: true, fullName: true, role: true },
           },
@@ -890,7 +1017,7 @@ export class GoalsService {
     ]);
 
     return buildPaginatedResponse(
-      goals.map((g) => this.enrichGoalResponse(g)),
+      goals.map((g) => this.enrichGoalResponse(g, actor)),
       total,
       page,
       limit,
@@ -910,6 +1037,21 @@ export class GoalsService {
         ...(includeArchived ? {} : { archivedAt: null }),
       },
       include: {
+        curator: {
+          select: {
+            id: true,
+            user: { select: SAFE_USER_SELECT },
+          },
+        },
+        mentor: {
+          select: {
+            id: true,
+            user: { select: SAFE_USER_SELECT },
+          },
+        },
+        createdBy: {
+          select: { id: true, fullName: true, role: true },
+        },
         milestones: {
           where: { archivedAt: null },
           include: MILESTONE_INCLUDE,
@@ -925,14 +1067,14 @@ export class GoalsService {
     const weightedProgressPercent = calculateWeightedGoalProgress(goals);
     return {
       weightedProgressPercent,
-      goals: goals.map((g) => this.enrichGoalResponse(g)),
+      goals: goals.map((g) => this.enrichGoalResponse(g, actor)),
     };
   }
 
   async findOneGoal(actor: AuthenticatedUser, goalId: string) {
     const goal = await this.findGoalOrThrow(goalId);
     await this.ownershipService.assertCanReadStudent(actor, goal.studentId);
-    return this.enrichGoalResponse(goal);
+    return this.enrichGoalResponse(goal, actor);
   }
 
   async createGoal(
@@ -982,15 +1124,21 @@ export class GoalsService {
         throw new NotFoundException(`Active student "${studentId}" not found.`);
       }
 
-      const defaultCuratorId =
-        actor.curatorProfileId ?? student.curatorAssignments[0]?.curatorId ?? null;
+      const resolvedCuratorId =
+        actor.role === UserRole.CURATOR
+          ? (actor.curatorProfileId ?? student.curatorAssignments[0]?.curatorId ?? null)
+          : null;
+      const resolvedMentorId =
+        actor.role === UserRole.MENTOR ? (actor.mentorProfileId ?? null) : null;
       const milestoneList = dto.milestones || [];
 
       const goal = await tx.goal.create({
         data: {
           studentId,
-          curatorId: defaultCuratorId,
+          curatorId: resolvedCuratorId,
+          mentorId: resolvedMentorId,
           createdById: actor.id,
+          creatorRole: actor.role,
           title: dto.title.trim(),
           description: dto.description ?? null,
           category: dto.category ?? null,
@@ -1014,7 +1162,12 @@ export class GoalsService {
         const createdMs = await tx.goalMilestone.create({
           data: {
             goalId: goal.id,
-            curatorId: m.curatorId ?? defaultCuratorId,
+            curatorId:
+              actor.role === UserRole.MENTOR
+                ? null
+                : (m.curatorId ?? resolvedCuratorId),
+            mentorId: resolvedMentorId,
+            createdById: actor.id,
             title: m.title.trim(),
             description: m.description?.trim() || null,
             links: this.normalizeMilestoneLinks(m.links),
@@ -1044,7 +1197,7 @@ export class GoalsService {
           studentUserId: student.userId,
           goalId: goal.id,
           milestoneId: createdMs.id,
-          curatorId: createdMs.curatorId ?? defaultCuratorId,
+          curatorId: createdMs.curatorId ?? resolvedCuratorId,
           defaultDeadline,
           existingAssignmentIds: m.existingAssignmentIds,
           templateIds: m.templateIds,
@@ -1084,10 +1237,11 @@ export class GoalsService {
         data: {
           actorUserId: actor.id,
           studentId,
-          curatorId: actor.curatorProfileId,
+          curatorId: resolvedCuratorId,
+          mentorId: resolvedMentorId,
           category: 'goal',
           actionType: 'GOAL_CREATED',
-          actionDescription: `${actor.fullName} created goal "${goal.title}" (${Number(goal.weight)}% weight)`,
+          actionDescription: `${actor.fullName} (${actor.role}) created goal "${goal.title}" (${Number(goal.weight)}% weight)`,
           entityType: 'goal',
           entityId: goal.id,
         },
@@ -1101,6 +1255,9 @@ export class GoalsService {
       const fullGoal = await tx.goal.findUniqueOrThrow({
         where: { id: goal.id },
         include: {
+          createdBy: { select: { id: true, fullName: true, role: true } },
+          curator: { select: { id: true, user: { select: SAFE_USER_SELECT } } },
+          mentor: { select: { id: true, user: { select: SAFE_USER_SELECT } } },
           milestones: {
             where: { archivedAt: null },
             include: MILESTONE_INCLUDE,
@@ -1110,7 +1267,7 @@ export class GoalsService {
       });
 
       return {
-        goal: this.enrichGoalResponse(fullGoal),
+        goal: this.enrichGoalResponse(fullGoal, actor),
         weightedProgressPercent,
         studentUserId: student.userId,
         pendingAssignmentNotifs,
@@ -1151,6 +1308,7 @@ export class GoalsService {
       existing.studentId,
       false,
     );
+    const goalAccess = this.assertCanManageGoal(actor, existing);
 
     if (existing.archivedAt) {
       throw new BadRequestException('Cannot edit an archived goal.');
@@ -1236,9 +1394,12 @@ export class GoalsService {
         data: {
           actorUserId: actor.id,
           studentId: existing.studentId,
-          curatorId: actor.curatorProfileId,
+          curatorId: actor.curatorProfileId ?? existing.curatorId ?? null,
+          mentorId: actor.mentorProfileId ?? existing.mentorId ?? null,
           category: 'goal',
-          actionType: 'GOAL_UPDATED',
+          actionType: goalAccess.isAdminOverride
+            ? 'ADMIN_OVERRIDE_GOAL_UPDATED'
+            : 'GOAL_UPDATED',
           actionDescription: dto.changeReason?.trim()
             ? `${actor.fullName} updated goal "${updated.title}" (plan v${nextVersion}): ${dto.changeReason.trim()}`
             : `${actor.fullName} updated goal "${updated.title}" (plan v${nextVersion})`,
@@ -1322,6 +1483,7 @@ export class GoalsService {
       existing.studentId,
       false,
     );
+    const goalAccess = this.assertCanManageGoal(actor, existing);
 
     if (existing.archivedAt) {
       throw new ConflictException('Goal is already archived.');
@@ -1355,9 +1517,12 @@ export class GoalsService {
         data: {
           actorUserId: actor.id,
           studentId: existing.studentId,
-          curatorId: actor.curatorProfileId,
+          curatorId: actor.curatorProfileId ?? existing.curatorId ?? null,
+          mentorId: actor.mentorProfileId ?? existing.mentorId ?? null,
           category: 'goal',
-          actionType: 'GOAL_ARCHIVED',
+          actionType: goalAccess.isAdminOverride
+            ? 'ADMIN_OVERRIDE_GOAL_ARCHIVED'
+            : 'GOAL_ARCHIVED',
           actionDescription: `${actor.fullName} archived goal "${archived.title}"`,
           entityType: 'goal',
           entityId: archived.id,
@@ -1476,7 +1641,8 @@ export class GoalsService {
         data: {
           actorUserId: actor.id,
           studentId: existing.studentId,
-          curatorId: existing.curatorId,
+          curatorId: existing.curatorId ?? null,
+          mentorId: existing.mentorId ?? null,
           category: 'goal',
           actionType: 'GOAL_SUBMITTED_FOR_REVIEW',
           actionDescription: `${actor.fullName} submitted goal "${goalRow.title}" for review`,
@@ -1488,32 +1654,55 @@ export class GoalsService {
       return goalRow;
     });
 
-    const primaryCurators = await this.prisma.curatorStudentAssignment.findMany({
-      where: {
-        studentId: existing.studentId,
-        isActive: true,
-        assignmentRole: 'PRIMARY',
-      },
-      select: { curator: { select: { userId: true } } },
-    });
-    if (primaryCurators.length > 0) {
+    const ownerRole = this.resolveGoalOwnerRole(existing);
+    const goalRecipients: Array<{ userId: string; targetHref: string }> = [];
+    if (ownerRole === UserRole.MENTOR) {
+      if (existing.mentor?.user?.id && existing.mentor.user.id !== actor.id) {
+        goalRecipients.push({
+          userId: existing.mentor.user.id,
+          targetHref: `/mentor/students/${existing.studentId}?tab=goals`,
+        });
+      } else if (existing.createdById && existing.createdById !== actor.id) {
+        goalRecipients.push({
+          userId: existing.createdById,
+          targetHref: `/mentor/students/${existing.studentId}?tab=goals`,
+        });
+      }
+    } else {
+      const primaryCurators = await this.prisma.curatorStudentAssignment.findMany({
+        where: {
+          studentId: existing.studentId,
+          isActive: true,
+          assignmentRole: 'PRIMARY',
+        },
+        select: { curator: { select: { userId: true } } },
+      });
+      for (const pc of primaryCurators) {
+        if (pc.curator.userId !== actor.id) {
+          goalRecipients.push({
+            userId: pc.curator.userId,
+            targetHref: `/curator/goals`,
+          });
+        }
+      }
+    }
+
+    if (goalRecipients.length > 0) {
       await Promise.all(
-        primaryCurators
-          .filter((pc) => pc.curator.userId !== actor.id)
-          .map((pc) =>
-            this.notificationsService.dispatch({
-              recipientUserId: pc.curator.userId,
-              senderUserId: actor.id,
-              eventType: NotificationEventType.NEW_PLAN_VERSION,
-              title: `Goal Ready for Review: ${updated.title}`,
-              message: `${actor.fullName} submitted goal "${updated.title}" for your approval.`,
-              relatedEntityType: 'goal',
-              relatedEntityId: updated.id,
-              targetHref: `/curator/goals`,
-              adminHref: `/admin/goals`,
-              sendEmail: true,
-            }),
-          ),
+        goalRecipients.map((r) =>
+          this.notificationsService.dispatch({
+            recipientUserId: r.userId,
+            senderUserId: actor.id,
+            eventType: NotificationEventType.NEW_PLAN_VERSION,
+            title: `Goal Ready for Review: ${updated.title}`,
+            message: `${actor.fullName} submitted goal "${updated.title}" for your approval.`,
+            relatedEntityType: 'goal',
+            relatedEntityId: updated.id,
+            targetHref: r.targetHref,
+            adminHref: `/admin/goals`,
+            sendEmail: true,
+          }),
+        ),
       );
     }
 
@@ -1531,6 +1720,7 @@ export class GoalsService {
       existing.studentId,
       false,
     );
+    const goalAccess = this.assertCanManageGoal(actor, existing);
 
     if (existing.archivedAt) {
       throw new BadRequestException('Cannot review an archived goal.');
@@ -1612,13 +1802,19 @@ export class GoalsService {
         existing.studentId,
       );
 
+      const baseGoalReviewAction = isApproved
+        ? 'GOAL_APPROVED'
+        : 'GOAL_REVISION_REQUESTED';
       await tx.activityLog.create({
         data: {
           actorUserId: actor.id,
           studentId: existing.studentId,
-          curatorId: actor.curatorProfileId,
+          curatorId: actor.curatorProfileId ?? existing.curatorId ?? null,
+          mentorId: actor.mentorProfileId ?? existing.mentorId ?? null,
           category: 'goal',
-          actionType: isApproved ? 'GOAL_APPROVED' : 'GOAL_REVISION_REQUESTED',
+          actionType: goalAccess.isAdminOverride
+            ? `ADMIN_OVERRIDE_${baseGoalReviewAction}`
+            : baseGoalReviewAction,
           actionDescription: `${actor.fullName} ${isApproved ? 'approved completion of' : 'requested revision on'} goal "${updated.title}"`,
           entityType: 'goal',
           entityId: updated.id,
@@ -1716,6 +1912,7 @@ export class GoalsService {
       existing.studentId,
       false,
     );
+    this.assertCanManageGoal(actor, existing);
 
     if (existing.archivedAt) {
       throw new BadRequestException('Cannot add milestones to an archived goal.');
@@ -1739,12 +1936,20 @@ export class GoalsService {
 
     const txResult = await this.prisma.$transaction(async (tx) => {
       const resolvedCuratorId =
-        dto.curatorId ?? existing.curatorId ?? actor.curatorProfileId ?? null;
+        actor.role === UserRole.MENTOR
+          ? null
+          : (dto.curatorId ?? existing.curatorId ?? actor.curatorProfileId ?? null);
+      const resolvedMentorId =
+        actor.role === UserRole.MENTOR
+          ? (actor.mentorProfileId ?? existing.mentorId ?? null)
+          : (existing.mentorId ?? null);
 
       const created = await tx.goalMilestone.create({
         data: {
           goalId,
           curatorId: resolvedCuratorId,
+          mentorId: resolvedMentorId,
+          createdById: actor.id,
           title: dto.title.trim(),
           description: dto.description?.trim() || null,
           links: normalizedLinks,
@@ -2320,7 +2525,8 @@ export class GoalsService {
         data: {
           actorUserId: actor.id,
           studentId: existingGoal.studentId,
-          curatorId: existingMilestone.curatorId ?? existingGoal.curatorId,
+          curatorId: existingMilestone.curatorId ?? existingGoal.curatorId ?? null,
+          mentorId: existingMilestone.mentorId ?? existingGoal.mentorId ?? null,
           category: 'goal',
           actionType: 'MILESTONE_SUBMITTED',
           actionDescription: `${actor.fullName} submitted milestone "${existingMilestone.title}" on goal "${existingGoal.title}" for review`,
@@ -2340,7 +2546,7 @@ export class GoalsService {
       };
     });
 
-    // Notify assigned curator(s) with idempotent dedupeKey
+    // Notify owning Mentor or Curator with idempotent dedupeKey
     const studentInfo = await this.prisma.studentProfile.findUnique({
       where: { id: existingGoal.studentId },
       select: {
@@ -2349,29 +2555,56 @@ export class GoalsService {
           where: { isActive: true, assignmentRole: CuratorAssignmentRole.PRIMARY },
           select: { curator: { select: { userId: true } } },
         },
+        mentorAssignments: {
+          where: { isActive: true },
+          select: { mentor: { select: { userId: true } } },
+        },
       },
     });
 
-    const recipientUserIds = new Set<string>();
-    if (txResult.milestone.curator?.user?.id) {
-      recipientUserIds.add(txResult.milestone.curator.user.id);
+    const ownerRole = this.resolveGoalOwnerRole(existingGoal);
+    const recipients = new Map<string, string>();
+    if (ownerRole === UserRole.MENTOR || Boolean(txResult.milestone.mentorId)) {
+      const mentorUid =
+        txResult.milestone.mentor?.user?.id ??
+        existingGoal.mentor?.user?.id ??
+        studentInfo?.mentorAssignments?.[0]?.mentor?.userId;
+      if (mentorUid && mentorUid !== actor.id) {
+        recipients.set(
+          mentorUid,
+          `/mentor/students/${existingGoal.studentId}?tab=goals`,
+        );
+      }
+    } else {
+      if (txResult.milestone.curator?.user?.id && txResult.milestone.curator.user.id !== actor.id) {
+        recipients.set(
+          txResult.milestone.curator.user.id,
+          `/curator/students/${existingGoal.studentId}?tab=goals`,
+        );
+      }
+      for (const ca of studentInfo?.curatorAssignments || []) {
+        if (ca.curator?.userId && ca.curator.userId !== actor.id) {
+          recipients.set(
+            ca.curator.userId,
+            `/curator/students/${existingGoal.studentId}?tab=goals`,
+          );
+        }
+      }
     }
-    for (const ca of studentInfo?.curatorAssignments || []) {
-      if (ca.curator?.userId) recipientUserIds.add(ca.curator.userId);
-    }
-    recipientUserIds.delete(actor.id);
 
-    if (recipientUserIds.size === 0 && actor.role === UserRole.STUDENT) {
+    if (recipients.size === 0 && actor.role === UserRole.STUDENT) {
       const admins = await this.prisma.user.findMany({
         where: { role: UserRole.ADMIN, isActive: true, archivedAt: null },
         select: { id: true },
       });
-      for (const a of admins) recipientUserIds.add(a.id);
+      for (const a of admins) {
+        recipients.set(a.id, `/admin/students/${existingGoal.studentId}?tab=goals`);
+      }
     }
 
     const studentLabel = studentInfo?.user?.fullName || actor.fullName;
     await Promise.all(
-      Array.from(recipientUserIds).map((recipientUserId) =>
+      Array.from(recipients.entries()).map(([recipientUserId, targetHref]) =>
         this.notificationsService.dispatch({
           recipientUserId,
           senderUserId: actor.id,
@@ -2380,7 +2613,7 @@ export class GoalsService {
           message: `${studentLabel} submitted milestone "${txResult.milestone.title}" (Goal: ${existingGoal.title}) for review.`,
           relatedEntityType: 'goal_milestone',
           relatedEntityId: milestoneId,
-          targetHref: `/curator/students/${existingGoal.studentId}?tab=goals`,
+          targetHref,
           adminHref: `/admin/students/${existingGoal.studentId}?tab=goals`,
           sendEmail: true,
           dedupeKey: `ms-submit:${milestoneId}:rev-${txResult.revisionCount}:${recipientUserId}`,
@@ -2403,6 +2636,7 @@ export class GoalsService {
       existingGoal.studentId,
       false,
     );
+    const msAccess = this.assertCanManageGoal(actor, existingGoal);
 
     if (existingGoal.archivedAt) {
       throw new BadRequestException('Cannot review a milestone on an archived goal.');
@@ -2514,18 +2748,22 @@ export class GoalsService {
         existingGoal.studentId,
       );
 
+      const baseMsAction =
+        dto.decision === MilestoneReviewDecision.APPROVED
+          ? 'MILESTONE_APPROVED'
+          : dto.decision === MilestoneReviewDecision.NEEDS_REVISION
+            ? 'MILESTONE_REVISION_REQUESTED'
+            : 'MILESTONE_MARKED_UNDER_REVIEW';
       await tx.activityLog.create({
         data: {
           actorUserId: actor.id,
           studentId: existingGoal.studentId,
-          curatorId: actor.curatorProfileId,
+          curatorId: actor.curatorProfileId ?? existingGoal.curatorId ?? null,
+          mentorId: actor.mentorProfileId ?? existingGoal.mentorId ?? null,
           category: 'goal',
-          actionType:
-            dto.decision === MilestoneReviewDecision.APPROVED
-              ? 'MILESTONE_APPROVED'
-              : dto.decision === MilestoneReviewDecision.NEEDS_REVISION
-                ? 'MILESTONE_REVISION_REQUESTED'
-                : 'MILESTONE_MARKED_UNDER_REVIEW',
+          actionType: msAccess.isAdminOverride
+            ? `ADMIN_OVERRIDE_${baseMsAction}`
+            : baseMsAction,
           actionDescription: `${actor.fullName} ${
             dto.decision === MilestoneReviewDecision.APPROVED
               ? 'approved'

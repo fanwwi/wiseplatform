@@ -631,12 +631,15 @@ export class ResourcesService {
           'Private student documents cannot be attached to shared or other students\' resources.',
         );
       }
-      if (actor.role === UserRole.CURATOR) {
+      if (actor.role === UserRole.CURATOR || actor.role === UserRole.MENTOR) {
         await this.ownershipService.assertCanWriteStudent(actor, doc.studentId);
       }
-    } else if (actor.role === UserRole.CURATOR && doc.uploadedById !== actor.id) {
+    } else if (
+      (actor.role === UserRole.CURATOR || actor.role === UserRole.MENTOR) &&
+      doc.uploadedById !== actor.id
+    ) {
       throw new ForbiddenException(
-        'Curators can only attach shared documents they uploaded themselves.',
+        'Curators and Mentors can only attach shared documents they uploaded themselves.',
       );
     }
   }
@@ -644,7 +647,7 @@ export class ResourcesService {
   private async assertCuratorCanPublishShared(actor: AuthenticatedUser) {
     await this.ownershipService.assertHasActivePrimaryStudents(
       actor,
-      'Only Admin or active Primary Curators can publish shared resources.',
+      'Only Admin, active Primary Curators, or active Mentors can publish shared resources.',
     );
   }
 

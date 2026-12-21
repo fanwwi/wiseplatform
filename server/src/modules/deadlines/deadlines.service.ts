@@ -555,7 +555,8 @@ export class DeadlinesService {
         data: {
           actorUserId: actor.id,
           studentId: existing.studentId,
-          curatorId: actor.curatorProfileId,
+          curatorId: actor.curatorProfileId ?? null,
+          mentorId: actor.mentorProfileId ?? null,
           category: 'deadline',
           actionType: 'DEADLINE_RESCHEDULED',
           actionDescription: `${actor.fullName} rescheduled "${existing.title}" to ${newDueAt.toISOString().slice(0, 10)}: ${reason}`,

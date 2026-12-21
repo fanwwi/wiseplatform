@@ -1,5 +1,5 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { StudentRequestStatus, StudentRequestType } from '@prisma/client';
+import { StudentRequestStatus, StudentRequestType, UserRole } from '@prisma/client';
 import { Transform, Type } from 'class-transformer';
 import {
   ArrayMaxSize,
@@ -181,6 +181,11 @@ export class ListStudentRequestsQueryDto extends PaginationQueryDto {
   @IsEnum(StudentRequestType)
   requestType?: StudentRequestType;
 
+  @ApiPropertyOptional({ enum: [UserRole.CURATOR, UserRole.MENTOR], description: 'Filter requests targeted to Curator or Mentor' })
+  @IsOptional()
+  @IsEnum(UserRole)
+  targetRole?: UserRole;
+
   @ApiPropertyOptional({ example: '2026-12-01' })
   @IsOptional()
   @IsDateString()
@@ -233,6 +238,14 @@ export class CreateStudentRequestDto {
   @IsString()
   @MaxLength(5000)
   description?: string;
+
+  @ApiPropertyOptional({
+    enum: [UserRole.CURATOR, UserRole.MENTOR],
+    description: 'Target staff role (CURATOR or MENTOR). Omit to notify both assigned Curator and Mentor.',
+  })
+  @IsOptional()
+  @IsEnum(UserRole)
+  targetRole?: UserRole;
 
   @ApiPropertyOptional({ example: '2026-12-18T23:59:59.000Z' })
   @IsOptional()

@@ -58,10 +58,10 @@ export class StudentsController {
   ) {}
 
   @Post()
-  @Roles(UserRole.ADMIN, UserRole.CURATOR)
+  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.MENTOR)
   @ApiOperation({
     summary:
-      'Create a new student profile and inactive user account (Admin or active Curator; Curator is auto-assigned as Primary Curator)',
+      'Create a new student profile (Admin, active Curator, or active Mentor; Curator/Mentor is auto-assigned in their own role)',
   })
   @ApiResponse({ status: 201, description: 'Student created' })
   create(

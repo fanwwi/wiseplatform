@@ -1380,6 +1380,12 @@ export class MentorsService {
       });
 
       // Reassign authored educational entities to deleting Admin so student data is preserved
+      await tx.goal.updateMany({ where: { mentorId }, data: { mentorId: null } });
+      await tx.goalMilestone.updateMany({ where: { mentorId }, data: { mentorId: null } });
+      await tx.goalMilestone.updateMany({ where: { createdById: uid }, data: { createdById: null } });
+      await tx.studentRequest.updateMany({ where: { mentorId }, data: { mentorId: null } });
+      await tx.testScore.updateMany({ where: { createdById: uid }, data: { createdById: null } });
+      await tx.studentAssignment.updateMany({ where: { mentorId }, data: { mentorId: null } });
       await tx.goal.updateMany({ where: { createdById: uid }, data: { createdById: actor.id } });
       await tx.goal.updateMany({ where: { confirmedById: uid }, data: { confirmedById: null } });
       await tx.goalHistory.updateMany({ where: { changedById: uid }, data: { changedById: actor.id } });

@@ -850,7 +850,11 @@ export class MeetingsService {
         include: MEETING_INCLUDE,
       });
 
-      if (actor.role === UserRole.ADMIN || actor.role === UserRole.CURATOR) {
+      if (
+        actor.role === UserRole.ADMIN ||
+        actor.role === UserRole.CURATOR ||
+        actor.role === UserRole.MENTOR
+      ) {
         await tx.studentProfile.update({
           where: { id: finalStudentId },
           data: { lastCuratorActivityAt: new Date() },
