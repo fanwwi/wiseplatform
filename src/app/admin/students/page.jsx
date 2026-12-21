@@ -1120,14 +1120,14 @@ function AdminStudentsContent() {
                                 gap: 5,
                                 fontSize: 12,
                                 fontWeight: 600,
-                                color: "var(--wise-purple-text)",
+                                color: "var(--wise-mentor-text)",
                                 background: "transparent",
                                 border: 0,
                                 cursor: student.isArchived ? "default" : "pointer",
                                 padding: 0,
                               }}
                             >
-                              <UserCog size={13} color="var(--wise-purple-text)" />
+                              <UserCog size={13} color="var(--wise-mentor-text)" />
                               {student.assignedMentor.mentorName}
                             </button>
                           ) : (

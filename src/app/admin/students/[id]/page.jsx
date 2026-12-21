@@ -912,7 +912,7 @@ export default function AdminStudentProfilePage() {
                 {student.assignedMentor ? (
                   <Link
                     href={`/admin/mentors/${student.assignedMentor.mentorId}`}
-                    style={{ fontSize: 13, fontWeight: 700, color: "var(--wise-purple-text)", textDecoration: "none" }}
+                    style={{ fontSize: 13, fontWeight: 700, color: "var(--wise-mentor-text)", textDecoration: "none" }}
                   >
                     {student.assignedMentor.mentorName}
                   </Link>
@@ -1200,7 +1200,7 @@ export default function AdminStudentProfilePage() {
                     <div>
                       <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
                         <strong style={{ fontSize: 13 }}>{item.mentorName}</strong>
-                        <span className={`${styles.badge} ${styles.badgePurple}`}>MENTOR</span>
+                        <span className={`${styles.badge} ${styles.badgeBlue}`}>MENTOR</span>
                         <span className={`${styles.badge} ${item.isActive ? styles.badgeSuccess : styles.badgeMuted}`}>
                           {item.isActive ? tr("Active", "Активно") : tr("Ended", "Завершено")}
                         </span>

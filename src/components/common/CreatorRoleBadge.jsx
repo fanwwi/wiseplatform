@@ -1,6 +1,6 @@
 "use client";
 
-import { ShieldCheck, Sparkles, UserCheck } from "lucide-react";
+import { Compass, ShieldCheck, UserCheck } from "lucide-react";
 import { useLanguage } from "../../i18n/LanguageContext";
 
 /**
@@ -34,10 +34,10 @@ export default function CreatorRoleBadge({
     Icon = UserCheck;
   } else if (normalized === "MENTOR") {
     roleLabel = tr("Mentor", "Ментор");
-    bg = "var(--wise-purple-bg)";
-    border = "var(--wise-purple-border)";
-    color = "var(--wise-purple-text)";
-    Icon = Sparkles;
+    bg = "var(--wise-mentor-bg)";
+    border = "var(--wise-mentor-border)";
+    color = "var(--wise-mentor-text)";
+    Icon = Compass;
   } else if (normalized === "ADMIN") {
     roleLabel = tr("Admin", "Админ");
     bg = "var(--wise-neutral-bg)";

@@ -643,7 +643,7 @@ export default function CuratorStudentsPage() {
                         <td>
                           {stu.assignedMentor?.mentorName ? (
                             <span
-                              className={`${styles.badge} ${styles.badgePurple}`}
+                              className={`${styles.badge} ${styles.badgeBlue}`}
                               style={{ fontWeight: 600 }}
                             >
                               {stu.assignedMentor.mentorName}

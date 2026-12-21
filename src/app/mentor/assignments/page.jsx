@@ -16,7 +16,7 @@ import {
   RefreshCw,
   Search,
   Send,
-  Sparkles,
+  Compass,
   UserCheck,
   X,
 } from "lucide-react";
@@ -433,7 +433,7 @@ export default function MentorAssignmentsPage() {
                   setPage(1);
                 }}
               >
-                <Sparkles size={13} />
+                <Compass size={13} />
                 {tr("Mentor Assignments", "Задания ментора")} ({summary.byRole?.MENTOR?.total ?? 0})
               </button>
               <button

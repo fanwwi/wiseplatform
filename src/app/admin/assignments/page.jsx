@@ -20,7 +20,7 @@ import {
   RotateCcw,
   Search,
   Send,
-  Sparkles,
+  Compass,
   Tag,
   Trash2,
   UserCheck,
@@ -802,7 +802,7 @@ function AdminAssignmentsContent() {
                   setTasksPage(1);
                 }}
               >
-                <Sparkles size={13} />
+                <Compass size={13} />
                 {tr("Mentor Assignments", "Задания ментора")} ({summary.byRole?.MENTOR?.total ?? 0})
               </button>
             </div>

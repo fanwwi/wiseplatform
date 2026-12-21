@@ -20,7 +20,7 @@ import {
   RotateCcw,
   Search,
   Send,
-  Sparkles,
+  Compass,
   Target,
   Upload,
   UserCheck,
@@ -630,7 +630,7 @@ export default function StudentAssignmentsPage() {
                   setPage(1);
                 }}
               >
-                <Sparkles size={14} />
+                <Compass size={14} />
                 {tr("Mentor Assignments", "Задания ментора")}
                 <span className={adminStyles.filterCount}>
                   {summary.byRole?.MENTOR?.total ?? 0}

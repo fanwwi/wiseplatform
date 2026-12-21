@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { ChevronDown, ChevronUp, HelpCircle, Mail, Phone, Sparkles, UserCheck } from "lucide-react";
+import { ChevronDown, ChevronUp, Compass, HelpCircle, Mail, Phone, UserCheck } from "lucide-react";
 
 import Sidebar from "../dashboard/components/Sidebar";
 import Header from "../dashboard/components/Header";
@@ -216,7 +216,7 @@ export default function StudentHelpPage() {
               <div className={adminStyles.panelHeader}>
                 <div>
                   <h2>
-                    <Sparkles size={16} style={{ verticalAlign: "middle", marginRight: 6, color: "var(--wise-purple-text)" }} />
+                    <Compass size={16} style={{ verticalAlign: "middle", marginRight: 6, color: "var(--wise-mentor-text)" }} />
                     {tr("My Mentor", "Мой ментор")}
                   </h2>
                 </div>
@@ -234,8 +234,8 @@ export default function StudentHelpPage() {
                       gap: 8,
                       padding: 12,
                       borderRadius: 12,
-                      background: "var(--wise-purple-bg)",
-                      border: "1px solid var(--wise-purple-border)",
+                      background: "var(--wise-mentor-bg)",
+                      border: "1px solid var(--wise-mentor-border)",
                     }}
                   >
                     <a
@@ -250,7 +250,7 @@ export default function StudentHelpPage() {
                         textDecoration: "none",
                       }}
                     >
-                      <Phone size={15} color="var(--wise-purple-text)" />
+                      <Phone size={15} color="var(--wise-mentor-text)" />
                       <span>
                         {assignedMentor.mentorPhone ||
                           tr("Phone number not provided yet", "Номер телефона пока не указан")}
@@ -259,7 +259,7 @@ export default function StudentHelpPage() {
                     {assignedMentor.mentorEmail && (
                       <a
                         href={`mailto:${assignedMentor.mentorEmail}`}
-                        style={{ display: "flex", alignItems: "center", gap: 8, color: "var(--wise-purple-text)", fontSize: 13.5, textDecoration: "none" }}
+                        style={{ display: "flex", alignItems: "center", gap: 8, color: "var(--wise-mentor-text)", fontSize: 13.5, textDecoration: "none" }}
                       >
                         <Mail size={15} />
                         {assignedMentor.mentorEmail}

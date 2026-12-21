@@ -634,7 +634,7 @@ export default function CuratorStudentProfilePage() {
               </div>
               <div className={styles.listRow}>
                 <span style={{ color: "#7d8ba0", fontSize: 13 }}>{tr("Assigned Mentor", "Назначенный ментор")}</span>
-                <strong style={{ fontSize: 13, color: student.assignedMentor ? "var(--wise-purple-text)" : "var(--wise-muted)" }}>
+                <strong style={{ fontSize: 13, color: student.assignedMentor ? "var(--wise-mentor-text)" : "var(--wise-muted)" }}>
                   {student.assignedMentor?.mentorName || tr("Not assigned", "Не назначен")}
                 </strong>
               </div>

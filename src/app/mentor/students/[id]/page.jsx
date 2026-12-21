@@ -554,7 +554,7 @@ export default function MentorStudentProfilePage() {
                 </div>
                 <div className={styles.listRow}>
                   <span style={{ color: "var(--wise-muted)", fontSize: 13 }}>{tr("Assigned Mentor", "Назначенный ментор")}</span>
-                  <strong style={{ fontSize: 13, color: student.assignedMentor ? "var(--wise-purple-text)" : "var(--wise-muted)" }}>
+                  <strong style={{ fontSize: 13, color: student.assignedMentor ? "var(--wise-mentor-text)" : "var(--wise-muted)" }}>
                     {student.assignedMentor?.mentorName || tr("Not assigned", "Не назначен")}
                   </strong>
                 </div>
@@ -716,7 +716,7 @@ export default function MentorStudentProfilePage() {
                   <div>
                     <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
                       <strong style={{ fontSize: 13.5 }}>{item.mentorName}</strong>
-                      <span className={`${styles.badge} ${styles.badgePurple}`}>MENTOR</span>
+                      <span className={`${styles.badge} ${styles.badgeBlue}`}>MENTOR</span>
                       <span className={`${styles.badge} ${item.isActive ? styles.badgeSuccess : styles.badgeMuted}`}>
                         {item.isActive ? tr("Active", "Активно") : tr("Ended", "Завершено")}
                       </span>

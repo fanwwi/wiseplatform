@@ -6,6 +6,7 @@ import {
   BookOpen,
   Calendar,
   ClipboardList,
+  Compass,
   FileText,
   GraduationCap,
   Mail,
@@ -14,7 +15,6 @@ import {
   Pencil,
   Phone,
   RefreshCw,
-  Sparkles,
   Target,
   UserCheck,
   UserRound,
@@ -367,7 +367,7 @@ export default function StudentSelfProfilePage() {
                         gap: 6,
                       }}
                     >
-                      <Sparkles size={14} color="var(--wise-purple-text)" />
+                      <Compass size={14} color="var(--wise-mentor-text)" />
                       {student.assignedMentor?.mentorName ||
                         tr("Not assigned yet", "Не назначен")}
                     </div>

@@ -17,7 +17,7 @@ import {
   RefreshCw,
   Search,
   Send,
-  Sparkles,
+  Compass,
   Tag,
   UserCheck,
   X,
@@ -604,7 +604,7 @@ export default function CuratorAssignmentsPage() {
                   setPage(1);
                 }}
               >
-                <Sparkles size={13} />
+                <Compass size={13} />
                 {tr("Mentor Assignments (View Only)", "Задания ментора (просмотр)")} ({summary.byRole?.MENTOR?.total ?? 0})
               </button>
             </div>

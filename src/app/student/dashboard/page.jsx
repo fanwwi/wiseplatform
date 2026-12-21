@@ -8,10 +8,10 @@ import {
   CalendarClock,
   CheckCircle2,
   Clock3,
+  Compass,
   GraduationCap,
   MessageSquareText,
   RefreshCw,
-  Sparkles,
   Target,
   UserCheck,
 } from "lucide-react";
@@ -477,7 +477,7 @@ export default function StudentDashboard() {
                   <div>
                     <h2>{tr("My Mentor", "Мой ментор")}</h2>
                   </div>
-                  <Link href="/student/meetings?host=mentor" style={{ fontSize: 12.5, color: "var(--wise-purple-text)", fontWeight: 600 }}>
+                  <Link href="/student/meetings?host=mentor" style={{ fontSize: 12.5, color: "var(--wise-mentor-text)", fontWeight: 600 }}>
                     {tr("Meetings", "Встречи")}
                   </Link>
                 </div>
@@ -489,13 +489,13 @@ export default function StudentDashboard() {
                           width: 44,
                           height: 44,
                           borderRadius: 12,
-                          background: "var(--wise-purple-bg)",
-                          color: "var(--wise-purple-text)",
+                          background: "var(--wise-mentor-bg)",
+                          color: "var(--wise-mentor-text)",
                           display: "grid",
                           placeItems: "center",
                         }}
                       >
-                        <Sparkles size={20} />
+                        <Compass size={20} />
                       </div>
                       <div>
                         <strong style={{ fontSize: 15, color: "var(--navy)" }}>
@@ -514,7 +514,7 @@ export default function StudentDashboard() {
                     <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
                       <Link
                         href="/student/meetings?host=mentor"
-                        style={{ fontSize: 12, fontWeight: 600, color: "var(--wise-purple-text)", padding: "5px 10px", borderRadius: 8, background: "var(--wise-purple-bg)", textDecoration: "none", display: "inline-flex", alignItems: "center", gap: 5 }}
+                        style={{ fontSize: 12, fontWeight: 600, color: "var(--wise-mentor-text)", padding: "5px 10px", borderRadius: 8, background: "var(--wise-mentor-bg)", textDecoration: "none", display: "inline-flex", alignItems: "center", gap: 5 }}
                       >
                         <CalendarClock size={12} /> {tr("Book with Mentor", "Встреча с ментором")}
                       </Link>

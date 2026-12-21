@@ -416,7 +416,7 @@ export default function AdminMentorProfilePage() {
                 <h1 style={{ margin: 0, fontSize: 22, color: "var(--wise-navy)" }}>
                   {mentor.name}
                 </h1>
-                <span className={`${styles.badge} ${styles.badgePurple}`}>
+                <span className={`${styles.badge} ${styles.badgeBlue}`}>
                   {tr("Mentor", "Ментор")}
                 </span>
                 <StatusBadge value={mentor.isArchived ? "Archived" : mentor.status} />

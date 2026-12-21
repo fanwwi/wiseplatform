@@ -16,7 +16,7 @@ import {
   Plus,
   RefreshCw,
   Search,
-  Sparkles,
+  Compass,
   UserCheck,
   X,
   XCircle,
@@ -707,7 +707,7 @@ export default function StudentAssignmentsPanel({
               setPage(1);
             }}
           >
-            <Sparkles size={14} />
+            <Compass size={14} />
             {tr("Mentor Assignments", "Задания ментора")}
             <span className={styles.filterCount}>{overview.mentor.total}</span>
           </button>
@@ -1086,21 +1086,21 @@ export default function StudentAssignmentsPanel({
                   borderRadius: 9,
                   background:
                     mode === "mentor"
-                      ? "var(--wise-purple-bg)"
+                      ? "var(--wise-mentor-bg)"
                       : "var(--wise-info-bg)",
                   border: `1px solid ${
                     mode === "mentor"
-                      ? "var(--wise-purple-border)"
+                      ? "var(--wise-mentor-border)"
                       : "var(--wise-info-border)"
                   }`,
                   fontSize: 12.5,
                   color:
                     mode === "mentor"
-                      ? "var(--wise-purple-text)"
+                      ? "var(--wise-mentor-text)"
                       : "var(--wise-info-text)",
                 }}
               >
-                {mode === "mentor" ? <Sparkles size={14} /> : <UserCheck size={14} />}
+                {mode === "mentor" ? <Compass size={14} /> : <UserCheck size={14} />}
                 <span>
                   {mode === "mentor"
                     ? tr(

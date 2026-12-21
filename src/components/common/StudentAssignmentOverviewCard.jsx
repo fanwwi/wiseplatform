@@ -4,7 +4,7 @@ import {
   AlertTriangle,
   CheckCircle2,
   ClipboardList,
-  Sparkles,
+  Compass,
   UserCheck,
   XCircle,
 } from "lucide-react";
@@ -320,10 +320,10 @@ export default function StudentAssignmentOverviewCard({
           personName: mentorName,
           stats: mentor,
           tabKey: "MENTOR",
-          Icon: Sparkles,
-          accentBg: "var(--wise-purple-bg)",
-          accentBorder: "var(--wise-purple-border)",
-          accentColor: "var(--wise-purple-text)",
+          Icon: Compass,
+          accentBg: "var(--wise-mentor-bg)",
+          accentBorder: "var(--wise-mentor-border)",
+          accentColor: "var(--wise-mentor-text)",
         })}
       </div>
     </section>

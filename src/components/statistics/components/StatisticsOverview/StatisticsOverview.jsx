@@ -1,6 +1,6 @@
 "use client";
 
-import { Calendar, GraduationCap, Mail, Sparkles, UserCheck } from "lucide-react";
+import { Calendar, Compass, GraduationCap, Mail, UserCheck } from "lucide-react";
 import { StatusBadge } from "../../../../app/admin/components/AdminUI";
 import { useLanguage } from "../../../../i18n/LanguageContext";
 import styles from "./StatisticsOverview.module.css";
@@ -91,7 +91,7 @@ export default function StatisticsOverview({ scope, role, student, curator, ment
                 )}
                 {p.assignedMentorName && (
                   <span className={styles.metaItem}>
-                    <Sparkles size={13} /> {tr("Mentor:", "Ментор:")} {p.assignedMentorName}
+                    <Compass size={13} /> {tr("Mentor:", "Ментор:")} {p.assignedMentorName}
                   </span>
                 )}
                 {(p.targetCountry || p.major) && (

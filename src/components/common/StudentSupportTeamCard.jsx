@@ -6,11 +6,11 @@ import {
   Calendar,
   CalendarClock,
   ClipboardList,
+  Compass,
   Mail,
   MapPin,
   MessageSquareText,
   Phone,
-  Sparkles,
   UserCheck,
 } from "lucide-react";
 
@@ -357,10 +357,10 @@ export default function StudentSupportTeamCard({
               ? `/admin/mentors/${mentor.mentorId}`
               : null,
           stats: mentorStats,
-          accentBg: "var(--wise-purple-bg)",
-          accentBorder: "var(--wise-purple-border)",
-          accentColor: "var(--wise-purple-text)",
-          Icon: Sparkles,
+          accentBg: "var(--wise-mentor-bg)",
+          accentBorder: "var(--wise-mentor-border)",
+          accentColor: "var(--wise-mentor-text)",
+          Icon: Compass,
           responsibilities: tr(
             "Owns and reviews Mentor-created assignments, mentorship sessions, and feedback.",
             "Создаёт и проверяет задания ментора, проводит сессии и даёт обратную связь.",

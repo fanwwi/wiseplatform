@@ -72,6 +72,11 @@
   --wise-purple-dot: #8b5cf6;
   --wise-purple-hover: #ede9fe;
 
+  --wise-mentor-bg: #e0ecff;
+  --wise-mentor-border: #93c5fd;
+  --wise-mentor-text: #1e40af;
+  --wise-mentor-dot: #2563eb;
+
   --wise-neutral-bg: #f1f5f9;
   --wise-neutral-border: #e2e8f0;
   --wise-neutral-text: #475569;
@@ -179,6 +184,11 @@ html[data-theme="dark"] {
   --wise-purple-text: #c4b5fd;
   --wise-purple-dot: #a78bfa;
   --wise-purple-hover: rgba(139, 92, 246, 0.25);
+
+  --wise-mentor-bg: rgba(37, 99, 235, 0.2);
+  --wise-mentor-border: rgba(96, 165, 250, 0.42);
+  --wise-mentor-text: #60a5fa;
+  --wise-mentor-dot: #3b82f6;
 
   --wise-neutral-bg: #17243a;
   --wise-neutral-border: #26364d;

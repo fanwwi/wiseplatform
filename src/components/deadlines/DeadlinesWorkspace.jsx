@@ -632,7 +632,7 @@ export default function DeadlinesWorkspace({ role = "ADMIN" }) {
                   {tr("Curator", "Куратор")}
                 </span>
                 <span style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
-                  <span style={{ width: 8, height: 8, borderRadius: 99, background: "var(--wise-purple-text)" }} />
+                  <span style={{ width: 8, height: 8, borderRadius: 99, background: "var(--wise-mentor-text)" }} />
                   {tr("Mentor", "Ментор")}
                 </span>
                 <span style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
@@ -722,12 +722,12 @@ export default function DeadlinesWorkspace({ role = "ADMIN" }) {
                               alignItems: "center",
                               gap: 3,
                               background: isMentorMtg
-                                ? "var(--wise-purple-bg)"
+                                ? "var(--wise-mentor-bg)"
                                 : "var(--wise-teal-bg)",
                               color: isMentorMtg
-                                ? "var(--wise-purple-text)"
+                                ? "var(--wise-mentor-text)"
                                 : "var(--wise-teal-text)",
-                              border: `1px solid ${isMentorMtg ? "var(--wise-purple-border)" : "var(--wise-teal-border)"}`,
+                              border: `1px solid ${isMentorMtg ? "var(--wise-mentor-border)" : "var(--wise-teal-border)"}`,
                               overflow: "hidden",
                               textOverflow: "ellipsis",
                               whiteSpace: "nowrap",
@@ -755,14 +755,14 @@ export default function DeadlinesWorkspace({ role = "ADMIN" }) {
                                 : dl.isOverdue
                                   ? "var(--wise-danger-bg)"
                                   : isMentorDl
-                                    ? "var(--wise-purple-bg)"
+                                    ? "var(--wise-mentor-bg)"
                                     : "var(--wise-info-bg)",
                               color: dl.isCompleted
                                 ? "var(--wise-success-text)"
                                 : dl.isOverdue
                                   ? "var(--wise-danger-text)"
                                   : isMentorDl
-                                    ? "var(--wise-purple-text)"
+                                    ? "var(--wise-mentor-text)"
                                     : "var(--wise-info-text)",
                               overflow: "hidden",
                               textOverflow: "ellipsis",

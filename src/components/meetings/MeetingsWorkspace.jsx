@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Calendar, CalendarClock, List, Plus, RefreshCw, Settings2, Sparkles, UserCheck } from "lucide-react";
+import { Calendar, CalendarClock, Compass, List, Plus, RefreshCw, Settings2, UserCheck } from "lucide-react";
 
 import styles from "../../app/admin/Admin.module.css";
 import localStyles from "./MeetingsWorkspace.module.css";
@@ -630,8 +630,8 @@ export default function MeetingsWorkspace({ role = "STUDENT" }) {
             style={{
               padding: "12px 14px",
               borderRadius: 12,
-              border: "1px solid var(--wise-purple-border)",
-              background: "var(--wise-purple-bg)",
+              border: "1px solid var(--wise-mentor-border)",
+              background: "var(--wise-mentor-bg)",
               display: "flex",
               justifyContent: "space-between",
               alignItems: "center",
@@ -639,8 +639,8 @@ export default function MeetingsWorkspace({ role = "STUDENT" }) {
             }}
           >
             <div>
-              <div style={{ fontSize: 11, fontWeight: 700, color: "var(--wise-purple-text)", textTransform: "uppercase", display: "flex", alignItems: "center", gap: 5 }}>
-                <Sparkles size={13} /> {tr("Assigned Mentor", "Назначенный ментор")}
+              <div style={{ fontSize: 11, fontWeight: 700, color: "var(--wise-mentor-text)", textTransform: "uppercase", display: "flex", alignItems: "center", gap: 5 }}>
+                <Compass size={13} /> {tr("Assigned Mentor", "Назначенный ментор")}
               </div>
               <div style={{ fontSize: 14, fontWeight: 700, color: "var(--wise-navy)", marginTop: 2 }}>
                 {availabilityInfo?.mentor?.fullName || tr("Not assigned yet", "Не назначен")}
@@ -903,19 +903,19 @@ export default function MeetingsWorkspace({ role = "STUDENT" }) {
                       borderRadius: 10,
                       border:
                         bookForm.hostRole === "MENTOR"
-                          ? "2px solid var(--wise-purple-text)"
+                          ? "2px solid var(--wise-mentor-text)"
                           : "1px solid var(--wise-border)",
                       background:
                         bookForm.hostRole === "MENTOR"
-                          ? "var(--wise-purple-bg)"
+                          ? "var(--wise-mentor-bg)"
                           : "var(--wise-surface)",
                       textAlign: "left",
                       cursor: availabilityInfo?.mentor ? "pointer" : "not-allowed",
                       opacity: availabilityInfo?.mentor ? 1 : 0.55,
                     }}
                   >
-                    <div style={{ fontSize: 11, fontWeight: 700, color: "var(--wise-purple-text)", display: "flex", alignItems: "center", gap: 5 }}>
-                      <Sparkles size={13} /> {tr("Mentor", "Ментор")}
+                    <div style={{ fontSize: 11, fontWeight: 700, color: "var(--wise-mentor-text)", display: "flex", alignItems: "center", gap: 5 }}>
+                      <Compass size={13} /> {tr("Mentor", "Ментор")}
                     </div>
                     <div style={{ fontSize: 13.5, fontWeight: 600, color: "var(--wise-navy)", marginTop: 2 }}>
                       {availabilityInfo?.mentor?.fullName || tr("Not assigned", "Не назначен")}
