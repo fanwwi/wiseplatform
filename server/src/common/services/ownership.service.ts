@@ -193,6 +193,15 @@ export class OwnershipService {
             nonArchivedPrimary.assignmentRole ?? CuratorAssignmentRole.PRIMARY,
         };
       }
+
+      const anyNonArchived = rows.find((r) => isNotArchived(r));
+      if (anyNonArchived) {
+        return {
+          curatorId: anyNonArchived.curatorId,
+          assignmentRole:
+            anyNonArchived.assignmentRole ?? CuratorAssignmentRole.SECONDARY,
+        };
+      }
       return null;
     }
 

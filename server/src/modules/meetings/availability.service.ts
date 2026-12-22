@@ -145,7 +145,11 @@ export class AvailabilityService {
     private readonly prisma: PrismaService,
     @Optional() ownershipService?: OwnershipService,
   ) {
-    this.ownership = ownershipService ?? new OwnershipService(prisma);
+    this.ownership =
+      ownershipService &&
+      typeof ownershipService.resolveAssignedCuratorForStudent === 'function'
+        ? ownershipService
+        : new OwnershipService(prisma);
   }
 
   // =========================================================================
@@ -1421,9 +1425,9 @@ export class AvailabilityService {
 
       return {
         viewerTimezone,
-        host: primary?.host ?? null,
-        dates: primary?.dates ?? [],
-        slots: primary?.slots ?? [],
+        host: primary?.host ? { ...primary.host } : null,
+        dates: primary?.dates ? primary.dates.map((d) => ({ ...d })) : [],
+        slots: primary?.slots ? primary.slots.map((s) => ({ ...s })) : [],
         emptyReason: primary?.emptyReason ?? 'UNASSIGNED',
         curatorSlots,
         mentorSlots,
@@ -1474,26 +1478,38 @@ export class AvailabilityService {
             : slotsRes.mentorSlots?.host
               ? 'MENTOR'
               : null),
-        curator: slotsRes.curatorSlots?.host ?? null,
-        mentor: slotsRes.mentorSlots?.host ?? null,
-        curatorSlots: slotsRes.curatorSlots?.slots ?? [],
-        mentorSlots: slotsRes.mentorSlots?.slots ?? [],
-        slots: slotsRes.slots ?? [],
+        curator: slotsRes.curatorSlots?.host
+          ? { ...slotsRes.curatorSlots.host }
+          : null,
+        mentor: slotsRes.mentorSlots?.host
+          ? { ...slotsRes.mentorSlots.host }
+          : null,
+        curatorSlots: slotsRes.curatorSlots?.slots
+          ? slotsRes.curatorSlots.slots.map((s: SerializedManualSlot) => ({ ...s }))
+          : [],
+        mentorSlots: slotsRes.mentorSlots?.slots
+          ? slotsRes.mentorSlots.slots.map((s: SerializedManualSlot) => ({ ...s }))
+          : [],
+        slots: slotsRes.slots
+          ? slotsRes.slots.map((s: SerializedManualSlot) => ({ ...s }))
+          : [],
       };
     }
 
     return {
       activeHostRole: slotsRes.host?.hostRole ?? null,
-      host: slotsRes.host,
+      host: slotsRes.host ? { ...slotsRes.host } : null,
       curator:
         slotsRes.host?.hostRole === AvailabilityHostRole.CURATOR
-          ? slotsRes.host
+          ? { ...slotsRes.host }
           : null,
       mentor:
         slotsRes.host?.hostRole === AvailabilityHostRole.MENTOR
-          ? slotsRes.host
+          ? { ...slotsRes.host }
           : null,
-      slots: slotsRes.slots ?? [],
+      slots: slotsRes.slots
+        ? slotsRes.slots.map((s: SerializedManualSlot) => ({ ...s }))
+        : [],
     };
   }
 

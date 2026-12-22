@@ -44,19 +44,26 @@ function normalizeResponseValue(
   if (Array.isArray(value)) {
     if (seen.has(value)) return undefined;
     seen.add(value);
-    return value.map((item) => normalizeResponseValue(item, seen));
+    try {
+      return value.map((item) => normalizeResponseValue(item, seen));
+    } finally {
+      seen.delete(value);
+    }
   }
   if (typeof value === 'object') {
     if (seen.has(value as object)) {
       return undefined;
     }
     seen.add(value as object);
-
-    const result: Record<string, unknown> = {};
-    for (const [key, entry] of Object.entries(value as Record<string, unknown>)) {
-      result[key] = normalizeResponseValue(entry, seen);
+    try {
+      const result: Record<string, unknown> = {};
+      for (const [key, entry] of Object.entries(value as Record<string, unknown>)) {
+        result[key] = normalizeResponseValue(entry, seen);
+      }
+      return result;
+    } finally {
+      seen.delete(value as object);
     }
-    return result;
   }
   return value;
 }

@@ -13,6 +13,8 @@ import {
   StudentStatus,
   UserRole,
 } from '@prisma/client';
+import { firstValueFrom, of } from 'rxjs';
+import { BigIntSerializerInterceptor } from '../../common/interceptors/bigint-serializer.interceptor';
 import { AuthenticatedUser } from '../../common/interfaces/authenticated-user.interface';
 import { OwnershipService } from '../../common/services/ownership.service';
 import {
@@ -1118,5 +1120,83 @@ describe('WISE — Manual Availability Slots for Curators and Mentors (All 13 Ac
       title: 'Mentor Portfolio Review',
     });
     expect(bookedMen.mentorId).toBe('men-1');
+  });
+
+  it('HTTP wire serialization through BigIntSerializerInterceptor preserves BOTH curatorSlots and mentorSlots (host, dates, slots) for all hostRole queries', async () => {
+    const { availabilityService } = createManualSlotsHarness();
+    const interceptor = new BigIntSerializerInterceptor();
+    const day1 = futureDateKey(6);
+    const day2 = futureDateKey(7);
+
+    const serializeLikeHttp = async (payload: unknown) => {
+      const normalized = await firstValueFrom(
+        interceptor.intercept({} as any, { handle: () => of(payload) }),
+      );
+      return JSON.parse(JSON.stringify(normalized));
+    };
+
+    const curSlot = await availabilityService.createSlot(curatorActor, {
+      date: day1,
+      startTime: '10:00',
+      endTime: '11:00',
+      timezone: 'Asia/Bishkek',
+    });
+    const menSlot = await availabilityService.createSlot(mentorActor, {
+      date: day2,
+      startTime: '14:00',
+      endTime: '15:00',
+      timezone: 'Asia/Bishkek',
+    });
+
+    // 1. Default student query (no hostRole) -> BOTH curatorSlots and mentorSlots retain host, dates, slots on the wire
+    const defaultRaw = await availabilityService.getAvailableSlots(student1Actor, {
+      timezone: 'Asia/Bishkek',
+    });
+    const defaultWire = await serializeLikeHttp(defaultRaw);
+    expect(defaultWire.host).toMatchObject({ id: 'cur-1', fullName: 'Elena Curator' });
+    expect(defaultWire.curatorSlots.host).toMatchObject({ id: 'cur-1', fullName: 'Elena Curator' });
+    expect(defaultWire.curatorSlots.dates).toHaveLength(1);
+    expect(defaultWire.curatorSlots.slots).toHaveLength(1);
+    expect(defaultWire.curatorSlots.slots[0].id).toBe(curSlot.id);
+    expect(defaultWire.mentorSlots.host).toMatchObject({ id: 'men-1', fullName: 'Marcus Mentor' });
+    expect(defaultWire.mentorSlots.dates).toHaveLength(1);
+    expect(defaultWire.mentorSlots.slots).toHaveLength(1);
+    expect(defaultWire.mentorSlots.slots[0].id).toBe(menSlot.id);
+
+    // 2. Explicit hostRole=CURATOR & hostRole=MENTOR queries (used by BookMeetingModal)
+    const curOnlyWire = await serializeLikeHttp(
+      await availabilityService.getAvailableSlots(student1Actor, {
+        hostRole: 'CURATOR',
+        timezone: 'Asia/Bishkek',
+      }),
+    );
+    expect(curOnlyWire.curatorSlots.host).toMatchObject({ id: 'cur-1', fullName: 'Elena Curator' });
+    expect(curOnlyWire.curatorSlots.slots).toHaveLength(1);
+
+    const menOnlyWire = await serializeLikeHttp(
+      await availabilityService.getAvailableSlots(student1Actor, {
+        hostRole: 'MENTOR',
+        timezone: 'Asia/Bishkek',
+      }),
+    );
+    expect(menOnlyWire.mentorSlots.host).toMatchObject({ id: 'men-1', fullName: 'Marcus Mentor' });
+    expect(menOnlyWire.mentorSlots.slots).toHaveLength(1);
+
+    // 3. GET /meetings/availability for Curator, Mentor, and Student retains host/curator/mentor/slots on the wire
+    const curatorAvailWire = await serializeLikeHttp(
+      await availabilityService.getAvailability(curatorActor, {}),
+    );
+    expect(curatorAvailWire.host).toMatchObject({ id: 'cur-1', fullName: 'Elena Curator' });
+    expect(curatorAvailWire.curator).toMatchObject({ id: 'cur-1', fullName: 'Elena Curator' });
+    expect(curatorAvailWire.slots).toHaveLength(1);
+
+    const studentAvailWire = await serializeLikeHttp(
+      await availabilityService.getAvailability(student1Actor, {}),
+    );
+    expect(studentAvailWire.curator).toMatchObject({ id: 'cur-1', fullName: 'Elena Curator' });
+    expect(studentAvailWire.mentor).toMatchObject({ id: 'men-1', fullName: 'Marcus Mentor' });
+    expect(studentAvailWire.curatorSlots).toHaveLength(1);
+    expect(studentAvailWire.mentorSlots).toHaveLength(1);
+    expect(studentAvailWire.slots).toHaveLength(1);
   });
 });
