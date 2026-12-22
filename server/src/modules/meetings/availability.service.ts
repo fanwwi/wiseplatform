@@ -236,7 +236,13 @@ export class AvailabilityService {
         where: {
           id: profileId,
           archivedAt: null,
-          ...(requireActive ? { status: CuratorStatus.ACTIVE } : {}),
+          ...(requireActive
+            ? {
+                status: {
+                  notIn: [CuratorStatus.INACTIVE, CuratorStatus.PENDING],
+                },
+              }
+            : {}),
         },
         include: { user: { select: SAFE_USER_SELECT } },
       });
@@ -249,7 +255,10 @@ export class AvailabilityService {
         email: curator.user.email ?? '',
         timezone: normalizeTimezone(curator.user.timezone, 'UTC'),
         status: curator.status,
-        isActive: curator.status === CuratorStatus.ACTIVE && !curator.archivedAt,
+        isActive:
+          !curator.archivedAt &&
+          curator.status !== CuratorStatus.INACTIVE &&
+          curator.status !== CuratorStatus.PENDING,
       };
     }
 
@@ -257,7 +266,13 @@ export class AvailabilityService {
       where: {
         id: profileId,
         archivedAt: null,
-        ...(requireActive ? { status: MentorStatus.ACTIVE } : {}),
+        ...(requireActive
+          ? {
+              status: {
+                notIn: [MentorStatus.INACTIVE, MentorStatus.PENDING],
+              },
+            }
+          : {}),
       },
       include: { user: { select: SAFE_USER_SELECT } },
     });
@@ -270,8 +285,132 @@ export class AvailabilityService {
       email: mentor.user.email ?? '',
       timezone: normalizeTimezone(mentor.user.timezone, 'UTC'),
       status: mentor.status,
-      isActive: mentor.status === MentorStatus.ACTIVE && !mentor.archivedAt,
+      isActive:
+        !mentor.archivedAt &&
+        mentor.status !== MentorStatus.INACTIVE &&
+        mentor.status !== MentorStatus.PENDING,
     };
+  }
+
+  /**
+   * Resolves the student's active assigned Curator consistently with Student Profile
+   * (newest assignedAt first, ignoring archived/inactive curator rows).
+   */
+  async findAssignedCuratorForStudent(
+    studentId: string,
+  ): Promise<{ curatorId: string } | null> {
+    if (this.prisma.curatorStudentAssignment?.findMany) {
+      const rows = await this.prisma.curatorStudentAssignment.findMany({
+        where: {
+          studentId,
+          isActive: true,
+        },
+        include: {
+          curator: {
+            select: { id: true, status: true, archivedAt: true },
+          },
+        },
+        orderBy: { assignedAt: 'desc' },
+      });
+
+      const isEligibleCurator = (row: any) =>
+        !row.curator ||
+        (!row.curator.archivedAt &&
+          row.curator.status !== CuratorStatus.INACTIVE &&
+          row.curator.status !== CuratorStatus.PENDING);
+
+      const primaryRows = rows.filter(
+        (r) =>
+          (r.assignmentRole === CuratorAssignmentRole.PRIMARY ||
+            !r.assignmentRole) &&
+          isEligibleCurator(r),
+      );
+      const activePrimary = primaryRows.find(
+        (r) => !r.curator || r.curator.status === CuratorStatus.ACTIVE,
+      );
+      if (activePrimary) return { curatorId: activePrimary.curatorId };
+      if (primaryRows[0]) return { curatorId: primaryRows[0].curatorId };
+
+      // Fallback if student only has an active non-archived curator assignment
+      const anyEligible = rows.find((r) => isEligibleCurator(r));
+      if (anyEligible) return { curatorId: anyEligible.curatorId };
+
+      // Preserve any non-archived primary so HOST_INACTIVE can be reported accurately if inactive
+      const nonArchivedPrimary = rows.find(
+        (r) =>
+          r.assignmentRole === CuratorAssignmentRole.PRIMARY &&
+          (!r.curator || !r.curator.archivedAt),
+      );
+      return nonArchivedPrimary
+        ? { curatorId: nonArchivedPrimary.curatorId }
+        : null;
+    }
+
+    const row = await this.prisma.curatorStudentAssignment.findFirst({
+      where: {
+        studentId,
+        isActive: true,
+        assignmentRole: CuratorAssignmentRole.PRIMARY,
+      },
+      orderBy: { assignedAt: 'desc' },
+      select: { curatorId: true },
+    });
+    return row ? { curatorId: row.curatorId } : null;
+  }
+
+  /**
+   * Resolves the student's active assigned Mentor consistently with Student Profile
+   * (newest assignedAt first, ignoring archived/inactive mentor rows).
+   */
+  async findAssignedMentorForStudent(
+    studentId: string,
+  ): Promise<{ mentorId: string } | null> {
+    if (!this.prisma.mentorStudentAssignment) return null;
+
+    if (this.prisma.mentorStudentAssignment.findMany) {
+      const rows = await this.prisma.mentorStudentAssignment.findMany({
+        where: {
+          studentId,
+          isActive: true,
+        },
+        include: {
+          mentor: {
+            select: { id: true, status: true, archivedAt: true },
+          },
+        },
+        orderBy: { assignedAt: 'desc' },
+      });
+
+      const isEligibleMentor = (row: any) =>
+        !row.mentor ||
+        (!row.mentor.archivedAt &&
+          row.mentor.status !== MentorStatus.INACTIVE &&
+          row.mentor.status !== MentorStatus.PENDING);
+
+      const activeMentor = rows.find(
+        (r) =>
+          isEligibleMentor(r) &&
+          (!r.mentor || r.mentor.status === MentorStatus.ACTIVE),
+      );
+      if (activeMentor) return { mentorId: activeMentor.mentorId };
+
+      const anyEligible = rows.find((r) => isEligibleMentor(r));
+      if (anyEligible) return { mentorId: anyEligible.mentorId };
+
+      const nonArchived = rows.find((r) => !r.mentor || !r.mentor.archivedAt);
+      return nonArchived ? { mentorId: nonArchived.mentorId } : null;
+    }
+
+    if (!this.prisma.mentorStudentAssignment.findFirst) return null;
+    const row = await this.prisma.mentorStudentAssignment.findFirst({
+      where: {
+        studentId,
+        isActive: true,
+      },
+      orderBy: { assignedAt: 'desc' },
+      select: { mentorId: true },
+    });
+    return row ? { mentorId: row.mentorId } : null;
   }
 
   // =========================================================================
@@ -1223,23 +1362,8 @@ export class AvailabilityService {
       }
 
       const [assignedPrimary, assignedMentor] = await Promise.all([
-        this.prisma.curatorStudentAssignment.findFirst({
-          where: {
-            studentId: actor.studentProfileId,
-            isActive: true,
-            assignmentRole: CuratorAssignmentRole.PRIMARY,
-          },
-          select: { curatorId: true },
-        }),
-        this.prisma.mentorStudentAssignment?.findFirst
-          ? this.prisma.mentorStudentAssignment.findFirst({
-              where: {
-                studentId: actor.studentProfileId,
-                isActive: true,
-              },
-              select: { mentorId: true },
-            })
-          : Promise.resolve(null),
+        this.findAssignedCuratorForStudent(actor.studentProfileId),
+        this.findAssignedMentorForStudent(actor.studentProfileId),
       ]);
 
       if (

@@ -350,7 +350,7 @@ export default function MeetingsWorkspace({ role = "STUDENT" }) {
                   )
                 : isCurator
                   ? tr(
-                      "Manage your Curator 1:1 meetings, manually publish individual available slots, and sync to Google Календарём.",
+                      "Manage your Curator 1:1 meetings, manually publish individual available slots, and sync to Google Calendar.",
                       "Управляйте встречами куратора, вручную публикуйте доступные слоты и синхронизируйте с Google Календарём.",
                     )
                   : tr(

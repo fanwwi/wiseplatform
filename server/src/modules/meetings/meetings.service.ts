@@ -378,23 +378,8 @@ export class MeetingsService {
       studentId = actor.studentProfileId;
 
       const [primary, assignedMentor] = await Promise.all([
-        this.prisma.curatorStudentAssignment.findFirst({
-          where: {
-            studentId,
-            isActive: true,
-            assignmentRole: CuratorAssignmentRole.PRIMARY,
-          },
-          select: { curatorId: true },
-        }),
-        this.prisma.mentorStudentAssignment?.findFirst
-          ? this.prisma.mentorStudentAssignment.findFirst({
-              where: {
-                studentId,
-                isActive: true,
-              },
-              select: { mentorId: true },
-            })
-          : Promise.resolve(null),
+        this.availability.findAssignedCuratorForStudent(studentId),
+        this.availability.findAssignedMentorForStudent(studentId),
       ]);
 
       const wantsMentor =
@@ -526,14 +511,8 @@ export class MeetingsService {
         );
       }
       if (!curatorId) {
-        const primary = await this.prisma.curatorStudentAssignment.findFirst({
-          where: {
-            studentId,
-            isActive: true,
-            assignmentRole: CuratorAssignmentRole.PRIMARY,
-          },
-          select: { curatorId: true },
-        });
+        const primary =
+          await this.availability.findAssignedCuratorForStudent(studentId);
         curatorId = primary?.curatorId;
       }
       if (!curatorId) {

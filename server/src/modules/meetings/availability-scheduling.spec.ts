@@ -792,4 +792,51 @@ describe('WISE — Manual Availability Slots for Curators and Mentors (All 13 Ac
       }),
     ).rejects.toThrow(BadRequestException);
   });
+
+  it('Resolves the newest active non-archived Primary Curator for a student even when older archived assignments exist', async () => {
+    const { prisma, availabilityService, meetingsService } = createManualSlotsHarness();
+    const day1 = futureDateKey(5);
+
+    // Simulate a legacy archived curator assignment alongside the newly assigned active Primary Curator
+    prisma.curatorStudentAssignment.findMany = jest.fn(async () => [
+      {
+        curatorId: 'cur-archived',
+        studentId: 'stu-1',
+        assignmentRole: CuratorAssignmentRole.PRIMARY,
+        isActive: true,
+        assignedAt: new Date('2025-01-01T00:00:00Z'),
+        curator: { id: 'cur-archived', status: CuratorStatus.INACTIVE, archivedAt: new Date('2025-06-01T00:00:00Z') },
+      },
+      {
+        curatorId: 'cur-1',
+        studentId: 'stu-1',
+        assignmentRole: CuratorAssignmentRole.PRIMARY,
+        isActive: true,
+        assignedAt: new Date('2026-12-20T00:00:00Z'),
+        curator: { id: 'cur-1', status: CuratorStatus.ACTIVE, archivedAt: null },
+      },
+    ]);
+
+    const curSlot = await availabilityService.createSlot(curatorActor, {
+      date: day1,
+      startTime: '10:00',
+      endTime: '11:00',
+      timezone: 'Asia/Bishkek',
+    });
+
+    const studentView: any = await availabilityService.getAvailableSlots(student1Actor, {
+      timezone: 'Asia/Bishkek',
+    });
+    expect(studentView.curatorSlots.host).not.toBeNull();
+    expect(studentView.curatorSlots.host.id).toBe('cur-1');
+    expect(studentView.curatorSlots.slots).toHaveLength(1);
+    expect(studentView.curatorSlots.slots[0].id).toBe(curSlot.id);
+
+    const booked = await meetingsService.createMeeting(student1Actor, {
+      slotId: curSlot.id,
+      hostRole: 'CURATOR',
+      title: 'Session With Active Primary Curator',
+    });
+    expect(booked.curatorId).toBe('cur-1');
+  });
 });
