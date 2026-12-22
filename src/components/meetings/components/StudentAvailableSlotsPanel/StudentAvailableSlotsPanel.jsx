@@ -56,10 +56,12 @@ function SlotScheduleColumn({
   roleType,
   data,
   loading,
+  loadError,
   viewerTimezone,
   locale,
   tr,
   onBookSlot,
+  onRetry,
 }) {
   const isMentor = roleType === "MENTOR";
   const roleLabel = isMentor ? tr("Mentor", "Ментор") : tr("Curator", "Куратор");
@@ -97,9 +99,13 @@ function SlotScheduleColumn({
           </span>
           <h3 className={styles.hostName}>
             {data?.host?.fullName ||
-              (isMentor
-                ? tr("No Mentor assigned", "Ментор не назначен")
-                : tr("No Curator assigned", "Куратор не назначен"))}
+              (loading && !data
+                ? tr("Loading...", "Загрузка...")
+                : loadError && !data
+                  ? tr("Unable to load schedule", "Не удалось загрузить расписание")
+                  : isMentor
+                    ? tr("No Mentor assigned", "Ментор не назначен")
+                    : tr("No Curator assigned", "Куратор не назначен"))}
           </h3>
         </div>
 
@@ -119,6 +125,24 @@ function SlotScheduleColumn({
         <div className={styles.emptyBox}>
           <Calendar size={20} />
           <p>{tr("Loading published slots...", "Загрузка слотов...")}</p>
+        </div>
+      ) : loadError && !data ? (
+        <div className={styles.emptyBox}>
+          <CalendarOff size={22} />
+          <strong>
+            {tr("Unable to load published slots", "Не удалось загрузить слоты")}
+          </strong>
+          <p>{loadError}</p>
+          {onRetry && (
+            <button
+              type="button"
+              className={adminStyles.smallButton}
+              onClick={onRetry}
+              style={{ marginTop: 6 }}
+            >
+              <RefreshCw size={12} /> {tr("Retry", "Повторить")}
+            </button>
+          )}
         </div>
       ) : !data?.host || groupedByDate.length === 0 ? (
         (() => {
@@ -232,9 +256,11 @@ function SlotScheduleColumn({
 }
 
 export default function StudentAvailableSlotsPanel({
+  authReady = true,
   viewerTimezone,
   onChangeTimezone,
   reloadKey = 0,
+  onAvailabilityLoaded,
   onSelectSlot,
 }) {
   const { tr, locale } = useLanguage();
@@ -271,6 +297,8 @@ export default function StudentAvailableSlotsPanel({
   }, []);
 
   useEffect(() => {
+    if (!authReady) return;
+    let active = true;
     const controller = new AbortController();
     meetingsApi
       .getAvailableSlots(
@@ -278,12 +306,29 @@ export default function StudentAvailableSlotsPanel({
         { signal: controller.signal },
       )
       .then((res) => {
-        setCuratorSlotsData(res?.curatorSlots ?? null);
-        setMentorSlotsData(res?.mentorSlots ?? null);
+        if (!active) return;
+        const cSlots = res?.curatorSlots ?? null;
+        const mSlots = res?.mentorSlots ?? null;
+        setCuratorSlotsData(cSlots);
+        setMentorSlotsData(mSlots);
         setError("");
+        onAvailabilityLoaded?.({
+          activeHostRole: cSlots?.host
+            ? "CURATOR"
+            : mSlots?.host
+              ? "MENTOR"
+              : null,
+          curator: cSlots?.host ?? null,
+          mentor: mSlots?.host ?? null,
+          curatorSlots: cSlots?.slots ?? [],
+          mentorSlots: mSlots?.slots ?? [],
+          slots: res?.slots ?? [],
+        });
       })
       .catch((err) => {
-        if (err?.name === "AbortError") return;
+        if (!active || err?.name === "AbortError" || controller.signal.aborted) {
+          return;
+        }
         setError(
           err instanceof Error
             ? err.message
@@ -294,10 +339,13 @@ export default function StudentAvailableSlotsPanel({
         );
       })
       .finally(() => {
-        setLoading(false);
+        if (active) setLoading(false);
       });
-    return () => controller.abort();
-  }, [viewerTimezone, reloadKey, manualTick, tr]);
+    return () => {
+      active = false;
+      controller.abort();
+    };
+  }, [authReady, viewerTimezone, reloadKey, manualTick, onAvailabilityLoaded, tr]);
 
   return (
     <section
@@ -368,20 +416,30 @@ export default function StudentAvailableSlotsPanel({
           roleType="CURATOR"
           data={curatorSlotsData}
           loading={loading}
+          loadError={error}
           viewerTimezone={viewerTimezone}
           locale={locale}
           tr={tr}
           onBookSlot={onSelectSlot}
+          onRetry={() => {
+            setLoading(true);
+            setManualTick((t) => t + 1);
+          }}
         />
 
         <SlotScheduleColumn
           roleType="MENTOR"
           data={mentorSlotsData}
           loading={loading}
+          loadError={error}
           viewerTimezone={viewerTimezone}
           locale={locale}
           tr={tr}
           onBookSlot={onSelectSlot}
+          onRetry={() => {
+            setLoading(true);
+            setManualTick((t) => t + 1);
+          }}
         />
       </div>
     </section>

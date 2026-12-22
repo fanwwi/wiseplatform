@@ -3,6 +3,7 @@ import {
   Controller,
   Delete,
   Get,
+  Header,
   Param,
   ParseUUIDPipe,
   Patch,
@@ -41,6 +42,7 @@ export class AvailabilityController {
   constructor(private readonly availabilityService: AvailabilityService) {}
 
   @Get()
+  @Header('Cache-Control', 'no-store, no-cache, must-revalidate')
   @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.MENTOR, UserRole.STUDENT)
   @ApiOperation({
     summary:
@@ -54,6 +56,7 @@ export class AvailabilityController {
   }
 
   @Get('slots')
+  @Header('Cache-Control', 'no-store, no-cache, must-revalidate')
   @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.MENTOR, UserRole.STUDENT)
   @ApiOperation({
     summary:
@@ -67,6 +70,7 @@ export class AvailabilityController {
   }
 
   @Get('manage')
+  @Header('Cache-Control', 'no-store, no-cache, must-revalidate')
   @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.MENTOR)
   @ApiOperation({
     summary:
@@ -119,6 +123,7 @@ export class AvailabilityController {
   }
 
   @Get('admin/overview')
+  @Header('Cache-Control', 'no-store, no-cache, must-revalidate')
   @Roles(UserRole.ADMIN)
   @ApiOperation({
     summary:

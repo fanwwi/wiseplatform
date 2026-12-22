@@ -50,6 +50,7 @@ function statusMeta(status, tr) {
 }
 
 export default function HostSlotsPanel({
+  authReady = true,
   role = "CURATOR",
   viewerTimezone = "UTC",
   reloadKey = 0,
@@ -77,6 +78,8 @@ export default function HostSlotsPanel({
   const [bookedGuard, setBookedGuard] = useState(null);
 
   useEffect(() => {
+    if (!authReady) return;
+    let active = true;
     const controller = new AbortController();
     meetingsApi
       .listManagedSlots(
@@ -87,6 +90,7 @@ export default function HostSlotsPanel({
         { signal: controller.signal },
       )
       .then((res) => {
+        if (!active) return;
         setCounts(
           res?.counts || {
             total: 0,
@@ -100,7 +104,9 @@ export default function HostSlotsPanel({
         setError("");
       })
       .catch((err) => {
-        if (err?.name === "AbortError") return;
+        if (!active || err?.name === "AbortError" || controller.signal.aborted) {
+          return;
+        }
         setError(
           err instanceof Error
             ? err.message
@@ -108,10 +114,13 @@ export default function HostSlotsPanel({
         );
       })
       .finally(() => {
-        setLoading(false);
+        if (active) setLoading(false);
       });
-    return () => controller.abort();
-  }, [statusFilter, viewerTimezone, reloadKey, tr]);
+    return () => {
+      active = false;
+      controller.abort();
+    };
+  }, [authReady, statusFilter, viewerTimezone, reloadKey, tr]);
 
   const groupedByDate = useMemo(() => {
     const groups = new Map();

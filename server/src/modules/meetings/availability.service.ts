@@ -4,11 +4,11 @@ import {
   ForbiddenException,
   Injectable,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
 import {
   AvailabilityHostRole,
   AvailabilitySlotStatus,
-  CuratorAssignmentRole,
   CuratorStatus,
   MeetingStatus,
   MentorStatus,
@@ -17,6 +17,7 @@ import {
 } from '@prisma/client';
 import { SAFE_USER_SELECT } from '../../common/constants/prisma-selects';
 import { AuthenticatedUser } from '../../common/interfaces/authenticated-user.interface';
+import { OwnershipService } from '../../common/services/ownership.service';
 import { PrismaService } from '../../prisma/prisma.service';
 import {
   formatUtcSlotInTimezone,
@@ -138,11 +139,59 @@ function parseTimeToMinutes(timeStr: string): number {
 
 @Injectable()
 export class AvailabilityService {
-  constructor(private readonly prisma: PrismaService) {}
+  private readonly ownership: OwnershipService;
+
+  constructor(
+    private readonly prisma: PrismaService,
+    @Optional() ownershipService?: OwnershipService,
+  ) {
+    this.ownership = ownershipService ?? new OwnershipService(prisma);
+  }
 
   // =========================================================================
-  // STRICT ROLE-AWARE OWNERSHIP RESOLUTION
+  // STRICT ROLE-AWARE OWNERSHIP RESOLUTION (NEVER TRUST CLIENT ownerId/ownerRole)
   // =========================================================================
+
+  /**
+   * Resolves the authenticated Curator or Mentor profile ID strictly from the
+   * authenticated user session (with DB lookup by userId only when needed),
+   * never confusing userId with curatorProfileId/mentorProfileId.
+   */
+  private async hydrateActorHostProfileId(
+    actor: AuthenticatedUser,
+  ): Promise<AuthenticatedUser> {
+    if (actor.role === UserRole.CURATOR && !actor.curatorProfileId) {
+      if (this.prisma.curatorProfile?.findFirst) {
+        const profile = await this.prisma.curatorProfile.findFirst({
+          where: { userId: actor.id, archivedAt: null },
+          select: { id: true, status: true },
+        });
+        if (profile) {
+          return {
+            ...actor,
+            curatorProfileId: profile.id,
+            curatorStatus: profile.status,
+          };
+        }
+      }
+    }
+    if (actor.role === UserRole.MENTOR && !actor.mentorProfileId) {
+      if (this.prisma.mentorProfile?.findFirst) {
+        const profile = await this.prisma.mentorProfile.findFirst({
+          where: { userId: actor.id, archivedAt: null },
+          select: { id: true, status: true },
+        });
+        if (profile) {
+          return {
+            ...actor,
+            mentorProfileId: profile.id,
+            mentorStatus: profile.status,
+          };
+        }
+      }
+    }
+    return actor;
+  }
 
   resolveEditableHostTarget(
     actor: AuthenticatedUser,
@@ -247,6 +296,13 @@ export class AvailabilityService {
         include: { user: { select: SAFE_USER_SELECT } },
       });
       if (!curator) return null;
+      const userIsActive = curator.user.isActive !== false;
+      const isActive =
+        !curator.archivedAt &&
+        userIsActive &&
+        curator.status !== CuratorStatus.INACTIVE &&
+        curator.status !== CuratorStatus.PENDING;
+      if (requireActive && !isActive) return null;
       return {
         hostRole: AvailabilityHostRole.CURATOR,
         id: curator.id,
@@ -255,10 +311,7 @@ export class AvailabilityService {
         email: curator.user.email ?? '',
         timezone: normalizeTimezone(curator.user.timezone, 'UTC'),
         status: curator.status,
-        isActive:
-          !curator.archivedAt &&
-          curator.status !== CuratorStatus.INACTIVE &&
-          curator.status !== CuratorStatus.PENDING,
+        isActive,
       };
     }
 
@@ -277,6 +330,13 @@ export class AvailabilityService {
       include: { user: { select: SAFE_USER_SELECT } },
     });
     if (!mentor) return null;
+    const userIsActive = mentor.user.isActive !== false;
+    const isActive =
+      !mentor.archivedAt &&
+      userIsActive &&
+      mentor.status !== MentorStatus.INACTIVE &&
+      mentor.status !== MentorStatus.PENDING;
+    if (requireActive && !isActive) return null;
     return {
       hostRole: AvailabilityHostRole.MENTOR,
       id: mentor.id,
@@ -285,132 +345,30 @@ export class AvailabilityService {
       email: mentor.user.email ?? '',
       timezone: normalizeTimezone(mentor.user.timezone, 'UTC'),
       status: mentor.status,
-      isActive:
-        !mentor.archivedAt &&
-        mentor.status !== MentorStatus.INACTIVE &&
-        mentor.status !== MentorStatus.PENDING,
+      isActive,
     };
   }
 
   /**
-   * Resolves the student's active assigned Curator consistently with Student Profile
-   * (newest assignedAt first, ignoring archived/inactive curator rows).
+   * Delegates to OwnershipService — one authoritative source of truth
+   * shared across Student Profile, Meetings Availability, and Booking.
    */
   async findAssignedCuratorForStudent(
     studentId: string,
   ): Promise<{ curatorId: string } | null> {
-    if (this.prisma.curatorStudentAssignment?.findMany) {
-      const rows = await this.prisma.curatorStudentAssignment.findMany({
-        where: {
-          studentId,
-          isActive: true,
-        },
-        include: {
-          curator: {
-            select: { id: true, status: true, archivedAt: true },
-          },
-        },
-        orderBy: { assignedAt: 'desc' },
-      });
-
-      const isEligibleCurator = (row: any) =>
-        !row.curator ||
-        (!row.curator.archivedAt &&
-          row.curator.status !== CuratorStatus.INACTIVE &&
-          row.curator.status !== CuratorStatus.PENDING);
-
-      const primaryRows = rows.filter(
-        (r) =>
-          (r.assignmentRole === CuratorAssignmentRole.PRIMARY ||
-            !r.assignmentRole) &&
-          isEligibleCurator(r),
-      );
-      const activePrimary = primaryRows.find(
-        (r) => !r.curator || r.curator.status === CuratorStatus.ACTIVE,
-      );
-      if (activePrimary) return { curatorId: activePrimary.curatorId };
-      if (primaryRows[0]) return { curatorId: primaryRows[0].curatorId };
-
-      // Fallback if student only has an active non-archived curator assignment
-      const anyEligible = rows.find((r) => isEligibleCurator(r));
-      if (anyEligible) return { curatorId: anyEligible.curatorId };
-
-      // Preserve any non-archived primary so HOST_INACTIVE can be reported accurately if inactive
-      const nonArchivedPrimary = rows.find(
-        (r) =>
-          r.assignmentRole === CuratorAssignmentRole.PRIMARY &&
-          (!r.curator || !r.curator.archivedAt),
-      );
-      return nonArchivedPrimary
-        ? { curatorId: nonArchivedPrimary.curatorId }
-        : null;
-    }
-
-    const row = await this.prisma.curatorStudentAssignment.findFirst({
-      where: {
-        studentId,
-        isActive: true,
-        assignmentRole: CuratorAssignmentRole.PRIMARY,
-      },
-      orderBy: { assignedAt: 'desc' },
-      select: { curatorId: true },
-    });
-    return row ? { curatorId: row.curatorId } : null;
+    const resolved =
+      await this.ownership.resolveAssignedCuratorForStudent(studentId);
+    return resolved ? { curatorId: resolved.curatorId } : null;
   }
 
   /**
-   * Resolves the student's active assigned Mentor consistently with Student Profile
-   * (newest assignedAt first, ignoring archived/inactive mentor rows).
+   * Delegates to OwnershipService — one authoritative source of truth
+   * shared across Student Profile, Meetings Availability, and Booking.
    */
   async findAssignedMentorForStudent(
     studentId: string,
   ): Promise<{ mentorId: string } | null> {
-    if (!this.prisma.mentorStudentAssignment) return null;
-
-    if (this.prisma.mentorStudentAssignment.findMany) {
-      const rows = await this.prisma.mentorStudentAssignment.findMany({
-        where: {
-          studentId,
-          isActive: true,
-        },
-        include: {
-          mentor: {
-            select: { id: true, status: true, archivedAt: true },
-          },
-        },
-        orderBy: { assignedAt: 'desc' },
-      });
-
-      const isEligibleMentor = (row: any) =>
-        !row.mentor ||
-        (!row.mentor.archivedAt &&
-          row.mentor.status !== MentorStatus.INACTIVE &&
-          row.mentor.status !== MentorStatus.PENDING);
-
-      const activeMentor = rows.find(
-        (r) =>
-          isEligibleMentor(r) &&
-          (!r.mentor || r.mentor.status === MentorStatus.ACTIVE),
-      );
-      if (activeMentor) return { mentorId: activeMentor.mentorId };
-
-      const anyEligible = rows.find((r) => isEligibleMentor(r));
-      if (anyEligible) return { mentorId: anyEligible.mentorId };
-
-      const nonArchived = rows.find((r) => !r.mentor || !r.mentor.archivedAt);
-      return nonArchived ? { mentorId: nonArchived.mentorId } : null;
-    }
-
-    if (!this.prisma.mentorStudentAssignment.findFirst) return null;
-    const row = await this.prisma.mentorStudentAssignment.findFirst({
-      where: {
-        studentId,
-        isActive: true,
-      },
-      orderBy: { assignedAt: 'desc' },
-      select: { mentorId: true },
-    });
-    return row ? { mentorId: row.mentorId } : null;
+    return this.ownership.resolveAssignedMentorForStudent(studentId);
   }
 
   // =========================================================================
@@ -681,7 +639,8 @@ export class AvailabilityService {
   // =========================================================================
 
   async createSlot(actor: AuthenticatedUser, dto: CreateManualSlotDto) {
-    const target = this.resolveEditableHostTarget(actor, {
+    const hydratedActor = await this.hydrateActorHostProfileId(actor);
+    const target = this.resolveEditableHostTarget(hydratedActor, {
       hostRole: dto.hostRole,
       curatorId: dto.curatorId,
       mentorId: dto.mentorId,
@@ -816,7 +775,8 @@ export class AvailabilityService {
     }
 
     // Strict role-aware ownership guard
-    this.resolveEditableHostTarget(actor, {
+    const hydratedActor = await this.hydrateActorHostProfileId(actor);
+    this.resolveEditableHostTarget(hydratedActor, {
       hostRole: existing.ownerRole,
       curatorId: existing.curatorId,
       mentorId: existing.mentorId,
@@ -967,7 +927,8 @@ export class AvailabilityService {
     }
 
     // Strict role-aware ownership guard
-    this.resolveEditableHostTarget(actor, {
+    const hydratedActor = await this.hydrateActorHostProfileId(actor);
+    this.resolveEditableHostTarget(hydratedActor, {
       hostRole: existing.ownerRole,
       curatorId: existing.curatorId,
       mentorId: existing.mentorId,
@@ -1017,7 +978,8 @@ export class AvailabilityService {
     actor: AuthenticatedUser,
     query: ListManagedSlotsQueryDto,
   ) {
-    const target = this.resolveEditableHostTarget(actor, {
+    const hydratedActor = await this.hydrateActorHostProfileId(actor);
+    const target = this.resolveEditableHostTarget(hydratedActor, {
       hostRole: query.hostRole,
       curatorId: query.curatorId,
       mentorId: query.mentorId,
@@ -1357,13 +1319,23 @@ export class AvailabilityService {
     }
 
     if (actor.role === UserRole.STUDENT) {
-      if (!actor.studentProfileId) {
+      const [studentProfile] =
+        !actor.studentProfileId && this.prisma.studentProfile?.findFirst
+          ? [
+              await this.prisma.studentProfile.findFirst({
+                where: { userId: actor.id, archivedAt: null },
+                select: { id: true },
+              }),
+            ]
+          : [null];
+      const studentProfileId = actor.studentProfileId || studentProfile?.id || null;
+      if (!studentProfileId) {
         throw new ForbiddenException('Student profile is not linked.');
       }
 
       const [assignedPrimary, assignedMentor] = await Promise.all([
-        this.findAssignedCuratorForStudent(actor.studentProfileId),
-        this.findAssignedMentorForStudent(actor.studentProfileId),
+        this.findAssignedCuratorForStudent(studentProfileId),
+        this.findAssignedMentorForStudent(studentProfileId),
       ]);
 
       if (
@@ -1414,7 +1386,7 @@ export class AvailabilityService {
                   date: query.date,
                   fromDate: query.fromDate,
                   toDate: query.toDate,
-                  studentId: actor.studentProfileId,
+                  studentId: studentProfileId,
                   excludeMeetingId: query.excludeMeetingId,
                   privacySafe: true,
                   now,
@@ -1432,7 +1404,7 @@ export class AvailabilityService {
                   date: query.date,
                   fromDate: query.fromDate,
                   toDate: query.toDate,
-                  studentId: actor.studentProfileId,
+                  studentId: studentProfileId,
                   excludeMeetingId: query.excludeMeetingId,
                   privacySafe: true,
                   now,
@@ -1459,7 +1431,8 @@ export class AvailabilityService {
     }
 
     // CURATOR, MENTOR, or ADMIN requesting published available slots for booking/rescheduling
-    const target = this.resolveEditableHostTarget(actor, {
+    const hydratedActor = await this.hydrateActorHostProfileId(actor);
+    const target = this.resolveEditableHostTarget(hydratedActor, {
       hostRole: query.hostRole,
       curatorId: query.curatorId,
       mentorId: query.mentorId,
@@ -1785,9 +1758,13 @@ export class AvailabilityService {
         timezone: normalizeTimezone(profile.user.timezone, 'UTC'),
         status: profile.status,
         isActive:
+          !profile.archivedAt &&
+          profile.user.isActive !== false &&
           (hostRole === AvailabilityHostRole.MENTOR
-            ? profile.status === MentorStatus.ACTIVE
-            : profile.status === CuratorStatus.ACTIVE) && !profile.archivedAt,
+            ? profile.status !== MentorStatus.INACTIVE &&
+              profile.status !== MentorStatus.PENDING
+            : profile.status !== CuratorStatus.INACTIVE &&
+              profile.status !== CuratorStatus.PENDING),
       };
 
       const isMentor = hostRole === AvailabilityHostRole.MENTOR;

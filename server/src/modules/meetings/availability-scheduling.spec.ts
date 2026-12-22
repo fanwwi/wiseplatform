@@ -960,4 +960,163 @@ describe('WISE — Manual Availability Slots for Curators and Mentors (All 13 Ac
       AvailabilitySlotStatus.AVAILABLE,
     );
   });
+
+  it('Assignment parity & ownership regression: Curator/Mentor assignment, replacement, deactivation, unassigned empty state, privacy isolation, and server-derived slot ownership', async () => {
+    const { users, prisma, availabilityService, meetingsService } =
+      createManualSlotsHarness();
+    const day1 = futureDateKey(6);
+    const day2 = futureDateKey(7);
+
+    // 1. Hydrate curatorProfileId/mentorProfileId/studentProfileId strictly from authenticated userId when not pre-populated
+    const curatorActorNoProfileId: AuthenticatedUser = {
+      ...curatorActor,
+      curatorProfileId: null,
+    };
+    const mentorActorNoProfileId: AuthenticatedUser = {
+      ...mentorActor,
+      mentorProfileId: null,
+    };
+    const studentActorNoProfileId: AuthenticatedUser = {
+      ...student1Actor,
+      studentProfileId: null,
+    };
+
+    const curatorRows = [
+      { id: 'cur-1', userId: 'u-cur-1', status: CuratorStatus.ACTIVE, archivedAt: null },
+    ];
+    const mentorRows = [
+      { id: 'men-1', userId: 'u-men-1', status: MentorStatus.ACTIVE, archivedAt: null },
+    ];
+    const studentRows = [
+      { id: 'stu-1', userId: 'u-stu-1', status: StudentStatus.ACTIVE, archivedAt: null },
+      { id: 'stu-2', userId: 'u-stu-2', status: StudentStatus.ACTIVE, archivedAt: null },
+    ];
+
+    prisma.curatorProfile.findFirst = jest.fn(async ({ where }: any) => {
+      const c = curatorRows.find((x) => {
+        if (where.id && x.id !== where.id) return false;
+        if (where.userId && x.userId !== where.userId) return false;
+        if (where.archivedAt === null && x.archivedAt) return false;
+        if (where.status?.notIn && where.status.notIn.includes(x.status)) return false;
+        return true;
+      });
+      return c ? { ...c, user: users[c.userId] } : null;
+    });
+    prisma.mentorProfile.findFirst = jest.fn(async ({ where }: any) => {
+      const m = mentorRows.find((x) => {
+        if (where.id && x.id !== where.id) return false;
+        if (where.userId && x.userId !== where.userId) return false;
+        if (where.archivedAt === null && x.archivedAt) return false;
+        if (where.status?.notIn && where.status.notIn.includes(x.status)) return false;
+        return true;
+      });
+      return m ? { ...m, user: users[m.userId] } : null;
+    });
+    prisma.studentProfile.findFirst = jest.fn(async ({ where }: any) => {
+      const s = studentRows.find((x) => {
+        if (where.id && x.id !== where.id) return false;
+        if (where.userId && x.userId !== where.userId) return false;
+        if (where.archivedAt === null && x.archivedAt) return false;
+        return true;
+      });
+      return s ? { ...s, user: users[s.userId] } : null;
+    });
+
+    // Curator & Mentor create slots derived from authenticated user account (never trusting client ownerId)
+    const curSlot = await availabilityService.createSlot(curatorActorNoProfileId, {
+      date: day1,
+      startTime: '10:00',
+      endTime: '11:00',
+      timezone: 'Asia/Bishkek',
+    });
+    expect(curSlot.ownerId).toBe('cur-1');
+    expect(curSlot.ownerRole).toBe(AvailabilityHostRole.CURATOR);
+
+    const menSlot = await availabilityService.createSlot(mentorActorNoProfileId, {
+      date: day2,
+      startTime: '14:00',
+      endTime: '15:00',
+      timezone: 'Asia/Bishkek',
+    });
+    expect(menSlot.ownerId).toBe('men-1');
+    expect(menSlot.ownerRole).toBe(AvailabilityHostRole.MENTOR);
+
+    // 2. Student with assigned Curator & Mentor sees BOTH recognized with exact names and published slots
+    const stuView: any = await availabilityService.getAvailableSlots(
+      studentActorNoProfileId,
+      { timezone: 'Asia/Bishkek' },
+    );
+    expect(stuView.curatorSlots.host).toMatchObject({
+      id: 'cur-1',
+      fullName: 'Elena Curator',
+      isActive: true,
+    });
+    expect(stuView.curatorSlots.slots).toHaveLength(1);
+    expect(stuView.mentorSlots.host).toMatchObject({
+      id: 'men-1',
+      fullName: 'Marcus Mentor',
+      isActive: true,
+    });
+    expect(stuView.mentorSlots.slots).toHaveLength(1);
+
+    // 3. Student 1 books Curator slot -> Student 2 sees it as BOOKED with zero private meeting details exposed
+    const bookedCur = await meetingsService.createMeeting(student1Actor, {
+      slotId: curSlot.id,
+      hostRole: 'CURATOR',
+      title: 'Confidential Scholarship Strategy',
+      notes: 'Private family financial aid note',
+    });
+    expect(bookedCur.curatorId).toBe('cur-1');
+
+    const stu2View: any = await availabilityService.getAvailableSlots(
+      student2Actor,
+      { timezone: 'Asia/Bishkek' },
+    );
+    expect(stu2View.curatorSlots.slots[0].status).toBe(AvailabilitySlotStatus.BOOKED);
+    expect(stu2View.curatorSlots.slots[0].available).toBe(false);
+    expect(stu2View.curatorSlots.slots[0].meeting).toBeNull();
+    expect(stu2View.curatorSlots.slots[0].meetingId).toBeNull();
+
+    // 4. Student without any Curator or Mentor assignment gets a genuine UNASSIGNED empty state
+    const unassignedStudent: AuthenticatedUser = {
+      id: 'u-stu-unassigned',
+      email: 'newstu@wise.edu',
+      role: UserRole.STUDENT,
+      fullName: 'Unassigned Student',
+      timezone: 'Asia/Bishkek',
+      curatorProfileId: null,
+      mentorProfileId: null,
+      studentProfileId: 'stu-unassigned',
+    };
+    const unassignedView: any = await availabilityService.getAvailableSlots(
+      unassignedStudent,
+      { timezone: 'Asia/Bishkek' },
+    );
+    expect(unassignedView.curatorSlots.host).toBeNull();
+    expect(unassignedView.curatorSlots.emptyReason).toBe('UNASSIGNED');
+    expect(unassignedView.curatorSlots.slots).toEqual([]);
+    expect(unassignedView.mentorSlots.host).toBeNull();
+    expect(unassignedView.mentorSlots.emptyReason).toBe('UNASSIGNED');
+    expect(unassignedView.mentorSlots.slots).toEqual([]);
+
+    // 5. Deactivating Curator user account immediately marks host HOST_INACTIVE (never falsely bookable)
+    users['u-cur-1'].isActive = false;
+    const afterDeactivate: any = await availabilityService.getAvailableSlots(
+      student1Actor,
+      { timezone: 'Asia/Bishkek' },
+    );
+    expect(afterDeactivate.curatorSlots.host?.id).toBe('cur-1');
+    expect(afterDeactivate.curatorSlots.host?.isActive).toBe(false);
+    expect(afterDeactivate.curatorSlots.emptyReason).toBe('HOST_INACTIVE');
+    expect(afterDeactivate.curatorSlots.slots).toEqual([]);
+    // Mentor remains completely unaffected and bookable!
+    expect(afterDeactivate.mentorSlots.host?.isActive).toBe(true);
+    expect(afterDeactivate.mentorSlots.slots).toHaveLength(1);
+    const bookedMen = await meetingsService.createMeeting(student1Actor, {
+      slotId: menSlot.id,
+      hostRole: 'MENTOR',
+      title: 'Mentor Portfolio Review',
+    });
+    expect(bookedMen.mentorId).toBe('men-1');
+  });
 });

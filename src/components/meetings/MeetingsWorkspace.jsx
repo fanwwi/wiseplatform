@@ -39,14 +39,17 @@ function presetSlotKey(slot, date, hostRole) {
 }
 
 export default function MeetingsWorkspace({ role = "STUDENT" }) {
-  const { user } = useAuth();
+  const { user, isLoading: authLoading } = useAuth();
   const { tr, locale } = useLanguage();
 
-  const isAdmin = role === "ADMIN";
-  const isMentor = role === "MENTOR";
-  const isCurator = role === "CURATOR";
+  // Derive role from authenticated session when loaded so UI never drifts from backend auth
+  const effectiveRole = user?.role || role;
+  const isAdmin = effectiveRole === "ADMIN";
+  const isMentor = effectiveRole === "MENTOR";
+  const isCurator = effectiveRole === "CURATOR";
   const isHostStaff = isCurator || isMentor;
-  const isStudent = role === "STUDENT";
+  const isStudent = effectiveRole === "STUDENT";
+  const authReady = !authLoading && Boolean(user);
 
   const [customTimezone, setCustomTimezone] = useState(null);
   const viewerTimezone =
@@ -117,6 +120,7 @@ export default function MeetingsWorkspace({ role = "STUDENT" }) {
   }, [notice]);
 
   useEffect(() => {
+    if (!authReady) return;
     let active = true;
     async function loadRefs() {
       try {
@@ -144,10 +148,9 @@ export default function MeetingsWorkspace({ role = "STUDENT" }) {
               .map((r) => r.student),
           );
           if (availRes) setAvailabilityInfo(availRes);
-        } else if (isStudent) {
-          const availRes = await meetingsApi.getAvailability().catch(() => null);
-          if (active) setAvailabilityInfo(availRes);
         }
+        // For STUDENT, availabilityInfo is populated directly from StudentAvailableSlotsPanel's
+        // single GET /meetings/availability/slots response to avoid duplicate requests and stay in sync.
       } catch {
         // non-blocking
       }
@@ -156,9 +159,10 @@ export default function MeetingsWorkspace({ role = "STUDENT" }) {
     return () => {
       active = false;
     };
-  }, [isAdmin, isHostStaff, isMentor, isStudent, reloadTick]);
+  }, [authReady, isAdmin, isHostStaff, isMentor, reloadTick]);
 
   useEffect(() => {
+    if (!authReady) return;
     let active = true;
     meetingsApi
       .list({
@@ -189,6 +193,7 @@ export default function MeetingsWorkspace({ role = "STUDENT" }) {
       active = false;
     };
   }, [
+    authReady,
     isAdmin,
     isStudent,
     curatorFilter,
@@ -448,9 +453,11 @@ export default function MeetingsWorkspace({ role = "STUDENT" }) {
       {/* Student-facing real-time Available Curator Slots & Available Mentor Slots */}
       {isStudent && (
         <StudentAvailableSlotsPanel
+          authReady={authReady}
           viewerTimezone={viewerTimezone}
           onChangeTimezone={setCustomTimezone}
           reloadKey={reloadTick}
+          onAvailabilityLoaded={setAvailabilityInfo}
           onSelectSlot={(slot) =>
             openNewBooking(slot.date, slot.hostRole, slot)
           }
@@ -460,6 +467,7 @@ export default function MeetingsWorkspace({ role = "STUDENT" }) {
       {/* Curator & Mentor published time slots right below header actions (no separate page needed) */}
       {isHostStaff && viewMode !== "availability" && (
         <HostSlotsPanel
+          authReady={authReady}
           role={isMentor ? "MENTOR" : "CURATOR"}
           viewerTimezone={viewerTimezone}
           reloadKey={reloadTick}
@@ -738,7 +746,7 @@ export default function MeetingsWorkspace({ role = "STUDENT" }) {
             presetSlotKey(bookPresetSlot, bookPresetDate, bookPresetHostRole)
           }
           open={showBookModal}
-          role={role}
+          role={effectiveRole}
           editingMeeting={editingMeeting}
           presetDate={bookPresetDate}
           presetHostRole={bookPresetHostRole}
@@ -815,7 +823,7 @@ export default function MeetingsWorkspace({ role = "STUDENT" }) {
         <CancelMeetingModal
           key={cancelTarget.id}
           meeting={cancelTarget}
-          role={role}
+          role={effectiveRole}
           userTz={viewerTimezone}
           busy={busy}
           error={cancelError}

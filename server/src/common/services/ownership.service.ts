@@ -3,7 +3,12 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { CuratorAssignmentRole, UserRole } from '@prisma/client';
+import {
+  CuratorAssignmentRole,
+  CuratorStatus,
+  MentorStatus,
+  UserRole,
+} from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import { AuthenticatedUser } from '../interfaces/authenticated-user.interface';
 import {
@@ -100,6 +105,180 @@ export class OwnershipService {
       select: { studentId: true },
     });
     return rows.map((row) => row.studentId);
+  }
+
+  /**
+   * Single authoritative resolver for a student's assigned Curator.
+   * Shared by Meetings Availability, Meeting Booking, and Ownership checks
+   * so Student Profile and Meeting Slots always agree on the same Curator.
+   */
+  async resolveAssignedCuratorForStudent(
+    studentId: string,
+  ): Promise<{ curatorId: string; assignmentRole: CuratorAssignmentRole } | null> {
+    if (this.prisma.curatorStudentAssignment?.findMany) {
+      const rows = await this.prisma.curatorStudentAssignment.findMany({
+        where: {
+          studentId,
+          isActive: true,
+        },
+        include: {
+          curator: {
+            select: {
+              id: true,
+              userId: true,
+              status: true,
+              archivedAt: true,
+              user: { select: { id: true, isActive: true, archivedAt: true } },
+            },
+          },
+        },
+        orderBy: { assignedAt: 'desc' },
+      });
+
+      const isNotArchived = (row: any) =>
+        !row.curator ||
+        (!row.curator.archivedAt &&
+          (!row.curator.user || !row.curator.user.archivedAt));
+
+      const isEligible = (row: any) =>
+        !row.curator ||
+        (isNotArchived(row) &&
+          row.curator.status !== CuratorStatus.INACTIVE &&
+          row.curator.status !== CuratorStatus.PENDING &&
+          (!row.curator.user || row.curator.user.isActive !== false));
+
+      const primaryEligible = rows.filter(
+        (r) =>
+          (r.assignmentRole === CuratorAssignmentRole.PRIMARY ||
+            !r.assignmentRole) &&
+          isEligible(r),
+      );
+      const activePrimary = primaryEligible.find(
+        (r) => !r.curator || r.curator.status === CuratorStatus.ACTIVE,
+      );
+      if (activePrimary) {
+        return {
+          curatorId: activePrimary.curatorId,
+          assignmentRole:
+            activePrimary.assignmentRole ?? CuratorAssignmentRole.PRIMARY,
+        };
+      }
+      if (primaryEligible[0]) {
+        return {
+          curatorId: primaryEligible[0].curatorId,
+          assignmentRole:
+            primaryEligible[0].assignmentRole ?? CuratorAssignmentRole.PRIMARY,
+        };
+      }
+
+      const anyEligible = rows.find((r) => isEligible(r));
+      if (anyEligible) {
+        return {
+          curatorId: anyEligible.curatorId,
+          assignmentRole:
+            anyEligible.assignmentRole ?? CuratorAssignmentRole.SECONDARY,
+        };
+      }
+
+      const nonArchivedPrimary = rows.find(
+        (r) =>
+          (r.assignmentRole === CuratorAssignmentRole.PRIMARY ||
+            !r.assignmentRole) &&
+          isNotArchived(r),
+      );
+      if (nonArchivedPrimary) {
+        return {
+          curatorId: nonArchivedPrimary.curatorId,
+          assignmentRole:
+            nonArchivedPrimary.assignmentRole ?? CuratorAssignmentRole.PRIMARY,
+        };
+      }
+      return null;
+    }
+
+    if (!this.prisma.curatorStudentAssignment?.findFirst) return null;
+    const row = await this.prisma.curatorStudentAssignment.findFirst({
+      where: {
+        studentId,
+        isActive: true,
+        assignmentRole: CuratorAssignmentRole.PRIMARY,
+      },
+      orderBy: { assignedAt: 'desc' },
+      select: { curatorId: true, assignmentRole: true },
+    });
+    return row
+      ? {
+          curatorId: row.curatorId,
+          assignmentRole: row.assignmentRole ?? CuratorAssignmentRole.PRIMARY,
+        }
+      : null;
+  }
+
+  /**
+   * Single authoritative resolver for a student's assigned Mentor.
+   * Shared by Meetings Availability, Meeting Booking, and Ownership checks.
+   */
+  async resolveAssignedMentorForStudent(
+    studentId: string,
+  ): Promise<{ mentorId: string } | null> {
+    if (!this.prisma.mentorStudentAssignment) return null;
+
+    if (this.prisma.mentorStudentAssignment.findMany) {
+      const rows = await this.prisma.mentorStudentAssignment.findMany({
+        where: {
+          studentId,
+          isActive: true,
+        },
+        include: {
+          mentor: {
+            select: {
+              id: true,
+              userId: true,
+              status: true,
+              archivedAt: true,
+              user: { select: { id: true, isActive: true, archivedAt: true } },
+            },
+          },
+        },
+        orderBy: { assignedAt: 'desc' },
+      });
+
+      const isNotArchived = (row: any) =>
+        !row.mentor ||
+        (!row.mentor.archivedAt &&
+          (!row.mentor.user || !row.mentor.user.archivedAt));
+
+      const isEligible = (row: any) =>
+        !row.mentor ||
+        (isNotArchived(row) &&
+          row.mentor.status !== MentorStatus.INACTIVE &&
+          row.mentor.status !== MentorStatus.PENDING &&
+          (!row.mentor.user || row.mentor.user.isActive !== false));
+
+      const activeMentor = rows.find(
+        (r) =>
+          isEligible(r) &&
+          (!r.mentor || r.mentor.status === MentorStatus.ACTIVE),
+      );
+      if (activeMentor) return { mentorId: activeMentor.mentorId };
+
+      const anyEligible = rows.find((r) => isEligible(r));
+      if (anyEligible) return { mentorId: anyEligible.mentorId };
+
+      const nonArchived = rows.find((r) => isNotArchived(r));
+      return nonArchived ? { mentorId: nonArchived.mentorId } : null;
+    }
+
+    if (!this.prisma.mentorStudentAssignment.findFirst) return null;
+    const row = await this.prisma.mentorStudentAssignment.findFirst({
+      where: {
+        studentId,
+        isActive: true,
+      },
+      orderBy: { assignedAt: 'desc' },
+      select: { mentorId: true },
+    });
+    return row ? { mentorId: row.mentorId } : null;
   }
 
   async getAccessibleStudentIds(

@@ -96,3 +96,50 @@ test("Student slot UI enforces Green Available and Red Booked styling & read-onl
   assert.ok(cancelModal.includes("Confirm Cancellation"));
   assert.ok(cancelModal.includes("Keep Meeting"));
 });
+
+test("apiClient preserves AbortError, disables HTTP cache, and Meetings UI waits for auth before fetching slots", async () => {
+  const { apiClient } = await import("../apiClient.js");
+  const originalFetch = globalThis.fetch;
+  let capturedOptions = null;
+
+  try {
+    // 1. Verify cache: "no-store" is passed and AbortError is rethrown as AbortError (not wrapped into NETWORK_ERROR)
+    globalThis.fetch = async (_url, options) => {
+      capturedOptions = options;
+      const err = new Error("Aborted");
+      err.name = "AbortError";
+      throw err;
+    };
+
+    const controller = new AbortController();
+    controller.abort();
+
+    await assert.rejects(
+      () => apiClient.get("/meetings/availability/slots", { signal: controller.signal }),
+      (err) => err?.name === "AbortError",
+    );
+    assert.equal(capturedOptions?.cache, "no-store");
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+
+  // 2. Verify MeetingsWorkspace waits for authReady and derives role from authenticated user
+  const workspace = readFileSync(
+    resolve("src/components/meetings/MeetingsWorkspace.jsx"),
+    "utf8",
+  );
+  assert.ok(workspace.includes("const effectiveRole = user?.role || role;"));
+  assert.ok(workspace.includes("const authReady = !authLoading && Boolean(user);"));
+  assert.ok(workspace.includes("onAvailabilityLoaded={setAvailabilityInfo}"));
+
+  // 3. Verify StudentAvailableSlotsPanel distinguishes loadError from UNASSIGNED
+  const slotsPanel = readFileSync(
+    resolve(
+      "src/components/meetings/components/StudentAvailableSlotsPanel/StudentAvailableSlotsPanel.jsx",
+    ),
+    "utf8",
+  );
+  assert.ok(slotsPanel.includes("if (!authReady) return;"));
+  assert.ok(slotsPanel.includes("loadError && !data"));
+  assert.ok(slotsPanel.includes("Unable to load published slots"));
+});

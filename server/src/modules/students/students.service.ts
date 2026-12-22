@@ -432,7 +432,7 @@ export class StudentsService {
             },
           },
           curatorAssignments: {
-            where: { isActive: true },
+            where: { isActive: true, curator: { archivedAt: null } },
             include: {
               curator: {
                 include: {
@@ -440,9 +440,10 @@ export class StudentsService {
                 },
               },
             },
+            orderBy: { assignedAt: 'desc' },
           },
           mentorAssignments: {
-            where: { isActive: true },
+            where: { isActive: true, mentor: { archivedAt: null } },
             include: {
               mentor: {
                 include: {
@@ -450,6 +451,7 @@ export class StudentsService {
                 },
               },
             },
+            orderBy: { assignedAt: 'desc' },
           },
         },
       });
@@ -712,7 +714,7 @@ export class StudentsService {
             },
           },
           curatorAssignments: {
-            where: { isActive: true },
+            where: { isActive: true, curator: { archivedAt: null } },
             include: {
               curator: {
                 include: {
@@ -720,9 +722,10 @@ export class StudentsService {
                 },
               },
             },
+            orderBy: { assignedAt: 'desc' },
           },
           mentorAssignments: {
-            where: { isActive: true },
+            where: { isActive: true, mentor: { archivedAt: null } },
             include: {
               mentor: {
                 include: {
@@ -730,6 +733,7 @@ export class StudentsService {
                 },
               },
             },
+            orderBy: { assignedAt: 'desc' },
           },
           goals: {
             where: { archivedAt: null },
@@ -837,7 +841,7 @@ export class StudentsService {
           },
         },
         curatorAssignments: {
-          where: { isActive: true },
+          where: { isActive: true, curator: { archivedAt: null } },
           include: {
             curator: {
               select: {
@@ -847,6 +851,7 @@ export class StudentsService {
                 status: true,
                 bio: true,
                 joinedAt: true,
+                archivedAt: true,
                 user: {
                   select: {
                     id: true,
@@ -855,6 +860,8 @@ export class StudentsService {
                     email: true,
                     phone: true,
                     photoUrl: true,
+                    isActive: true,
+                    archivedAt: true,
                     lastSeenAt: true,
                   },
                 },
@@ -864,7 +871,7 @@ export class StudentsService {
           orderBy: { assignedAt: 'desc' },
         },
         mentorAssignments: {
-          where: { isActive: true },
+          where: { isActive: true, mentor: { archivedAt: null } },
           include: {
             mentor: {
               select: {
@@ -874,6 +881,7 @@ export class StudentsService {
                 status: true,
                 bio: true,
                 joinedAt: true,
+                archivedAt: true,
                 user: {
                   select: {
                     id: true,
@@ -882,6 +890,8 @@ export class StudentsService {
                     email: true,
                     phone: true,
                     photoUrl: true,
+                    isActive: true,
+                    archivedAt: true,
                     lastSeenAt: true,
                   },
                 },
@@ -1859,6 +1869,7 @@ export class StudentsService {
       adminHref: `/admin/students/${studentId}`,
     });
 
+    await this.learningAccessCache?.invalidateStudentAccess(studentId);
     return { assignment };
   }
 
@@ -1917,6 +1928,9 @@ export class StudentsService {
       });
 
       return updated;
+    }).then(async (res) => {
+      await this.learningAccessCache?.invalidateStudentAccess(studentId);
+      return res;
     });
   }
 
@@ -2218,6 +2232,7 @@ export class StudentsService {
       adminHref: `/admin/students/${studentId}`,
     });
 
+    await this.learningAccessCache?.invalidateStudentAccess(studentId);
     return { assignment };
   }
 
@@ -2269,6 +2284,9 @@ export class StudentsService {
       });
 
       return updated;
+    }).then(async (res) => {
+      await this.learningAccessCache?.invalidateStudentAccess(studentId);
+      return res;
     });
   }
 

@@ -136,31 +136,21 @@ export default function BookMeetingModal({
   );
 
   const editingMeetingId = editingMeeting?.id || undefined;
-  const assignedCuratorId = availabilityInfo?.curator?.id || undefined;
-  const assignedMentorId = availabilityInfo?.mentor?.id || undefined;
 
   useEffect(() => {
     if (!open || isDirectStudentSlotBooking) return;
     if (isAdmin && hostRole === "CURATOR" && !curatorId) return;
     if (isAdmin && hostRole === "MENTOR" && !mentorId) return;
 
+    let active = true;
     const controller = new AbortController();
     meetingsApi
       .getAvailableSlots(
         {
           hostRole: isStudent || isAdmin ? hostRole : undefined,
-          curatorId:
-            isAdmin && hostRole === "CURATOR"
-              ? curatorId
-              : isStudent && hostRole === "CURATOR"
-                ? assignedCuratorId
-                : undefined,
-          mentorId:
-            isAdmin && hostRole === "MENTOR"
-              ? mentorId
-              : isStudent && hostRole === "MENTOR"
-                ? assignedMentorId
-                : undefined,
+          // For students, omit curatorId/mentorId so the backend always resolves the live assigned host
+          curatorId: isAdmin && hostRole === "CURATOR" ? curatorId : undefined,
+          mentorId: isAdmin && hostRole === "MENTOR" ? mentorId : undefined,
           studentId: !isStudent && studentId ? studentId : undefined,
           timezone: viewerTimezone,
           excludeMeetingId: editingMeetingId,
@@ -168,6 +158,7 @@ export default function BookMeetingModal({
         { signal: controller.signal },
       )
       .then((res) => {
+        if (!active) return;
         const targetPayload = isStudent
           ? hostRole === "MENTOR"
             ? res?.mentorSlots || res
@@ -184,14 +175,19 @@ export default function BookMeetingModal({
         });
       })
       .catch((err) => {
-        if (err?.name === "AbortError") return;
+        if (!active || err?.name === "AbortError" || controller.signal.aborted) {
+          return;
+        }
         setSlotsData(null);
       })
       .finally(() => {
-        setSlotsLoading(false);
+        if (active) setSlotsLoading(false);
       });
 
-    return () => controller.abort();
+    return () => {
+      active = false;
+      controller.abort();
+    };
   }, [
     open,
     isDirectStudentSlotBooking,
@@ -203,8 +199,6 @@ export default function BookMeetingModal({
     studentId,
     viewerTimezone,
     editingMeetingId,
-    assignedCuratorId,
-    assignedMentorId,
     slotsReloadTick,
   ]);
 

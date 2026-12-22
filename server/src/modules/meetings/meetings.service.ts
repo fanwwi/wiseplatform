@@ -108,7 +108,8 @@ export class MeetingsService {
     @Optional() private readonly googleCalendar?: GoogleCalendarService,
     @Optional() availabilityService?: AvailabilityService,
   ) {
-    this.availability = availabilityService ?? new AvailabilityService(prisma);
+    this.availability =
+      availabilityService ?? new AvailabilityService(prisma, ownershipService);
   }
 
   getAvailability(actor: AuthenticatedUser, query: GetAvailabilityQueryDto) {
@@ -530,10 +531,7 @@ export class MeetingsService {
         let targetMentorId = dto.mentorId;
         if (!targetMentorId) {
           const assignedMentor =
-            await this.prisma.mentorStudentAssignment.findFirst({
-              where: { studentId, isActive: true },
-              select: { mentorId: true },
-            });
+            await this.availability.findAssignedMentorForStudent(studentId);
           targetMentorId = assignedMentor?.mentorId;
         }
         if (!targetMentorId) {

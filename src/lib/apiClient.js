@@ -175,11 +175,15 @@ export async function apiRequest(
     response = await fetch(buildUrl(normalizedPath, query), {
       method,
       credentials: "include",
+      cache: "no-store",
       headers: requestHeaders,
       body: serializedBody,
       signal,
     });
-  } catch {
+  } catch (err) {
+    if (err?.name === "AbortError" || signal?.aborted) {
+      throw err;
+    }
     throw new ApiError(
       "Unable to reach the WISE server. Please check your connection and try again.",
       { status: 0, code: "NETWORK_ERROR", path: normalizedPath },
