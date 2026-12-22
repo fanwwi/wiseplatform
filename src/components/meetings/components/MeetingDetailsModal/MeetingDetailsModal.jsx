@@ -19,7 +19,7 @@ export default function MeetingDetailsModal({
   onCancel,
   onMarkCompleted,
 }) {
-  const { tr } = useLanguage();
+  const { tr, locale } = useLanguage();
   if (!meeting) return null;
 
   const isActive =
@@ -33,7 +33,7 @@ export default function MeetingDetailsModal({
           <StatusBadge value={meeting.status} />
           {meeting.createdAt && (
             <span className={styles.createdMeta}>
-              {tr("Created:", "Создано:")} {formatDateTime(meeting.createdAt, userTz)}
+              {tr("Created:", "Создано:")} {formatDateTime(meeting.createdAt, locale, userTz)}
             </span>
           )}
         </div>
@@ -58,7 +58,8 @@ export default function MeetingDetailsModal({
           <div className={styles.infoItem}>
             <span className={styles.infoLabel}>{tr("Date & Time", "Дата и время")}</span>
             <span className={styles.infoValue}>
-              {formatDateTime(meeting.scheduledStartAt, userTz)}
+              {formatDateTime(meeting.scheduledStartAt, locale, userTz)}
+              {userTz ? ` (${userTz})` : ""}
             </span>
           </div>
           <div className={styles.infoItem}>

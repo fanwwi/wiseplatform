@@ -21,6 +21,7 @@ export class GlobalExceptionFilter implements ExceptionFilter {
     let status = HttpStatus.INTERNAL_SERVER_ERROR;
     let message: string | string[] = 'Internal server error';
     let errorCode = 'INTERNAL_SERVER_ERROR';
+    let extraPayload: Record<string, unknown> | undefined;
 
     if (exception instanceof HttpException) {
       status = exception.getStatus();
@@ -32,9 +33,14 @@ export class GlobalExceptionFilter implements ExceptionFilter {
         const resObj = exceptionResponse as Record<string, unknown>;
         message = (resObj.message as string | string[]) || exception.message;
         errorCode =
-          typeof resObj.error === 'string'
-            ? resObj.error
-            : HttpStatus[status] || 'HTTP_EXCEPTION';
+          typeof resObj.code === 'string'
+            ? resObj.code
+            : typeof resObj.error === 'string'
+              ? resObj.error
+              : HttpStatus[status] || 'HTTP_EXCEPTION';
+        if (Array.isArray(resObj.affectedMeetings)) {
+          extraPayload = { affectedMeetings: resObj.affectedMeetings };
+        }
       }
     } else if (exception instanceof Prisma.PrismaClientKnownRequestError) {
       switch (exception.code) {
@@ -78,6 +84,7 @@ export class GlobalExceptionFilter implements ExceptionFilter {
       statusCode: status,
       error: errorCode,
       message,
+      ...(extraPayload ?? {}),
       timestamp: new Date().toISOString(),
       path: request.url,
     });

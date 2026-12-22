@@ -41,13 +41,128 @@ export const meetingsApi = {
     });
   },
 
-  async updateAvailability({ curatorId, mentorId, slots }) {
+  async getAvailableSlots(params = {}, options = {}) {
+    return apiClient.get("/meetings/availability/slots", {
+      signal: options.signal,
+      query: {
+        curatorId: params.curatorId || undefined,
+        mentorId: params.mentorId || undefined,
+        hostRole: params.hostRole || undefined,
+        studentId: params.studentId || undefined,
+        date: params.date || undefined,
+        fromDate: params.fromDate || undefined,
+        toDate: params.toDate || undefined,
+        durationMinutes:
+          params.durationMinutes !== undefined
+            ? Number(params.durationMinutes)
+            : undefined,
+        timezone: params.timezone || undefined,
+        excludeMeetingId: params.excludeMeetingId || undefined,
+      },
+    });
+  },
+
+  async updateAvailability({
+    curatorId,
+    mentorId,
+    hostRole,
+    timezone,
+    defaultSlotDurationMinutes,
+    bufferBeforeMinutes,
+    bufferAfterMinutes,
+    minAdvanceBookingMinutes,
+    maxBookingHorizonDays,
+    acknowledgeConflicts,
+    slots,
+  }) {
     const body = cleanPayload({
       curatorId: curatorId || undefined,
       mentorId: mentorId || undefined,
+      hostRole: hostRole || undefined,
+      timezone: timezone || undefined,
+      defaultSlotDurationMinutes:
+        defaultSlotDurationMinutes !== undefined
+          ? Number(defaultSlotDurationMinutes)
+          : undefined,
+      bufferBeforeMinutes:
+        bufferBeforeMinutes !== undefined
+          ? Number(bufferBeforeMinutes)
+          : undefined,
+      bufferAfterMinutes:
+        bufferAfterMinutes !== undefined
+          ? Number(bufferAfterMinutes)
+          : undefined,
+      minAdvanceBookingMinutes:
+        minAdvanceBookingMinutes !== undefined
+          ? Number(minAdvanceBookingMinutes)
+          : undefined,
+      maxBookingHorizonDays:
+        maxBookingHorizonDays !== undefined
+          ? Number(maxBookingHorizonDays)
+          : undefined,
+      acknowledgeConflicts: acknowledgeConflicts ? true : undefined,
       slots: Array.isArray(slots) ? slots : [],
     });
     return apiClient.put("/meetings/availability", body);
+  },
+
+  async previewAvailabilityConflicts(payload) {
+    const body = cleanPayload({
+      curatorId: payload.curatorId || undefined,
+      mentorId: payload.mentorId || undefined,
+      hostRole: payload.hostRole || undefined,
+      timezone: payload.timezone || undefined,
+      slots: Array.isArray(payload.slots) ? payload.slots : undefined,
+      addException: payload.addException || undefined,
+      removeExceptionId: payload.removeExceptionId || undefined,
+    });
+    return apiClient.post("/meetings/availability/preview-conflicts", body);
+  },
+
+  async createAvailabilityException(payload) {
+    const body = cleanPayload({
+      curatorId: payload.curatorId || undefined,
+      mentorId: payload.mentorId || undefined,
+      hostRole: payload.hostRole || undefined,
+      type: payload.type,
+      date: payload.date,
+      endDate: payload.endDate || undefined,
+      startMinute:
+        payload.startMinute !== undefined && payload.startMinute !== null
+          ? Number(payload.startMinute)
+          : undefined,
+      endMinute:
+        payload.endMinute !== undefined && payload.endMinute !== null
+          ? Number(payload.endMinute)
+          : undefined,
+      slotDurationMinutes:
+        payload.slotDurationMinutes !== undefined &&
+        payload.slotDurationMinutes !== null
+          ? Number(payload.slotDurationMinutes)
+          : undefined,
+      reason: payload.reason?.trim() || undefined,
+      isHoliday: payload.isHoliday ? true : undefined,
+      acknowledgeConflicts: payload.acknowledgeConflicts ? true : undefined,
+    });
+    return apiClient.post("/meetings/availability/exceptions", body);
+  },
+
+  async deleteAvailabilityException(exceptionId, { acknowledgeConflicts } = {}) {
+    return apiClient.delete(`/meetings/availability/exceptions/${exceptionId}`, {
+      query: {
+        acknowledgeConflicts: acknowledgeConflicts ? "true" : undefined,
+      },
+    });
+  },
+
+  async getAdminAvailabilityOverview(params = {}, options = {}) {
+    return apiClient.get("/meetings/availability/admin/overview", {
+      signal: options.signal,
+      query: {
+        hostRole: params.hostRole || undefined,
+        search: params.search?.trim() || undefined,
+      },
+    });
   },
 
   async create(payload) {

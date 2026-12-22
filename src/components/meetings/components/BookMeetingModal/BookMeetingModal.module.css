@@ -1,0 +1,212 @@
+.errorBanner {
+  padding: 10px 13px;
+  border-radius: 10px;
+  background: var(--wise-danger-bg);
+  border: 1px solid var(--wise-danger-border);
+  color: var(--wise-danger-text);
+  font-size: 13px;
+}
+
+.rolePickerGrid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+
+.roleOption {
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1.5px solid var(--wise-border);
+  background: var(--wise-surface);
+  text-align: left;
+  transition: all 0.14s ease;
+}
+
+.roleOption:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.roleOptionCuratorActive {
+  border-color: var(--wise-info-text);
+  background: var(--wise-info-bg);
+}
+
+.roleOptionMentorActive {
+  border-color: var(--wise-mentor-text);
+  background: var(--wise-mentor-bg);
+}
+
+.roleOptionTag {
+  font-size: 11px;
+  font-weight: 700;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  text-transform: uppercase;
+}
+
+.roleOptionName {
+  font-size: 13.5px;
+  font-weight: 650;
+  color: var(--wise-navy);
+  margin-top: 2px;
+}
+
+.slotsBox {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px 14px;
+  border-radius: 11px;
+  border: 1px solid var(--wise-border);
+  background: var(--wise-surface-alt);
+}
+
+.slotsHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.slotsTitle {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--wise-navy);
+}
+
+.slotsMeta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.tzBadge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  font-weight: 600;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: var(--wise-surface);
+  border: 1px solid var(--wise-border);
+  color: var(--wise-muted);
+}
+
+.refreshIconBtn {
+  width: 26px;
+  height: 26px;
+  border-radius: 7px;
+  border: 1px solid var(--wise-border);
+  background: var(--wise-surface);
+  color: var(--wise-text-secondary);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.keepTimeNotice {
+  font-size: 12px;
+  color: var(--wise-info-text);
+  background: var(--wise-info-bg);
+  border: 1px solid var(--wise-info-border);
+  padding: 7px 10px;
+  border-radius: 8px;
+}
+
+.slotsEmpty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 18px 12px;
+  text-align: center;
+  color: var(--wise-muted);
+  font-size: 12.5px;
+}
+
+.slotsEmpty strong {
+  color: var(--wise-navy);
+  font-size: 13px;
+}
+
+.slotChipsGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(126px, 1fr));
+  gap: 7px;
+  max-height: 220px;
+  overflow-y: auto;
+  padding-right: 2px;
+}
+
+.slotChip {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1px;
+  padding: 8px 6px;
+  border-radius: 8px;
+  border: 1px solid var(--wise-border);
+  background: var(--wise-surface);
+  transition: all 0.14s ease;
+}
+
+.slotChip:hover {
+  border-color: var(--wise-accent);
+}
+
+.slotChipActive {
+  background: var(--wise-accent);
+  border-color: var(--wise-accent);
+  color: #ffffff;
+}
+
+.slotChipActive .slotChipTime,
+.slotChipActive .slotChipSub {
+  color: #ffffff;
+}
+
+.slotChipTime {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--wise-navy);
+  font-variant-numeric: tabular-nums;
+}
+
+.slotChipSub {
+  font-size: 10px;
+  color: var(--wise-muted);
+  max-width: 112px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.selectedSummary {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: var(--wise-success-bg);
+  border: 1px solid var(--wise-success-border);
+  color: var(--wise-success-text);
+  font-size: 12.5px;
+}
+
+.hostTzHint {
+  color: var(--wise-text-secondary);
+  font-weight: 500;
+}
+
+@media (max-width: 520px) {
+  .rolePickerGrid {
+    grid-template-columns: 1fr;
+  }
+}

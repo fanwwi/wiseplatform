@@ -134,9 +134,72 @@ export class UpdateAvailabilityDto {
   @IsUUID('4')
   mentorId?: string;
 
+  @ApiPropertyOptional({ enum: ['CURATOR', 'MENTOR'] })
+  @IsOptional()
+  @Transform(({ value }) =>
+    typeof value === 'string' ? value.trim().toUpperCase() : value,
+  )
+  @IsIn(['CURATOR', 'MENTOR'])
+  hostRole?: 'CURATOR' | 'MENTOR';
+
+  @ApiPropertyOptional({ example: 'Asia/Bishkek' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(64)
+  timezone?: string;
+
+  @ApiPropertyOptional({ minimum: 15, maximum: 180, default: 30 })
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(15)
+  @Max(180)
+  defaultSlotDurationMinutes?: number;
+
+  @ApiPropertyOptional({ minimum: 0, maximum: 120, default: 0 })
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(0)
+  @Max(120)
+  bufferBeforeMinutes?: number;
+
+  @ApiPropertyOptional({ minimum: 0, maximum: 120, default: 0 })
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(0)
+  @Max(120)
+  bufferAfterMinutes?: number;
+
+  @ApiPropertyOptional({ minimum: 0, maximum: 10080, default: 60 })
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(0)
+  @Max(10080)
+  minAdvanceBookingMinutes?: number;
+
+  @ApiPropertyOptional({ minimum: 1, maximum: 180, default: 60 })
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  @Max(180)
+  maxBookingHorizonDays?: number;
+
+  @ApiPropertyOptional({
+    default: false,
+    description:
+      'Set true after reviewing affected meetings to save schedule changes without modifying existing meetings',
+  })
+  @IsOptional()
+  @IsBoolean()
+  acknowledgeConflicts?: boolean;
+
   @ApiProperty({ type: [AvailabilitySlotDto] })
   @IsArray()
-  @ArrayMaxSize(35)
+  @ArrayMaxSize(70)
   @ValidateNested({ each: true })
   @Type(() => AvailabilitySlotDto)
   slots!: AvailabilitySlotDto[];

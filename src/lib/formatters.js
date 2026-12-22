@@ -9,32 +9,46 @@ export function getInitials(name = "") {
     .toUpperCase() || "W";
 }
 
-export function formatShortDate(value, locale = "en") {
+function isLikelyTimezone(val) {
+  return (
+    typeof val === "string" &&
+    (val === "UTC" || val.includes("/"))
+  );
+}
+
+export function formatShortDate(value, locale = "en", timeZone) {
   if (!value) return "—";
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return String(value);
+  const resolvedLocale = isLikelyTimezone(locale) ? "en" : locale;
+  const resolvedTz = timeZone || (isLikelyTimezone(locale) ? locale : undefined);
   try {
-    return new Intl.DateTimeFormat(locale === "ru" ? "ru-RU" : "en-US", {
+    return new Intl.DateTimeFormat(resolvedLocale === "ru" ? "ru-RU" : "en-US", {
       year: "numeric",
       month: "short",
       day: "numeric",
+      ...(resolvedTz ? { timeZone: resolvedTz } : {}),
     }).format(date);
   } catch {
     return date.toISOString().slice(0, 10);
   }
 }
 
-export function formatDateTime(value, locale = "en") {
+export function formatDateTime(value, locale = "en", timeZone) {
   if (!value) return "—";
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return String(value);
+  const resolvedLocale = isLikelyTimezone(locale) ? "en" : locale;
+  const resolvedTz = timeZone || (isLikelyTimezone(locale) ? locale : undefined);
   try {
-    return new Intl.DateTimeFormat(locale === "ru" ? "ru-RU" : "en-US", {
+    return new Intl.DateTimeFormat(resolvedLocale === "ru" ? "ru-RU" : "en-US", {
       year: "numeric",
       month: "short",
       day: "numeric",
       hour: "2-digit",
       minute: "2-digit",
+      hour12: false,
+      ...(resolvedTz ? { timeZone: resolvedTz } : {}),
     }).format(date);
   } catch {
     return date.toISOString().slice(0, 16).replace("T", " ");

@@ -8,7 +8,6 @@ import {
   ParseUUIDPipe,
   Patch,
   Post,
-  Put,
   Query,
 } from '@nestjs/common';
 import {
@@ -26,9 +25,7 @@ import { AUTH_COOKIE_NAMES } from '../auth/auth.constants';
 import {
   CancelMeetingDto,
   CreateMeetingDto,
-  GetAvailabilityQueryDto,
   ListMeetingsQueryDto,
-  UpdateAvailabilityDto,
   UpdateMeetingDto,
 } from './dto/meetings.dto';
 import { MeetingsService } from './meetings.service';
@@ -50,29 +47,6 @@ export class MeetingsController {
     @Query() query: ListMeetingsQueryDto,
   ) {
     return this.meetingsService.findAll(user, query);
-  }
-
-  @Get('availability')
-  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.MENTOR, UserRole.STUDENT)
-  @ApiOperation({
-    summary:
-      'Get Curator and/or Mentor availability windows and privacy-safe busy intervals for booking',
-  })
-  getAvailability(
-    @CurrentUser() user: AuthenticatedUser,
-    @Query() query: GetAvailabilityQueryDto,
-  ) {
-    return this.meetingsService.getAvailability(user, query);
-  }
-
-  @Put('availability')
-  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.MENTOR)
-  @ApiOperation({ summary: 'Configure Curator or Mentor weekly availability windows' })
-  updateAvailability(
-    @CurrentUser() user: AuthenticatedUser,
-    @Body() dto: UpdateAvailabilityDto,
-  ) {
-    return this.meetingsService.updateAvailability(user, dto);
   }
 
   @Post()

@@ -101,7 +101,7 @@ export default function MeetingsCalendar({
                       type="button"
                       className={`${styles.eventChip} ${chipTone}`}
                       onClick={() => onSelectMeeting(m)}
-                      title={`${rolePrefix} ${m.hostName ? `${m.hostName} — ` : ""}${m.title} — ${formatDateTime(m.scheduledStartAt, userTz)}`}
+                      title={`${rolePrefix} ${m.hostName ? `${m.hostName} — ` : ""}${m.title} — ${formatDateTime(m.scheduledStartAt, locale, userTz)}`}
                     >
                       {formatMeetingChipTime(m.scheduledStartAt, userTz)}{" "}
                       {isMentorMeeting ? "M:" : "C:"} {m.title}

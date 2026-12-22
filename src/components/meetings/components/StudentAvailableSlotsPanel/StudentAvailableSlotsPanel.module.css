@@ -1,0 +1,360 @@
+.wrapper {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 16px;
+  border-radius: 14px;
+  border: 1px solid var(--wise-border);
+  background: var(--wise-surface);
+}
+
+.topHeader {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+
+.heading {
+  margin: 0;
+  font-size: 16.5px;
+  font-weight: 750;
+  color: var(--wise-navy);
+  letter-spacing: -0.01em;
+}
+
+.subheading {
+  margin: 3px 0 0;
+  font-size: 12.5px;
+  color: var(--wise-muted);
+}
+
+.controlsRow {
+  display: flex;
+  align-items: flex-end;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.controlItem {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.controlLabel {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  font-weight: 650;
+  color: var(--wise-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+}
+
+.hostGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 12px;
+}
+
+.hostCard {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 13px 15px;
+  border-radius: 12px;
+  border: 1.5px solid var(--wise-border);
+  background: var(--wise-surface-alt);
+  text-align: left;
+  transition: border-color 0.16s ease, background-color 0.16s ease, box-shadow 0.16s ease;
+}
+
+.hostCard:hover {
+  border-color: var(--wise-border-strong);
+}
+
+.hostCardCurator.hostCardActive {
+  border-color: var(--wise-info-text);
+  background: var(--wise-info-bg);
+  box-shadow: 0 0 0 3px var(--wise-focus-ring);
+}
+
+.hostCardMentor.hostCardActive {
+  border-color: var(--wise-mentor-text);
+  background: var(--wise-mentor-bg);
+  box-shadow: 0 0 0 3px var(--wise-focus-ring);
+}
+
+.hostCardTop {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.rolePill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11px;
+  font-weight: 750;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+}
+
+.rolePillCurator {
+  color: var(--wise-info-text);
+}
+
+.rolePillMentor {
+  color: var(--wise-mentor-text);
+}
+
+.slotCountBadge {
+  font-size: 11.5px;
+  font-weight: 700;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--wise-surface);
+  border: 1px solid var(--wise-border);
+  color: var(--wise-navy);
+}
+
+.hostName {
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--wise-navy);
+}
+
+.hostMeta {
+  font-size: 12px;
+  color: var(--wise-muted);
+}
+
+.slotsPanel {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--wise-border-subtle);
+}
+
+.slotsPanelHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.slotsPanelTitle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 14px;
+  color: var(--wise-navy);
+}
+
+.activeHostTag {
+  font-weight: 600;
+  color: var(--wise-text-secondary);
+}
+
+.tzTag {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11.5px;
+  font-weight: 600;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--wise-neutral-bg);
+  color: var(--wise-neutral-text);
+  border: 1px solid var(--wise-neutral-border);
+}
+
+.rangeNav {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.rangeLabel {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--wise-text-secondary);
+}
+
+.errorBox {
+  padding: 10px 12px;
+  border-radius: 9px;
+  background: var(--wise-danger-bg);
+  border: 1px solid var(--wise-danger-border);
+  color: var(--wise-danger-text);
+  font-size: 12.5px;
+}
+
+.dateStrip {
+  display: flex;
+  gap: 6px;
+  overflow-x: auto;
+  padding-bottom: 4px;
+}
+
+.dateChip {
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  padding: 7px 11px;
+  border-radius: 9px;
+  border: 1px solid var(--wise-border);
+  background: var(--wise-surface-alt);
+  min-width: 92px;
+  transition: all 0.14s ease;
+}
+
+.dateChip:hover {
+  border-color: var(--wise-accent);
+}
+
+.dateChipSelected {
+  background: var(--wise-accent);
+  border-color: var(--wise-accent);
+  color: #ffffff;
+}
+
+.dateChipSelected .dateChipDay,
+.dateChipSelected .dateChipCount {
+  color: #ffffff;
+}
+
+.dateChipMuted:not(.dateChipSelected) {
+  opacity: 0.68;
+}
+
+.dateChipDay {
+  font-size: 12px;
+  font-weight: 650;
+  color: var(--wise-navy);
+}
+
+.dateChipCount {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--wise-muted);
+}
+
+.countAvail {
+  color: var(--wise-success-text);
+}
+
+.countBlocked {
+  color: var(--wise-danger-text);
+}
+
+.countBooked {
+  color: var(--wise-warning-text);
+}
+
+.slotsGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(175px, 1fr));
+  gap: 9px;
+}
+
+.slotCard {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--wise-border);
+  background: var(--wise-surface);
+  text-align: left;
+  transition: border-color 0.15s ease, transform 0.12s ease, box-shadow 0.15s ease;
+}
+
+.slotCard:hover {
+  border-color: var(--wise-accent);
+  box-shadow: var(--wise-shadow-sm);
+  transform: translateY(-1px);
+}
+
+.slotCardTop {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.slotDate {
+  font-size: 11.5px;
+  font-weight: 650;
+  color: var(--wise-muted);
+}
+
+.availBadge {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-size: 10.5px;
+  font-weight: 700;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--wise-success-bg);
+  color: var(--wise-success-text);
+  border: 1px solid var(--wise-success-border);
+}
+
+.slotTime {
+  font-size: 14.5px;
+  font-weight: 750;
+  color: var(--wise-navy);
+  font-variant-numeric: tabular-nums;
+}
+
+.slotTz {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  color: var(--wise-muted);
+}
+
+.emptyBox {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 28px 16px;
+  border-radius: 11px;
+  border: 1px dashed var(--wise-border-strong);
+  background: var(--wise-surface-alt);
+  text-align: center;
+  color: var(--wise-muted);
+}
+
+.emptyBox strong {
+  font-size: 14px;
+  color: var(--wise-navy);
+}
+
+.emptyBox p {
+  margin: 0;
+  font-size: 12.5px;
+  max-width: 440px;
+}
+
+.moreNotice {
+  font-size: 12px;
+  color: var(--wise-muted);
+  text-align: center;
+}

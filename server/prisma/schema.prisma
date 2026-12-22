@@ -334,6 +334,17 @@ enum StudentRequestStatus {
   RESUBMITTED
 }
 
+enum AvailabilityHostRole {
+  CURATOR
+  MENTOR
+}
+
+enum AvailabilityExceptionType {
+  BLOCKED_DATE
+  BLOCKED_RANGE
+  TEMPORARY_AVAILABILITY
+}
+
 // =============================================================================
 // 1. USERS & AUTHENTICATION
 // =============================================================================
@@ -410,6 +421,7 @@ model User {
   reviewedRequirements        ApplicationRequirement[]      @relation("RequirementReviewedBy")
   createdMeetings             Meeting[]                     @relation("MeetingCreatedBy")
   cancelledMeetings           Meeting[]                     @relation("MeetingCancelledBy")
+  createdAvailabilityExceptions AvailabilityException[]     @relation("AvailabilityExceptionCreatedBy")
   createdLearningModules      LearningModule[]              @relation("LearningModuleCreatedBy")
   createdVideoLessons         VideoLesson[]                 @relation("VideoLessonCreatedBy")
   googleCalendarConnection    GoogleCalendarConnection?
@@ -531,6 +543,8 @@ model CuratorProfile {
   studentRequests    StudentRequest[]
   activityLogs       ActivityLog[]
   availabilities     CuratorAvailability[]
+  scheduleConfig     AvailabilityScheduleConfig?
+  availabilityExceptions AvailabilityException[]
   meetings           Meeting[]
 
   @@index([status, archivedAt])
@@ -672,6 +686,8 @@ model MentorProfile {
   studentRequests    StudentRequest[]
   activityLogs       ActivityLog[]
   availabilities     MentorAvailability[]
+  scheduleConfig     AvailabilityScheduleConfig?
+  availabilityExceptions AvailabilityException[]
   meetings           Meeting[]
 
   @@index([status, archivedAt])
@@ -1889,6 +1905,55 @@ model MentorAvailability {
 
   @@index([mentorId, dayOfWeek, isActive])
   @@map("mentor_availabilities")
+}
+
+model AvailabilityScheduleConfig {
+  id                         String               @id @default(uuid()) @db.Uuid
+  hostRole                   AvailabilityHostRole @map("host_role")
+  curatorId                  String?              @unique @map("curator_id") @db.Uuid
+  mentorId                   String?              @unique @map("mentor_id") @db.Uuid
+  timezone                   String               @default("UTC")
+  defaultSlotDurationMinutes Int                  @default(30) @map("default_slot_duration_minutes")
+  bufferBeforeMinutes        Int                  @default(0) @map("buffer_before_minutes")
+  bufferAfterMinutes         Int                  @default(0) @map("buffer_after_minutes")
+  minAdvanceBookingMinutes   Int                  @default(60) @map("min_advance_booking_minutes")
+  maxBookingHorizonDays      Int                  @default(60) @map("max_booking_horizon_days")
+  isConfigured               Boolean              @default(false) @map("is_configured")
+  createdAt                  DateTime             @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt                  DateTime             @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  curator CuratorProfile? @relation(fields: [curatorId], references: [id], onDelete: Cascade)
+  mentor  MentorProfile?  @relation(fields: [mentorId], references: [id], onDelete: Cascade)
+
+  @@index([hostRole])
+  @@map("availability_schedule_configs")
+}
+
+model AvailabilityException {
+  id                  String                    @id @default(uuid()) @db.Uuid
+  hostRole            AvailabilityHostRole      @map("host_role")
+  curatorId           String?                   @map("curator_id") @db.Uuid
+  mentorId            String?                   @map("mentor_id") @db.Uuid
+  type                AvailabilityExceptionType
+  date                String                    @db.VarChar(10)
+  endDate             String?                   @map("end_date") @db.VarChar(10)
+  startMinute         Int?                      @map("start_minute")
+  endMinute           Int?                      @map("end_minute")
+  slotDurationMinutes Int?                      @map("slot_duration_minutes")
+  reason              String?
+  isHoliday           Boolean                   @default(false) @map("is_holiday")
+  createdById         String?                   @map("created_by_id") @db.Uuid
+  createdAt           DateTime                  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt           DateTime                  @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  curator   CuratorProfile? @relation(fields: [curatorId], references: [id], onDelete: Cascade)
+  mentor    MentorProfile?  @relation(fields: [mentorId], references: [id], onDelete: Cascade)
+  createdBy User?           @relation("AvailabilityExceptionCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+
+  @@index([curatorId, date, type])
+  @@index([mentorId, date, type])
+  @@index([hostRole, date])
+  @@map("availability_exceptions")
 }
 
 model Meeting {
