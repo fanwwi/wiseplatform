@@ -1,14 +1,16 @@
 "use client";
 
-import { useState } from "react";
+import { useMemo, useState } from "react";
 
 import styles from "../../../../app/admin/Admin.module.css";
 import { Modal } from "../../../../app/admin/components/AdminUI";
+import WiseSelect from "../../../common/WiseSelect";
 import { useLanguage } from "../../../../i18n/LanguageContext";
 import { meetingsApi } from "../../../../lib/services/meetingsApi";
 import {
   addDaysToDateKey,
   getTodayDateKeyInTimezone,
+  getTimezoneOptions,
 } from "../../../../lib/timezoneUtils";
 
 export default function AddTimeSlotModal({
@@ -23,11 +25,12 @@ export default function AddTimeSlotModal({
   onSaved,
   onBookedConflict,
 }) {
-  const { tr } = useLanguage();
+  const { tr, locale } = useLanguage();
 
+  const initialTz = editingSlot?.hostTimezone || timezone || "UTC";
   const defaultDate = editingSlot
     ? editingSlot.hostDate || editingSlot.date
-    : addDaysToDateKey(getTodayDateKeyInTimezone(timezone), 1);
+    : addDaysToDateKey(getTodayDateKeyInTimezone(initialTz), 1);
 
   const [date, setDate] = useState(defaultDate);
   const [startTime, setStartTime] = useState(
@@ -36,8 +39,14 @@ export default function AddTimeSlotModal({
   const [endTime, setEndTime] = useState(
     editingSlot ? editingSlot.hostEndTime || editingSlot.endTime : "11:00",
   );
+  const [slotTimezone, setSlotTimezone] = useState(initialTz);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+
+  const tzOptions = useMemo(
+    () => getTimezoneOptions([slotTimezone, timezone], locale),
+    [slotTimezone, timezone, locale],
+  );
 
   if (!open) return null;
 
@@ -72,7 +81,7 @@ export default function AddTimeSlotModal({
           date,
           startTime,
           endTime,
-          timezone: editingSlot.hostTimezone || timezone,
+          timezone: slotTimezone,
         });
       } else {
         saved = await meetingsApi.createAvailabilitySlot({
@@ -82,7 +91,7 @@ export default function AddTimeSlotModal({
           date,
           startTime,
           endTime,
-          timezone,
+          timezone: slotTimezone,
         });
       }
       onSaved?.(saved, Boolean(editingSlot));
@@ -113,7 +122,7 @@ export default function AddTimeSlotModal({
           : tr("Add Time Slot", "Добавить слот")
       }
       onClose={onClose}
-      maxWidth={440}
+      maxWidth={480}
     >
       <form className={styles.formStack} onSubmit={handleSubmit}>
         {error && (
@@ -162,6 +171,16 @@ export default function AddTimeSlotModal({
               onChange={(e) => setEndTime(e.target.value)}
             />
           </div>
+        </div>
+
+        <div className={styles.formField}>
+          <label>{tr("Time Zone *", "Часовой пояс *")}</label>
+          <WiseSelect
+            ariaLabel={tr("Time Zone", "Часовой пояс")}
+            value={slotTimezone}
+            onChange={setSlotTimezone}
+            options={tzOptions}
+          />
         </div>
 
         <div className={styles.modalActions}>

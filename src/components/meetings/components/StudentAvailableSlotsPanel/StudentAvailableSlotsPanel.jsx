@@ -19,6 +19,7 @@ import { useLanguage } from "../../../../i18n/LanguageContext";
 import { meetingsApi } from "../../../../lib/services/meetingsApi";
 import {
   formatDateKeyFriendly,
+  formatShortTimezoneLabel,
   getTimezoneOptions,
 } from "../../../../lib/timezoneUtils";
 import styles from "./StudentAvailableSlotsPanel.module.css";
@@ -180,7 +181,10 @@ function SlotScheduleColumn({
                         )}
 
                         <span className={styles.slotTzInline}>
-                          {slot.timezone || viewerTimezone}
+                          {formatShortTimezoneLabel(
+                            slot.timezone || viewerTimezone,
+                            locale,
+                          )}
                         </span>
                       </div>
 
@@ -233,15 +237,19 @@ export default function StudentAvailableSlotsPanel({
 
   const tzOptions = useMemo(
     () =>
-      getTimezoneOptions([
-        viewerTimezone,
-        curatorSlotsData?.host?.timezone,
-        mentorSlotsData?.host?.timezone,
-      ]),
+      getTimezoneOptions(
+        [
+          viewerTimezone,
+          curatorSlotsData?.host?.timezone,
+          mentorSlotsData?.host?.timezone,
+        ],
+        locale,
+      ),
     [
       viewerTimezone,
       curatorSlotsData?.host?.timezone,
       mentorSlotsData?.host?.timezone,
+      locale,
     ],
   );
 

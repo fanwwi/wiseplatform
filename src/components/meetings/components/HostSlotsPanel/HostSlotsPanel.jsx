@@ -18,7 +18,10 @@ import { ConfirmDialog, Modal } from "../../../../app/admin/components/AdminUI";
 import { useLanguage } from "../../../../i18n/LanguageContext";
 import { formatDateTime } from "../../../../lib/formatters";
 import { meetingsApi } from "../../../../lib/services/meetingsApi";
-import { formatDateKeyFriendly } from "../../../../lib/timezoneUtils";
+import {
+  formatDateKeyFriendly,
+  formatShortTimezoneLabel,
+} from "../../../../lib/timezoneUtils";
 import localStyles from "./HostSlotsPanel.module.css";
 
 function statusMeta(status, tr) {
@@ -283,6 +286,21 @@ export default function HostSlotsPanel({
                       <div className={localStyles.slotLeft}>
                         <span className={localStyles.timeText}>
                           <Clock size={13} /> {slot.hostStartTime}–{slot.hostEndTime}
+                        </span>
+                        <span
+                          style={{
+                            fontSize: 11.5,
+                            color: "var(--wise-muted)",
+                            padding: "2px 7px",
+                            borderRadius: 999,
+                            background: "var(--wise-surface)",
+                            border: "1px solid var(--wise-border)",
+                          }}
+                        >
+                          {formatShortTimezoneLabel(
+                            slot.hostTimezone || viewerTimezone,
+                            locale,
+                          )}
                         </span>
                         <span className={`${localStyles.statusBadge} ${meta.cls}`}>
                           {slot.status === "AVAILABLE" ? (

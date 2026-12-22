@@ -27,6 +27,7 @@ import { meetingsApi } from "../../../../lib/services/meetingsApi";
 import {
   addDaysToDateKey,
   formatDateKeyFriendly,
+  formatShortTimezoneLabel,
   getTodayDateKeyInTimezone,
   getTimezoneOptions,
 } from "../../../../lib/timezoneUtils";
@@ -113,12 +114,11 @@ export default function AvailabilityManager({
 
   const tzOptions = useMemo(
     () =>
-      getTimezoneOptions([
-        viewerTimezone,
-        hostInfo?.timezone,
-        slotForm.timezone,
-      ]),
-    [viewerTimezone, hostInfo?.timezone, slotForm.timezone],
+      getTimezoneOptions(
+        [viewerTimezone, hostInfo?.timezone, slotForm.timezone],
+        locale,
+      ),
+    [viewerTimezone, hostInfo?.timezone, slotForm.timezone, locale],
   );
 
   const triggerReload = useCallback(() => {
@@ -594,7 +594,8 @@ export default function AvailabilityManager({
                         {slot.durationMinutes} {tr("min", "мин")}
                       </span>
                       <span className={localStyles.slotMetaPill}>
-                        <Globe size={11} /> {slot.hostTimezone}
+                        <Globe size={11} />{" "}
+                        {formatShortTimezoneLabel(slot.hostTimezone, locale)}
                       </span>
                     </div>
 

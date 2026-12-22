@@ -110,17 +110,21 @@ export default function BookMeetingModal({
 
   const tzOptions = useMemo(
     () =>
-      getTimezoneOptions([
-        viewerTimezone,
-        availabilityInfo?.curator?.timezone,
-        availabilityInfo?.mentor?.timezone,
-        slotsData?.host?.timezone,
-      ]),
+      getTimezoneOptions(
+        [
+          viewerTimezone,
+          availabilityInfo?.curator?.timezone,
+          availabilityInfo?.mentor?.timezone,
+          slotsData?.host?.timezone,
+        ],
+        locale,
+      ),
     [
       viewerTimezone,
       availabilityInfo?.curator?.timezone,
       availabilityInfo?.mentor?.timezone,
       slotsData?.host?.timezone,
+      locale,
     ],
   );
 
