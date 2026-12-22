@@ -4,8 +4,8 @@ import {
   ForbiddenException,
 } from '@nestjs/common';
 import {
-  AvailabilityExceptionType,
   AvailabilityHostRole,
+  AvailabilitySlotStatus,
   CuratorAssignmentRole,
   CuratorStatus,
   MeetingStatus,
@@ -17,7 +17,6 @@ import { AuthenticatedUser } from '../../common/interfaces/authenticated-user.in
 import { OwnershipService } from '../../common/services/ownership.service';
 import {
   addDaysToDateKey,
-  getDayOfWeekFromDateKey,
   getZonedDateParts,
   zonedDateTimeToUtc,
 } from './availability-time.util';
@@ -79,28 +78,18 @@ const student2Actor: AuthenticatedUser = {
   mentorProfileId: null,
 };
 
-/**
- * Picks a future dateKey (YYYY-MM-DD) for the requested weekday (0=Sun..6=Sat),
- * at least `minDaysAhead` days from today in UTC so advance notice is always satisfied.
- */
-function upcomingDateKeyForWeekday(targetDow: number, minDaysAhead = 5): string {
-  const baseKey = getZonedDateParts(new Date(), 'UTC').dateKey;
-  let candidate = addDaysToDateKey(baseKey, minDaysAhead);
-  for (let i = 0; i < 7; i++) {
-    if (getDayOfWeekFromDateKey(candidate) === targetDow) return candidate;
-    candidate = addDaysToDateKey(candidate, 1);
-  }
-  return candidate;
+function futureDateKey(daysAhead: number): string {
+  const todayKey = getZonedDateParts(new Date(), 'UTC').dateKey;
+  return addDaysToDateKey(todayKey, daysAhead);
 }
 
 /**
- * Full stateful in-memory Prisma harness that simulates:
- * - Independent curator_availabilities & mentor_availabilities
- * - Shared availability_schedule_configs & availability_exceptions
- * - Meetings with booking, rescheduling, cancellation
- * - Serialized row-locked transactions (simulating PostgreSQL SELECT ... FOR UPDATE)
+ * Full stateful in-memory Prisma harness for Manual Availability Slots:
+ * - Zero seeded/default slots (new accounts start strictly empty)
+ * - Row-locked serialized transactions simulating PostgreSQL FOR UPDATE
+ * - Supports slot creation, edit, delete, expiry, booking, cancellation, rescheduling
  */
-function createSchedulingHarness() {
+function createManualSlotsHarness() {
   const users: Record<string, any> = {
     'u-admin': { id: 'u-admin', email: 'admin@wise.edu', fullName: 'Platform Admin', role: UserRole.ADMIN, timezone: 'UTC' },
     'u-cur-1': { id: 'u-cur-1', email: 'curator@wise.edu', fullName: 'Elena Curator', role: UserRole.CURATOR, timezone: 'UTC' },
@@ -110,18 +99,15 @@ function createSchedulingHarness() {
   };
 
   const db = {
-    curatorAvailabilities: [] as any[],
-    mentorAvailabilities: [] as any[],
-    scheduleConfigs: [] as any[],
-    exceptions: [] as any[],
+    slots: [] as any[],
     meetings: [] as any[],
     activityLogs: [] as any[],
   };
 
-  let idSeq = 1;
-  const nextId = (prefix: string) => `${prefix}-${idSeq++}`;
+  let seq = 1;
+  const nextId = (p: string) => `${p}-${seq++}`;
 
-  // Mutex chain simulating PostgreSQL row-level FOR UPDATE serialization
+  // Mutex chain simulating PostgreSQL SELECT ... FOR UPDATE serialization
   let txChain = Promise.resolve();
   const runSerialized = async <T>(fn: () => Promise<T>): Promise<T> => {
     const prev = txChain;
@@ -152,7 +138,48 @@ function createSchedulingHarness() {
     },
     createdBy: users[m.createdById] ?? null,
     cancelledBy: m.cancelledById ? users[m.cancelledById] : null,
+    availabilitySlot: db.slots.find((s) => s.meetingId === m.id) ?? null,
   });
+
+  const hydrateSlot = (s: any) => {
+    const linkedMeeting = s.meetingId
+      ? db.meetings.find((m) => m.id === s.meetingId)
+      : null;
+    return {
+      ...s,
+      curator: s.curatorId
+        ? { id: s.curatorId, userId: 'u-cur-1', user: users['u-cur-1'] }
+        : null,
+      mentor: s.mentorId
+        ? { id: s.mentorId, userId: 'u-men-1', user: users['u-men-1'] }
+        : null,
+      meeting: linkedMeeting ? hydrateMeeting(linkedMeeting) : null,
+    };
+  };
+
+  const matchesSlotWhere = (s: any, where: any): boolean => {
+    if (!where) return true;
+    if (where.id) {
+      if (typeof where.id === 'string' && s.id !== where.id) return false;
+      if (where.id?.not && s.id === where.id.not) return false;
+    }
+    if (where.ownerRole && s.ownerRole !== where.ownerRole) return false;
+    if (where.ownerId && s.ownerId !== where.ownerId) return false;
+    if (where.meetingId !== undefined) {
+      if (where.meetingId === null && s.meetingId !== null) return false;
+      if (typeof where.meetingId === 'string' && s.meetingId !== where.meetingId) return false;
+    }
+    if (where.status) {
+      if (typeof where.status === 'string' && s.status !== where.status) return false;
+      if (where.status?.in && !where.status.in.includes(s.status)) return false;
+    }
+    if (where.startAt?.gt && !(s.startAt > where.startAt.gt)) return false;
+    if (where.startAt?.lte && !(s.startAt <= where.startAt.lte)) return false;
+    if (where.startAt?.lt && !(s.startAt < where.startAt.lt)) return false;
+    if (where.endAt?.gt && !(s.endAt > where.endAt.gt)) return false;
+    if (where.endAt?.gte && !(s.endAt >= where.endAt.gte)) return false;
+    return true;
+  };
 
   const matchesMeetingWhere = (m: any, where: any): boolean => {
     if (!where) return true;
@@ -176,18 +203,9 @@ function createSchedulingHarness() {
       if (where.status?.notIn && where.status.notIn.includes(m.status)) return false;
     }
     if (where.scheduledStartAt?.lt && !(m.scheduledStartAt < where.scheduledStartAt.lt)) return false;
-    if (where.scheduledStartAt?.lte && !(m.scheduledStartAt <= where.scheduledStartAt.lte)) return false;
-    if (where.scheduledStartAt?.gte && !(m.scheduledStartAt >= where.scheduledStartAt.gte)) return false;
     if (where.scheduledEndAt?.gt && !(m.scheduledEndAt > where.scheduledEndAt.gt)) return false;
-    if (where.scheduledEndAt?.gte && !(m.scheduledEndAt >= where.scheduledEndAt.gte)) return false;
-    if (where.OR && !where.OR.some((clause: any) => matchesMeetingWhere(m, clause))) {
-      return false;
-    }
-    if (where.AND) {
-      for (const clause of where.AND) {
-        if (!matchesMeetingWhere(m, clause)) return false;
-      }
-    }
+    if (where.OR && !where.OR.some((c: any) => matchesMeetingWhere(m, c))) return false;
+    if (where.AND && !where.AND.every((c: any) => matchesMeetingWhere(m, c))) return false;
     return true;
   };
 
@@ -196,14 +214,6 @@ function createSchedulingHarness() {
     $transaction: jest.fn(async (cb: any) =>
       runSerialized(async () => cb(prisma)),
     ),
-    user: {
-      update: jest.fn(async ({ where, data }: any) => {
-        if (users[where.id]) {
-          Object.assign(users[where.id], data);
-        }
-        return users[where.id];
-      }),
-    },
     curatorStudentAssignment: {
       findFirst: jest.fn(async ({ where }: any) => {
         if (where?.studentId === 'stu-1' || where?.studentId === 'stu-2') {
@@ -275,108 +285,68 @@ function createSchedulingHarness() {
     },
     studentProfile: {
       findFirst: jest.fn(async ({ where }: any) => {
-        if (where?.id === 'stu-1') {
+        if (where?.id === 'stu-1' || where?.id === 'stu-2') {
+          const uid = where.id === 'stu-1' ? 'u-stu-1' : 'u-stu-2';
           return {
-            id: 'stu-1',
-            userId: 'u-stu-1',
+            id: where.id,
+            userId: uid,
             status: StudentStatus.ACTIVE,
             archivedAt: null,
-            user: users['u-stu-1'],
-          };
-        }
-        if (where?.id === 'stu-2') {
-          return {
-            id: 'stu-2',
-            userId: 'u-stu-2',
-            status: StudentStatus.ACTIVE,
-            archivedAt: null,
-            user: users['u-stu-2'],
+            user: users[uid],
           };
         }
         return null;
       }),
       update: jest.fn(async () => ({})),
     },
-    curatorAvailability: {
-      findMany: jest.fn(async ({ where }: any) =>
-        db.curatorAvailabilities.filter((r) => r.curatorId === where.curatorId),
-      ),
-      deleteMany: jest.fn(async ({ where }: any) => {
-        db.curatorAvailabilities = db.curatorAvailabilities.filter(
-          (r) => r.curatorId !== where.curatorId,
+    availabilitySlot: {
+      findUnique: jest.fn(async ({ where }: any) => {
+        const found = db.slots.find(
+          (s) =>
+            (where.id && s.id === where.id) ||
+            (where.meetingId && s.meetingId === where.meetingId),
         );
+        return found ? hydrateSlot(found) : null;
       }),
-      createMany: jest.fn(async ({ data }: any) => {
-        for (const row of data) {
-          db.curatorAvailabilities.push({ id: nextId('ca'), ...row });
-        }
+      findFirst: jest.fn(async ({ where }: any) => {
+        const found = db.slots.find((s) => matchesSlotWhere(s, where));
+        return found ? hydrateSlot(found) : null;
       }),
-    },
-    mentorAvailability: {
       findMany: jest.fn(async ({ where }: any) =>
-        db.mentorAvailabilities.filter((r) => r.mentorId === where.mentorId),
-      ),
-      deleteMany: jest.fn(async ({ where }: any) => {
-        db.mentorAvailabilities = db.mentorAvailabilities.filter(
-          (r) => r.mentorId !== where.mentorId,
-        );
-      }),
-      createMany: jest.fn(async ({ data }: any) => {
-        for (const row of data) {
-          db.mentorAvailabilities.push({ id: nextId('ma'), ...row });
-        }
-      }),
-    },
-    availabilityScheduleConfig: {
-      findUnique: jest.fn(async ({ where }: any) =>
-        db.scheduleConfigs.find(
-          (c) =>
-            (where.curatorId && c.curatorId === where.curatorId) ||
-            (where.mentorId && c.mentorId === where.mentorId),
-        ) ?? null,
-      ),
-      upsert: jest.fn(async ({ where, create, update }: any) => {
-        const idx = db.scheduleConfigs.findIndex(
-          (c) =>
-            (where.curatorId && c.curatorId === where.curatorId) ||
-            (where.mentorId && c.mentorId === where.mentorId),
-        );
-        if (idx >= 0) {
-          db.scheduleConfigs[idx] = { ...db.scheduleConfigs[idx], ...update };
-          return db.scheduleConfigs[idx];
-        }
-        const created = { id: nextId('cfg'), ...create };
-        db.scheduleConfigs.push(created);
-        return created;
-      }),
-    },
-    availabilityException: {
-      findMany: jest.fn(async ({ where }: any) =>
-        db.exceptions.filter((ex) => {
-          if (where?.curatorId && ex.curatorId !== where.curatorId) return false;
-          if (where?.mentorId && ex.mentorId !== where.mentorId) return false;
-          if (where?.OR) {
-            const matchesDate = where.OR.some((clause: any) => {
-              if (clause.date?.gte) return ex.date >= clause.date.gte;
-              if (clause.endDate?.gte) return ex.endDate && ex.endDate >= clause.endDate.gte;
-              return false;
-            });
-            if (!matchesDate) return false;
-          }
-          return true;
-        }),
-      ),
-      findUnique: jest.fn(async ({ where }: any) =>
-        db.exceptions.find((ex) => ex.id === where.id) ?? null,
+        db.slots
+          .filter((s) => matchesSlotWhere(s, where))
+          .sort((a, b) => a.startAt.getTime() - b.startAt.getTime())
+          .map(hydrateSlot),
       ),
       create: jest.fn(async ({ data }: any) => {
-        const row = { id: nextId('ex'), createdAt: new Date(), ...data };
-        db.exceptions.push(row);
-        return row;
+        const row = {
+          id: nextId('slot'),
+          meetingId: null,
+          createdAt: new Date(),
+          updatedAt: new Date(),
+          ...data,
+        };
+        db.slots.push(row);
+        return hydrateSlot(row);
+      }),
+      update: jest.fn(async ({ where, data }: any) => {
+        const found = db.slots.find((s) => s.id === where.id);
+        Object.assign(found, data, { updatedAt: new Date() });
+        return hydrateSlot(found);
+      }),
+      updateMany: jest.fn(async ({ where, data }: any) => {
+        let count = 0;
+        for (const s of db.slots) {
+          if (matchesSlotWhere(s, where)) {
+            Object.assign(s, data, { updatedAt: new Date() });
+            count++;
+          }
+        }
+        return { count };
       }),
       delete: jest.fn(async ({ where }: any) => {
-        const idx = db.exceptions.findIndex((ex) => ex.id === where.id);
-        if (idx >= 0) db.exceptions.splice(idx, 1);
+        const idx = db.slots.findIndex((s) => s.id === where.id);
+        if (idx >= 0) db.slots.splice(idx, 1);
       }),
     },
     meeting: {
@@ -399,7 +369,6 @@ function createSchedulingHarness() {
         db.meetings.filter((m) => matchesMeetingWhere(m, where)).length,
       ),
       create: jest.fn(async ({ data }: any) => {
-        // Yield slightly to expose concurrency races if transactions aren't serialized
         await new Promise((r) => setTimeout(r, 15));
         const row = {
           id: nextId('mtg'),
@@ -452,506 +421,338 @@ function createSchedulingHarness() {
   return { db, users, prisma, availabilityService, meetingsService };
 }
 
-describe('WISE — Curator & Mentor Availability, Scheduling and Slot Management (All 15 Required Scenarios)', () => {
-  it('Scenarios 1–6: Curator & Mentor set independent weekly schedules (multi-range) and update them; Student sees accurate live slots for each', async () => {
-    const { availabilityService } = createSchedulingHarness();
-    const nextMon = upcomingDateKeyForWeekday(1, 6);
-    const nextTue = addDaysToDateKey(nextMon, 1);
-    const nextWed = addDaysToDateKey(nextMon, 2);
+describe('WISE — Manual Availability Slots for Curators and Mentors (All 13 Acceptance Tests)', () => {
+  it('Tests 1, 2 & 13: New Curator and Mentor accounts have ZERO available slots by default and no automatic slots are ever generated on repeated reads', async () => {
+    const { db, availabilityService } = createManualSlotsHarness();
 
-    // 1. Curator sets weekly availability: Mon 09:00-12:00 & 14:00-16:00, Tue 10:00-12:00, Wed unavailable
-    await availabilityService.updateAvailability(curatorActor, {
-      timezone: 'UTC',
-      defaultSlotDurationMinutes: 60,
-      slots: [
-        { dayOfWeek: 1, startMinute: 9 * 60, endMinute: 12 * 60, slotDurationMinutes: 60, isActive: true },
-        { dayOfWeek: 1, startMinute: 14 * 60, endMinute: 16 * 60, slotDurationMinutes: 60, isActive: true },
-        { dayOfWeek: 2, startMinute: 10 * 60, endMinute: 12 * 60, slotDurationMinutes: 60, isActive: true },
-      ],
-    });
+    // 1. New Curator has 0 slots
+    const curatorManaged = await availabilityService.listManagedSlots(curatorActor, {});
+    expect(curatorManaged.slots).toHaveLength(0);
+    expect(curatorManaged.counts.available).toBe(0);
 
-    // 2. Student sees Curator's exact available slots (Mon: 09, 10, 11, 14, 15; Tue: 10, 11; Wed: none)
-    const stuCurRes: any = await availabilityService.getAvailableSlots(student1Actor, {
-      hostRole: 'CURATOR',
-      fromDate: nextMon,
-      toDate: nextWed,
-      durationMinutes: 60,
-      timezone: 'UTC',
-    });
-    expect(stuCurRes.curatorSlots.slots.map((s: any) => `${s.date} ${s.startTime}-${s.endTime}`)).toEqual([
-      `${nextMon} 09:00-10:00`,
-      `${nextMon} 10:00-11:00`,
-      `${nextMon} 11:00-12:00`,
-      `${nextMon} 14:00-15:00`,
-      `${nextMon} 15:00-16:00`,
-      `${nextTue} 10:00-11:00`,
-      `${nextTue} 11:00-12:00`,
-    ]);
-    expect(stuCurRes.curatorSlots.slots.every((s: any) => s.available === true && s.timezone === 'UTC')).toBe(true);
-    const wedSummary = stuCurRes.curatorSlots.dates.find((d: any) => d.date === nextWed);
-    expect(wedSummary.status).toBe('UNAVAILABLE');
+    // 2. New Mentor has 0 slots
+    const mentorManaged = await availabilityService.listManagedSlots(mentorActor, {});
+    expect(mentorManaged.slots).toHaveLength(0);
+    expect(mentorManaged.counts.available).toBe(0);
 
-    // 3. Mentor sets DIFFERENT weekly availability: Wed 15:00-17:00 only
-    await availabilityService.updateAvailability(mentorActor, {
+    // Student sees 0 Curator slots and 0 Mentor slots with NO_SLOTS_PUBLISHED
+    const studentView1: any = await availabilityService.getAvailableSlots(student1Actor, {
       timezone: 'UTC',
-      defaultSlotDurationMinutes: 60,
-      slots: [
-        { dayOfWeek: 3, startMinute: 15 * 60, endMinute: 17 * 60, slotDurationMinutes: 60, isActive: true },
-      ],
     });
+    expect(studentView1.curatorSlots.slots).toHaveLength(0);
+    expect(studentView1.curatorSlots.emptyReason).toBe('NO_SLOTS_PUBLISHED');
+    expect(studentView1.mentorSlots.slots).toHaveLength(0);
+    expect(studentView1.mentorSlots.emptyReason).toBe('NO_SLOTS_PUBLISHED');
 
-    // 4. Student sees Mentor's available slots independently of Curator
-    const stuBothRes: any = await availabilityService.getAvailableSlots(student1Actor, {
-      fromDate: nextMon,
-      toDate: nextWed,
-      durationMinutes: 60,
-      timezone: 'UTC',
-    });
-    expect(stuBothRes.mentorSlots.slots.map((s: any) => `${s.date} ${s.startTime}-${s.endTime}`)).toEqual([
-      `${nextWed} 15:00-16:00`,
-      `${nextWed} 16:00-17:00`,
-    ]);
-    // Curator slots untouched
-    expect(stuBothRes.curatorSlots.slots).toHaveLength(7);
-
-    // 5. Curator changes availability -> Student immediately sees updated Curator slots
-    await availabilityService.updateAvailability(curatorActor, {
-      timezone: 'UTC',
-      defaultSlotDurationMinutes: 60,
-      slots: [
-        { dayOfWeek: 1, startMinute: 11 * 60, endMinute: 13 * 60, slotDurationMinutes: 60, isActive: true },
-      ],
-    });
-    const stuCurUpdated: any = await availabilityService.getAvailableSlots(student1Actor, {
-      hostRole: 'CURATOR',
-      fromDate: nextMon,
-      toDate: nextWed,
-      durationMinutes: 60,
-      timezone: 'UTC',
-    });
-    expect(stuCurUpdated.curatorSlots.slots.map((s: any) => `${s.date} ${s.startTime}`)).toEqual([
-      `${nextMon} 11:00`,
-      `${nextMon} 12:00`,
-    ]);
-
-    // 6. Mentor changes availability -> Student immediately sees updated Mentor slots
-    await availabilityService.updateAvailability(mentorActor, {
-      timezone: 'UTC',
-      defaultSlotDurationMinutes: 60,
-      slots: [
-        { dayOfWeek: 2, startMinute: 16 * 60, endMinute: 18 * 60, slotDurationMinutes: 60, isActive: true },
-      ],
-    });
-    const stuMenUpdated: any = await availabilityService.getAvailableSlots(student1Actor, {
-      hostRole: 'MENTOR',
-      fromDate: nextMon,
-      toDate: nextWed,
-      durationMinutes: 60,
-      timezone: 'UTC',
-    });
-    expect(stuMenUpdated.mentorSlots.slots.map((s: any) => `${s.date} ${s.startTime}`)).toEqual([
-      `${nextTue} 16:00`,
-      `${nextTue} 17:00`,
-    ]);
+    // 13. Simulated refresh / re-login / repeat queries never generate automatic slots
+    await availabilityService.getAvailability(student1Actor, {});
+    await availabilityService.getAvailableSlots(curatorActor, {});
+    await availabilityService.getAvailableSlots(mentorActor, {});
+    expect(db.slots).toHaveLength(0);
   });
 
-  it('Scenarios 7 & 8: Booked meeting disappears from available slots (respecting buffer), and cancelled meeting makes the slot available again', async () => {
-    const { availabilityService, meetingsService } = createSchedulingHarness();
-    const nextMon = upcomingDateKeyForWeekday(1, 6);
+  it('Tests 3, 4, 5 & 6: Curator and Mentor manually publish specific slots; Student sees each under the correct person and CANNOT book an unpublished time', async () => {
+    const { availabilityService, meetingsService } = createManualSlotsHarness();
+    const day1 = futureDateKey(4);
+    const day2 = futureDateKey(5);
 
-    await availabilityService.updateAvailability(curatorActor, {
+    // 3. Curator manually adds two slots on day1
+    const curSlot1 = await availabilityService.createSlot(curatorActor, {
+      date: day1,
+      startTime: '10:00',
+      endTime: '11:00',
       timezone: 'UTC',
-      defaultSlotDurationMinutes: 30,
-      bufferAfterMinutes: 15,
-      slots: [
-        { dayOfWeek: 1, startMinute: 9 * 60, endMinute: 11 * 60, slotDurationMinutes: 30, isActive: true },
-      ],
+      description: 'Essay Brainstorm',
     });
-
-    const before: any = await availabilityService.getAvailableSlots(student1Actor, {
-      hostRole: 'CURATOR',
-      date: nextMon,
-      durationMinutes: 30,
-      timezone: 'UTC',
-    });
-    expect(before.curatorSlots.slots.map((s: any) => s.startTime)).toEqual([
-      '09:00',
-      '09:30',
-      '10:00',
-      '10:30',
-    ]);
-
-    // 7. Book 09:30-10:00 -> disappears AND buffer (15m) also blocks adjacent 09:00 and 10:00!
-    const targetSlot = before.curatorSlots.slots.find((s: any) => s.startTime === '09:30');
-    const booked = await meetingsService.createMeeting(student1Actor, {
-      title: 'Essay Consultation',
-      hostRole: 'CURATOR',
-      scheduledStartAt: targetSlot.startAt,
-      durationMinutes: 30,
-    });
-
-    const afterBook: any = await availabilityService.getAvailableSlots(student1Actor, {
-      hostRole: 'CURATOR',
-      date: nextMon,
-      durationMinutes: 30,
+    const curSlot2 = await availabilityService.createSlot(curatorActor, {
+      date: day1,
+      startTime: '14:00',
+      endTime: '15:00',
       timezone: 'UTC',
     });
-    expect(afterBook.curatorSlots.slots.map((s: any) => s.startTime)).toEqual(['10:30']);
+    expect(curSlot1.ownerRole).toBe(AvailabilityHostRole.CURATOR);
+    expect(curSlot1.status).toBe(AvailabilitySlotStatus.AVAILABLE);
+    expect(curSlot2.status).toBe(AvailabilitySlotStatus.AVAILABLE);
 
-    // Backend also rejects booking 10:00 due to 15-min buffer
-    const tenAmUtc = zonedDateTimeToUtc(nextMon, 10 * 60, 'UTC', { strict: true })!;
+    // Validation: overlapping slot rejected, past slot rejected, end <= start rejected
     await expect(
-      meetingsService.createMeeting(student2Actor, {
-        title: 'Buffer Violation',
-        hostRole: 'CURATOR',
-        scheduledStartAt: tenAmUtc.toISOString(),
-        durationMinutes: 30,
+      availabilityService.createSlot(curatorActor, {
+        date: day1,
+        startTime: '10:30',
+        endTime: '11:30',
+        timezone: 'UTC',
       }),
     ).rejects.toThrow(ConflictException);
 
-    // 8. Cancel the meeting -> all slots return!
-    await meetingsService.cancelMeeting(student1Actor, booked.id, {
-      reason: 'Need to reschedule',
-    });
-
-    const afterCancel: any = await availabilityService.getAvailableSlots(student1Actor, {
-      hostRole: 'CURATOR',
-      date: nextMon,
-      durationMinutes: 30,
-      timezone: 'UTC',
-    });
-    expect(afterCancel.curatorSlots.slots.map((s: any) => s.startTime)).toEqual([
-      '09:00',
-      '09:30',
-      '10:00',
-      '10:30',
-    ]);
-  });
-
-  it('Scenario 9: Blocked date, blocked time range, and temporary availability accurately control slot visibility and backend booking validation', async () => {
-    const { availabilityService, meetingsService } = createSchedulingHarness();
-    const nextMon = upcomingDateKeyForWeekday(1, 6);
-    const nextTue = addDaysToDateKey(nextMon, 1);
-    const nextSat = addDaysToDateKey(nextMon, 5);
-
-    await availabilityService.updateAvailability(curatorActor, {
-      timezone: 'UTC',
-      defaultSlotDurationMinutes: 60,
-      slots: [
-        { dayOfWeek: 1, startMinute: 9 * 60, endMinute: 13 * 60, slotDurationMinutes: 60, isActive: true },
-        { dayOfWeek: 2, startMinute: 9 * 60, endMinute: 13 * 60, slotDurationMinutes: 60, isActive: true },
-      ],
-    });
-
-    // Block Monday as Holiday
-    await availabilityService.createException(curatorActor, {
-      type: AvailabilityExceptionType.BLOCKED_DATE,
-      date: nextMon,
-      reason: 'National Holiday',
-      isHoliday: true,
-    });
-
-    // Block Tuesday 10:00-12:00 range
-    await availabilityService.createException(curatorActor, {
-      type: AvailabilityExceptionType.BLOCKED_RANGE,
-      date: nextTue,
-      startMinute: 10 * 60,
-      endMinute: 12 * 60,
-      reason: 'Staff Meeting',
-    });
-
-    // Add Temporary Availability on Saturday 10:00-12:00 (normally unavailable!)
-    await availabilityService.createException(curatorActor, {
-      type: AvailabilityExceptionType.TEMPORARY_AVAILABILITY,
-      date: nextSat,
-      startMinute: 10 * 60,
-      endMinute: 12 * 60,
-      reason: 'Special Weekend Office Hours',
-    });
-
-    // Monday blocked -> 0 slots, DATE_BLOCKED emptyReason, backend rejects booking
-    const monRes: any = await availabilityService.getAvailableSlots(student1Actor, {
-      hostRole: 'CURATOR',
-      date: nextMon,
-      durationMinutes: 60,
-      timezone: 'UTC',
-    });
-    expect(monRes.curatorSlots.slots).toHaveLength(0);
-    expect(monRes.curatorSlots.emptyReason).toBe('DATE_BLOCKED');
-    expect(monRes.curatorSlots.dates[0].blockedReason).toBe('National Holiday');
-
     await expect(
-      meetingsService.createMeeting(student1Actor, {
-        title: 'Blocked Day Attempt',
-        hostRole: 'CURATOR',
-        scheduledStartAt: zonedDateTimeToUtc(nextMon, 10 * 60, 'UTC')!.toISOString(),
-        durationMinutes: 60,
+      availabilityService.createSlot(curatorActor, {
+        date: '2020-01-01',
+        startTime: '10:00',
+        endTime: '11:00',
+        timezone: 'UTC',
       }),
     ).rejects.toThrow(BadRequestException);
 
-    // Tuesday -> 09:00 and 12:00 open, 10:00 and 11:00 removed
-    const tueRes: any = await availabilityService.getAvailableSlots(student1Actor, {
-      hostRole: 'CURATOR',
-      date: nextTue,
-      durationMinutes: 60,
-      timezone: 'UTC',
-    });
-    expect(tueRes.curatorSlots.slots.map((s: any) => s.startTime)).toEqual(['09:00', '12:00']);
-
-    // Saturday temporary availability -> 10:00 and 11:00 open AND bookable!
-    const satRes: any = await availabilityService.getAvailableSlots(student1Actor, {
-      hostRole: 'CURATOR',
-      date: nextSat,
-      durationMinutes: 60,
-      timezone: 'UTC',
-    });
-    expect(satRes.curatorSlots.slots.map((s: any) => s.startTime)).toEqual(['10:00', '11:00']);
-
-    const satBooking = await meetingsService.createMeeting(student1Actor, {
-      title: 'Weekend Session',
-      hostRole: 'CURATOR',
-      scheduledStartAt: satRes.curatorSlots.slots[0].startAt,
-      durationMinutes: 60,
-    });
-    expect(satBooking.status).toBe(MeetingStatus.SCHEDULED);
-  });
-
-  it('Scenario 10: Existing meetings are preserved when availability changes; conflict warning requires explicit confirmation', async () => {
-    const { db, availabilityService, meetingsService } = createSchedulingHarness();
-    const nextMon = upcomingDateKeyForWeekday(1, 6);
-
-    await availabilityService.updateAvailability(curatorActor, {
-      timezone: 'UTC',
-      slots: [
-        { dayOfWeek: 1, startMinute: 9 * 60, endMinute: 17 * 60, slotDurationMinutes: 60, isActive: true },
-      ],
-    });
-
-    const mon10Utc = zonedDateTimeToUtc(nextMon, 10 * 60, 'UTC')!;
-    const existingMeeting = await meetingsService.createMeeting(student1Actor, {
-      title: 'Important Strategy Review',
-      hostRole: 'CURATOR',
-      scheduledStartAt: mon10Utc.toISOString(),
-      durationMinutes: 60,
-    });
-
-    // Removing Monday availability WITHOUT acknowledgeConflicts -> rejects with ConflictException listing affected meeting!
-    try {
-      await availabilityService.updateAvailability(curatorActor, {
-        timezone: 'UTC',
-        slots: [
-          { dayOfWeek: 2, startMinute: 10 * 60, endMinute: 14 * 60, slotDurationMinutes: 60, isActive: true },
-        ],
-      });
-      throw new Error('Expected ConflictException');
-    } catch (err: any) {
-      expect(err).toBeInstanceOf(ConflictException);
-      const res = err.getResponse();
-      expect(res.code).toBe('AVAILABILITY_MEETING_CONFLICT');
-      expect(res.affectedMeetings).toHaveLength(1);
-      expect(res.affectedMeetings[0].id).toBe(existingMeeting.id);
-    }
-
-    // Blocking Monday WITHOUT acknowledgeConflicts -> also warns!
     await expect(
-      availabilityService.createException(curatorActor, {
-        type: AvailabilityExceptionType.BLOCKED_DATE,
-        date: nextMon,
-        reason: 'Conference',
+      availabilityService.createSlot(curatorActor, {
+        date: day1,
+        startTime: '16:00',
+        endTime: '15:00',
+        timezone: 'UTC',
       }),
-    ).rejects.toThrow(ConflictException);
+    ).rejects.toThrow(BadRequestException);
 
-    // Explicit acknowledgement -> saves new schedule AND preserves existing meeting untouched!
-    const saved: any = await availabilityService.updateAvailability(curatorActor, {
+    // 4. Mentor manually adds a different slot on day2
+    const menSlot1 = await availabilityService.createSlot(mentorActor, {
+      date: day2,
+      startTime: '11:00',
+      endTime: '12:00',
       timezone: 'UTC',
-      slots: [
-        { dayOfWeek: 2, startMinute: 10 * 60, endMinute: 14 * 60, slotDurationMinutes: 60, isActive: true },
-      ],
-      acknowledgeConflicts: true,
+      description: 'Research Portfolio Review',
+    });
+    expect(menSlot1.ownerRole).toBe(AvailabilityHostRole.MENTOR);
+
+    // 5. Student sees ONLY those exact published slots under the correct person (in Student's timezone Asia/Bishkek = UTC+6)
+    const studentView: any = await availabilityService.getAvailableSlots(student1Actor, {
+      timezone: 'Asia/Bishkek',
+    });
+    expect(studentView.curatorSlots.host.fullName).toBe('Elena Curator');
+    expect(studentView.curatorSlots.slots).toHaveLength(2);
+    expect(studentView.curatorSlots.slots[0]).toMatchObject({
+      id: curSlot1.id,
+      hostName: 'Elena Curator',
+      startTime: '16:00', // 10:00 UTC -> 16:00 Asia/Bishkek
+      endTime: '17:00',
+      timezone: 'Asia/Bishkek',
+      available: true,
     });
 
-    expect(saved.preservedAffectedMeetings).toHaveLength(1);
-    const preserved = db.meetings.find((m) => m.id === existingMeeting.id);
-    expect(preserved).toBeDefined();
-    expect(preserved.status).toBe(MeetingStatus.SCHEDULED);
-    expect(preserved.scheduledStartAt.getTime()).toBe(mon10Utc.getTime());
+    expect(studentView.mentorSlots.host.fullName).toBe('Marcus Mentor');
+    expect(studentView.mentorSlots.slots).toHaveLength(1);
+    expect(studentView.mentorSlots.slots[0]).toMatchObject({
+      id: menSlot1.id,
+      hostName: 'Marcus Mentor',
+      startTime: '17:00', // 11:00 UTC -> 17:00 Asia/Bishkek
+      endTime: '18:00',
+      timezone: 'Asia/Bishkek',
+    });
+
+    // 6. Student CANNOT book an unpublished time (e.g., day1 12:00 UTC)
+    const unpublishedUtc = zonedDateTimeToUtc(day1, 12 * 60, 'UTC')!;
+    await expect(
+      meetingsService.createMeeting(student1Actor, {
+        title: 'Unpublished Time Attempt',
+        hostRole: 'CURATOR',
+        scheduledStartAt: unpublishedUtc.toISOString(),
+        durationMinutes: 60,
+      }),
+    ).rejects.toThrow(BadRequestException);
   });
 
-  it('Scenario 11: Two simultaneous booking attempts for the same slot cannot create overlapping meetings', async () => {
-    const { db, availabilityService, meetingsService } = createSchedulingHarness();
-    const nextMon = upcomingDateKeyForWeekday(1, 6);
+  it('Tests 7 & 8: Booking makes the slot unavailable immediately, two students cannot book the same slot, and cancelling restores a valid future slot', async () => {
+    const { db, availabilityService, meetingsService } = createManualSlotsHarness();
+    const day1 = futureDateKey(5);
 
-    await availabilityService.updateAvailability(curatorActor, {
+    const slot = await availabilityService.createSlot(curatorActor, {
+      date: day1,
+      startTime: '10:00',
+      endTime: '11:00',
       timezone: 'UTC',
-      slots: [
-        { dayOfWeek: 1, startMinute: 9 * 60, endMinute: 17 * 60, slotDurationMinutes: 30, isActive: true },
-      ],
     });
 
-    const slotStartIso = zonedDateTimeToUtc(nextMon, 10 * 60, 'UTC')!.toISOString();
-
-    const results = await Promise.allSettled([
+    // 8. Two students attempt to book the SAME slot simultaneously -> exactly one succeeds, one fails with 409 Conflict
+    const outcomes = await Promise.allSettled([
       meetingsService.createMeeting(student1Actor, {
-        title: 'Student 1 Booking',
+        slotId: slot.id,
         hostRole: 'CURATOR',
-        scheduledStartAt: slotStartIso,
-        durationMinutes: 30,
+        title: 'Student 1 Booking',
       }),
       meetingsService.createMeeting(student2Actor, {
-        title: 'Student 2 Concurrent Booking',
+        slotId: slot.id,
         hostRole: 'CURATOR',
-        scheduledStartAt: slotStartIso,
-        durationMinutes: 30,
+        title: 'Student 2 Concurrent Booking',
       }),
     ]);
 
-    const fulfilled = results.filter((r) => r.status === 'fulfilled');
-    const rejected = results.filter((r) => r.status === 'rejected') as PromiseRejectedResult[];
+    const fulfilled = outcomes.filter((o) => o.status === 'fulfilled') as PromiseFulfilledResult<any>[];
+    const rejected = outcomes.filter((o) => o.status === 'rejected') as PromiseRejectedResult[];
 
     expect(fulfilled).toHaveLength(1);
     expect(rejected).toHaveLength(1);
     expect(rejected[0].reason).toBeInstanceOf(ConflictException);
     expect(db.meetings).toHaveLength(1);
+
+    const bookedMeeting = fulfilled[0].value;
+    const winningStudent =
+      bookedMeeting.studentId === 'stu-1' ? student1Actor : student2Actor;
+
+    // 7. Booked slot immediately disappears from available slots for students
+    const afterBook: any = await availabilityService.getAvailableSlots(student2Actor, {
+      hostRole: 'CURATOR',
+      timezone: 'UTC',
+    });
+    expect(afterBook.curatorSlots.slots).toHaveLength(0);
+    expect(afterBook.curatorSlots.emptyReason).toBe('ALL_SLOTS_BOOKED');
+
+    // Slot record is BOOKED and linked to the meeting
+    const managed = await availabilityService.listManagedSlots(curatorActor, {});
+    expect(managed.slots[0].status).toBe(AvailabilitySlotStatus.BOOKED);
+    expect(managed.slots[0].meetingId).toBe(bookedMeeting.id);
+
+    // Cancelling the meeting restores the future slot back to AVAILABLE
+    await meetingsService.cancelMeeting(winningStudent, bookedMeeting.id, {
+      reason: 'Schedule conflict',
+    });
+
+    const afterCancel: any = await availabilityService.getAvailableSlots(student2Actor, {
+      hostRole: 'CURATOR',
+      timezone: 'UTC',
+    });
+    expect(afterCancel.curatorSlots.slots).toHaveLength(1);
+    expect(afterCancel.curatorSlots.slots[0].id).toBe(slot.id);
+    expect(afterCancel.curatorSlots.slots[0].status).toBe(AvailabilitySlotStatus.AVAILABLE);
   });
 
-  it('Scenarios 12, 13 & 14: Curator cannot edit Mentor schedule, Mentor cannot edit Curator schedule, Admin can manage both & inspect conflicts', async () => {
-    const { availabilityService, meetingsService } = createSchedulingHarness();
-    const nextMon = upcomingDateKeyForWeekday(1, 6);
+  it('Tests 9, 10, 11 & 12: Curator and Mentor edit/delete own unbooked slots, neither can edit the other’s slots, Admin manages both, and booked slots protect existing meetings', async () => {
+    const { db, availabilityService, meetingsService } = createManualSlotsHarness();
+    const day1 = futureDateKey(6);
+    const day2 = futureDateKey(7);
 
-    // 12. Curator CANNOT edit or block Mentor's schedule
-    await expect(
-      availabilityService.updateAvailability(curatorActor, {
-        mentorId: 'men-1',
-        slots: [{ dayOfWeek: 1, startMinute: 9 * 60, endMinute: 12 * 60, isActive: true }],
-      }),
-    ).rejects.toThrow(ForbiddenException);
-
-    await expect(
-      availabilityService.createException(curatorActor, {
-        hostRole: 'MENTOR',
-        mentorId: 'men-1',
-        type: AvailabilityExceptionType.BLOCKED_DATE,
-        date: nextMon,
-      }),
-    ).rejects.toThrow(ForbiddenException);
-
-    // 13. Mentor CANNOT edit or block Curator's schedule
-    await expect(
-      availabilityService.updateAvailability(mentorActor, {
-        curatorId: 'cur-1',
-        slots: [{ dayOfWeek: 1, startMinute: 9 * 60, endMinute: 12 * 60, isActive: true }],
-      }),
-    ).rejects.toThrow(ForbiddenException);
-
-    await expect(
-      availabilityService.createException(mentorActor, {
-        hostRole: 'CURATOR',
-        curatorId: 'cur-1',
-        type: AvailabilityExceptionType.BLOCKED_DATE,
-        date: nextMon,
-      }),
-    ).rejects.toThrow(ForbiddenException);
-
-    // 14. Admin CAN manage both Curator and Mentor schedules independently
-    await availabilityService.updateAvailability(adminActor, {
-      curatorId: 'cur-1',
+    const curSlot = await availabilityService.createSlot(curatorActor, {
+      date: day1,
+      startTime: '09:00',
+      endTime: '10:00',
       timezone: 'UTC',
-      slots: [{ dayOfWeek: 1, startMinute: 9 * 60, endMinute: 12 * 60, slotDurationMinutes: 60, isActive: true }],
+    });
+    const menSlot = await availabilityService.createSlot(mentorActor, {
+      date: day2,
+      startTime: '13:00',
+      endTime: '14:00',
+      timezone: 'UTC',
     });
 
-    await availabilityService.updateAvailability(adminActor, {
-      mentorId: 'men-1',
-      timezone: 'UTC',
-      slots: [{ dayOfWeek: 3, startMinute: 14 * 60, endMinute: 17 * 60, slotDurationMinutes: 60, isActive: true }],
+    // 9. Curator edits their own unbooked slot
+    const editedCur = await availabilityService.updateSlot(curatorActor, curSlot.id, {
+      startTime: '10:00',
+      endTime: '11:00',
+      description: 'Updated Curator Slot',
     });
+    expect(editedCur.hostStartTime).toBe('10:00');
+    expect(editedCur.description).toBe('Updated Curator Slot');
 
-    // Book a meeting on Monday 10:00, then Admin blocks Monday with acknowledgement -> Admin overview detects the conflict!
-    await meetingsService.createMeeting(student1Actor, {
-      title: 'Monday Check-in',
+    // 10. Mentor edits their own unbooked slot
+    const editedMen = await availabilityService.updateSlot(mentorActor, menSlot.id, {
+      startTime: '15:00',
+      endTime: '16:00',
+      description: 'Updated Mentor Slot',
+    });
+    expect(editedMen.hostStartTime).toBe('15:00');
+
+    // 11. Neither can edit, delete, or create on the other's schedule
+    await expect(
+      availabilityService.updateSlot(curatorActor, menSlot.id, { startTime: '16:00', endTime: '17:00' }),
+    ).rejects.toThrow(ForbiddenException);
+    await expect(
+      availabilityService.deleteSlot(curatorActor, menSlot.id),
+    ).rejects.toThrow(ForbiddenException);
+    await expect(
+      availabilityService.createSlot(curatorActor, {
+        mentorId: 'men-1',
+        date: day2,
+        startTime: '10:00',
+        endTime: '11:00',
+      }),
+    ).rejects.toThrow(ForbiddenException);
+
+    await expect(
+      availabilityService.updateSlot(mentorActor, curSlot.id, { startTime: '11:00', endTime: '12:00' }),
+    ).rejects.toThrow(ForbiddenException);
+    await expect(
+      availabilityService.deleteSlot(mentorActor, curSlot.id),
+    ).rejects.toThrow(ForbiddenException);
+    await expect(
+      availabilityService.createSlot(mentorActor, {
+        curatorId: 'cur-1',
+        date: day1,
+        startTime: '16:00',
+        endTime: '17:00',
+      }),
+    ).rejects.toThrow(ForbiddenException);
+
+    // 12. Book the Curator slot -> cannot silently edit or delete booked slot; existing meeting remains intact!
+    const bookedMtg = await meetingsService.createMeeting(student1Actor, {
+      slotId: curSlot.id,
       hostRole: 'CURATOR',
-      scheduledStartAt: zonedDateTimeToUtc(nextMon, 10 * 60, 'UTC')!.toISOString(),
-      durationMinutes: 60,
+      title: 'Protected Student Meeting',
     });
 
-    await availabilityService.createException(adminActor, {
+    await expect(
+      availabilityService.updateSlot(curatorActor, curSlot.id, {
+        startTime: '12:00',
+        endTime: '13:00',
+      }),
+    ).rejects.toThrow(ConflictException);
+
+    try {
+      await availabilityService.deleteSlot(curatorActor, curSlot.id);
+      throw new Error('Expected ConflictException');
+    } catch (err: any) {
+      expect(err).toBeInstanceOf(ConflictException);
+      expect(err.getResponse().code).toBe('SLOT_BOOKED');
+      expect(err.getResponse().meeting.id).toBe(bookedMtg.id);
+    }
+
+    // Existing booked meeting is 100% intact
+    expect(db.meetings.find((m) => m.id === bookedMtg.id)?.status).toBe(
+      MeetingStatus.SCHEDULED,
+    );
+
+    // Admin can manage BOTH Curator and Mentor slots & inspect overview
+    const adminAddedCur = await availabilityService.createSlot(adminActor, {
       curatorId: 'cur-1',
-      type: AvailabilityExceptionType.BLOCKED_DATE,
-      date: nextMon,
-      reason: 'Admin Emergency Block',
-      acknowledgeConflicts: true,
+      date: day2,
+      startTime: '09:00',
+      endTime: '10:00',
+      timezone: 'UTC',
     });
+    expect(adminAddedCur.ownerRole).toBe(AvailabilityHostRole.CURATOR);
+
+    await availabilityService.deleteSlot(adminActor, menSlot.id);
+    expect(db.slots.some((s) => s.id === menSlot.id)).toBe(false);
 
     const overview = await availabilityService.getAdminOverview(adminActor, {
       hostRole: 'ALL',
     });
-    expect(overview.curators).toHaveLength(1);
-    expect(overview.mentors).toHaveLength(1);
-    expect(overview.curators[0].host.hostRole).toBe(AvailabilityHostRole.CURATOR);
-    expect(overview.mentors[0].host.hostRole).toBe(AvailabilityHostRole.MENTOR);
-    expect(overview.curators[0].hasConflicts).toBe(true);
-    expect(overview.curators[0].conflicts[0].title).toBe('Monday Check-in');
-    expect(overview.mentors[0].hasConflicts).toBe(false);
-    expect(overview.summary.totalConflicts).toBe(1);
-  });
+    expect(overview.curators[0].counts.booked).toBe(1);
+    expect(overview.curators[0].counts.available).toBe(1);
+    expect(overview.mentors[0].counts.total).toBe(0);
 
-  it('Scenario 15: Different time zones (America/New_York host vs Asia/Bishkek student & DST transitions) display and book the exact matching UTC time', async () => {
-    const { availabilityService, meetingsService } = createSchedulingHarness();
+    // Expired slot check: past slot is marked EXPIRED and cannot be booked
+    const pastSlot = {
+      id: 'slot-past',
+      ownerId: 'cur-1',
+      ownerRole: AvailabilityHostRole.CURATOR,
+      curatorId: 'cur-1',
+      mentorId: null,
+      date: '2025-01-01',
+      startAt: new Date(Date.now() - 3600_000),
+      endAt: new Date(Date.now() - 1800_000),
+      durationMinutes: 30,
+      timezone: 'UTC',
+      description: null,
+      status: AvailabilitySlotStatus.AVAILABLE,
+      meetingId: null,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    };
+    db.slots.push(pastSlot);
 
-    // Curator configured in America/New_York (EST UTC-5 in Jan, EDT UTC-4 in summer)
-    const nextMon = upcomingDateKeyForWeekday(1, 6);
-    await availabilityService.updateAvailability(curatorActor, {
-      timezone: 'America/New_York',
-      defaultSlotDurationMinutes: 60,
-      slots: [
-        // 09:00-11:00 New York time
-        { dayOfWeek: 1, startMinute: 9 * 60, endMinute: 11 * 60, slotDurationMinutes: 60, isActive: true },
-      ],
-    });
-
-    // Student views slots in Asia/Bishkek (UTC+6 -> +11h ahead of EST or +10h ahead of EDT)
-    const slotsRes: any = await availabilityService.getAvailableSlots(student1Actor, {
-      hostRole: 'CURATOR',
-      fromDate: nextMon,
-      toDate: addDaysToDateKey(nextMon, 1),
-      durationMinutes: 60,
-      timezone: 'Asia/Bishkek',
-    });
-
-    expect(slotsRes.curatorSlots.slots).toHaveLength(2);
-    const firstSlot = slotsRes.curatorSlots.slots[0];
-    expect(firstSlot.timezone).toBe('Asia/Bishkek');
-    expect(firstSlot.hostTimezone).toBe('America/New_York');
-    expect(firstSlot.hostStartTime).toBe('09:00');
-    expect(firstSlot.hostEndTime).toBe('10:00');
-
-    // Verify displayed Bishkek time matches the exact UTC instant converted to Asia/Bishkek
-    const utcDate = new Date(firstSlot.startAt);
-    const bishkekParts = getZonedDateParts(utcDate, 'Asia/Bishkek');
-    const nyParts = getZonedDateParts(utcDate, 'America/New_York');
-    expect(nyParts.hour).toBe(9);
-    expect(nyParts.minute).toBe(0);
-    expect(`${String(bishkekParts.hour).padStart(2, '0')}:${String(bishkekParts.minute).padStart(2, '0')}`).toBe(
-      firstSlot.startTime,
-    );
-
-    // Booking the displayed slot's startAt succeeds and stores exact UTC timestamp!
-    const booked = await meetingsService.createMeeting(student1Actor, {
-      title: 'Cross-Timezone Sync',
-      hostRole: 'CURATOR',
-      scheduledStartAt: firstSlot.startAt,
-      durationMinutes: 60,
-    });
-    expect(booked.scheduledStartAt.toISOString()).toBe(firstSlot.startAt);
-
-    // Verify DST spring-forward gap handling in America/New_York (2027-03-14 02:30 does not exist!)
-    const nonExistentDst = zonedDateTimeToUtc('2027-03-14', 2 * 60 + 30, 'America/New_York', {
-      strict: true,
-    });
-    expect(nonExistentDst).toBeNull();
-    // 03:00 EDT on 2027-03-14 IS valid -> 07:00 UTC
-    const afterSpringForward = zonedDateTimeToUtc('2027-03-14', 3 * 60, 'America/New_York', {
-      strict: true,
-    });
-    expect(afterSpringForward?.toISOString()).toBe('2027-03-14T07:00:00.000Z');
+    await expect(
+      meetingsService.createMeeting(student1Actor, {
+        slotId: pastSlot.id,
+        hostRole: 'CURATOR',
+        title: 'Expired Slot Attempt',
+      }),
+    ).rejects.toThrow(BadRequestException);
   });
 });

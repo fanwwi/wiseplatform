@@ -4,6 +4,8 @@ import {
 } from '@nestjs/common';
 import {
   AssignmentStatus,
+  AvailabilityHostRole,
+  AvailabilitySlotStatus,
   CuratorAssignmentRole,
   CuratorStatus,
   MeetingStatus,
@@ -84,7 +86,63 @@ describe('Complete Mentor Integration Across Student Experience (E2E Service & R
   };
 
   function createHarness() {
+    const slot0Start = new Date(getNextWeekdayUtcIso(0));
+    const slot2Start = new Date(getNextWeekdayUtcIso(2));
+    const slot4Start = new Date(getNextWeekdayUtcIso(4));
     const db = {
+      slots: [
+        {
+          id: 'slot-men-0',
+          ownerId: 'men-1',
+          ownerRole: AvailabilityHostRole.MENTOR,
+          curatorId: null,
+          mentorId: 'men-1',
+          date: slot0Start.toISOString().slice(0, 10),
+          startAt: slot0Start,
+          endAt: new Date(slot0Start.getTime() + 60 * 60000),
+          durationMinutes: 60,
+          timezone: 'UTC',
+          description: null,
+          status: AvailabilitySlotStatus.AVAILABLE,
+          meetingId: null,
+          createdAt: new Date(),
+          updatedAt: new Date(),
+        },
+        {
+          id: 'slot-cur-2',
+          ownerId: 'cur-1',
+          ownerRole: AvailabilityHostRole.CURATOR,
+          curatorId: 'cur-1',
+          mentorId: null,
+          date: slot2Start.toISOString().slice(0, 10),
+          startAt: slot2Start,
+          endAt: new Date(slot2Start.getTime() + 60 * 60000),
+          durationMinutes: 60,
+          timezone: 'UTC',
+          description: null,
+          status: AvailabilitySlotStatus.AVAILABLE,
+          meetingId: null,
+          createdAt: new Date(),
+          updatedAt: new Date(),
+        },
+        {
+          id: 'slot-men-4',
+          ownerId: 'men-1',
+          ownerRole: AvailabilityHostRole.MENTOR,
+          curatorId: null,
+          mentorId: 'men-1',
+          date: slot4Start.toISOString().slice(0, 10),
+          startAt: slot4Start,
+          endAt: new Date(slot4Start.getTime() + 60 * 60000),
+          durationMinutes: 60,
+          timezone: 'UTC',
+          description: null,
+          status: AvailabilitySlotStatus.AVAILABLE,
+          meetingId: null,
+          createdAt: new Date(),
+          updatedAt: new Date(),
+        },
+      ] as any[],
       meetings: [] as any[],
       deadlines: [] as any[],
       assignments: [] as any[],
@@ -362,8 +420,44 @@ describe('Complete Mentor Integration Across Student Experience (E2E Service & R
         ),
         update: jest.fn(async () => ({})),
       },
-      curatorAvailability: { findMany: jest.fn(async () => []) },
-      mentorAvailability: { findMany: jest.fn(async () => []) },
+      availabilitySlot: {
+        findUnique: jest.fn(async ({ where }: any) =>
+          db.slots.find((s) => s.id === where.id || s.meetingId === where.meetingId) ?? null,
+        ),
+        findFirst: jest.fn(async ({ where }: any) =>
+          db.slots.find(
+            (s) =>
+              s.ownerRole === where.ownerRole &&
+              s.ownerId === where.ownerId &&
+              s.startAt <= where.startAt.lte &&
+              s.endAt >= where.endAt.gte,
+          ) ?? null,
+        ),
+        findMany: jest.fn(async ({ where }: any) =>
+          db.slots.filter(
+            (s) =>
+              (!where?.ownerRole || s.ownerRole === where.ownerRole) &&
+              (!where?.ownerId || s.ownerId === where.ownerId) &&
+              (!where?.status?.in || where.status.in.includes(s.status)),
+          ),
+        ),
+        update: jest.fn(async ({ where, data }: any) => {
+          const s = db.slots.find((row) => row.id === where.id);
+          if (s) Object.assign(s, data);
+          return s;
+        }),
+        updateMany: jest.fn(async ({ where, data }: any) => {
+          let count = 0;
+          for (const s of db.slots) {
+            if (where.id && s.id !== where.id) continue;
+            if (where.status && s.status !== where.status) continue;
+            if (where.startAt?.lte && !(s.startAt <= where.startAt.lte)) continue;
+            Object.assign(s, data);
+            count++;
+          }
+          return { count };
+        }),
+      },
       meeting: {
         findFirst: jest.fn(async ({ where }: any) => {
           const found = db.meetings.find((m) => matchesMeetingWhere(m, where));
@@ -509,12 +603,12 @@ describe('Complete Mentor Integration Across Student Experience (E2E Service & R
   it('allows Student to view BOTH Curator and Mentor availability, book separate Mentor & Curator meetings, and enforces separate calendars', async () => {
     const { db, meetingsService } = createHarness();
 
-    // 1. Student gets BOTH Curator and Mentor availability in a single response
+    // 1. Student gets BOTH Curator and Mentor published manual slots in a single response
     const avail: any = await meetingsService.getAvailability(studentUser, {});
     expect(avail.curator?.fullName).toBe('Anna Smith');
     expect(avail.mentor?.fullName).toBe('David Johnson');
-    expect(avail.curatorWindows.length).toBeGreaterThan(0);
-    expect(avail.mentorWindows.length).toBeGreaterThan(0);
+    expect(avail.curatorSlots.length).toBe(1);
+    expect(avail.mentorSlots.length).toBe(2);
 
     // Unauthorized mentorId rejected on backend
     await expect(

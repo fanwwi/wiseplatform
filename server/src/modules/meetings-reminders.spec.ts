@@ -1,5 +1,7 @@
 import { BadRequestException, ConflictException, ForbiddenException } from '@nestjs/common';
 import {
+  AvailabilityHostRole,
+  AvailabilitySlotStatus,
   CuratorAssignmentRole,
   CuratorStatus,
   MeetingStatus,
@@ -53,6 +55,27 @@ describe('Phase 4 — Dedicated Meetings & 3d/1d/3h Automatic Reminders', () => 
         { dayOfWeek: 1, startMinute: 9 * 60, endMinute: 17 * 60, slotDurationMinutes: 30, isActive: true },
       ];
 
+      const monday10 = nextMondayAtUtcHour(10);
+      const publishedSlots: any[] = [
+        {
+          id: 'slot-mon-10',
+          ownerId: 'cur-1',
+          ownerRole: AvailabilityHostRole.CURATOR,
+          curatorId: 'cur-1',
+          mentorId: null,
+          date: monday10.toISOString().slice(0, 10),
+          startAt: monday10,
+          endAt: new Date(monday10.getTime() + 60 * 60000),
+          durationMinutes: 60,
+          timezone: 'UTC',
+          description: null,
+          status: AvailabilitySlotStatus.AVAILABLE,
+          meetingId: null,
+          createdAt: new Date(),
+          updatedAt: new Date(),
+        },
+      ];
+
       const prisma: any = {
         $executeRaw: jest.fn().mockResolvedValue(1),
         $transaction: jest.fn(async (cb: any) => cb(prisma)),
@@ -75,8 +98,35 @@ describe('Phase 4 — Dedicated Meetings & 3d/1d/3h Automatic Reminders', () => 
           }),
           update: jest.fn().mockResolvedValue({}),
         },
-        curatorAvailability: {
-          findMany: jest.fn().mockResolvedValue(windows),
+        availabilitySlot: {
+          findUnique: jest.fn(async ({ where }: any) =>
+            publishedSlots.find((s) => s.id === where.id || s.meetingId === where.meetingId) ?? null,
+          ),
+          findFirst: jest.fn(async ({ where }: any) =>
+            publishedSlots.find(
+              (s) =>
+                s.ownerId === where.ownerId &&
+                s.startAt <= where.startAt.lte &&
+                s.endAt >= where.endAt.gte,
+            ) ?? null,
+          ),
+          findMany: jest.fn(async () => publishedSlots),
+          update: jest.fn(async ({ where, data }: any) => {
+            const s = publishedSlots.find((row) => row.id === where.id);
+            if (s) Object.assign(s, data);
+            return s;
+          }),
+          updateMany: jest.fn(async ({ where, data }: any) => {
+            let count = 0;
+            for (const s of publishedSlots) {
+              if (where.id && s.id !== where.id) continue;
+              if (where.status && s.status !== where.status) continue;
+              if (where.startAt?.lte && !(s.startAt <= where.startAt.lte)) continue;
+              Object.assign(s, data);
+              count++;
+            }
+            return { count };
+          }),
         },
         meeting: {
           findMany: jest.fn().mockResolvedValue([
@@ -188,9 +238,9 @@ describe('Phase 4 — Dedicated Meetings & 3d/1d/3h Automatic Reminders', () => 
     it('enforces strict ownership on meeting edits/cancellations and strips private data from availability', async () => {
       const { service, dispatchedNotifs } = makeMeetingsHarness();
 
-      const avail = await service.getAvailability(studentActor, {});
-      expect(avail.busyIntervals).toHaveLength(1);
-      expect((avail.busyIntervals[0] as any).title).toBeUndefined();
+      const avail: any = await service.getAvailability(studentActor, {});
+      expect(avail.slots).toHaveLength(1);
+      expect(avail.slots[0].available).toBe(true);
 
       // Other student cannot edit mtg-1
       await expect(

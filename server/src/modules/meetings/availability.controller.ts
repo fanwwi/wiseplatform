@@ -3,12 +3,10 @@ import {
   Controller,
   Delete,
   Get,
-  HttpCode,
-  HttpStatus,
   Param,
   ParseUUIDPipe,
+  Patch,
   Post,
-  Put,
   Query,
 } from '@nestjs/common';
 import {
@@ -26,16 +24,14 @@ import { AUTH_COOKIE_NAMES } from '../auth/auth.constants';
 import { AvailabilityService } from './availability.service';
 import {
   AdminAvailabilityOverviewQueryDto,
-  CreateAvailabilityExceptionDto,
+  CreateManualSlotDto,
   GetAvailableSlotsQueryDto,
-  PreviewAvailabilityConflictsDto,
+  ListManagedSlotsQueryDto,
+  UpdateManualSlotDto,
 } from './dto/availability.dto';
-import {
-  GetAvailabilityQueryDto,
-  UpdateAvailabilityDto,
-} from './dto/meetings.dto';
+import { GetAvailabilityQueryDto } from './dto/meetings.dto';
 
-@ApiTags('Meetings Availability')
+@ApiTags('Meetings Availability (Manual Slots)')
 @ApiCookieAuth(AUTH_COOKIE_NAMES.ACCESS_TOKEN)
 @ApiBearerAuth()
 @ApiResponse({ status: 401, description: 'Unauthorized' })
@@ -48,7 +44,7 @@ export class AvailabilityController {
   @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.MENTOR, UserRole.STUDENT)
   @ApiOperation({
     summary:
-      'Get Curator and/or Mentor availability configuration, weekly windows, exceptions, and privacy-safe busy intervals',
+      'Get assigned Curator and/or Mentor host info and their manually published available slots',
   })
   getAvailability(
     @CurrentUser() user: AuthenticatedUser,
@@ -61,7 +57,7 @@ export class AvailabilityController {
   @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.MENTOR, UserRole.STUDENT)
   @ApiOperation({
     summary:
-      'Compute genuinely bookable time slots for assigned Curator and/or Mentor in the requested timezone',
+      'Get explicitly published, unbooked, non-expired availability slots for booking',
   })
   getAvailableSlots(
     @CurrentUser() user: AuthenticatedUser,
@@ -70,68 +66,63 @@ export class AvailabilityController {
     return this.availabilityService.getAvailableSlots(user, query);
   }
 
-  @Put()
+  @Get('manage')
   @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.MENTOR)
   @ApiOperation({
     summary:
-      'Update Curator or Mentor weekly availability windows and scheduling rules (protects existing meetings)',
+      'List all manually created slots (Available, Booked, Cancelled, Expired) for a Curator or Mentor with date & status filters',
   })
-  updateAvailability(
+  listManagedSlots(
     @CurrentUser() user: AuthenticatedUser,
-    @Body() dto: UpdateAvailabilityDto,
+    @Query() query: ListManagedSlotsQueryDto,
   ) {
-    return this.availabilityService.updateAvailability(user, dto);
+    return this.availabilityService.listManagedSlots(user, query);
   }
 
-  @Post('preview-conflicts')
-  @HttpCode(HttpStatus.OK)
+  @Post('slots')
+  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.MENTOR)
+  @ApiOperation({
+    summary: 'Manually publish a new availability slot for a specific date and time',
+  })
+  createSlot(
+    @CurrentUser() user: AuthenticatedUser,
+    @Body() dto: CreateManualSlotDto,
+  ) {
+    return this.availabilityService.createSlot(user, dto);
+  }
+
+  @Patch('slots/:slotId')
   @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.MENTOR)
   @ApiOperation({
     summary:
-      'Preview existing scheduled meetings that would conflict with proposed availability or exception changes',
+      'Edit an unbooked manual availability slot (booked slots require meeting reschedule/cancel workflow)',
   })
-  previewConflicts(
+  updateSlot(
     @CurrentUser() user: AuthenticatedUser,
-    @Body() dto: PreviewAvailabilityConflictsDto,
+    @Param('slotId', ParseUUIDPipe) slotId: string,
+    @Body() dto: UpdateManualSlotDto,
   ) {
-    return this.availabilityService.previewConflicts(user, dto);
+    return this.availabilityService.updateSlot(user, slotId, dto);
   }
 
-  @Post('exceptions')
+  @Delete('slots/:slotId')
   @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.MENTOR)
   @ApiOperation({
     summary:
-      'Create a blocked date, holiday/day off, blocked time range, or temporary availability override',
+      'Delete an unbooked manual availability slot (booked slots cannot be silently deleted)',
   })
-  createException(
+  deleteSlot(
     @CurrentUser() user: AuthenticatedUser,
-    @Body() dto: CreateAvailabilityExceptionDto,
+    @Param('slotId', ParseUUIDPipe) slotId: string,
   ) {
-    return this.availabilityService.createException(user, dto);
-  }
-
-  @Delete('exceptions/:exceptionId')
-  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.MENTOR)
-  @ApiOperation({
-    summary: 'Delete an availability exception (blocked date/range or temporary availability)',
-  })
-  deleteException(
-    @CurrentUser() user: AuthenticatedUser,
-    @Param('exceptionId', ParseUUIDPipe) exceptionId: string,
-    @Query('acknowledgeConflicts') acknowledgeConflicts?: string,
-  ) {
-    return this.availabilityService.deleteException(
-      user,
-      exceptionId,
-      acknowledgeConflicts === 'true' || acknowledgeConflicts === '1',
-    );
+    return this.availabilityService.deleteSlot(user, slotId);
   }
 
   @Get('admin/overview')
   @Roles(UserRole.ADMIN)
   @ApiOperation({
     summary:
-      'Admin overview of all Curator and Mentor schedules, blocked dates, upcoming meetings, and detected conflicts',
+      'Admin overview of all Curator and Mentor manual availability slots and upcoming meetings',
   })
   getAdminOverview(
     @CurrentUser() user: AuthenticatedUser,

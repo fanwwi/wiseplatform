@@ -7,21 +7,19 @@ import {
   Calendar,
   CalendarCheck,
   CalendarOff,
-  CalendarPlus,
   CheckCircle2,
   Clock,
   Compass,
-  Copy,
   Globe,
+  Pencil,
   Plus,
   RefreshCw,
-  Save,
   Trash2,
   UserCheck,
 } from "lucide-react";
 
 import styles from "../../../../app/admin/Admin.module.css";
-import { Modal } from "../../../../app/admin/components/AdminUI";
+import { ConfirmDialog, Modal } from "../../../../app/admin/components/AdminUI";
 import WiseSelect from "../../../common/WiseSelect";
 import { useLanguage } from "../../../../i18n/LanguageContext";
 import { formatDateTime } from "../../../../lib/formatters";
@@ -31,38 +29,34 @@ import {
   formatDateKeyFriendly,
   getTodayDateKeyInTimezone,
   getTimezoneOptions,
-  minuteToTimeStr,
-  timeStrToMinute,
 } from "../../../../lib/timezoneUtils";
 import localStyles from "./AvailabilityManager.module.css";
 
-// Display Mon..Sun order (dayOfWeek 1,2,3,4,5,6,0)
-const DISPLAY_DAYS = [
-  { dayOfWeek: 1, en: "Monday", ru: "Понедельник" },
-  { dayOfWeek: 2, en: "Tuesday", ru: "Вторник" },
-  { dayOfWeek: 3, en: "Wednesday", ru: "Среда" },
-  { dayOfWeek: 4, en: "Thursday", ru: "Четверг" },
-  { dayOfWeek: 5, en: "Friday", ru: "Пятница" },
-  { dayOfWeek: 6, en: "Saturday", ru: "Суббота" },
-  { dayOfWeek: 0, en: "Sunday", ru: "Воскресенье" },
-];
-
-function groupWindowsByDay(windows = []) {
-  const map = {};
-  for (const d of DISPLAY_DAYS) {
-    map[d.dayOfWeek] = [];
+function getStatusMeta(status, tr) {
+  switch (status) {
+    case "AVAILABLE":
+      return {
+        label: tr("Available", "Доступно"),
+        cls: localStyles.statusAvailable,
+      };
+    case "BOOKED":
+      return {
+        label: tr("Booked", "Забронировано"),
+        cls: localStyles.statusBooked,
+      };
+    case "CANCELLED":
+      return {
+        label: tr("Cancelled", "Отменён"),
+        cls: localStyles.statusCancelled,
+      };
+    case "EXPIRED":
+      return {
+        label: tr("Expired", "Истёк"),
+        cls: localStyles.statusExpired,
+      };
+    default:
+      return { label: status, cls: localStyles.statusExpired };
   }
-  for (const w of windows) {
-    if (w.isActive === false) continue;
-    if (!map[w.dayOfWeek]) map[w.dayOfWeek] = [];
-    map[w.dayOfWeek].push({
-      key: `${w.dayOfWeek}-${w.startMinute}-${w.endMinute}-${Math.random().toString(36).slice(2, 7)}`,
-      startTime: minuteToTimeStr(w.startMinute),
-      endTime: minuteToTimeStr(w.endMinute),
-      slotDurationMinutes: w.slotDurationMinutes || 30,
-    });
-  }
-  return map;
 }
 
 export default function AvailabilityManager({
@@ -77,94 +71,91 @@ export default function AvailabilityManager({
   const { tr, locale } = useLanguage();
 
   const [loading, setLoading] = useState(true);
-  const [saving, setSaving] = useState(false);
-  const [exceptionBusy, setExceptionBusy] = useState(false);
+  const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
 
   const [hostInfo, setHostInfo] = useState(null);
-  const [usingDefaultSchedule, setUsingDefaultSchedule] = useState(false);
-  const [existingConflicts, setExistingConflicts] = useState([]);
-  const [exceptions, setExceptions] = useState([]);
+  const [viewerTimezone, setViewerTimezone] = useState("UTC");
+  const [counts, setCounts] = useState({
+    total: 0,
+    available: 0,
+    booked: 0,
+    cancelled: 0,
+    expired: 0,
+  });
+  const [slots, setSlots] = useState([]);
 
-  // Weekly ranges state: { [dayOfWeek]: [{ key, startTime, endTime }] }
-  const [dayRanges, setDayRanges] = useState(() => groupWindowsByDay([]));
+  // Filters
+  const [statusFilter, setStatusFilter] = useState("ALL");
+  const [dateFilter, setDateFilter] = useState("");
+  const [includePast, setIncludePast] = useState(false);
+  const [reloadTick, setReloadTick] = useState(0);
 
-  // Schedule config settings
-  const [config, setConfig] = useState({
+  // Add / Edit Slot Modal
+  const [showSlotModal, setShowSlotModal] = useState(false);
+  const [editingSlot, setEditingSlot] = useState(null);
+  const [slotModalError, setSlotModalError] = useState("");
+  const [slotForm, setSlotForm] = useState({
+    date: addDaysToDateKey(getTodayDateKeyInTimezone("UTC"), 1),
+    startTime: "10:00",
+    endTime: "11:00",
+    durationMinutes: "",
     timezone: "UTC",
-    defaultSlotDurationMinutes: "30",
-    bufferBeforeMinutes: "0",
-    bufferAfterMinutes: "0",
-    minAdvanceBookingMinutes: "60",
-    maxBookingHorizonDays: "60",
+    description: "",
   });
 
-  // Exception creator form
-  const [exceptionType, setExceptionType] = useState("BLOCKED_DATE");
-  const [exDate, setExDate] = useState(() => getTodayDateKeyInTimezone("UTC"));
-  const [exEndDate, setExEndDate] = useState("");
-  const [exStartTime, setExStartTime] = useState("10:00");
-  const [exEndTime, setExEndTime] = useState("12:00");
-  const [exReason, setExReason] = useState("");
-  const [exIsHoliday, setExIsHoliday] = useState(false);
+  // Delete confirmation for unbooked slots
+  const [deleteTarget, setDeleteTarget] = useState(null);
 
-  // Live preview slots from backend
-  const [previewSlots, setPreviewSlots] = useState(null);
-  const [previewLoading, setPreviewLoading] = useState(false);
-
-  // Conflict warning modal state (Section 6: Existing meetings protection)
-  const [conflictModal, setConflictModal] = useState(null);
-  // { message, affectedMeetings, pendingAction: () => Promise<void> }
-
-  const [scheduleTick, setScheduleTick] = useState(0);
-  const [previewTick, setPreviewTick] = useState(0);
+  // Booked slot protection modal (cannot silently edit or delete booked slots)
+  const [bookedGuard, setBookedGuard] = useState(null);
 
   const tzOptions = useMemo(
-    () => getTimezoneOptions([config.timezone, hostInfo?.timezone]),
-    [config.timezone, hostInfo?.timezone],
+    () =>
+      getTimezoneOptions([
+        viewerTimezone,
+        hostInfo?.timezone,
+        slotForm.timezone,
+      ]),
+    [viewerTimezone, hostInfo?.timezone, slotForm.timezone],
   );
 
-  const triggerReloadSchedule = useCallback(() => {
-    setScheduleTick((t) => t + 1);
+  const triggerReload = useCallback(() => {
+    setReloadTick((t) => t + 1);
   }, []);
 
-  const triggerReloadPreview = useCallback(() => {
-    setPreviewTick((t) => t + 1);
-  }, []);
+  useEffect(() => {
+    if (!notice) return;
+    const t = setTimeout(() => setNotice(""), 5500);
+    return () => clearTimeout(t);
+  }, [notice]);
 
   useEffect(() => {
     let active = true;
     meetingsApi
-      .getAvailability({
+      .listManagedSlots({
         hostRole: isAdmin ? hostRole : undefined,
         curatorId: isAdmin && hostRole === "CURATOR" ? curatorId : undefined,
         mentorId: isAdmin && hostRole === "MENTOR" ? mentorId : undefined,
+        status: statusFilter,
+        date: dateFilter || undefined,
+        includePast,
       })
       .then((res) => {
         if (!active) return;
-        const host =
-          res?.host || (hostRole === "MENTOR" ? res?.mentor : res?.curator) || null;
-        setHostInfo(host);
-        setUsingDefaultSchedule(Boolean(res?.config?.usingDefaultSchedule));
-        setExistingConflicts(res?.existingConflicts || []);
-        setExceptions(res?.exceptions || []);
-        setDayRanges(groupWindowsByDay(res?.windows || []));
-
-        const resolvedTz = res?.config?.timezone || host?.timezone || "UTC";
-        setConfig({
-          timezone: resolvedTz,
-          defaultSlotDurationMinutes: String(
-            res?.config?.defaultSlotDurationMinutes ?? 30,
-          ),
-          bufferBeforeMinutes: String(res?.config?.bufferBeforeMinutes ?? 0),
-          bufferAfterMinutes: String(res?.config?.bufferAfterMinutes ?? 0),
-          minAdvanceBookingMinutes: String(
-            res?.config?.minAdvanceBookingMinutes ?? 60,
-          ),
-          maxBookingHorizonDays: String(res?.config?.maxBookingHorizonDays ?? 60),
-        });
-        setExDate((prev) => prev || getTodayDateKeyInTimezone(resolvedTz));
+        setHostInfo(res?.host || null);
+        setViewerTimezone(res?.viewerTimezone || res?.host?.timezone || "UTC");
+        setCounts(
+          res?.counts || {
+            total: 0,
+            available: 0,
+            booked: 0,
+            cancelled: 0,
+            expired: 0,
+          },
+        );
+        setSlots(res?.slots || []);
         setError("");
       })
       .catch((err) => {
@@ -172,7 +163,10 @@ export default function AvailabilityManager({
         setError(
           err instanceof Error
             ? err.message
-            : tr("Failed to load schedule.", "Не удалось загрузить расписание."),
+            : tr(
+                "Failed to load availability slots.",
+                "Не удалось загрузить слоты доступности.",
+              ),
         );
       })
       .finally(() => {
@@ -181,253 +175,94 @@ export default function AvailabilityManager({
     return () => {
       active = false;
     };
-  }, [isAdmin, hostRole, curatorId, mentorId, scheduleTick, tr]);
-
-  useEffect(() => {
-    if (loading) return;
-    let active = true;
-    const tz = config.timezone || "UTC";
-    const fromDate = getTodayDateKeyInTimezone(tz);
-    const toDate = addDaysToDateKey(fromDate, 6);
-    meetingsApi
-      .getAvailableSlots({
-        hostRole: isAdmin ? hostRole : undefined,
-        curatorId: isAdmin && hostRole === "CURATOR" ? curatorId : undefined,
-        mentorId: isAdmin && hostRole === "MENTOR" ? mentorId : undefined,
-        fromDate,
-        toDate,
-        durationMinutes: Number(config.defaultSlotDurationMinutes || 30),
-        timezone: tz,
-      })
-      .then((res) => {
-        if (active) setPreviewSlots(res);
-      })
-      .catch(() => {
-        if (active) setPreviewSlots(null);
-      })
-      .finally(() => {
-        if (active) setPreviewLoading(false);
-      });
-    return () => {
-      active = false;
-    };
   }, [
-    loading,
     isAdmin,
     hostRole,
     curatorId,
     mentorId,
-    config.timezone,
-    config.defaultSlotDurationMinutes,
-    previewTick,
-    scheduleTick,
+    statusFilter,
+    dateFilter,
+    includePast,
+    reloadTick,
+    tr,
   ]);
 
-  useEffect(() => {
-    if (!notice) return;
-    const t = setTimeout(() => setNotice(""), 5500);
-    return () => clearTimeout(t);
-  }, [notice]);
-
-  function toggleDay(dayOfWeek) {
-    setDayRanges((prev) => {
-      const current = prev[dayOfWeek] || [];
-      if (current.length > 0) {
-        return { ...prev, [dayOfWeek]: [] };
-      }
-      return {
-        ...prev,
-        [dayOfWeek]: [
-          {
-            key: `new-${dayOfWeek}-${Date.now()}`,
-            startTime: "09:00",
-            endTime: "17:00",
-            slotDurationMinutes: Number(config.defaultSlotDurationMinutes || 30),
-          },
-        ],
-      };
+  function openAddSlotModal(presetDate) {
+    const defaultTz = hostInfo?.timezone || viewerTimezone || "UTC";
+    const defaultDate =
+      presetDate ||
+      dateFilter ||
+      addDaysToDateKey(getTodayDateKeyInTimezone(defaultTz), 1);
+    setEditingSlot(null);
+    setSlotModalError("");
+    setSlotForm({
+      date: defaultDate,
+      startTime: "10:00",
+      endTime: "11:00",
+      durationMinutes: "",
+      timezone: defaultTz,
+      description: "",
     });
+    setShowSlotModal(true);
   }
 
-  function addRangeToDay(dayOfWeek) {
-    setDayRanges((prev) => {
-      const current = prev[dayOfWeek] || [];
-      let defaultStart = "09:00";
-      let defaultEnd = "12:00";
-      if (current.length > 0) {
-        const lastEndMin = timeStrToMinute(current[current.length - 1].endTime);
-        const nextStartMin = Math.min(22 * 60, Math.max(lastEndMin + 60, 14 * 60));
-        const nextEndMin = Math.min(23 * 60 + 30, nextStartMin + 180);
-        defaultStart = minuteToTimeStr(nextStartMin);
-        defaultEnd = minuteToTimeStr(Math.max(nextStartMin + 30, nextEndMin));
-      }
-      return {
-        ...prev,
-        [dayOfWeek]: [
-          ...current,
-          {
-            key: `range-${dayOfWeek}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-            startTime: defaultStart,
-            endTime: defaultEnd,
-            slotDurationMinutes: Number(config.defaultSlotDurationMinutes || 30),
-          },
-        ],
-      };
-    });
-  }
-
-  function updateRange(dayOfWeek, rangeKey, field, value) {
-    setDayRanges((prev) => ({
-      ...prev,
-      [dayOfWeek]: (prev[dayOfWeek] || []).map((r) =>
-        r.key === rangeKey ? { ...r, [field]: value } : r,
-      ),
-    }));
-  }
-
-  function removeRange(dayOfWeek, rangeKey) {
-    setDayRanges((prev) => ({
-      ...prev,
-      [dayOfWeek]: (prev[dayOfWeek] || []).filter((r) => r.key !== rangeKey),
-    }));
-  }
-
-  function copyMondayToWeekdays() {
-    setDayRanges((prev) => {
-      const mon = prev[1] || [];
-      const next = { ...prev };
-      for (const dow of [2, 3, 4, 5]) {
-        next[dow] = mon.map((r, i) => ({
-          ...r,
-          key: `copy-${dow}-${i}-${Date.now()}`,
-        }));
-      }
-      return next;
-    });
-  }
-
-  function buildSlotsPayload() {
-    const slots = [];
-    const defaultDur = Number(config.defaultSlotDurationMinutes || 30);
-    for (const d of DISPLAY_DAYS) {
-      const ranges = dayRanges[d.dayOfWeek] || [];
-      for (const r of ranges) {
-        const startMinute = timeStrToMinute(r.startTime);
-        const endMinute = timeStrToMinute(r.endTime);
-        if (endMinute <= startMinute) {
-          throw new Error(
-            tr(
-              `End time must be after start time on ${d.en}.`,
-              `Время окончания должно быть позже времени начала (${d.ru}).`,
-            ),
-          );
-        }
-        slots.push({
-          dayOfWeek: d.dayOfWeek,
-          startMinute,
-          endMinute,
-          slotDurationMinutes: defaultDur,
-          isActive: true,
-        });
-      }
-    }
-    return slots;
-  }
-
-  async function saveWeeklySchedule(acknowledgeConflicts = false) {
-    setError("");
-    let slots;
-    try {
-      slots = buildSlotsPayload();
-    } catch (validationErr) {
-      setError(validationErr.message);
-      return;
-    }
-
-    setSaving(true);
-    try {
-      const res = await meetingsApi.updateAvailability({
-        hostRole: isAdmin ? hostRole : undefined,
-        curatorId: isAdmin && hostRole === "CURATOR" ? curatorId : undefined,
-        mentorId: isAdmin && hostRole === "MENTOR" ? mentorId : undefined,
-        timezone: config.timezone,
-        defaultSlotDurationMinutes: Number(config.defaultSlotDurationMinutes),
-        bufferBeforeMinutes: Number(config.bufferBeforeMinutes),
-        bufferAfterMinutes: Number(config.bufferAfterMinutes),
-        minAdvanceBookingMinutes: Number(config.minAdvanceBookingMinutes),
-        maxBookingHorizonDays: Number(config.maxBookingHorizonDays),
-        slots,
-        acknowledgeConflicts,
+  function openEditSlotModal(slot) {
+    if (slot.status === "BOOKED") {
+      setBookedGuard({
+        action: "edit",
+        slot,
+        meeting: slot.meeting,
+        message: tr(
+          "This slot is already booked by a student. To modify this time, please reschedule or cancel the associated meeting.",
+          "Этот слот уже забронирован студентом. Чтобы изменить время, перенесите или отмените связанную встречу.",
+        ),
       });
-
-      setConflictModal(null);
-      setUsingDefaultSchedule(false);
-      setExistingConflicts(res?.existingConflicts || []);
-      setNotice(
-        res?.preservedAffectedMeetings?.length > 0
-          ? tr(
-              `Availability saved. ${res.preservedAffectedMeetings.length} existing meeting(s) were preserved and remain scheduled.`,
-              `Расписание сохранено. ${res.preservedAffectedMeetings.length} существующих встреч сохранены без изменений.`,
-            )
-          : tr(
-              "Weekly availability and scheduling rules saved.",
-              "Еженедельное расписание и параметры бронирования сохранены.",
-            ),
-      );
-      setPreviewLoading(true);
-      triggerReloadPreview();
-      onScheduleSaved?.();
-    } catch (err) {
-      if (
-        err?.status === 409 &&
-        err?.code === "AVAILABILITY_MEETING_CONFLICT" &&
-        Array.isArray(err?.details?.affectedMeetings)
-      ) {
-        setConflictModal({
-          message: err.message,
-          affectedMeetings: err.details.affectedMeetings,
-          pendingAction: () => saveWeeklySchedule(true),
-        });
-      } else {
-        setError(
-          err instanceof Error
-            ? err.message
-            : tr("Failed to save availability.", "Не удалось сохранить расписание."),
-        );
-      }
-    } finally {
-      setSaving(false);
-    }
-  }
-
-  async function submitException(acknowledgeConflicts = false) {
-    setError("");
-    if (!exDate) {
-      setError(tr("Please select a date.", "Выберите дату."));
       return;
     }
-    const payload = {
-      hostRole: isAdmin ? hostRole : undefined,
-      curatorId: isAdmin && hostRole === "CURATOR" ? curatorId : undefined,
-      mentorId: isAdmin && hostRole === "MENTOR" ? mentorId : undefined,
-      type: exceptionType,
-      date: exDate,
-      endDate:
-        exceptionType === "BLOCKED_DATE" && exEndDate ? exEndDate : undefined,
-      startMinute:
-        exceptionType === "BLOCKED_DATE" ? undefined : timeStrToMinute(exStartTime),
-      endMinute:
-        exceptionType === "BLOCKED_DATE" ? undefined : timeStrToMinute(exEndTime),
-      reason: exReason,
-      isHoliday: exceptionType === "BLOCKED_DATE" ? exIsHoliday : false,
-      acknowledgeConflicts,
-    };
+    setEditingSlot(slot);
+    setSlotModalError("");
+    setSlotForm({
+      date: slot.hostDate || slot.date,
+      startTime: slot.hostStartTime || slot.startTime,
+      endTime: slot.hostEndTime || slot.endTime,
+      durationMinutes: String(slot.durationMinutes || ""),
+      timezone: slot.hostTimezone || slot.timezone || "UTC",
+      description: slot.description || "",
+    });
+    setShowSlotModal(true);
+  }
 
-    if (
-      exceptionType !== "BLOCKED_DATE" &&
-      payload.endMinute <= payload.startMinute
-    ) {
-      setError(
+  function requestDeleteSlot(slot) {
+    if (slot.status === "BOOKED") {
+      setBookedGuard({
+        action: "delete",
+        slot,
+        meeting: slot.meeting,
+        message: tr(
+          "Booked slots cannot be deleted directly. Please reschedule or cancel the associated meeting first.",
+          "Забронированный слот нельзя удалить напрямую. Сначала перенесите или отмените связанную встречу.",
+        ),
+      });
+      return;
+    }
+    setDeleteTarget(slot);
+  }
+
+  async function handleSaveSlot(e) {
+    e.preventDefault();
+    setSlotModalError("");
+
+    if (!slotForm.date || !slotForm.startTime || !slotForm.endTime) {
+      setSlotModalError(
+        tr(
+          "Date, start time, and end time are required.",
+          "Укажите дату, время начала и время окончания.",
+        ),
+      );
+      return;
+    }
+    if (slotForm.endTime <= slotForm.startTime) {
+      setSlotModalError(
         tr(
           "End time must be later than start time.",
           "Время окончания должно быть позже времени начала.",
@@ -436,85 +271,101 @@ export default function AvailabilityManager({
       return;
     }
 
-    setExceptionBusy(true);
+    setBusy(true);
     try {
-      const res = await meetingsApi.createAvailabilityException(payload);
-      setConflictModal(null);
-      setExReason("");
-      setExEndDate("");
-      setExIsHoliday(false);
-      setNotice(
-        res?.preservedAffectedMeetings?.length > 0
-          ? tr(
-              `Schedule exception added. ${res.preservedAffectedMeetings.length} existing meeting(s) remain scheduled.`,
-              `Исключение добавлено. ${res.preservedAffectedMeetings.length} существующих встреч сохранены.`,
-            )
-          : tr("Schedule exception added.", "Исключение в расписании добавлено."),
-      );
-      triggerReloadSchedule();
+      if (editingSlot) {
+        await meetingsApi.updateAvailabilitySlot(editingSlot.id, {
+          date: slotForm.date,
+          startTime: slotForm.startTime,
+          endTime: slotForm.endTime,
+          durationMinutes: slotForm.durationMinutes
+            ? Number(slotForm.durationMinutes)
+            : undefined,
+          timezone: slotForm.timezone,
+          description: slotForm.description,
+        });
+        setNotice(tr("Availability slot updated.", "Слот доступности обновлён."));
+      } else {
+        await meetingsApi.createAvailabilitySlot({
+          hostRole: isAdmin ? hostRole : undefined,
+          curatorId: isAdmin && hostRole === "CURATOR" ? curatorId : undefined,
+          mentorId: isAdmin && hostRole === "MENTOR" ? mentorId : undefined,
+          date: slotForm.date,
+          startTime: slotForm.startTime,
+          endTime: slotForm.endTime,
+          durationMinutes: slotForm.durationMinutes
+            ? Number(slotForm.durationMinutes)
+            : undefined,
+          timezone: slotForm.timezone,
+          description: slotForm.description,
+        });
+        setNotice(
+          tr(
+            "Available slot published! Students can now see and book this time.",
+            "Слот опубликован! Студенты теперь видят это время и могут записаться.",
+          ),
+        );
+      }
+      setShowSlotModal(false);
+      triggerReload();
       onScheduleSaved?.();
     } catch (err) {
-      if (
-        err?.status === 409 &&
-        err?.code === "AVAILABILITY_MEETING_CONFLICT" &&
-        Array.isArray(err?.details?.affectedMeetings)
-      ) {
-        setConflictModal({
+      if (err?.status === 409 && err?.code === "SLOT_BOOKED") {
+        setShowSlotModal(false);
+        setBookedGuard({
+          action: "edit",
+          slot: err?.details?.slot || editingSlot,
+          meeting: err?.details?.meeting || editingSlot?.meeting,
           message: err.message,
-          affectedMeetings: err.details.affectedMeetings,
-          pendingAction: () => submitException(true),
         });
       } else {
-        setError(
+        setSlotModalError(
           err instanceof Error
             ? err.message
-            : tr("Failed to add exception.", "Не удалось добавить исключение."),
+            : tr("Failed to save slot.", "Не удалось сохранить слот."),
         );
       }
     } finally {
-      setExceptionBusy(false);
+      setBusy(false);
     }
   }
 
-  async function removeException(exceptionId, acknowledgeConflicts = false) {
-    setExceptionBusy(true);
+  async function handleConfirmDelete() {
+    if (!deleteTarget) return;
+    setBusy(true);
     setError("");
     try {
-      await meetingsApi.deleteAvailabilityException(exceptionId, {
-        acknowledgeConflicts,
-      });
-      setConflictModal(null);
-      setNotice(tr("Exception removed.", "Исключение удалено."));
-      triggerReloadSchedule();
+      await meetingsApi.deleteAvailabilitySlot(deleteTarget.id);
+      setDeleteTarget(null);
+      setNotice(tr("Availability slot deleted.", "Слот доступности удалён."));
+      triggerReload();
       onScheduleSaved?.();
     } catch (err) {
-      if (
-        err?.status === 409 &&
-        err?.code === "AVAILABILITY_MEETING_CONFLICT" &&
-        Array.isArray(err?.details?.affectedMeetings)
-      ) {
-        setConflictModal({
+      setDeleteTarget(null);
+      if (err?.status === 409 && err?.code === "SLOT_BOOKED") {
+        setBookedGuard({
+          action: "delete",
+          slot: err?.details?.slot || deleteTarget,
+          meeting: err?.details?.meeting || deleteTarget.meeting,
           message: err.message,
-          affectedMeetings: err.details.affectedMeetings,
-          pendingAction: () => removeException(exceptionId, true),
         });
       } else {
         setError(
           err instanceof Error
             ? err.message
-            : tr("Failed to remove exception.", "Не удалось удалить исключение."),
+            : tr("Failed to delete slot.", "Не удалось удалить слот."),
         );
       }
     } finally {
-      setExceptionBusy(false);
+      setBusy(false);
     }
   }
 
-  if (loading) {
+  if (loading && !hostInfo) {
     return (
       <div className={styles.emptyState}>
         <Calendar size={26} />
-        <h3>{tr("Loading availability schedule...", "Загрузка расписания...")}</h3>
+        <h3>{tr("Loading manual availability slots...", "Загрузка слотов доступности...")}</h3>
       </div>
     );
   }
@@ -546,80 +397,43 @@ export default function AvailabilityManager({
               >
                 {isMentorHost ? <Compass size={12} /> : <UserCheck size={12} />}
                 {isMentorHost
-                  ? tr("Mentor Schedule", "Расписание ментора")
-                  : tr("Curator Schedule", "Расписание куратора")}
+                  ? tr("Mentor Availability", "Доступность ментора")
+                  : tr("Curator Availability", "Доступность куратора")}
               </span>
               <h2 className={localStyles.title}>
                 {hostInfo?.fullName ||
                   (isMentorHost
-                    ? tr("My Mentor Availability", "Моя доступность (Ментор)")
-                    : tr("My Curator Availability", "Моя доступность (Куратор)"))}
+                    ? tr("My Mentor Slots", "Мои слоты ментора")
+                    : tr("My Curator Slots", "Мои слоты куратора"))}
               </h2>
             </div>
             <p className={localStyles.subtitle}>
               {tr(
-                "Configure recurring weekly working hours, multiple time ranges per day, blocked dates/holidays, and temporary availability.",
-                "Настройте еженедельные рабочие часы, несколько интервалов в день, заблокированные даты и временную доступность.",
+                "Publish individual available time slots manually. Students can book ONLY the exact dates and times you add here.",
+                "Добавляйте доступные слоты вручную. Студенты смогут записаться ТОЛЬКО на опубликованные вами даты и время.",
               )}
             </p>
           </div>
         </div>
 
-        <button
-          type="button"
-          className={styles.primaryButton}
-          disabled={saving}
-          onClick={() => void saveWeeklySchedule(false)}
-        >
-          <Save size={15} />
-          {saving
-            ? tr("Saving...", "Сохранение...")
-            : tr("Save Weekly Schedule", "Сохранить расписание")}
-        </button>
+        <div className={localStyles.headerBtns}>
+          <button
+            type="button"
+            className={styles.secondaryButton}
+            onClick={triggerReload}
+            disabled={loading}
+          >
+            <RefreshCw size={14} /> {tr("Refresh", "Обновить")}
+          </button>
+          <button
+            type="button"
+            className={styles.primaryButton}
+            onClick={() => openAddSlotModal()}
+          >
+            <Plus size={15} /> {tr("Add Available Slot", "Добавить слот")}
+          </button>
+        </div>
       </div>
-
-      {usingDefaultSchedule && (
-        <div className={localStyles.infoBanner}>
-          {tr(
-            "Default weekday hours (Mon–Fri, 09:00–17:00) are currently active. Customize your exact working hours and click Save Weekly Schedule.",
-            "Сейчас действуют стандартные часы (Пн–Пт, 09:00–17:00). Настройте своё расписание и нажмите «Сохранить расписание».",
-          )}
-        </div>
-      )}
-
-      {existingConflicts.length > 0 && (
-        <div className={localStyles.warningBanner}>
-          <AlertTriangle size={16} style={{ flexShrink: 0, marginTop: 2 }} />
-          <div>
-            <strong>
-              {tr(
-                `${existingConflicts.length} upcoming meeting(s) fall outside your current availability`,
-                `${existingConflicts.length} предстоящих встреч выходят за пределы текущего расписания`,
-              )}
-            </strong>
-            <div className={localStyles.conflictMiniList}>
-              {existingConflicts.map((c) => (
-                <div key={c.id} className={localStyles.conflictMiniRow}>
-                  <span>
-                    <strong>{c.title}</strong> ({c.studentName}) —{" "}
-                    {formatDateTime(c.scheduledStartAt, locale, config.timezone)} ·{" "}
-                    {c.reason}
-                  </span>
-                  {onOpenMeetingById && (
-                    <button
-                      type="button"
-                      className={styles.smallButton}
-                      onClick={() => onOpenMeetingById(c.id)}
-                    >
-                      {tr("Open Meeting", "Открыть")}
-                    </button>
-                  )}
-                </div>
-              ))}
-            </div>
-          </div>
-        </div>
-      )}
 
       {notice && (
         <div role="status" className={localStyles.noticeBanner}>
@@ -632,503 +446,220 @@ export default function AvailabilityManager({
         </div>
       )}
 
-      {/* Timezone & Booking Constraints */}
+      {/* Status Summary Strip */}
+      <div className={localStyles.kpiStrip}>
+        <div className={localStyles.kpiBox}>
+          <span>{tr("Available", "Доступно")}</span>
+          <strong style={{ color: "var(--wise-success-text)" }}>
+            {counts.available}
+          </strong>
+        </div>
+        <div className={localStyles.kpiBox}>
+          <span>{tr("Booked", "Забронировано")}</span>
+          <strong style={{ color: "var(--wise-info-text)" }}>
+            {counts.booked}
+          </strong>
+        </div>
+        <div className={localStyles.kpiBox}>
+          <span>{tr("Expired", "Истекшие")}</span>
+          <strong style={{ color: "var(--wise-muted)" }}>
+            {counts.expired}
+          </strong>
+        </div>
+        <div className={localStyles.kpiBox}>
+          <span>{tr("Total Published", "Всего слотов")}</span>
+          <strong>{counts.total}</strong>
+        </div>
+      </div>
+
+      {/* Filters & Slots List */}
       <section className={localStyles.card}>
-        <div className={localStyles.cardHead}>
-          <h3>
-            <Globe size={15} /> {tr("Time Zone & Booking Rules", "Часовой пояс и правила бронирования")}
-          </h3>
-        </div>
-        <div className={localStyles.rulesGrid}>
-          <div className={styles.formField}>
-            <label>{tr("Schedule Time Zone", "Часовой пояс расписания")}</label>
-            <WiseSelect
-              value={config.timezone}
-              onChange={(v) => setConfig((p) => ({ ...p, timezone: v }))}
-              options={tzOptions}
-            />
-          </div>
-
-          <div className={styles.formField}>
-            <label>{tr("Default Slot Length", "Длительность слота")}</label>
-            <WiseSelect
-              value={config.defaultSlotDurationMinutes}
-              onChange={(v) =>
-                setConfig((p) => ({ ...p, defaultSlotDurationMinutes: v }))
-              }
-              options={[
-                { value: "15", label: tr("15 min", "15 мин") },
-                { value: "30", label: tr("30 min", "30 мин") },
-                { value: "45", label: tr("45 min", "45 мин") },
-                { value: "60", label: tr("60 min", "60 мин") },
-              ]}
-            />
-          </div>
-
-          <div className={styles.formField}>
-            <label>{tr("Buffer Before Meeting", "Буфер до встречи")}</label>
-            <WiseSelect
-              value={config.bufferBeforeMinutes}
-              onChange={(v) =>
-                setConfig((p) => ({ ...p, bufferBeforeMinutes: v }))
-              }
-              options={[
-                { value: "0", label: tr("None (0 min)", "Нет (0 мин)") },
-                { value: "5", label: tr("5 min", "5 мин") },
-                { value: "10", label: tr("10 min", "10 мин") },
-                { value: "15", label: tr("15 min", "15 мин") },
-                { value: "30", label: tr("30 min", "30 мин") },
-              ]}
-            />
-          </div>
-
-          <div className={styles.formField}>
-            <label>{tr("Buffer After Meeting", "Буфер после встречи")}</label>
-            <WiseSelect
-              value={config.bufferAfterMinutes}
-              onChange={(v) =>
-                setConfig((p) => ({ ...p, bufferAfterMinutes: v }))
-              }
-              options={[
-                { value: "0", label: tr("None (0 min)", "Нет (0 мин)") },
-                { value: "5", label: tr("5 min", "5 мин") },
-                { value: "10", label: tr("10 min", "10 мин") },
-                { value: "15", label: tr("15 min", "15 мин") },
-                { value: "30", label: tr("30 min", "30 мин") },
-              ]}
-            />
-          </div>
-
-          <div className={styles.formField}>
-            <label>{tr("Minimum Advance Notice", "Мин. время до записи")}</label>
-            <WiseSelect
-              value={config.minAdvanceBookingMinutes}
-              onChange={(v) =>
-                setConfig((p) => ({ ...p, minAdvanceBookingMinutes: v }))
-              }
-              options={[
-                { value: "0", label: tr("No minimum", "Без ограничений") },
-                { value: "30", label: tr("30 minutes", "30 минут") },
-                { value: "60", label: tr("1 hour", "1 час") },
-                { value: "120", label: tr("2 hours", "2 часа") },
-                { value: "240", label: tr("4 hours", "4 часа") },
-                { value: "720", label: tr("12 hours", "12 часов") },
-                { value: "1440", label: tr("24 hours", "24 часа") },
-                { value: "2880", label: tr("48 hours", "48 часов") },
-              ]}
-            />
-          </div>
-
-          <div className={styles.formField}>
-            <label>{tr("Max Booking Horizon", "Горизонт планирования")}</label>
-            <WiseSelect
-              value={config.maxBookingHorizonDays}
-              onChange={(v) =>
-                setConfig((p) => ({ ...p, maxBookingHorizonDays: v }))
-              }
-              options={[
-                { value: "7", label: tr("7 days ahead", "7 дней вперёд") },
-                { value: "14", label: tr("14 days ahead", "14 дней вперёд") },
-                { value: "30", label: tr("30 days ahead", "30 дней вперёд") },
-                { value: "60", label: tr("60 days ahead", "60 дней вперёд") },
-                { value: "90", label: tr("90 days ahead", "90 дней вперёд") },
-                { value: "120", label: tr("120 days ahead", "120 дней вперёд") },
-              ]}
-            />
-          </div>
-        </div>
-      </section>
-
-      {/* Main Two-Column Grid: Weekly Schedule + Exceptions */}
-      <div className={localStyles.twoCol}>
-        {/* Recurring Weekly Schedule */}
-        <section className={localStyles.card}>
-          <div className={localStyles.cardHead}>
-            <h3>
-              <Clock size={15} /> {tr("Recurring Weekly Hours", "Еженедельное расписание")}
-            </h3>
-            <button
-              type="button"
-              className={styles.smallButton}
-              onClick={copyMondayToWeekdays}
-            >
-              <Copy size={12} /> {tr("Copy Mon to Mon–Fri", "Копировать Пн на Пн–Пт")}
-            </button>
-          </div>
-
-          <div className={localStyles.daysList}>
-            {DISPLAY_DAYS.map((day) => {
-              const ranges = dayRanges[day.dayOfWeek] || [];
-              const isAvailable = ranges.length > 0;
-              return (
-                <div
-                  key={day.dayOfWeek}
-                  className={`${localStyles.dayRow} ${
-                    !isAvailable ? localStyles.dayRowOff : ""
-                  }`}
-                >
-                  <div className={localStyles.dayHead}>
-                    <label className={localStyles.dayToggle}>
-                      <input
-                        type="checkbox"
-                        checked={isAvailable}
-                        onChange={() => toggleDay(day.dayOfWeek)}
-                      />
-                      <span>{tr(day.en, day.ru)}</span>
-                    </label>
-
-                    <button
-                      type="button"
-                      className={styles.smallButton}
-                      onClick={() => addRangeToDay(day.dayOfWeek)}
-                    >
-                      <Plus size={12} /> {tr("Add Range", "Интервал")}
-                    </button>
-                  </div>
-
-                  {!isAvailable ? (
-                    <div className={localStyles.unavailableLabel}>
-                      {tr("Unavailable", "Недоступно")}
-                    </div>
-                  ) : (
-                    <div className={localStyles.rangesStack}>
-                      {ranges.map((r) => (
-                        <div key={r.key} className={localStyles.rangeItem}>
-                          <input
-                            type="time"
-                            value={r.startTime}
-                            aria-label={`${day.en} start`}
-                            onChange={(e) =>
-                              updateRange(
-                                day.dayOfWeek,
-                                r.key,
-                                "startTime",
-                                e.target.value,
-                              )
-                            }
-                          />
-                          <span className={localStyles.dash}>–</span>
-                          <input
-                            type="time"
-                            value={r.endTime}
-                            aria-label={`${day.en} end`}
-                            onChange={(e) =>
-                              updateRange(
-                                day.dayOfWeek,
-                                r.key,
-                                "endTime",
-                                e.target.value,
-                              )
-                            }
-                          />
-                          <button
-                            type="button"
-                            className={localStyles.removeBtn}
-                            onClick={() => removeRange(day.dayOfWeek, r.key)}
-                            title={tr("Remove range", "Удалить интервал")}
-                            aria-label={tr("Remove range", "Удалить интервал")}
-                          >
-                            <Trash2 size={14} />
-                          </button>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                </div>
-              );
-            })}
-          </div>
-        </section>
-
-        {/* Blocked Dates, Holidays, Blocked Ranges & Temporary Availability */}
-        <section className={localStyles.card}>
-          <div className={localStyles.cardHead}>
-            <h3>
-              <CalendarOff size={15} />{" "}
-              {tr("Blocked Dates & Special Overrides", "Блокировки дат и особые часы")}
-            </h3>
-          </div>
-
-          <div className={localStyles.exTypeTabs}>
+        <div className={localStyles.filterBar}>
+          <div className={localStyles.statusChips}>
             {[
-              {
-                id: "BLOCKED_DATE",
-                en: "Block Date / Holiday",
-                ru: "Выходной / Праздник",
-                icon: CalendarOff,
-              },
-              {
-                id: "BLOCKED_RANGE",
-                en: "Block Time Range",
-                ru: "Закрыть часы",
-                icon: Clock,
-              },
-              {
-                id: "TEMPORARY_AVAILABILITY",
-                en: "Temporary Hours",
-                ru: "Временные часы",
-                icon: CalendarPlus,
-              },
-            ].map((tab) => {
-              const Icon = tab.icon;
-              return (
-                <button
-                  key={tab.id}
-                  type="button"
-                  className={`${localStyles.exTypeBtn} ${
-                    exceptionType === tab.id ? localStyles.exTypeBtnActive : ""
-                  }`}
-                  onClick={() => setExceptionType(tab.id)}
-                >
-                  <Icon size={13} /> {tr(tab.en, tab.ru)}
-                </button>
-              );
-            })}
+              { id: "ALL", en: "All", ru: "Все" },
+              { id: "AVAILABLE", en: "Available", ru: "Доступные" },
+              { id: "BOOKED", en: "Booked", ru: "Забронированные" },
+              { id: "EXPIRED", en: "Expired", ru: "Истекшие" },
+              { id: "CANCELLED", en: "Cancelled", ru: "Отменённые" },
+            ].map((chip) => (
+              <button
+                key={chip.id}
+                type="button"
+                className={`${localStyles.filterChip} ${
+                  statusFilter === chip.id ? localStyles.filterChipActive : ""
+                }`}
+                onClick={() => setStatusFilter(chip.id)}
+              >
+                {tr(chip.en, chip.ru)}
+              </button>
+            ))}
           </div>
 
-          <div className={localStyles.exForm}>
-            <div className={styles.formGrid}>
-              <div className={styles.formField}>
-                <label>
-                  {exceptionType === "BLOCKED_DATE"
-                    ? tr("Start Date *", "Дата начала *")
-                    : tr("Date *", "Дата *")}
-                </label>
-                <input
-                  type="date"
-                  value={exDate}
-                  onChange={(e) => setExDate(e.target.value)}
-                />
-              </div>
-
-              {exceptionType === "BLOCKED_DATE" ? (
-                <div className={styles.formField}>
-                  <label>{tr("End Date (optional)", "Дата окончания (опц.)")}</label>
-                  <input
-                    type="date"
-                    min={exDate}
-                    value={exEndDate}
-                    onChange={(e) => setExEndDate(e.target.value)}
-                  />
-                </div>
-              ) : (
-                <>
-                  <div className={styles.formField}>
-                    <label>{tr("Start Time *", "Начало *")}</label>
-                    <input
-                      type="time"
-                      value={exStartTime}
-                      onChange={(e) => setExStartTime(e.target.value)}
-                    />
-                  </div>
-                  <div className={styles.formField}>
-                    <label>{tr("End Time *", "Конец *")}</label>
-                    <input
-                      type="time"
-                      value={exEndTime}
-                      onChange={(e) => setExEndTime(e.target.value)}
-                    />
-                  </div>
-                </>
+          <div className={localStyles.filterControls}>
+            <div className={localStyles.dateFilterWrap}>
+              <input
+                type="date"
+                aria-label={tr("Filter by date", "Фильтр по дате")}
+                value={dateFilter}
+                onChange={(e) => setDateFilter(e.target.value)}
+              />
+              {dateFilter && (
+                <button
+                  type="button"
+                  className={styles.smallButton}
+                  onClick={() => setDateFilter("")}
+                >
+                  {tr("Clear", "Сбросить")}
+                </button>
               )}
             </div>
 
-            <div className={styles.formField}>
-              <label>{tr("Reason / Label (optional)", "Причина / заметка (опц.)")}</label>
+            <label className={localStyles.pastCheck}>
               <input
-                value={exReason}
-                onChange={(e) => setExReason(e.target.value)}
-                placeholder={
-                  exceptionType === "TEMPORARY_AVAILABILITY"
-                    ? tr("e.g., Extra Pre-Deadline Office Hours", "Напр., Доп. часы перед дедлайном")
-                    : tr("e.g., National Holiday, Day Off, Personal Appointment", "Напр., Праздник, отпуск, личная встреча")
-                }
+                type="checkbox"
+                checked={includePast}
+                onChange={(e) => setIncludePast(e.target.checked)}
               />
-            </div>
+              <span>{tr("Show past", "Показать прошедшие")}</span>
+            </label>
+          </div>
+        </div>
 
-            {exceptionType === "BLOCKED_DATE" && (
-              <label className={localStyles.holidayCheck}>
-                <input
-                  type="checkbox"
-                  checked={exIsHoliday}
-                  onChange={(e) => setExIsHoliday(e.target.checked)}
-                />
-                <span>{tr("Mark as Holiday / Official Day Off", "Отметить как праздник / выходной")}</span>
-              </label>
-            )}
-
+        {slots.length === 0 ? (
+          <div className={localStyles.emptyState}>
+            <CalendarOff size={26} />
+            <strong>
+              {counts.total === 0
+                ? tr(
+                    "No availability slots published yet",
+                    "Слоты доступности ещё не добавлены",
+                  )
+                : tr(
+                    "No slots match the selected filters",
+                    "Нет слотов по выбранным фильтрам",
+                  )}
+            </strong>
+            <p>
+              {counts.total === 0
+                ? tr(
+                    "No slots are created automatically. Click “Add Available Slot” to manually publish specific dates and times.",
+                    "Слоты не создаются автоматически. Нажмите «Добавить слот», чтобы вручную опубликовать конкретные дату и время.",
+                  )
+                : tr(
+                    "Try switching status filters or clearing the date filter.",
+                    "Попробуйте изменить фильтр по статусу или сбросить дату.",
+                  )}
+            </p>
             <button
               type="button"
-              className={styles.secondaryButton}
-              disabled={exceptionBusy}
-              onClick={() => void submitException(false)}
-              style={{ alignSelf: "flex-start" }}
+              className={styles.primaryButton}
+              onClick={() => openAddSlotModal()}
+              style={{ marginTop: 6 }}
             >
-              <Plus size={14} />
-              {exceptionBusy
-                ? tr("Adding...", "Добавление...")
-                : exceptionType === "BLOCKED_DATE"
-                  ? tr("Block Date(s)", "Заблокировать дату")
-                  : exceptionType === "BLOCKED_RANGE"
-                    ? tr("Block Time Range", "Заблокировать интервал")
-                    : tr("Add Temporary Availability", "Добавить временные часы")}
+              <Plus size={14} /> {tr("Add Available Slot", "Добавить слот")}
             </button>
           </div>
+        ) : (
+          <div className={localStyles.slotList}>
+            {slots.map((slot) => {
+              const badge = getStatusMeta(slot.status, tr);
+              const isBooked = slot.status === "BOOKED";
+              const isEditable = slot.status === "AVAILABLE";
 
-          {/* Existing Exceptions List */}
-          <div className={localStyles.exceptionsList}>
-            <div className={localStyles.exceptionsListHead}>
-              <span>
-                {tr("Configured Exceptions", "Активные исключения")} ({exceptions.length})
-              </span>
-            </div>
-
-            {exceptions.length === 0 ? (
-              <div className={localStyles.emptySmall}>
-                {tr(
-                  "No blocked dates or temporary availability overrides configured.",
-                  "Нет заблокированных дат или временных исключений.",
-                )}
-              </div>
-            ) : (
-              exceptions.map((ex) => {
-                const isTemp = ex.type === "TEMPORARY_AVAILABILITY";
-                const isRange = ex.type === "BLOCKED_RANGE";
-                return (
-                  <div key={ex.id} className={localStyles.exceptionRow}>
-                    <div className={localStyles.exceptionInfo}>
-                      <div className={localStyles.exceptionTop}>
-                        <span
-                          className={`${localStyles.exBadge} ${
-                            isTemp
-                              ? localStyles.exBadgeTemp
-                              : isRange
-                                ? localStyles.exBadgeRange
-                                : localStyles.exBadgeBlocked
-                          }`}
-                        >
-                          {isTemp
-                            ? tr("Temporary Hours", "Временные часы")
-                            : isRange
-                              ? tr("Blocked Range", "Закрытые часы")
-                              : ex.isHoliday
-                                ? tr("Holiday / Day Off", "Праздник / Выходной")
-                                : tr("Blocked Date", "Дата закрыта")}
-                        </span>
-                        <strong>
-                          {formatDateKeyFriendly(ex.date, locale)}
-                          {ex.endDate && ex.endDate !== ex.date
-                            ? ` – ${formatDateKeyFriendly(ex.endDate, locale)}`
-                            : ""}
-                        </strong>
-                        {typeof ex.startMinute === "number" &&
-                          typeof ex.endMinute === "number" && (
-                            <span className={localStyles.exTimeRange}>
-                              {minuteToTimeStr(ex.startMinute)}–
-                              {minuteToTimeStr(ex.endMinute)}
-                            </span>
-                          )}
-                      </div>
-                      {ex.reason && (
-                        <div className={localStyles.exReason}>{ex.reason}</div>
-                      )}
+              return (
+                <div
+                  key={slot.id}
+                  className={`${localStyles.slotRow} ${
+                    isBooked ? localStyles.slotRowBooked : ""
+                  }`}
+                >
+                  <div className={localStyles.slotMain}>
+                    <div className={localStyles.slotTopLine}>
+                      <span className={`${localStyles.statusBadge} ${badge.cls}`}>
+                        {slot.status === "AVAILABLE" ? (
+                          <CheckCircle2 size={11} />
+                        ) : (
+                          <CalendarCheck size={11} />
+                        )}{" "}
+                        {badge.label}
+                      </span>
+                      <strong className={localStyles.slotDateLabel}>
+                        {formatDateKeyFriendly(slot.hostDate || slot.date, locale)}
+                      </strong>
+                      <span className={localStyles.slotTimeRange}>
+                        <Clock size={12} /> {slot.hostStartTime} – {slot.hostEndTime}
+                      </span>
+                      <span className={localStyles.slotMetaPill}>
+                        {slot.durationMinutes} {tr("min", "мин")}
+                      </span>
+                      <span className={localStyles.slotMetaPill}>
+                        <Globe size={11} /> {slot.hostTimezone}
+                      </span>
                     </div>
+
+                    {slot.description && (
+                      <div className={localStyles.slotDesc}>{slot.description}</div>
+                    )}
+
+                    {isBooked && slot.meeting && (
+                      <div className={localStyles.bookedMeetingBox}>
+                        <span>
+                          <strong>{slot.meeting.title}</strong> ·{" "}
+                          {slot.meeting.studentName}
+                          {slot.meeting.studentEmail
+                            ? ` (${slot.meeting.studentEmail})`
+                            : ""}
+                        </span>
+                        {onOpenMeetingById && (
+                          <button
+                            type="button"
+                            className={styles.smallButton}
+                            onClick={() => onOpenMeetingById(slot.meeting.id)}
+                          >
+                            {tr("Open Meeting", "Открыть встречу")}
+                          </button>
+                        )}
+                      </div>
+                    )}
+                  </div>
+
+                  <div className={localStyles.slotActions}>
                     <button
                       type="button"
-                      className={localStyles.removeBtn}
-                      disabled={exceptionBusy}
-                      onClick={() => void removeException(ex.id, false)}
-                      title={tr("Remove exception", "Удалить")}
+                      className={styles.smallButton}
+                      onClick={() => openEditSlotModal(slot)}
+                      disabled={slot.status === "EXPIRED"}
+                      title={
+                        isBooked
+                          ? tr(
+                              "Booked slot — click to view meeting options",
+                              "Слот забронирован — нажмите для перехода ко встрече",
+                            )
+                          : tr("Edit slot", "Редактировать слот")
+                      }
+                    >
+                      <Pencil size={13} />{" "}
+                      {isEditable
+                        ? tr("Edit", "Изменить")
+                        : tr("Edit", "Изменить")}
+                    </button>
+                    <button
+                      type="button"
+                      className={localStyles.deleteBtn}
+                      onClick={() => requestDeleteSlot(slot)}
+                      title={
+                        isBooked
+                          ? tr(
+                              "Booked slot cannot be silently deleted",
+                              "Забронированный слот нельзя удалить напрямую",
+                            )
+                          : tr("Delete slot", "Удалить слот")
+                      }
                     >
                       <Trash2 size={14} />
                     </button>
                   </div>
-                );
-              })
-            )}
-          </div>
-        </section>
-      </div>
-
-      {/* Live Availability Preview (next 7 days from backend) */}
-      <section className={localStyles.card}>
-        <div className={localStyles.cardHead}>
-          <h3>
-            <CalendarCheck size={15} />{" "}
-            {tr("Live Student Availability Preview (Next 7 Days)", "Предпросмотр слотов для студентов (7 дней)")}
-          </h3>
-          <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-            <span className={localStyles.tzPill}>
-              <Globe size={11} /> {config.timezone}
-            </span>
-            <button
-              type="button"
-              className={styles.smallButton}
-              disabled={previewLoading}
-              onClick={() => {
-                setPreviewLoading(true);
-                triggerReloadPreview();
-              }}
-            >
-              <RefreshCw size={12} /> {tr("Refresh Preview", "Обновить")}
-            </button>
-          </div>
-        </div>
-
-        {previewLoading ? (
-          <div className={localStyles.emptySmall}>
-            {tr("Computing live preview...", "Расчёт доступных слотов...")}
-          </div>
-        ) : !previewSlots || (previewSlots.dates || []).length === 0 ? (
-          <div className={localStyles.emptySmall}>
-            {tr("No preview data available.", "Нет данных предпросмотра.")}
-          </div>
-        ) : (
-          <div className={localStyles.previewGrid}>
-            {previewSlots.dates.map((d) => {
-              const daySlots = (previewSlots.slots || []).filter(
-                (s) => s.date === d.date,
-              );
-              return (
-                <div key={d.date} className={localStyles.previewDayCard}>
-                  <div className={localStyles.previewDayHead}>
-                    <strong>{formatDateKeyFriendly(d.date, locale)}</strong>
-                    <span
-                      className={`${localStyles.previewStatus} ${
-                        d.status === "AVAILABLE"
-                          ? localStyles.previewAvail
-                          : d.status === "BLOCKED"
-                            ? localStyles.previewBlocked
-                            : localStyles.previewMuted
-                      }`}
-                    >
-                      {d.status === "AVAILABLE"
-                        ? `${d.availableCount} ${tr("slots", "сл.")}`
-                        : d.status === "BLOCKED"
-                          ? tr("Blocked", "Закрыто")
-                          : d.status === "ALL_BOOKED"
-                            ? tr("Booked", "Занято")
-                            : tr("Off", "Вых.")}
-                    </span>
-                  </div>
-                  {daySlots.length === 0 ? (
-                    <div className={localStyles.previewNone}>
-                      {d.blockedReason || tr("No open slots", "Нет слотов")}
-                    </div>
-                  ) : (
-                    <div className={localStyles.previewSlotTags}>
-                      {daySlots.slice(0, 6).map((s) => (
-                        <span key={s.id} className={localStyles.previewSlotTag}>
-                          <CheckCircle2 size={10} /> {s.startTime}
-                        </span>
-                      ))}
-                      {daySlots.length > 6 && (
-                        <span className={localStyles.previewMore}>
-                          +{daySlots.length - 6}
-                        </span>
-                      )}
-                    </div>
-                  )}
                 </div>
               );
             })}
@@ -1136,78 +667,214 @@ export default function AvailabilityManager({
         )}
       </section>
 
-      {/* Conflict Confirmation Modal (Protects Existing Meetings) */}
-      {conflictModal && (
+      {/* Add / Edit Manual Slot Modal */}
+      {showSlotModal && (
         <Modal
-          title={tr("Existing Meetings Affected", "Затронуты существующие встречи")}
+          title={
+            editingSlot
+              ? tr("Edit Available Slot", "Редактировать слот")
+              : tr("Add Available Slot", "Добавить доступный слот")
+          }
           subtitle={tr(
-            "Existing meetings will NOT be cancelled or modified automatically.",
-            "Существующие встречи НЕ будут отменены или изменены автоматически.",
+            "Students will see this exact date and time as available for booking. You can add multiple slots on the same day.",
+            "Студенты увидят именно эти дату и время. Вы можете добавить несколько слотов на один день.",
           )}
-          onClose={() => setConflictModal(null)}
-          maxWidth={600}
+          onClose={() => setShowSlotModal(false)}
+          maxWidth={540}
         >
-          <div className={localStyles.conflictModalBody}>
-            <div className={localStyles.warningBanner}>
-              <AlertTriangle size={18} style={{ flexShrink: 0 }} />
-              <span>{conflictModal.message}</span>
+          <form className={styles.formStack} onSubmit={handleSaveSlot}>
+            {slotModalError && (
+              <div role="alert" className={localStyles.errorBanner}>
+                {slotModalError}
+              </div>
+            )}
+
+            <div className={styles.formGrid}>
+              <div className={styles.formField}>
+                <label>{tr("Date *", "Дата *")}</label>
+                <input
+                  type="date"
+                  required
+                  value={slotForm.date}
+                  onChange={(e) =>
+                    setSlotForm((p) => ({ ...p, date: e.target.value }))
+                  }
+                />
+              </div>
+
+              <div className={styles.formField}>
+                <label>{tr("Time Zone", "Часовой пояс")}</label>
+                <WiseSelect
+                  value={slotForm.timezone}
+                  onChange={(v) => setSlotForm((p) => ({ ...p, timezone: v }))}
+                  options={tzOptions}
+                />
+              </div>
             </div>
 
-            <div className={localStyles.affectedList}>
-              {conflictModal.affectedMeetings.map((m) => (
-                <div key={m.id} className={localStyles.affectedItem}>
-                  <div>
-                    <strong>{m.title}</strong>
-                    <div className={localStyles.affectedMeta}>
-                      {m.studentName}
-                      {m.studentEmail ? ` (${m.studentEmail})` : ""} ·{" "}
-                      {formatDateTime(m.scheduledStartAt, locale, config.timezone)} (
-                      {m.durationMinutes} {tr("min", "мин")})
-                    </div>
-                    <div className={localStyles.affectedReason}>{m.reason}</div>
-                  </div>
-                  {onOpenMeetingById && (
-                    <button
-                      type="button"
-                      className={styles.smallButton}
-                      onClick={() => {
-                        setConflictModal(null);
-                        onOpenMeetingById(m.id);
-                      }}
-                    >
-                      {tr("Reschedule / View", "Перенести")}
-                    </button>
-                  )}
-                </div>
-              ))}
+            <div className={styles.formGrid}>
+              <div className={styles.formField}>
+                <label>{tr("Start Time *", "Время начала *")}</label>
+                <input
+                  type="time"
+                  required
+                  value={slotForm.startTime}
+                  onChange={(e) =>
+                    setSlotForm((p) => ({ ...p, startTime: e.target.value }))
+                  }
+                />
+              </div>
+
+              <div className={styles.formField}>
+                <label>{tr("End Time *", "Время окончания *")}</label>
+                <input
+                  type="time"
+                  required
+                  value={slotForm.endTime}
+                  onChange={(e) =>
+                    setSlotForm((p) => ({ ...p, endTime: e.target.value }))
+                  }
+                />
+              </div>
+
+              <div className={styles.formField}>
+                <label>
+                  {tr("Duration (optional)", "Длительность (опц.)")}
+                </label>
+                <WiseSelect
+                  value={slotForm.durationMinutes}
+                  onChange={(v) =>
+                    setSlotForm((p) => ({ ...p, durationMinutes: v }))
+                  }
+                  options={[
+                    { value: "", label: tr("Match full slot", "Весь интервал") },
+                    { value: "15", label: tr("15 min", "15 мин") },
+                    { value: "30", label: tr("30 min", "30 мин") },
+                    { value: "45", label: tr("45 min", "45 мин") },
+                    { value: "60", label: tr("60 min", "60 мин") },
+                    { value: "90", label: tr("90 min", "90 мин") },
+                  ]}
+                />
+              </div>
             </div>
 
-            <p className={localStyles.conflictNote}>
-              {tr(
-                "You can save your new schedule while keeping these existing meetings intact, then reschedule or contact the affected students through the Meetings calendar.",
-                "Вы можете сохранить новое расписание, оставив эти встречи в силе, а затем перенести их или связаться со студентами через календарь встреч.",
-              )}
-            </p>
+            <div className={styles.formField}>
+              <label>
+                {tr("Description (optional)", "Описание / заметка (опц.)")}
+              </label>
+              <input
+                value={slotForm.description}
+                onChange={(e) =>
+                  setSlotForm((p) => ({ ...p, description: e.target.value }))
+                }
+                placeholder={tr(
+                  "e.g., Essay review, SAT prep check-in, General Q&A",
+                  "Напр., Разбор эссе, проверка прогресса, консультация",
+                )}
+              />
+            </div>
 
             <div className={styles.modalActions}>
               <button
                 type="button"
                 className={styles.secondaryButton}
-                onClick={() => setConflictModal(null)}
+                onClick={() => setShowSlotModal(false)}
               >
-                {tr("Cancel Change", "Отменить изменение")}
+                {tr("Cancel", "Отмена")}
               </button>
               <button
-                type="button"
+                type="submit"
                 className={styles.primaryButton}
-                disabled={saving || exceptionBusy}
-                onClick={() => void conflictModal.pendingAction()}
+                disabled={busy}
               >
-                {tr(
-                  "Save Schedule & Keep Existing Meetings",
-                  "Сохранить расписание и оставить встречи",
-                )}
+                {busy
+                  ? tr("Saving...", "Сохранение...")
+                  : editingSlot
+                    ? tr("Save Slot", "Сохранить")
+                    : tr("Publish Slot", "Опубликовать слот")}
               </button>
+            </div>
+          </form>
+        </Modal>
+      )}
+
+      {/* Unbooked Slot Delete Confirmation */}
+      {deleteTarget && (
+        <ConfirmDialog
+          title={tr("Delete Availability Slot?", "Удалить слот доступности?")}
+          message={tr(
+            `Remove the unbooked slot on ${formatDateKeyFriendly(deleteTarget.hostDate || deleteTarget.date, locale)} (${deleteTarget.hostStartTime}–${deleteTarget.hostEndTime})?`,
+            `Удалить свободный слот ${formatDateKeyFriendly(deleteTarget.hostDate || deleteTarget.date, locale)} (${deleteTarget.hostStartTime}–${deleteTarget.hostEndTime})?`,
+          )}
+          confirmLabel={tr("Delete Slot", "Удалить")}
+          danger
+          onCancel={() => setDeleteTarget(null)}
+          onConfirm={handleConfirmDelete}
+        />
+      )}
+
+      {/* Booked Slot Protection Modal */}
+      {bookedGuard && (
+        <Modal
+          title={tr("Booked Slot Cannot Be Modified Directly", "Слот уже забронирован")}
+          subtitle={tr(
+            "Existing student meetings are protected from silent deletion or changes.",
+            "Существующие встречи со студентами защищены от скрытого удаления.",
+          )}
+          onClose={() => setBookedGuard(null)}
+          maxWidth={540}
+        >
+          <div className={localStyles.guardBody}>
+            <div className={localStyles.warningBanner}>
+              <AlertTriangle size={18} style={{ flexShrink: 0 }} />
+              <span>{bookedGuard.message}</span>
+            </div>
+
+            {bookedGuard.meeting && (
+              <div className={localStyles.guardMeetingCard}>
+                <strong>{bookedGuard.meeting.title}</strong>
+                <div>
+                  {tr("Student:", "Студент:")} {bookedGuard.meeting.studentName}
+                  {bookedGuard.meeting.studentEmail
+                    ? ` (${bookedGuard.meeting.studentEmail})`
+                    : ""}
+                </div>
+                <div>
+                  {tr("Scheduled:", "Время:")}{" "}
+                  {formatDateTime(
+                    bookedGuard.meeting.scheduledStartAt,
+                    locale,
+                    viewerTimezone,
+                  )}{" "}
+                  ({bookedGuard.meeting.durationMinutes} {tr("min", "мин")})
+                </div>
+              </div>
+            )}
+
+            <div className={styles.modalActions}>
+              <button
+                type="button"
+                className={styles.secondaryButton}
+                onClick={() => setBookedGuard(null)}
+              >
+                {tr("Close", "Закрыть")}
+              </button>
+              {bookedGuard.meeting?.id && onOpenMeetingById && (
+                <button
+                  type="button"
+                  className={styles.primaryButton}
+                  onClick={() => {
+                    const id = bookedGuard.meeting.id;
+                    setBookedGuard(null);
+                    onOpenMeetingById(id);
+                  }}
+                >
+                  {tr(
+                    "Open Meeting to Reschedule / Cancel",
+                    "Открыть встречу для переноса / отмены",
+                  )}
+                </button>
+              )}
             </div>
           </div>
         </Modal>

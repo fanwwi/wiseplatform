@@ -334,22 +334,22 @@ export default function MeetingsWorkspace({ role = "STUDENT" }) {
           <p className={localStyles.subtitle}>
             {isStudent
               ? tr(
-                  "View live available Curator and Mentor time slots, book 1:1 sessions in your time zone, and sync to Google Calendar.",
-                  "Просматривайте актуальные свободные слоты куратора и ментора, бронируйте встречи в своём часовом поясе и синхронизируйте с Google Календарём.",
+                  "View slots explicitly published by your Curator and Mentor, book 1:1 sessions in your time zone, and sync to Google Calendar.",
+                  "Просматривайте слоты, опубликованные вашим куратором и ментором, бронируйте встречи в своём часовом поясе и синхронизируйте с Google Календарём.",
                 )
               : isMentor
                 ? tr(
-                    "Manage your Mentor 1:1 meetings, independent weekly availability, blocked dates, and Google Calendar sync.",
-                    "Управляйте менторскими встречами, собственным расписанием доступности, заблокированными датами и синхронизацией с Google Календарём.",
+                    "Manage your Mentor 1:1 meetings, manually publish individual available slots, and sync to Google Calendar.",
+                    "Управляйте менторскими встречами, вручную публикуйте доступные слоты и синхронизируйте с Google Календарём.",
                   )
                 : isCurator
                   ? tr(
-                      "Manage your Curator 1:1 meetings, independent weekly availability, blocked dates, and Google Calendar sync.",
-                      "Управляйте встречами куратора, собственным расписанием доступности, заблокированными датами и синхронизацией с Google Календарём.",
+                      "Manage your Curator 1:1 meetings, manually publish individual available slots, and sync to Google Календарём.",
+                      "Управляйте встречами куратора, вручную публикуйте доступные слоты и синхронизируйте с Google Календарём.",
                     )
                   : tr(
-                      "Oversee Curator and Mentor calendars, edit availability schedules, detect conflicts, and schedule sessions.",
-                      "Контролируйте календари кураторов и менторов, управляйте расписаниями доступности и отслеживайте конфликты.",
+                      "Oversee Curator and Mentor calendars, manage manually published availability slots, and schedule sessions.",
+                      "Контролируйте календари кураторов и менторов, управляйте опубликованными слотами доступности и назначайте встречи.",
                     )}
           </p>
         </div>

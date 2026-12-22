@@ -38,8 +38,18 @@ export class GlobalExceptionFilter implements ExceptionFilter {
             : typeof resObj.error === 'string'
               ? resObj.error
               : HttpStatus[status] || 'HTTP_EXCEPTION';
+        const extra: Record<string, unknown> = {};
         if (Array.isArray(resObj.affectedMeetings)) {
-          extraPayload = { affectedMeetings: resObj.affectedMeetings };
+          extra.affectedMeetings = resObj.affectedMeetings;
+        }
+        if (resObj.meeting && typeof resObj.meeting === 'object') {
+          extra.meeting = resObj.meeting;
+        }
+        if (resObj.slot && typeof resObj.slot === 'object') {
+          extra.slot = resObj.slot;
+        }
+        if (Object.keys(extra).length > 0) {
+          extraPayload = extra;
         }
       }
     } else if (exception instanceof Prisma.PrismaClientKnownRequestError) {

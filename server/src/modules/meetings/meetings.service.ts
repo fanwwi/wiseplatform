@@ -28,7 +28,6 @@ import {
   CreateMeetingDto,
   GetAvailabilityQueryDto,
   ListMeetingsQueryDto,
-  UpdateAvailabilityDto,
   UpdateMeetingDto,
 } from './dto/meetings.dto';
 
@@ -56,6 +55,16 @@ const MEETING_INCLUDE = {
   },
   createdBy: { select: SAFE_USER_SELECT },
   cancelledBy: { select: SAFE_USER_SELECT },
+  availabilitySlot: {
+    select: {
+      id: true,
+      date: true,
+      startAt: true,
+      endAt: true,
+      timezone: true,
+      status: true,
+    },
+  },
 } satisfies Prisma.MeetingInclude;
 
 function formatWhenForUser(date: Date, timezone?: string | null): string {
@@ -90,13 +99,8 @@ export class MeetingsService {
     this.availability = availabilityService ?? new AvailabilityService(prisma);
   }
 
-  // Delegate availability reads/writes to the shared AvailabilityService
   getAvailability(actor: AuthenticatedUser, query: GetAvailabilityQueryDto) {
     return this.availability.getAvailability(actor, query);
-  }
-
-  updateAvailability(actor: AuthenticatedUser, dto: UpdateAvailabilityDto) {
-    return this.availability.updateAvailability(actor, dto);
   }
 
   async findAll(actor: AuthenticatedUser, query: ListMeetingsQueryDto) {
@@ -192,8 +196,9 @@ export class MeetingsService {
 
   /**
    * Shared transactional booking path for BOTH Curator and Mentor meetings.
-   * Uses deterministic row-level locking (host profile -> student profile) and
-   * re-validates full availability + buffers + conflicts right before saving.
+   * Requires an explicitly published, unbooked, non-expired manual AvailabilitySlot,
+   * uses deterministic row-level locking (host profile -> student profile),
+   * and atomically transitions the slot from AVAILABLE -> BOOKED.
    */
   private async createMeetingInternal(
     actor: AuthenticatedUser,
@@ -202,16 +207,17 @@ export class MeetingsService {
     studentId: string,
     dto: CreateMeetingDto,
   ) {
-    const durationMinutes = dto.durationMinutes ?? 30;
-    const startAt = new Date(dto.scheduledStartAt);
-    if (Number.isNaN(startAt.getTime())) {
-      throw new BadRequestException('Invalid meeting start date/time.');
+    let parsedStart: Date | undefined;
+    if (dto.scheduledStartAt) {
+      parsedStart = new Date(dto.scheduledStartAt);
+      if (Number.isNaN(parsedStart.getTime())) {
+        throw new BadRequestException('Invalid meeting start date/time.');
+      }
     }
-    const endAt = new Date(startAt.getTime() + durationMinutes * 60 * 1000);
     const isMentor = hostRole === AvailabilityHostRole.MENTOR;
 
     const meeting = await this.prisma.$transaction(async (tx) => {
-      // Deterministic lock order: host profile first, then student profile -> prevents simultaneous double bookings & deadlocks
+      // Deterministic lock order prevents race conditions & deadlocks
       if (isMentor) {
         await tx.$executeRaw`SELECT id FROM mentor_profiles WHERE id = ${hostProfileId}::uuid FOR UPDATE`;
       } else {
@@ -227,14 +233,18 @@ export class MeetingsService {
         throw new NotFoundException(`Active student "${studentId}" not found.`);
       }
 
-      // Final authoritative availability & conflict check (single source of truth)
-      await this.availability.validateBookingSlotTx(tx, {
-        hostRole,
-        hostId: hostProfileId,
-        studentId,
-        startAt,
-        endAt,
-      });
+      // Final authoritative manual slot validation
+      const resolved = await this.availability.validateAndResolveBookingSlotTx(
+        tx,
+        {
+          hostRole,
+          hostId: hostProfileId,
+          studentId,
+          slotId: dto.slotId,
+          scheduledStartAt: parsedStart,
+          durationMinutes: dto.durationMinutes,
+        },
+      );
 
       const created = await tx.meeting.create({
         data: {
@@ -246,13 +256,20 @@ export class MeetingsService {
           topic: dto.topic?.trim() || null,
           notes: dto.notes?.trim() || null,
           meetingUrl: dto.meetingUrl?.trim() || null,
-          scheduledStartAt: startAt,
-          scheduledEndAt: endAt,
-          durationMinutes,
+          scheduledStartAt: resolved.startAt,
+          scheduledEndAt: resolved.endAt,
+          durationMinutes: resolved.durationMinutes,
           status: MeetingStatus.SCHEDULED,
         },
         include: MEETING_INCLUDE,
       });
+
+      // Atomically mark the manual slot as BOOKED and link it to this meeting
+      await this.availability.claimSlotForMeetingTx(
+        tx,
+        resolved.slot.id,
+        created.id,
+      );
 
       if (
         actor.role === UserRole.ADMIN ||
@@ -273,7 +290,7 @@ export class MeetingsService {
           mentorId: isMentor ? hostProfileId : null,
           category: 'meeting',
           actionType: 'MEETING_BOOKED',
-          actionDescription: `${actor.fullName} booked ${isMentor ? 'mentor ' : ''}meeting "${created.title}" (${startAt.toISOString()})`,
+          actionDescription: `${actor.fullName} booked ${isMentor ? 'mentor ' : ''}meeting "${created.title}" (${resolved.startAt.toISOString()})`,
           entityType: 'meeting',
           entityId: created.id,
         },
@@ -617,24 +634,31 @@ export class MeetingsService {
       throw new ForbiddenException('Students cannot mark a meeting completed.');
     }
 
-    const nextDuration = dto.durationMinutes ?? existing.durationMinutes;
-    const nextStart = dto.scheduledStartAt
-      ? new Date(dto.scheduledStartAt)
-      : existing.scheduledStartAt;
-    if (Number.isNaN(nextStart.getTime())) {
-      throw new BadRequestException('Invalid meeting start date/time.');
+    let requestedStart: Date | undefined;
+    if (dto.scheduledStartAt) {
+      requestedStart = new Date(dto.scheduledStartAt);
+      if (Number.isNaN(requestedStart.getTime())) {
+        throw new BadRequestException('Invalid meeting start date/time.');
+      }
     }
-    const timeChanged =
-      nextStart.getTime() !== existing.scheduledStartAt.getTime() ||
-      nextDuration !== existing.durationMinutes;
-    const nextEnd = new Date(nextStart.getTime() + nextDuration * 60 * 1000);
+
+    const rescheduling =
+      Boolean(dto.slotId) ||
+      (requestedStart !== undefined &&
+        requestedStart.getTime() !== existing.scheduledStartAt.getTime()) ||
+      (dto.durationMinutes !== undefined &&
+        dto.durationMinutes !== existing.durationMinutes);
 
     const nextStatus =
       dto.status ??
-      (timeChanged ? MeetingStatus.RESCHEDULED : existing.status);
+      (rescheduling ? MeetingStatus.RESCHEDULED : existing.status);
 
     const updated = await this.prisma.$transaction(async (tx) => {
-      if (timeChanged) {
+      let nextStart = existing.scheduledStartAt;
+      let nextEnd = existing.scheduledEndAt;
+      let nextDuration = existing.durationMinutes;
+
+      if (rescheduling) {
         const isMentor = Boolean(existing.mentorId);
         const hostId = isMentor ? existing.mentorId! : existing.curatorId!;
         const hostRole = isMentor
@@ -648,14 +672,30 @@ export class MeetingsService {
         }
         await tx.$executeRaw`SELECT id FROM student_profiles WHERE id = ${existing.studentId}::uuid FOR UPDATE`;
 
-        await this.availability.validateBookingSlotTx(tx, {
-          hostRole,
-          hostId,
-          studentId: existing.studentId,
-          startAt: nextStart,
-          endAt: nextEnd,
-          excludeMeetingId: existing.id,
-        });
+        const resolved = await this.availability.validateAndResolveBookingSlotTx(
+          tx,
+          {
+            hostRole,
+            hostId,
+            studentId: existing.studentId,
+            slotId: dto.slotId,
+            scheduledStartAt: requestedStart,
+            durationMinutes: dto.durationMinutes,
+            excludeMeetingId: existing.id,
+          },
+        );
+
+        nextStart = resolved.startAt;
+        nextEnd = resolved.endAt;
+        nextDuration = resolved.durationMinutes;
+
+        // Release previously booked slot (if any) and claim the newly selected slot
+        await this.availability.releaseSlotForMeetingTx(tx, existing.id);
+        await this.availability.claimSlotForMeetingTx(
+          tx,
+          resolved.slot.id,
+          existing.id,
+        );
       }
 
       const row = await tx.meeting.update({
@@ -671,7 +711,7 @@ export class MeetingsService {
           ...(dto.meetingUrl !== undefined
             ? { meetingUrl: dto.meetingUrl.trim() || null }
             : {}),
-          ...(timeChanged
+          ...(rescheduling
             ? {
                 scheduledStartAt: nextStart,
                 scheduledEndAt: nextEnd,
@@ -776,6 +816,9 @@ export class MeetingsService {
           'This meeting is already cancelled or completed.',
         );
       }
+
+      // Restore linked slot to AVAILABLE ONLY if it still exists, is BOOKED, and is still in the future
+      await this.availability.releaseSlotForMeetingTx(tx, existing.id, now);
 
       const row = await tx.meeting.findUniqueOrThrow({
         where: { id: existing.id },

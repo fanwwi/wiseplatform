@@ -18,9 +18,7 @@ import WiseSelect from "../../../common/WiseSelect";
 import { useLanguage } from "../../../../i18n/LanguageContext";
 import { meetingsApi } from "../../../../lib/services/meetingsApi";
 import {
-  addDaysToDateKey,
   formatDateKeyFriendly,
-  getTodayDateKeyInTimezone,
   getTimezoneOptions,
 } from "../../../../lib/timezoneUtils";
 import localStyles from "./BookMeetingModal.module.css";
@@ -48,7 +46,6 @@ export default function BookMeetingModal({
   const isCurator = role === "CURATOR";
   const isStudent = role === "STUDENT";
 
-  const todayKey = getTodayDateKeyInTimezone(viewerTimezone);
   const initialRole = editingMeeting
     ? editingMeeting.hostRole || "CURATOR"
     : presetSlot?.hostRole ||
@@ -81,26 +78,17 @@ export default function BookMeetingModal({
   const [studentId, setStudentId] = useState(() =>
     editingMeeting ? editingMeeting.studentId || "" : students[0]?.id || "",
   );
-  const [selectedDate, setSelectedDate] = useState(() =>
-    editingMeeting
-      ? editingMeeting.localDateKey || todayKey
-      : presetSlot?.date || presetDate || addDaysToDateKey(todayKey, 1),
-  );
-  const [durationMinutes, setDurationMinutes] = useState(() =>
-    editingMeeting
-      ? String(editingMeeting.durationMinutes || 30)
-      : presetSlot?.durationMinutes
-        ? String(presetSlot.durationMinutes)
-        : "30",
+  const [dateFilter, setDateFilter] = useState(
+    () => presetSlot?.date || presetDate || "",
   );
   const [selectedSlot, setSelectedSlot] = useState(() =>
     editingMeeting
       ? {
+          id: null,
           startAt: editingMeeting.scheduledStartAt,
           endAt: editingMeeting.scheduledEndAt,
-          date: editingMeeting.localDateKey || todayKey,
-          startTime: "",
-          endTime: "",
+          date: editingMeeting.localDateKey || "",
+          durationMinutes: editingMeeting.durationMinutes || 30,
           timezone: viewerTimezone,
           isExistingTime: true,
         }
@@ -109,7 +97,9 @@ export default function BookMeetingModal({
 
   const [title, setTitle] = useState(() => editingMeeting?.title || "");
   const [topic, setTopic] = useState(() => editingMeeting?.topic || "");
-  const [meetingUrl, setMeetingUrl] = useState(() => editingMeeting?.meetingUrl || "");
+  const [meetingUrl, setMeetingUrl] = useState(
+    () => editingMeeting?.meetingUrl || "",
+  );
   const [notes, setNotes] = useState(() => editingMeeting?.notes || "");
 
   const [slotsLoading, setSlotsLoading] = useState(true);
@@ -138,9 +128,8 @@ export default function BookMeetingModal({
   const assignedCuratorId = availabilityInfo?.curator?.id || undefined;
   const assignedMentorId = availabilityInfo?.mentor?.id || undefined;
 
-  // Fetch genuinely bookable slots from backend single source of truth
   useEffect(() => {
-    if (!open || !selectedDate) return;
+    if (!open) return;
     if (isAdmin && hostRole === "CURATOR" && !curatorId) return;
     if (isAdmin && hostRole === "MENTOR" && !mentorId) return;
 
@@ -162,8 +151,6 @@ export default function BookMeetingModal({
                 ? assignedMentorId
                 : undefined,
           studentId: !isStudent && studentId ? studentId : undefined,
-          date: selectedDate,
-          durationMinutes: Number(durationMinutes),
           timezone: viewerTimezone,
           excludeMeetingId: editingMeetingId,
         },
@@ -180,7 +167,7 @@ export default function BookMeetingModal({
           if (prev?.isExistingTime) return prev;
           if (!prev) return null;
           const match = (targetPayload?.slots || []).find(
-            (s) => s.startAt === prev.startAt,
+            (s) => s.id === prev.id,
           );
           return match || null;
         });
@@ -196,14 +183,12 @@ export default function BookMeetingModal({
     return () => controller.abort();
   }, [
     open,
-    selectedDate,
     isAdmin,
     isStudent,
     hostRole,
     curatorId,
     mentorId,
     studentId,
-    durationMinutes,
     viewerTimezone,
     editingMeetingId,
     assignedCuratorId,
@@ -211,20 +196,25 @@ export default function BookMeetingModal({
     slotsReloadTick,
   ]);
 
-  const availableSlots = slotsData?.slots || [];
-  const dateInfo = slotsData?.dates?.[0] || null;
+  const allAvailableSlots = useMemo(() => slotsData?.slots || [], [slotsData]);
+  const visibleSlots = useMemo(() => {
+    if (!dateFilter) return allAvailableSlots;
+    return allAvailableSlots.filter((s) => s.date === dateFilter);
+  }, [allAvailableSlots, dateFilter]);
 
   async function handleSubmit(e) {
     e.preventDefault();
     if (!title.trim()) {
-      setModalError(tr("Please enter a meeting title.", "Укажите название встречи."));
+      setModalError(
+        tr("Please enter a meeting title.", "Укажите название встречи."),
+      );
       return;
     }
-    if (!selectedSlot?.startAt) {
+    if (!selectedSlot) {
       setModalError(
         tr(
-          "Please select an available time slot.",
-          "Выберите доступный временной слот.",
+          "Please select a published available slot.",
+          "Выберите опубликованный свободный слот.",
         ),
       );
       return;
@@ -239,14 +229,18 @@ export default function BookMeetingModal({
           topic,
           notes,
           meetingUrl,
-          scheduledStartAt: selectedSlot.isExistingTime
-            ? undefined
-            : selectedSlot.startAt,
-          durationMinutes: Number(durationMinutes || 30),
+          ...(selectedSlot.isExistingTime
+            ? {}
+            : {
+                slotId: selectedSlot.id,
+                scheduledStartAt: selectedSlot.startAt,
+                durationMinutes: Number(selectedSlot.durationMinutes || 30),
+              }),
         });
         onSaved(updated, true);
       } else {
         const created = await meetingsApi.create({
+          slotId: selectedSlot.id,
           hostRole: isStudent || isAdmin ? hostRole : undefined,
           curatorId:
             isAdmin && hostRole === "CURATOR"
@@ -266,7 +260,7 @@ export default function BookMeetingModal({
           notes,
           meetingUrl,
           scheduledStartAt: selectedSlot.startAt,
-          durationMinutes: Number(durationMinutes || 30),
+          durationMinutes: Number(selectedSlot.durationMinutes || 30),
         });
         onSaved(created, false);
       }
@@ -276,9 +270,8 @@ export default function BookMeetingModal({
           ? err.message
           : tr("Unable to save meeting.", "Не удалось сохранить встречу."),
       );
-      // Immediately refresh available slots on conflict / validation failure
       if (err?.status === 409 || err?.status === 400) {
-        setSelectedSlot(null);
+        if (!selectedSlot?.isExistingTime) setSelectedSlot(null);
         setSlotsReloadTick((t) => t + 1);
       }
     } finally {
@@ -293,11 +286,11 @@ export default function BookMeetingModal({
       title={
         editingMeeting
           ? tr("Edit / Reschedule Meeting", "Редактировать / Перенести встречу")
-          : tr("Schedule a Meeting", "Запланировать встречу")
+          : tr("Book a Published Slot", "Забронировать встречу")
       }
       subtitle={tr(
-        "Only verified available time slots from the live schedule are shown.",
-        "Показаны только подтверждённые свободные слоты из актуального расписания.",
+        "Only slots explicitly published by the Curator or Mentor can be booked.",
+        "Запись возможна только на слоты, явно опубликованные куратором или ментором.",
       )}
       onClose={onClose}
       maxWidth={640}
@@ -322,16 +315,23 @@ export default function BookMeetingModal({
                 onClick={() => {
                   setHostRole("CURATOR");
                   setSelectedSlot(null);
+                  setDateFilter("");
                 }}
                 className={`${localStyles.roleOption} ${
-                  hostRole === "CURATOR" ? localStyles.roleOptionCuratorActive : ""
+                  hostRole === "CURATOR"
+                    ? localStyles.roleOptionCuratorActive
+                    : ""
                 }`}
               >
-                <div className={localStyles.roleOptionTag} style={{ color: "var(--wise-info-text)" }}>
+                <div
+                  className={localStyles.roleOptionTag}
+                  style={{ color: "var(--wise-info-text)" }}
+                >
                   <UserCheck size={13} /> {tr("Curator", "Куратор")}
                 </div>
                 <div className={localStyles.roleOptionName}>
-                  {availabilityInfo?.curator?.fullName || tr("Not assigned", "Не назначен")}
+                  {availabilityInfo?.curator?.fullName ||
+                    tr("Not assigned", "Не назначен")}
                 </div>
               </button>
 
@@ -341,16 +341,23 @@ export default function BookMeetingModal({
                 onClick={() => {
                   setHostRole("MENTOR");
                   setSelectedSlot(null);
+                  setDateFilter("");
                 }}
                 className={`${localStyles.roleOption} ${
-                  hostRole === "MENTOR" ? localStyles.roleOptionMentorActive : ""
+                  hostRole === "MENTOR"
+                    ? localStyles.roleOptionMentorActive
+                    : ""
                 }`}
               >
-                <div className={localStyles.roleOptionTag} style={{ color: "var(--wise-mentor-text)" }}>
+                <div
+                  className={localStyles.roleOptionTag}
+                  style={{ color: "var(--wise-mentor-text)" }}
+                >
                   <Compass size={13} /> {tr("Mentor", "Ментор")}
                 </div>
                 <div className={localStyles.roleOptionName}>
-                  {availabilityInfo?.mentor?.fullName || tr("Not assigned", "Не назначен")}
+                  {availabilityInfo?.mentor?.fullName ||
+                    tr("Not assigned", "Не назначен")}
                 </div>
               </button>
             </div>
@@ -370,11 +377,14 @@ export default function BookMeetingModal({
                     key={opt.id}
                     type="button"
                     className={
-                      hostRole === opt.id ? styles.primaryButton : styles.secondaryButton
+                      hostRole === opt.id
+                        ? styles.primaryButton
+                        : styles.secondaryButton
                     }
                     onClick={() => {
                       setHostRole(opt.id);
                       setSelectedSlot(null);
+                      setDateFilter("");
                     }}
                   >
                     {opt.label}
@@ -437,37 +447,29 @@ export default function BookMeetingModal({
           </div>
         )}
 
-        {/* Step 2: Date, Duration, Time Zone */}
+        {/* Step 2: Optional Date Filter & Time Zone */}
         <div className={styles.formGrid}>
           <div className={styles.formField}>
-            <label>{tr("2. Select Date *", "2. Выберите дату *")}</label>
-            <input
-              type="date"
-              required
-              value={selectedDate}
-              onChange={(e) => {
-                setSelectedDate(e.target.value);
-                setSelectedSlot(null);
-              }}
-            />
-          </div>
-
-          <div className={styles.formField}>
-            <label>{tr("Duration *", "Длительность *")}</label>
-            <WiseSelect
-              value={durationMinutes}
-              onChange={(v) => {
-                setDurationMinutes(v);
-                setSelectedSlot(null);
-              }}
-              options={[
-                { value: "15", label: tr("15 min", "15 мин") },
-                { value: "30", label: tr("30 min", "30 мин") },
-                { value: "45", label: tr("45 min", "45 мин") },
-                { value: "60", label: tr("60 min", "60 мин") },
-                { value: "90", label: tr("90 min", "90 мин") },
-              ]}
-            />
+            <label>
+              {tr("2. Filter by Date (optional)", "2. Фильтр по дате (опц.)")}
+            </label>
+            <div style={{ display: "flex", gap: 6 }}>
+              <input
+                type="date"
+                value={dateFilter}
+                onChange={(e) => setDateFilter(e.target.value)}
+                style={{ flex: 1 }}
+              />
+              {dateFilter && (
+                <button
+                  type="button"
+                  className={styles.smallButton}
+                  onClick={() => setDateFilter("")}
+                >
+                  {tr("All", "Все")}
+                </button>
+              )}
+            </div>
           </div>
 
           <div className={styles.formField}>
@@ -480,12 +482,15 @@ export default function BookMeetingModal({
           </div>
         </div>
 
-        {/* Step 3: Available Time Slots (Server-Calculated) */}
+        {/* Step 3: Published Available Slots */}
         <div className={localStyles.slotsBox}>
           <div className={localStyles.slotsHeader}>
             <span className={localStyles.slotsTitle}>
               <Clock size={13} />{" "}
-              {tr("3. Select Available Time Slot *", "3. Выберите свободное время *")}
+              {tr(
+                "3. Select a Published Available Slot *",
+                "3. Выберите опубликованный слот *",
+              )}
             </span>
             <div className={localStyles.slotsMeta}>
               <span className={localStyles.tzBadge}>
@@ -505,8 +510,8 @@ export default function BookMeetingModal({
           {editingMeeting && selectedSlot?.isExistingTime && (
             <div className={localStyles.keepTimeNotice}>
               {tr(
-                "Keeping current scheduled time unless you pick a new slot below.",
-                "Текущее время встречи сохранится, если вы не выберете новый слот ниже.",
+                "Keeping current scheduled time unless you pick a different published slot below.",
+                "Текущее время встречи сохранится, если вы не выберете другой опубликованный слот ниже.",
               )}
             </div>
           )}
@@ -514,33 +519,45 @@ export default function BookMeetingModal({
           {slotsLoading ? (
             <div className={localStyles.slotsEmpty}>
               <Calendar size={18} />
-              <span>{tr("Checking available slots...", "Проверка доступных слотов...")}</span>
+              <span>
+                {tr("Loading published slots...", "Загрузка опубликованных слотов...")}
+              </span>
             </div>
-          ) : availableSlots.length === 0 ? (
+          ) : visibleSlots.length === 0 ? (
             <div className={localStyles.slotsEmpty}>
               <CalendarOff size={18} />
               <strong>
-                {dateInfo?.status === "BLOCKED"
-                  ? tr("Selected date unavailable (blocked)", "Выбранная дата заблокирована")
-                  : dateInfo?.status === "ALL_BOOKED"
-                    ? tr("All slots booked on this date", "Все слоты на эту дату заняты")
-                    : slotsData?.emptyReason === "NO_AVAILABILITY_CONFIGURED"
-                      ? tr("No availability configured", "Расписание не настроено")
-                      : tr("No available slots on this date", "Нет свободных слотов на эту дату")}
+                {dateFilter && allAvailableSlots.length > 0
+                  ? tr(
+                      "No published slots on this date",
+                      "Нет опубликованных слотов на эту дату",
+                    )
+                  : slotsData?.emptyReason === "ALL_SLOTS_BOOKED"
+                    ? tr(
+                        "All published slots are booked",
+                        "Все опубликованные слоты заняты",
+                      )
+                    : tr(
+                        "No available slots published",
+                        "Свободные слоты не опубликованы",
+                      )}
               </strong>
               <span>
-                {dateInfo?.blockedReason
-                  ? dateInfo.blockedReason
+                {dateFilter && allAvailableSlots.length > 0
+                  ? tr(
+                      `Clear the date filter to view all ${allAvailableSlots.length} open slot(s).`,
+                      `Сбросьте фильтр по дате, чтобы увидеть все ${allAvailableSlots.length} доступных слотов.`,
+                    )
                   : tr(
-                      "Choose another date or duration to see open slots.",
-                      "Выберите другую дату или длительность встречи.",
+                      "A slot must be manually created and published before a meeting can be booked.",
+                      "Для записи специалист должен вручную создать и опубликовать слот.",
                     )}
               </span>
             </div>
           ) : (
             <div className={localStyles.slotChipsGrid}>
-              {availableSlots.map((slot) => {
-                const active = selectedSlot?.startAt === slot.startAt;
+              {visibleSlots.map((slot) => {
+                const active = selectedSlot?.id === slot.id;
                 return (
                   <button
                     key={slot.id}
@@ -550,11 +567,14 @@ export default function BookMeetingModal({
                     }`}
                     onClick={() => setSelectedSlot(slot)}
                   >
+                    <span className={localStyles.slotChipSub}>
+                      {formatDateKeyFriendly(slot.date, locale)}
+                    </span>
                     <span className={localStyles.slotChipTime}>
                       {slot.startTime}–{slot.endTime}
                     </span>
                     <span className={localStyles.slotChipSub}>
-                      {slot.timezone}
+                      {slot.durationMinutes} {tr("min", "мин")} · {slot.timezone}
                     </span>
                   </button>
                 );
@@ -569,17 +589,10 @@ export default function BookMeetingModal({
                 {tr("Selected:", "Выбрано:")}{" "}
                 <strong>
                   {formatDateKeyFriendly(selectedSlot.date, locale)},{" "}
-                  {selectedSlot.startTime}–{selectedSlot.endTime} ({selectedSlot.timezone})
+                  {selectedSlot.startTime}–{selectedSlot.endTime} (
+                  {selectedSlot.timezone})
                 </strong>
-                {selectedSlot.hostTimezone &&
-                  selectedSlot.hostTimezone !== selectedSlot.timezone && (
-                    <span className={localStyles.hostTzHint}>
-                      {" "}
-                      · {tr("Host time:", "Время специалиста:")}{" "}
-                      {selectedSlot.hostStartTime}–{selectedSlot.hostEndTime} (
-                      {selectedSlot.hostTimezone})
-                    </span>
-                  )}
+                {selectedSlot.description ? ` · ${selectedSlot.description}` : ""}
               </span>
             </div>
           )}
@@ -614,7 +627,9 @@ export default function BookMeetingModal({
 
         <div className={styles.formGrid}>
           <div className={styles.formField}>
-            <label>{tr("Video Call Link (optional)", "Ссылка на звонок (опц.)")}</label>
+            <label>
+              {tr("Video Call Link (optional)", "Ссылка на звонок (опц.)")}
+            </label>
             <input
               value={meetingUrl}
               onChange={(e) => setMeetingUrl(e.target.value)}
@@ -623,10 +638,7 @@ export default function BookMeetingModal({
           </div>
           <div className={styles.formField}>
             <label>{tr("Notes (optional)", "Заметки (опц.)")}</label>
-            <input
-              value={notes}
-              onChange={(e) => setNotes(e.target.value)}
-            />
+            <input value={notes} onChange={(e) => setNotes(e.target.value)} />
           </div>
         </div>
 
@@ -641,13 +653,13 @@ export default function BookMeetingModal({
           <button
             type="submit"
             className={styles.primaryButton}
-            disabled={busy || !selectedSlot?.startAt}
+            disabled={busy || !selectedSlot}
           >
             {busy
               ? tr("Booking...", "Сохранение...")
               : editingMeeting
                 ? tr("Save Changes", "Сохранить изменения")
-                : tr("Confirm Booking", "Подтвердить запись")}
+                : tr("Confirm Meeting", "Подтвердить встречу")}
           </button>
         </div>
       </form>

@@ -345,6 +345,13 @@ enum AvailabilityExceptionType {
   TEMPORARY_AVAILABILITY
 }
 
+enum AvailabilitySlotStatus {
+  AVAILABLE
+  BOOKED
+  CANCELLED
+  EXPIRED
+}
+
 // =============================================================================
 // 1. USERS & AUTHENTICATION
 // =============================================================================
@@ -422,6 +429,7 @@ model User {
   createdMeetings             Meeting[]                     @relation("MeetingCreatedBy")
   cancelledMeetings           Meeting[]                     @relation("MeetingCancelledBy")
   createdAvailabilityExceptions AvailabilityException[]     @relation("AvailabilityExceptionCreatedBy")
+  createdAvailabilitySlots      AvailabilitySlot[]          @relation("AvailabilitySlotCreatedBy")
   createdLearningModules      LearningModule[]              @relation("LearningModuleCreatedBy")
   createdVideoLessons         VideoLesson[]                 @relation("VideoLessonCreatedBy")
   googleCalendarConnection    GoogleCalendarConnection?
@@ -545,6 +553,7 @@ model CuratorProfile {
   availabilities     CuratorAvailability[]
   scheduleConfig     AvailabilityScheduleConfig?
   availabilityExceptions AvailabilityException[]
+  availabilitySlots      AvailabilitySlot[]
   meetings           Meeting[]
 
   @@index([status, archivedAt])
@@ -688,6 +697,7 @@ model MentorProfile {
   availabilities     MentorAvailability[]
   scheduleConfig     AvailabilityScheduleConfig?
   availabilityExceptions AvailabilityException[]
+  availabilitySlots      AvailabilitySlot[]
   meetings           Meeting[]
 
   @@index([status, archivedAt])
@@ -1956,6 +1966,36 @@ model AvailabilityException {
   @@map("availability_exceptions")
 }
 
+model AvailabilitySlot {
+  id              String                 @id @default(uuid()) @db.Uuid
+  ownerId         String                 @map("owner_id") @db.Uuid
+  ownerRole       AvailabilityHostRole   @map("owner_role")
+  curatorId       String?                @map("curator_id") @db.Uuid
+  mentorId        String?                @map("mentor_id") @db.Uuid
+  date            String                 @db.VarChar(10)
+  startAt         DateTime               @map("start_at") @db.Timestamptz(3)
+  endAt           DateTime               @map("end_at") @db.Timestamptz(3)
+  durationMinutes Int                    @map("duration_minutes")
+  timezone        String                 @default("UTC")
+  description     String?
+  status          AvailabilitySlotStatus @default(AVAILABLE)
+  meetingId       String?                @unique @map("meeting_id") @db.Uuid
+  createdById     String?                @map("created_by_id") @db.Uuid
+  createdAt       DateTime               @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt       DateTime               @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  curator   CuratorProfile? @relation(fields: [curatorId], references: [id], onDelete: Cascade)
+  mentor    MentorProfile?  @relation(fields: [mentorId], references: [id], onDelete: Cascade)
+  meeting   Meeting?        @relation(fields: [meetingId], references: [id], onDelete: SetNull)
+  createdBy User?           @relation("AvailabilitySlotCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+
+  @@index([ownerRole, ownerId, status, startAt])
+  @@index([curatorId, date, status])
+  @@index([mentorId, date, status])
+  @@index([status, startAt])
+  @@map("availability_slots")
+}
+
 model Meeting {
   id               String        @id @default(uuid()) @db.Uuid
   curatorId        String?       @map("curator_id") @db.Uuid
@@ -1977,11 +2017,12 @@ model Meeting {
   createdAt        DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt        DateTime      @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  curator     CuratorProfile? @relation(fields: [curatorId], references: [id], onDelete: Restrict)
-  mentor      MentorProfile?  @relation(fields: [mentorId], references: [id], onDelete: Restrict)
-  student     StudentProfile  @relation(fields: [studentId], references: [id], onDelete: Restrict)
-  createdBy   User            @relation("MeetingCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
-  cancelledBy User?           @relation("MeetingCancelledBy", fields: [cancelledById], references: [id], onDelete: SetNull)
+  curator          CuratorProfile?   @relation(fields: [curatorId], references: [id], onDelete: Restrict)
+  mentor           MentorProfile?    @relation(fields: [mentorId], references: [id], onDelete: Restrict)
+  student          StudentProfile    @relation(fields: [studentId], references: [id], onDelete: Restrict)
+  createdBy        User              @relation("MeetingCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
+  cancelledBy      User?             @relation("MeetingCancelledBy", fields: [cancelledById], references: [id], onDelete: SetNull)
+  availabilitySlot AvailabilitySlot?
 
   @@index([curatorId, scheduledStartAt])
   @@index([mentorId, scheduledStartAt])

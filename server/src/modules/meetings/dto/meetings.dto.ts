@@ -2,9 +2,6 @@ import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { MeetingStatus } from '@prisma/client';
 import { Transform, Type } from 'class-transformer';
 import {
-  ArrayMaxSize,
-  IsArray,
-  IsBoolean,
   IsDateString,
   IsEnum,
   IsIn,
@@ -16,7 +13,7 @@ import {
   Max,
   MaxLength,
   Min,
-  ValidateNested,
+  ValidateIf,
 } from 'class-validator';
 import { PaginationQueryDto } from '../../../common/dto/pagination-query.dto';
 import { IsSafeHttpUrl } from '../../../common/validators/safe-url.validator';
@@ -87,125 +84,15 @@ export class GetAvailabilityQueryDto {
   date?: string;
 }
 
-export class AvailabilitySlotDto {
-  @ApiProperty({ minimum: 0, maximum: 6, description: '0=Sun .. 6=Sat' })
-  @Type(() => Number)
-  @IsInt()
-  @Min(0)
-  @Max(6)
-  dayOfWeek!: number;
-
-  @ApiProperty({ minimum: 0, maximum: 1439 })
-  @Type(() => Number)
-  @IsInt()
-  @Min(0)
-  @Max(1439)
-  startMinute!: number;
-
-  @ApiProperty({ minimum: 15, maximum: 1440 })
-  @Type(() => Number)
-  @IsInt()
-  @Min(15)
-  @Max(1440)
-  endMinute!: number;
-
-  @ApiPropertyOptional({ minimum: 15, maximum: 180, default: 30 })
-  @IsOptional()
-  @Type(() => Number)
-  @IsInt()
-  @Min(15)
-  @Max(180)
-  slotDurationMinutes?: number;
-
-  @ApiPropertyOptional({ default: true })
-  @IsOptional()
-  @IsBoolean()
-  isActive?: boolean;
-}
-
-export class UpdateAvailabilityDto {
-  @ApiPropertyOptional({ format: 'uuid', description: 'Admin only: target curator ID' })
-  @IsOptional()
-  @IsUUID('4')
-  curatorId?: string;
-
-  @ApiPropertyOptional({ format: 'uuid', description: 'Admin only: target mentor ID' })
-  @IsOptional()
-  @IsUUID('4')
-  mentorId?: string;
-
-  @ApiPropertyOptional({ enum: ['CURATOR', 'MENTOR'] })
-  @IsOptional()
-  @Transform(({ value }) =>
-    typeof value === 'string' ? value.trim().toUpperCase() : value,
-  )
-  @IsIn(['CURATOR', 'MENTOR'])
-  hostRole?: 'CURATOR' | 'MENTOR';
-
-  @ApiPropertyOptional({ example: 'Asia/Bishkek' })
-  @IsOptional()
-  @IsString()
-  @MaxLength(64)
-  timezone?: string;
-
-  @ApiPropertyOptional({ minimum: 15, maximum: 180, default: 30 })
-  @IsOptional()
-  @Type(() => Number)
-  @IsInt()
-  @Min(15)
-  @Max(180)
-  defaultSlotDurationMinutes?: number;
-
-  @ApiPropertyOptional({ minimum: 0, maximum: 120, default: 0 })
-  @IsOptional()
-  @Type(() => Number)
-  @IsInt()
-  @Min(0)
-  @Max(120)
-  bufferBeforeMinutes?: number;
-
-  @ApiPropertyOptional({ minimum: 0, maximum: 120, default: 0 })
-  @IsOptional()
-  @Type(() => Number)
-  @IsInt()
-  @Min(0)
-  @Max(120)
-  bufferAfterMinutes?: number;
-
-  @ApiPropertyOptional({ minimum: 0, maximum: 10080, default: 60 })
-  @IsOptional()
-  @Type(() => Number)
-  @IsInt()
-  @Min(0)
-  @Max(10080)
-  minAdvanceBookingMinutes?: number;
-
-  @ApiPropertyOptional({ minimum: 1, maximum: 180, default: 60 })
-  @IsOptional()
-  @Type(() => Number)
-  @IsInt()
-  @Min(1)
-  @Max(180)
-  maxBookingHorizonDays?: number;
-
+export class CreateMeetingDto {
   @ApiPropertyOptional({
-    default: false,
-    description:
-      'Set true after reviewing affected meetings to save schedule changes without modifying existing meetings',
+    format: 'uuid',
+    description: 'ID of the manually published AvailabilitySlot being booked',
   })
   @IsOptional()
-  @IsBoolean()
-  acknowledgeConflicts?: boolean;
+  @IsUUID('4')
+  slotId?: string;
 
-  @ApiProperty({ type: [AvailabilitySlotDto] })
-  @IsArray()
-  @ArrayMaxSize(70)
-  @ValidateNested({ each: true })
-  @Type(() => AvailabilitySlotDto)
-  slots!: AvailabilitySlotDto[];
-}
-
-export class CreateMeetingDto {
   @ApiProperty({ example: 'Common App Essay Strategy Session', maxLength: 160 })
   @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
   @IsString()
@@ -235,16 +122,17 @@ export class CreateMeetingDto {
   @IsSafeHttpUrl()
   meetingUrl?: string;
 
-  @ApiProperty({ format: 'date-time' })
+  @ApiPropertyOptional({ format: 'date-time' })
+  @ValidateIf((o: CreateMeetingDto) => !o.slotId)
   @IsDateString()
-  scheduledStartAt!: string;
+  scheduledStartAt?: string;
 
-  @ApiPropertyOptional({ minimum: 15, maximum: 180, default: 30 })
+  @ApiPropertyOptional({ minimum: 15, maximum: 240 })
   @IsOptional()
   @Type(() => Number)
   @IsInt()
   @Min(15)
-  @Max(180)
+  @Max(240)
   durationMinutes?: number;
 
   @ApiPropertyOptional({ format: 'uuid' })
@@ -272,6 +160,14 @@ export class CreateMeetingDto {
 }
 
 export class UpdateMeetingDto {
+  @ApiPropertyOptional({
+    format: 'uuid',
+    description: 'Optional new published AvailabilitySlot ID when rescheduling',
+  })
+  @IsOptional()
+  @IsUUID('4')
+  slotId?: string;
+
   @ApiPropertyOptional({ maxLength: 160 })
   @IsOptional()
   @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))

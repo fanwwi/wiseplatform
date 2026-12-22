@@ -6,8 +6,8 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import {
-  AvailabilityExceptionType,
   AvailabilityHostRole,
+  AvailabilitySlotStatus,
   CuratorAssignmentRole,
   CuratorStatus,
   MeetingStatus,
@@ -19,64 +19,21 @@ import { SAFE_USER_SELECT } from '../../common/constants/prisma-selects';
 import { AuthenticatedUser } from '../../common/interfaces/authenticated-user.interface';
 import { PrismaService } from '../../prisma/prisma.service';
 import {
-  addDaysToDateKey,
-  diffDateKeysInDays,
-  formatMinuteToHHMM,
   formatUtcSlotInTimezone,
-  getDayOfWeekFromDateKey,
   getZonedDateParts,
   isValidDateKey,
   isValidIanaTimezone,
-  mergeMinuteIntervals,
-  MinuteInterval,
   normalizeTimezone,
-  subtractMinuteIntervals,
   zonedDateTimeToUtc,
 } from './availability-time.util';
 import {
   AdminAvailabilityOverviewQueryDto,
-  CreateAvailabilityExceptionDto,
+  CreateManualSlotDto,
   GetAvailableSlotsQueryDto,
-  PreviewAvailabilityConflictsDto,
+  ListManagedSlotsQueryDto,
+  UpdateManualSlotDto,
 } from './dto/availability.dto';
-import {
-  GetAvailabilityQueryDto,
-  UpdateAvailabilityDto,
-} from './dto/meetings.dto';
-
-export interface WeeklyAvailabilityWindow {
-  id?: string;
-  dayOfWeek: number;
-  startMinute: number;
-  endMinute: number;
-  slotDurationMinutes: number;
-  isActive: boolean;
-}
-
-export interface ScheduleConfigView {
-  timezone: string;
-  defaultSlotDurationMinutes: number;
-  bufferBeforeMinutes: number;
-  bufferAfterMinutes: number;
-  minAdvanceBookingMinutes: number;
-  maxBookingHorizonDays: number;
-  isConfigured: boolean;
-  usingDefaultSchedule: boolean;
-}
-
-export interface AvailabilityExceptionView {
-  id: string;
-  hostRole: AvailabilityHostRole;
-  type: AvailabilityExceptionType;
-  date: string;
-  endDate: string | null;
-  startMinute: number | null;
-  endMinute: number | null;
-  slotDurationMinutes: number | null;
-  reason: string | null;
-  isHoliday: boolean;
-  createdAt?: Date;
-}
+import { GetAvailabilityQueryDto } from './dto/meetings.dto';
 
 export interface HostProfileSummary {
   hostRole: AvailabilityHostRole;
@@ -89,21 +46,13 @@ export interface HostProfileSummary {
   isActive: boolean;
 }
 
-export interface HostScheduleState {
-  host: HostProfileSummary;
-  config: ScheduleConfigView;
-  windows: WeeklyAvailabilityWindow[];
-  exceptions: AvailabilityExceptionView[];
-}
-
-export interface ComputedBookableSlot {
+export interface SerializedManualSlot {
   id: string;
+  ownerId: string;
+  ownerRole: AvailabilityHostRole;
   hostRole: AvailabilityHostRole;
   hostId: string;
   hostName: string;
-  startAt: string;
-  endAt: string;
-  durationMinutes: number;
   date: string;
   endDate: string;
   startTime: string;
@@ -113,79 +62,84 @@ export interface ComputedBookableSlot {
   hostStartTime: string;
   hostEndTime: string;
   hostTimezone: string;
-  available: true;
-}
-
-export type DateAvailabilityStatus =
-  | 'AVAILABLE'
-  | 'ALL_BOOKED'
-  | 'BLOCKED'
-  | 'UNAVAILABLE'
-  | 'OUTSIDE_HORIZON';
-
-export interface DateAvailabilitySummary {
-  date: string;
-  availableCount: number;
-  totalWindowSlots: number;
-  status: DateAvailabilityStatus;
-  blockedReason: string | null;
+  startAt: string;
+  endAt: string;
+  durationMinutes: number;
+  description: string | null;
+  status: AvailabilitySlotStatus;
+  available: boolean;
+  meetingId: string | null;
+  meeting: {
+    id: string;
+    title: string;
+    status: MeetingStatus;
+    scheduledStartAt: string;
+    scheduledEndAt: string;
+    durationMinutes: number;
+    studentId: string;
+    studentName: string;
+    studentEmail: string;
+  } | null;
+  createdAt: string;
+  updatedAt: string;
 }
 
 export type SlotsEmptyReason =
-  | 'NO_AVAILABILITY_CONFIGURED'
-  | 'DATE_BLOCKED'
+  | 'NO_SLOTS_PUBLISHED'
   | 'ALL_SLOTS_BOOKED'
   | 'NO_AVAILABLE_SLOTS'
-  | 'OUTSIDE_HORIZON'
   | 'HOST_INACTIVE'
   | 'UNASSIGNED'
   | null;
 
-export interface HostSlotsResponse {
-  host: HostProfileSummary | null;
-  viewerTimezone: string;
-  durationMinutes: number;
-  fromDate: string;
-  toDate: string;
-  constraints: ScheduleConfigView | null;
-  dates: DateAvailabilitySummary[];
-  slots: ComputedBookableSlot[];
-  emptyReason: SlotsEmptyReason;
+const SLOT_WITH_RELATIONS = {
+  curator: {
+    select: {
+      id: true,
+      userId: true,
+      user: { select: SAFE_USER_SELECT },
+    },
+  },
+  mentor: {
+    select: {
+      id: true,
+      userId: true,
+      user: { select: SAFE_USER_SELECT },
+    },
+  },
+  meeting: {
+    select: {
+      id: true,
+      title: true,
+      status: true,
+      scheduledStartAt: true,
+      scheduledEndAt: true,
+      durationMinutes: true,
+      studentId: true,
+      student: {
+        select: {
+          id: true,
+          user: { select: SAFE_USER_SELECT },
+        },
+      },
+    },
+  },
+} satisfies Prisma.AvailabilitySlotInclude;
+
+const MIN_SLOT_MINUTES = 15;
+const MAX_SLOT_MINUTES = 480;
+
+function parseTimeToMinutes(timeStr: string): number {
+  const [h, m] = timeStr.split(':').map(Number);
+  return h * 60 + m;
 }
-
-export interface AffectedMeetingInfo {
-  id: string;
-  title: string;
-  scheduledStartAt: Date;
-  scheduledEndAt: Date;
-  durationMinutes: number;
-  status: MeetingStatus;
-  studentId: string;
-  studentName: string;
-  studentEmail: string;
-  reason: string;
-}
-
-export const DEFAULT_AVAILABILITY_WINDOWS: WeeklyAvailabilityWindow[] = [
-  1, 2, 3, 4, 5,
-].map((dayOfWeek) => ({
-  dayOfWeek,
-  startMinute: 9 * 60,
-  endMinute: 17 * 60,
-  slotDurationMinutes: 30,
-  isActive: true,
-}));
-
-const DEFAULT_MIN_ADVANCE_MINUTES = 60;
-const DEFAULT_MAX_HORIZON_DAYS = 60;
-const MAX_SLOT_RANGE_DAYS = 45;
 
 @Injectable()
 export class AvailabilityService {
   constructor(private readonly prisma: PrismaService) {}
 
   // =========================================================================
-  // ROLE-AWARE HOST RESOLUTION & OWNERSHIP GUARD
+  // STRICT ROLE-AWARE OWNERSHIP RESOLUTION
   // =========================================================================
 
   resolveEditableHostTarget(
@@ -202,12 +156,12 @@ export class AvailabilityService {
       }
       if (params.mentorId || params.hostRole === 'MENTOR') {
         throw new ForbiddenException(
-          'Curators cannot access or modify a Mentor’s availability schedule.',
+          'Curators cannot view or modify a Mentor’s availability slots.',
         );
       }
       if (params.curatorId && params.curatorId !== actor.curatorProfileId) {
         throw new ForbiddenException(
-          'Curators can only manage their own availability schedule.',
+          'Curators can only manage their own availability slots.',
         );
       }
       return {
@@ -222,12 +176,12 @@ export class AvailabilityService {
       }
       if (params.curatorId || params.hostRole === 'CURATOR') {
         throw new ForbiddenException(
-          'Mentors cannot access or modify a Curator’s availability schedule.',
+          'Mentors cannot view or modify a Curator’s availability slots.',
         );
       }
       if (params.mentorId && params.mentorId !== actor.mentorProfileId) {
         throw new ForbiddenException(
-          'Mentors can only manage their own availability schedule.',
+          'Mentors can only manage their own availability slots.',
         );
       }
       return {
@@ -245,7 +199,7 @@ export class AvailabilityService {
       if (params.mentorId || params.hostRole === 'MENTOR') {
         if (!params.mentorId) {
           throw new BadRequestException(
-            'mentorId is required to manage a Mentor schedule.',
+            'mentorId is required to manage a Mentor’s availability slots.',
           );
         }
         return {
@@ -265,13 +219,9 @@ export class AvailabilityService {
     }
 
     throw new ForbiddenException(
-      'You do not have permission to manage availability schedules.',
+      'You do not have permission to manage availability slots.',
     );
   }
-
-  // =========================================================================
-  // SCHEDULE STATE LOADING (SHARED CURATOR & MENTOR)
-  // =========================================================================
 
   async loadHostProfile(
     tx: Prisma.TransactionClient | PrismaService,
@@ -322,381 +272,767 @@ export class AvailabilityService {
     };
   }
 
-  async loadHostScheduleState(
+  // =========================================================================
+  // EFFECTIVE STATUS & SERIALIZATION
+  // =========================================================================
+
+  computeEffectiveStatus(
+    slot: { status: AvailabilitySlotStatus; startAt: Date; endAt: Date },
+    now = new Date(),
+  ): AvailabilitySlotStatus {
+    if (
+      slot.status === AvailabilitySlotStatus.AVAILABLE &&
+      slot.startAt.getTime() <= now.getTime()
+    ) {
+      return AvailabilitySlotStatus.EXPIRED;
+    }
+    return slot.status;
+  }
+
+  private async markExpiredSlots(
     tx: Prisma.TransactionClient | PrismaService,
-    hostRole: AvailabilityHostRole,
-    profileId: string,
-    options?: { requireActive?: boolean; fromDateKey?: string },
-  ): Promise<HostScheduleState> {
+    ownerWhere?: { ownerRole?: AvailabilityHostRole; ownerId?: string },
+    now = new Date(),
+  ): Promise<void> {
+    if (!tx.availabilitySlot?.updateMany) return;
+    await tx.availabilitySlot.updateMany({
+      where: {
+        ...(ownerWhere?.ownerRole ? { ownerRole: ownerWhere.ownerRole } : {}),
+        ...(ownerWhere?.ownerId ? { ownerId: ownerWhere.ownerId } : {}),
+        status: AvailabilitySlotStatus.AVAILABLE,
+        startAt: { lte: now },
+      },
+      data: {
+        status: AvailabilitySlotStatus.EXPIRED,
+      },
+    });
+  }
+
+  serializeSlot(
+    raw: any,
+    viewerTimezone: string,
+    hostOverride?: { fullName?: string; timezone?: string },
+    now = new Date(),
+  ): SerializedManualSlot {
+    const hostTz = normalizeTimezone(
+      raw.timezone ||
+        hostOverride?.timezone ||
+        raw.curator?.user?.timezone ||
+        raw.mentor?.user?.timezone,
+      'UTC',
+    );
+    const safeViewerTz = normalizeTimezone(viewerTimezone, hostTz);
+    const effectiveStatus = this.computeEffectiveStatus(raw, now);
+
+    const viewerFmt = formatUtcSlotInTimezone(raw.startAt, raw.endAt, safeViewerTz);
+    const hostFmt = formatUtcSlotInTimezone(raw.startAt, raw.endAt, hostTz);
+    const hostName =
+      hostOverride?.fullName ||
+      raw.curator?.user?.fullName ||
+      raw.mentor?.user?.fullName ||
+      '';
+
+    return {
+      id: raw.id,
+      ownerId: raw.ownerId,
+      ownerRole: raw.ownerRole,
+      hostRole: raw.ownerRole,
+      hostId: raw.ownerId,
+      hostName,
+      date: viewerFmt.date,
+      endDate: viewerFmt.endDate,
+      startTime: viewerFmt.startTime,
+      endTime: viewerFmt.endTime,
+      timezone: viewerFmt.timezone,
+      hostDate: raw.date || hostFmt.date,
+      hostStartTime: hostFmt.startTime,
+      hostEndTime: hostFmt.endTime,
+      hostTimezone: hostFmt.timezone,
+      startAt: raw.startAt.toISOString(),
+      endAt: raw.endAt.toISOString(),
+      durationMinutes: raw.durationMinutes,
+      description: raw.description ?? null,
+      status: effectiveStatus,
+      available: effectiveStatus === AvailabilitySlotStatus.AVAILABLE,
+      meetingId: raw.meetingId ?? null,
+      meeting: raw.meeting
+        ? {
+            id: raw.meeting.id,
+            title: raw.meeting.title,
+            status: raw.meeting.status,
+            scheduledStartAt: raw.meeting.scheduledStartAt.toISOString(),
+            scheduledEndAt: raw.meeting.scheduledEndAt.toISOString(),
+            durationMinutes: raw.meeting.durationMinutes,
+            studentId: raw.meeting.studentId,
+            studentName: raw.meeting.student?.user?.fullName || 'Student',
+            studentEmail: raw.meeting.student?.user?.email || '',
+          }
+        : null,
+      createdAt: raw.createdAt ? raw.createdAt.toISOString() : new Date().toISOString(),
+      updatedAt: raw.updatedAt ? raw.updatedAt.toISOString() : new Date().toISOString(),
+    };
+  }
+
+  private resolveSlotTimestamps(
+    input: {
+      date?: string;
+      startTime?: string;
+      endTime?: string;
+      startAt?: string;
+      endAt?: string;
+      durationMinutes?: number;
+      timezone?: string;
+    },
+    defaultTimezone: string,
+    fallback?: {
+      date: string;
+      startAt: Date;
+      endAt: Date;
+      durationMinutes: number;
+      timezone: string;
+    },
+  ): {
+    startAt: Date;
+    endAt: Date;
+    date: string;
+    durationMinutes: number;
+    timezone: string;
+  } {
+    const rawTz = input.timezone ?? fallback?.timezone ?? defaultTimezone;
+    if (input.timezone && !isValidIanaTimezone(input.timezone)) {
+      throw new BadRequestException(`Invalid IANA timezone "${input.timezone}".`);
+    }
+    const timezone = normalizeTimezone(rawTz, 'UTC');
+
+    let startAt: Date;
+    let endAt: Date;
+    let dateKey: string;
+
+    if (input.startAt) {
+      startAt = new Date(input.startAt);
+      if (Number.isNaN(startAt.getTime())) {
+        throw new BadRequestException('Invalid startAt timestamp.');
+      }
+      if (input.endAt) {
+        endAt = new Date(input.endAt);
+        if (Number.isNaN(endAt.getTime())) {
+          throw new BadRequestException('Invalid endAt timestamp.');
+        }
+      } else if (input.durationMinutes) {
+        endAt = new Date(startAt.getTime() + input.durationMinutes * 60_000);
+      } else if (fallback) {
+        endAt = new Date(
+          startAt.getTime() + (fallback.endAt.getTime() - fallback.startAt.getTime()),
+        );
+      } else {
+        throw new BadRequestException(
+          'Either endAt or durationMinutes must be provided with startAt.',
+        );
+      }
+      dateKey = input.date || getZonedDateParts(startAt, timezone).dateKey;
+    } else if (input.date || input.startTime || input.endTime) {
+      const effectiveDate = input.date || fallback?.date;
+      if (!effectiveDate || !isValidDateKey(effectiveDate)) {
+        throw new BadRequestException('A valid date (YYYY-MM-DD) is required.');
+      }
+      const fallbackStartParts = fallback
+        ? getZonedDateParts(fallback.startAt, timezone)
+        : null;
+      const fallbackEndParts = fallback
+        ? getZonedDateParts(fallback.endAt, timezone)
+        : null;
+
+      const startMin = input.startTime
+        ? parseTimeToMinutes(input.startTime)
+        : fallbackStartParts?.minuteOfDay;
+      if (startMin === undefined) {
+        throw new BadRequestException('startTime (HH:mm) is required.');
+      }
+
+      const resolvedStart = zonedDateTimeToUtc(effectiveDate, startMin, timezone, {
+        strict: true,
+      });
+      if (!resolvedStart) {
+        throw new BadRequestException(
+          `The selected start time does not exist on ${effectiveDate} in ${timezone} (DST transition).`,
+        );
+      }
+      startAt = resolvedStart;
+
+      if (input.endTime) {
+        const endMin = parseTimeToMinutes(input.endTime);
+        if (endMin <= startMin) {
+          throw new BadRequestException(
+            'End time must be later than start time.',
+          );
+        }
+        const resolvedEnd = zonedDateTimeToUtc(effectiveDate, endMin, timezone, {
+          strict: true,
+        });
+        if (!resolvedEnd) {
+          throw new BadRequestException(
+            `The selected end time does not exist on ${effectiveDate} in ${timezone} (DST transition).`,
+          );
+        }
+        endAt = resolvedEnd;
+      } else if (input.durationMinutes) {
+        endAt = new Date(startAt.getTime() + input.durationMinutes * 60_000);
+      } else if (fallbackEndParts) {
+        const endMin = fallbackEndParts.minuteOfDay;
+        if (endMin <= startMin) {
+          throw new BadRequestException(
+            'End time must be later than start time.',
+          );
+        }
+        const resolvedEnd = zonedDateTimeToUtc(effectiveDate, endMin, timezone, {
+          strict: true,
+        });
+        if (!resolvedEnd) {
+          throw new BadRequestException(
+            `The selected end time does not exist on ${effectiveDate} in ${timezone}.`,
+          );
+        }
+        endAt = resolvedEnd;
+      } else {
+        throw new BadRequestException(
+          'Either endTime or durationMinutes is required.',
+        );
+      }
+      dateKey = effectiveDate;
+    } else if (fallback) {
+      startAt = fallback.startAt;
+      endAt = fallback.endAt;
+      dateKey = fallback.date;
+    } else {
+      throw new BadRequestException(
+        'Provide date + startTime + endTime (or startAt + endAt) to create a slot.',
+      );
+    }
+
+    if (endAt.getTime() <= startAt.getTime()) {
+      throw new BadRequestException('Start time must be earlier than end time.');
+    }
+
+    const spanMinutes = Math.round((endAt.getTime() - startAt.getTime()) / 60_000);
+    if (spanMinutes < MIN_SLOT_MINUTES) {
+      throw new BadRequestException(
+        `Slot duration must be at least ${MIN_SLOT_MINUTES} minutes.`,
+      );
+    }
+    if (spanMinutes > MAX_SLOT_MINUTES) {
+      throw new BadRequestException(
+        `A single manual slot cannot exceed ${MAX_SLOT_MINUTES / 60} hours.`,
+      );
+    }
+
+    const durationMinutes = input.durationMinutes ?? spanMinutes;
+    if (durationMinutes < MIN_SLOT_MINUTES || durationMinutes > spanMinutes) {
+      throw new BadRequestException(
+        `Meeting duration (${durationMinutes} min) must be between ${MIN_SLOT_MINUTES} and ${spanMinutes} minutes.`,
+      );
+    }
+
+    return { startAt, endAt, date: dateKey, durationMinutes, timezone };
+  }
+
+  // =========================================================================
+  // MANUAL SLOT CRUD (CREATE, EDIT, DELETE, LIST)
+  // =========================================================================
+
+  async createSlot(actor: AuthenticatedUser, dto: CreateManualSlotDto) {
+    const target = this.resolveEditableHostTarget(actor, {
+      hostRole: dto.hostRole,
+      curatorId: dto.curatorId,
+      mentorId: dto.mentorId,
+    });
+
+    const isMentor = target.hostRole === AvailabilityHostRole.MENTOR;
+    const now = new Date();
+
+    const created = await this.prisma.$transaction(async (tx) => {
+      if (isMentor) {
+        await tx.$executeRaw`SELECT id FROM mentor_profiles WHERE id = ${target.profileId}::uuid FOR UPDATE`;
+      } else {
+        await tx.$executeRaw`SELECT id FROM curator_profiles WHERE id = ${target.profileId}::uuid FOR UPDATE`;
+      }
+
+      const host = await this.loadHostProfile(
+        tx,
+        target.hostRole,
+        target.profileId,
+        actor.role !== UserRole.ADMIN,
+      );
+      if (!host) {
+        throw new NotFoundException(
+          `${isMentor ? 'Mentor' : 'Curator'} "${target.profileId}" not found or inactive.`,
+        );
+      }
+
+      const resolved = this.resolveSlotTimestamps(dto, host.timezone);
+      if (resolved.startAt.getTime() <= now.getTime()) {
+        throw new BadRequestException(
+          'Cannot create an availability slot in the past.',
+        );
+      }
+
+      // Check overlapping active slots (AVAILABLE or BOOKED) for the same owner
+      const overlappingSlot = await tx.availabilitySlot.findFirst({
+        where: {
+          ownerRole: target.hostRole,
+          ownerId: target.profileId,
+          status: {
+            in: [AvailabilitySlotStatus.AVAILABLE, AvailabilitySlotStatus.BOOKED],
+          },
+          startAt: { lt: resolved.endAt },
+          endAt: { gt: resolved.startAt },
+        },
+        select: { id: true, startAt: true, endAt: true, status: true },
+      });
+
+      if (overlappingSlot) {
+        throw new ConflictException(
+          'This time overlaps with an existing availability slot on your schedule.',
+        );
+      }
+
+      // Also prevent publishing an "Available" slot on top of an existing active meeting
+      const overlappingMeeting = await tx.meeting.findFirst({
+        where: {
+          archivedAt: null,
+          status: { in: [MeetingStatus.SCHEDULED, MeetingStatus.RESCHEDULED] },
+          ...(isMentor
+            ? { mentorId: target.profileId }
+            : { curatorId: target.profileId }),
+          AND: [
+            { scheduledStartAt: { lt: resolved.endAt } },
+            { scheduledEndAt: { gt: resolved.startAt } },
+          ],
+        },
+        select: { id: true, title: true },
+      });
+
+      if (overlappingMeeting) {
+        throw new ConflictException(
+          `This time overlaps with an already scheduled meeting ("${overlappingMeeting.title}").`,
+        );
+      }
+
+      const row = await tx.availabilitySlot.create({
+        data: {
+          ownerId: target.profileId,
+          ownerRole: target.hostRole,
+          curatorId: isMentor ? null : target.profileId,
+          mentorId: isMentor ? target.profileId : null,
+          date: resolved.date,
+          startAt: resolved.startAt,
+          endAt: resolved.endAt,
+          durationMinutes: resolved.durationMinutes,
+          timezone: resolved.timezone,
+          description: dto.description?.trim() || null,
+          status: AvailabilitySlotStatus.AVAILABLE,
+          createdById: actor.id,
+        },
+        include: SLOT_WITH_RELATIONS,
+      });
+
+      if (tx.activityLog?.create) {
+        await tx.activityLog.create({
+          data: {
+            actorUserId: actor.id,
+            curatorId: isMentor ? null : target.profileId,
+            mentorId: isMentor ? target.profileId : null,
+            category: 'meeting',
+            actionType: 'AVAILABILITY_SLOT_CREATED',
+            actionDescription: `${actor.fullName} published manual ${isMentor ? 'mentor' : 'curator'} slot on ${resolved.date} (${resolved.startAt.toISOString()})`,
+            entityType: 'availability_slot',
+            entityId: row.id,
+          },
+        });
+      }
+
+      return { row, host };
+    });
+
+    return this.serializeSlot(
+      created.row,
+      dto.timezone || created.host.timezone,
+      created.host,
+      now,
+    );
+  }
+
+  async updateSlot(
+    actor: AuthenticatedUser,
+    slotId: string,
+    dto: UpdateManualSlotDto,
+  ) {
+    const existing = await this.prisma.availabilitySlot.findUnique({
+      where: { id: slotId },
+      include: SLOT_WITH_RELATIONS,
+    });
+    if (!existing) {
+      throw new NotFoundException(`Availability slot "${slotId}" not found.`);
+    }
+
+    // Strict role-aware ownership guard
+    this.resolveEditableHostTarget(actor, {
+      hostRole: existing.ownerRole,
+      curatorId: existing.curatorId,
+      mentorId: existing.mentorId,
+    });
+
+    const now = new Date();
+    const isBooked =
+      existing.status === AvailabilitySlotStatus.BOOKED ||
+      (existing.meeting &&
+        (existing.meeting.status === MeetingStatus.SCHEDULED ||
+          existing.meeting.status === MeetingStatus.RESCHEDULED));
+
+    if (isBooked) {
+      const serialized = this.serializeSlot(existing, existing.timezone, undefined, now);
+      throw new ConflictException({
+        code: 'SLOT_BOOKED',
+        message:
+          'This slot is already booked. To change or remove it, please reschedule or cancel the associated meeting.',
+        slot: serialized,
+        meeting: serialized.meeting,
+      });
+    }
+
+    const isMentor = existing.ownerRole === AvailabilityHostRole.MENTOR;
+
+    const updated = await this.prisma.$transaction(async (tx) => {
+      if (isMentor) {
+        await tx.$executeRaw`SELECT id FROM mentor_profiles WHERE id = ${existing.ownerId}::uuid FOR UPDATE`;
+      } else {
+        await tx.$executeRaw`SELECT id FROM curator_profiles WHERE id = ${existing.ownerId}::uuid FOR UPDATE`;
+      }
+
+      const resolved = this.resolveSlotTimestamps(dto, existing.timezone, {
+        date: existing.date,
+        startAt: existing.startAt,
+        endAt: existing.endAt,
+        durationMinutes: existing.durationMinutes,
+        timezone: existing.timezone,
+      });
+
+      const nextStatus = dto.status ?? AvailabilitySlotStatus.AVAILABLE;
+      if (
+        nextStatus !== AvailabilitySlotStatus.AVAILABLE &&
+        nextStatus !== AvailabilitySlotStatus.CANCELLED
+      ) {
+        throw new BadRequestException(
+          'Slot status can only be set to AVAILABLE or CANCELLED manually.',
+        );
+      }
+
+      if (
+        nextStatus === AvailabilitySlotStatus.AVAILABLE &&
+        resolved.startAt.getTime() <= now.getTime()
+      ) {
+        throw new BadRequestException(
+          'An available slot must be scheduled in the future.',
+        );
+      }
+
+      if (nextStatus === AvailabilitySlotStatus.AVAILABLE) {
+        const overlappingSlot = await tx.availabilitySlot.findFirst({
+          where: {
+            id: { not: existing.id },
+            ownerRole: existing.ownerRole,
+            ownerId: existing.ownerId,
+            status: {
+              in: [
+                AvailabilitySlotStatus.AVAILABLE,
+                AvailabilitySlotStatus.BOOKED,
+              ],
+            },
+            startAt: { lt: resolved.endAt },
+            endAt: { gt: resolved.startAt },
+          },
+          select: { id: true },
+        });
+        if (overlappingSlot) {
+          throw new ConflictException(
+            'Updated time overlaps with another existing availability slot.',
+          );
+        }
+
+        const overlappingMeeting = await tx.meeting.findFirst({
+          where: {
+            archivedAt: null,
+            status: { in: [MeetingStatus.SCHEDULED, MeetingStatus.RESCHEDULED] },
+            ...(isMentor
+              ? { mentorId: existing.ownerId }
+              : { curatorId: existing.ownerId }),
+            AND: [
+              { scheduledStartAt: { lt: resolved.endAt } },
+              { scheduledEndAt: { gt: resolved.startAt } },
+            ],
+          },
+          select: { id: true, title: true },
+        });
+        if (overlappingMeeting) {
+          throw new ConflictException(
+            `Updated time overlaps with an existing scheduled meeting ("${overlappingMeeting.title}").`,
+          );
+        }
+      }
+
+      const row = await tx.availabilitySlot.update({
+        where: { id: existing.id },
+        data: {
+          date: resolved.date,
+          startAt: resolved.startAt,
+          endAt: resolved.endAt,
+          durationMinutes: resolved.durationMinutes,
+          timezone: resolved.timezone,
+          ...(dto.description !== undefined
+            ? { description: dto.description.trim() || null }
+            : {}),
+          status: nextStatus,
+        },
+        include: SLOT_WITH_RELATIONS,
+      });
+
+      if (tx.activityLog?.create) {
+        await tx.activityLog.create({
+          data: {
+            actorUserId: actor.id,
+            curatorId: existing.curatorId,
+            mentorId: existing.mentorId,
+            category: 'meeting',
+            actionType: 'AVAILABILITY_SLOT_UPDATED',
+            actionDescription: `${actor.fullName} updated manual slot ${existing.id} (${resolved.date}, status: ${nextStatus})`,
+            entityType: 'availability_slot',
+            entityId: existing.id,
+          },
+        });
+      }
+
+      return row;
+    });
+
+    return this.serializeSlot(updated, dto.timezone || updated.timezone, undefined, now);
+  }
+
+  async deleteSlot(actor: AuthenticatedUser, slotId: string) {
+    const existing = await this.prisma.availabilitySlot.findUnique({
+      where: { id: slotId },
+      include: SLOT_WITH_RELATIONS,
+    });
+    if (!existing) {
+      throw new NotFoundException(`Availability slot "${slotId}" not found.`);
+    }
+
+    // Strict role-aware ownership guard
+    this.resolveEditableHostTarget(actor, {
+      hostRole: existing.ownerRole,
+      curatorId: existing.curatorId,
+      mentorId: existing.mentorId,
+    });
+
+    const now = new Date();
+    const isBooked =
+      existing.status === AvailabilitySlotStatus.BOOKED ||
+      (existing.meeting &&
+        (existing.meeting.status === MeetingStatus.SCHEDULED ||
+          existing.meeting.status === MeetingStatus.RESCHEDULED));
+
+    if (isBooked) {
+      const serialized = this.serializeSlot(existing, existing.timezone, undefined, now);
+      throw new ConflictException({
+        code: 'SLOT_BOOKED',
+        message:
+          'Booked slots cannot be deleted directly. Please reschedule or cancel the associated meeting first.',
+        slot: serialized,
+        meeting: serialized.meeting,
+      });
+    }
+
+    await this.prisma.$transaction(async (tx) => {
+      await tx.availabilitySlot.delete({ where: { id: existing.id } });
+
+      if (tx.activityLog?.create) {
+        await tx.activityLog.create({
+          data: {
+            actorUserId: actor.id,
+            curatorId: existing.curatorId,
+            mentorId: existing.mentorId,
+            category: 'meeting',
+            actionType: 'AVAILABILITY_SLOT_DELETED',
+            actionDescription: `${actor.fullName} deleted unbooked slot on ${existing.date}`,
+            entityType: 'availability_slot',
+            entityId: existing.id,
+          },
+        });
+      }
+    });
+
+    return { deletedId: existing.id };
+  }
+
+  async listManagedSlots(
+    actor: AuthenticatedUser,
+    query: ListManagedSlotsQueryDto,
+  ) {
+    const target = this.resolveEditableHostTarget(actor, {
+      hostRole: query.hostRole,
+      curatorId: query.curatorId,
+      mentorId: query.mentorId,
+    });
+
+    const now = new Date();
+    await this.markExpiredSlots(
+      this.prisma,
+      { ownerRole: target.hostRole, ownerId: target.profileId },
+      now,
+    );
+
     const host = await this.loadHostProfile(
-      tx,
-      hostRole,
-      profileId,
-      options?.requireActive ?? false,
+      this.prisma,
+      target.hostRole,
+      target.profileId,
+      false,
     );
     if (!host) {
       throw new NotFoundException(
-        `${hostRole === AvailabilityHostRole.MENTOR ? 'Mentor' : 'Curator'} "${profileId}" not found.`,
+        `${target.hostRole === AvailabilityHostRole.MENTOR ? 'Mentor' : 'Curator'} "${target.profileId}" not found.`,
       );
     }
 
-    const isMentor = hostRole === AvailabilityHostRole.MENTOR;
-    const [rawWindows, rawConfig, rawExceptions] = await Promise.all([
-      isMentor
-        ? tx.mentorAvailability?.findMany
-          ? tx.mentorAvailability.findMany({
-              where: { mentorId: profileId },
-              orderBy: [{ dayOfWeek: 'asc' }, { startMinute: 'asc' }],
-            })
-          : Promise.resolve([])
-        : tx.curatorAvailability?.findMany
-          ? tx.curatorAvailability.findMany({
-              where: { curatorId: profileId },
-              orderBy: [{ dayOfWeek: 'asc' }, { startMinute: 'asc' }],
-            })
-          : Promise.resolve([]),
-      tx.availabilityScheduleConfig?.findUnique
-        ? tx.availabilityScheduleConfig.findUnique({
-            where: isMentor ? { mentorId: profileId } : { curatorId: profileId },
-          })
-        : Promise.resolve(null),
-      tx.availabilityException?.findMany
-        ? tx.availabilityException.findMany({
-            where: {
-              ...(isMentor ? { mentorId: profileId } : { curatorId: profileId }),
-              ...(options?.fromDateKey
-                ? {
-                    OR: [
-                      { date: { gte: options.fromDateKey } },
-                      { endDate: { gte: options.fromDateKey } },
-                    ],
-                  }
-                : {}),
-            },
-            orderBy: [{ date: 'asc' }, { startMinute: 'asc' }],
-          })
-        : Promise.resolve([]),
-    ]);
-
-    const explicitlyConfigured =
-      Boolean(rawConfig?.isConfigured) || rawWindows.length > 0;
-    const usingDefaultSchedule = !explicitlyConfigured && rawExceptions.length === 0;
-
-    const windows: WeeklyAvailabilityWindow[] = usingDefaultSchedule
-      ? DEFAULT_AVAILABILITY_WINDOWS.map((w) => ({ ...w }))
-      : rawWindows.map((w: any) => ({
-          id: w.id,
-          dayOfWeek: w.dayOfWeek,
-          startMinute: w.startMinute,
-          endMinute: w.endMinute,
-          slotDurationMinutes: w.slotDurationMinutes ?? 30,
-          isActive: w.isActive !== false,
-        }));
-
-    const effectiveTimezone = normalizeTimezone(
-      rawConfig?.timezone || host.timezone,
-      'UTC',
+    const viewerTimezone = normalizeTimezone(
+      query.timezone || actor.timezone || host.timezone,
+      host.timezone,
     );
 
-    const config: ScheduleConfigView = {
-      timezone: effectiveTimezone,
-      defaultSlotDurationMinutes: rawConfig?.defaultSlotDurationMinutes ?? 30,
-      bufferBeforeMinutes: rawConfig?.bufferBeforeMinutes ?? 0,
-      bufferAfterMinutes: rawConfig?.bufferAfterMinutes ?? 0,
-      minAdvanceBookingMinutes:
-        rawConfig?.minAdvanceBookingMinutes ?? DEFAULT_MIN_ADVANCE_MINUTES,
-      maxBookingHorizonDays:
-        rawConfig?.maxBookingHorizonDays ?? DEFAULT_MAX_HORIZON_DAYS,
-      isConfigured: explicitlyConfigured,
-      usingDefaultSchedule,
-    };
+    const rawSlots = await this.prisma.availabilitySlot.findMany({
+      where: {
+        ownerRole: target.hostRole,
+        ownerId: target.profileId,
+      },
+      include: SLOT_WITH_RELATIONS,
+      orderBy: [{ startAt: 'asc' }],
+    });
 
-    const exceptions: AvailabilityExceptionView[] = rawExceptions.map((ex: any) => ({
-      id: ex.id,
-      hostRole: ex.hostRole,
-      type: ex.type,
-      date: ex.date,
-      endDate: ex.endDate ?? null,
-      startMinute: ex.startMinute ?? null,
-      endMinute: ex.endMinute ?? null,
-      slotDurationMinutes: ex.slotDurationMinutes ?? null,
-      reason: ex.reason ?? null,
-      isHoliday: Boolean(ex.isHoliday),
-      createdAt: ex.createdAt,
-    }));
-
-    return {
-      host: { ...host, timezone: effectiveTimezone },
-      config,
-      windows,
-      exceptions,
-    };
-  }
-
-  // =========================================================================
-  // PURE EFFECTIVE AVAILABILITY & SLOT CALCULATION ENGINE (SINGLE SOURCE OF TRUTH)
-  // =========================================================================
-
-  computeEffectiveDayAvailability(
-    hostDateKey: string,
-    windows: WeeklyAvailabilityWindow[],
-    exceptions: AvailabilityExceptionView[],
-  ): {
-    isBlocked: boolean;
-    blockedReason: string | null;
-    intervals: MinuteInterval[];
-  } {
-    // 1. Check full-day BLOCKED_DATE / Holiday exceptions
-    const blockingDay = exceptions.find(
-      (ex) =>
-        ex.type === AvailabilityExceptionType.BLOCKED_DATE &&
-        hostDateKey >= ex.date &&
-        hostDateKey <= (ex.endDate || ex.date),
-    );
-    if (blockingDay) {
-      return {
-        isBlocked: true,
-        blockedReason:
-          blockingDay.reason ||
-          (blockingDay.isHoliday ? 'Holiday / Day Off' : 'Date blocked'),
-        intervals: [],
-      };
-    }
-
-    // 2. Recurring weekly windows for this day of week
-    const dayOfWeek = getDayOfWeekFromDateKey(hostDateKey);
-    const weeklyIntervals: MinuteInterval[] = windows
-      .filter((w) => w.isActive && w.dayOfWeek === dayOfWeek && w.endMinute > w.startMinute)
-      .map((w) => ({
-        startMinute: w.startMinute,
-        endMinute: w.endMinute,
-        slotDurationMinutes: w.slotDurationMinutes,
-      }));
-
-    // 3. Add any TEMPORARY_AVAILABILITY ranges for this specific date
-    const tempIntervals: MinuteInterval[] = exceptions
-      .filter(
-        (ex) =>
-          ex.type === AvailabilityExceptionType.TEMPORARY_AVAILABILITY &&
-          ex.date === hostDateKey &&
-          typeof ex.startMinute === 'number' &&
-          typeof ex.endMinute === 'number' &&
-          ex.endMinute > ex.startMinute,
-      )
-      .map((ex) => ({
-        startMinute: ex.startMinute!,
-        endMinute: ex.endMinute!,
-        slotDurationMinutes: ex.slotDurationMinutes ?? undefined,
-      }));
-
-    const combinedAvailable = mergeMinuteIntervals([
-      ...weeklyIntervals,
-      ...tempIntervals,
-    ]);
-
-    if (combinedAvailable.length === 0) {
-      return {
-        isBlocked: false,
-        blockedReason: null,
-        intervals: [],
-      };
-    }
-
-    // 4. Subtract any BLOCKED_RANGE exceptions for this specific date
-    const blockedRanges: MinuteInterval[] = exceptions
-      .filter(
-        (ex) =>
-          ex.type === AvailabilityExceptionType.BLOCKED_RANGE &&
-          ex.date === hostDateKey &&
-          typeof ex.startMinute === 'number' &&
-          typeof ex.endMinute === 'number' &&
-          ex.endMinute > ex.startMinute,
-      )
-      .map((ex) => ({
-        startMinute: ex.startMinute!,
-        endMinute: ex.endMinute!,
-      }));
-
-    const effective = subtractMinuteIntervals(combinedAvailable, blockedRanges);
-
-    return {
-      isBlocked: false,
-      blockedReason:
-        effective.length === 0 && blockedRanges.length > 0
-          ? exceptions.find(
-              (ex) =>
-                ex.type === AvailabilityExceptionType.BLOCKED_RANGE &&
-                ex.date === hostDateKey &&
-                ex.reason,
-            )?.reason || 'Blocked time range'
-          : null,
-      intervals: effective,
-    };
-  }
-
-  /**
-   * Evaluates whether a specific UTC interval [startAt, endAt) fits inside a host's
-   * effective availability rules (weekly windows + temporary availability - blocked dates/ranges).
-   */
-  checkIntervalInsideSchedule(
-    startAt: Date,
-    endAt: Date,
-    state: Pick<HostScheduleState, 'host' | 'config' | 'windows' | 'exceptions'>,
-  ): { ok: true } | { ok: false; code: string; reason: string } {
-    const hostTz = normalizeTimezone(state.config.timezone || state.host.timezone, 'UTC');
-    const roleLabel =
-      state.host.hostRole === AvailabilityHostRole.MENTOR ? 'mentor' : 'curator';
-
-    const startParts = getZonedDateParts(startAt, hostTz);
-    const endParts = getZonedDateParts(endAt, hostTz);
-
-    const endMinuteEffective =
-      endParts.dateKey !== startParts.dateKey &&
-      endParts.minuteOfDay === 0 &&
-      endParts.dateKey === addDaysToDateKey(startParts.dateKey, 1)
-        ? 1440
-        : endParts.minuteOfDay;
-
-    if (
-      startParts.dateKey !== endParts.dateKey &&
-      !(endMinuteEffective === 1440)
-    ) {
-      return {
-        ok: false,
-        code: 'SPANS_MIDNIGHT',
-        reason: `Meetings cannot span across midnight in the ${roleLabel}’s timezone (${hostTz}).`,
-      };
-    }
-
-    const dayEval = this.computeEffectiveDayAvailability(
-      startParts.dateKey,
-      state.windows,
-      state.exceptions,
+    const allSerialized = rawSlots.map((s) =>
+      this.serializeSlot(s, viewerTimezone, host, now),
     );
 
-    if (dayEval.isBlocked) {
-      return {
-        ok: false,
-        code: 'DATE_BLOCKED',
-        reason: dayEval.blockedReason
-          ? `This date is blocked (${dayEval.blockedReason}).`
-          : `The ${roleLabel} is unavailable on ${startParts.dateKey}.`,
-      };
-    }
+    const counts = {
+      total: allSerialized.length,
+      available: allSerialized.filter(
+        (s) => s.status === AvailabilitySlotStatus.AVAILABLE,
+      ).length,
+      booked: allSerialized.filter(
+        (s) => s.status === AvailabilitySlotStatus.BOOKED,
+      ).length,
+      cancelled: allSerialized.filter(
+        (s) => s.status === AvailabilitySlotStatus.CANCELLED,
+      ).length,
+      expired: allSerialized.filter(
+        (s) => s.status === AvailabilitySlotStatus.EXPIRED,
+      ).length,
+    };
 
-    if (dayEval.intervals.length === 0) {
-      const hasAnyActive =
-        state.windows.some((w) => w.isActive) ||
-        state.exceptions.some(
-          (e) => e.type === AvailabilityExceptionType.TEMPORARY_AVAILABILITY,
-        );
-      if (!hasAnyActive) {
-        return {
-          ok: false,
-          code: 'NO_AVAILABILITY_CONFIGURED',
-          reason: `This ${roleLabel} currently has no available meeting hours configured.`,
-        };
+    const statusFilter = query.status && query.status !== 'ALL' ? query.status : null;
+    const includePast = Boolean(query.includePast) || statusFilter === 'EXPIRED' || statusFilter === 'CANCELLED';
+
+    const filtered = allSerialized.filter((s) => {
+      if (statusFilter && s.status !== statusFilter) return false;
+      if (query.date && s.date !== query.date && s.hostDate !== query.date) {
+        return false;
       }
-      return {
-        ok: false,
-        code: 'OUTSIDE_AVAILABILITY',
-        reason: `Selected time is outside the ${roleLabel}’s allowed availability window.`,
-      };
-    }
+      if (query.fromDate && s.date < query.fromDate) return false;
+      if (query.toDate && s.date > query.toDate) return false;
+      if (
+        !includePast &&
+        !query.date &&
+        new Date(s.endAt).getTime() < now.getTime() &&
+        s.status === AvailabilitySlotStatus.EXPIRED
+      ) {
+        return false;
+      }
+      return true;
+    });
 
-    const matchingInterval = dayEval.intervals.find(
-      (iv) =>
-        startParts.minuteOfDay >= iv.startMinute &&
-        endMinuteEffective <= iv.endMinute,
-    );
-
-    if (!matchingInterval) {
-      return {
-        ok: false,
-        code: 'OUTSIDE_AVAILABILITY',
-        reason: `Selected time is outside the ${roleLabel}’s allowed availability window.`,
-      };
-    }
-
-    return { ok: true };
+    return {
+      host,
+      viewerTimezone,
+      counts,
+      slots: filtered,
+    };
   }
 
-  /**
-   * Computes all genuinely bookable slots for a host over [fromDate, toDate] in viewerTimezone.
-   * Uses the EXACT same rules enforced by validateBookingSlotTx.
-   */
-  async computeBookableSlotsForHost(
-    state: HostScheduleState,
+  // =========================================================================
+  // STUDENT & BOOKING AVAILABLE SLOTS (EXPLICITLY PUBLISHED SLOTS ONLY!)
+  // =========================================================================
+
+  private async loadBookableManualSlotsForHost(
+    hostRole: AvailabilityHostRole,
+    profileId: string,
     options: {
-      fromDate: string;
-      toDate: string;
-      durationMinutes: number;
       viewerTimezone: string;
+      date?: string;
+      fromDate?: string;
+      toDate?: string;
       studentId?: string | null;
       excludeMeetingId?: string | null;
-      now?: Date;
+      now: Date;
     },
-  ): Promise<HostSlotsResponse> {
-    const now = options.now ?? new Date();
-    const viewerTz = normalizeTimezone(options.viewerTimezone, 'UTC');
-    const hostTz = normalizeTimezone(state.config.timezone || state.host.timezone, 'UTC');
-    const durationMinutes = options.durationMinutes;
-    const durationMs = durationMinutes * 60_000;
-
-    if (!state.host.isActive) {
+  ) {
+    const host = await this.loadHostProfile(this.prisma, hostRole, profileId, false);
+    if (!host) {
       return {
-        host: state.host,
-        viewerTimezone: viewerTz,
-        durationMinutes,
-        fromDate: options.fromDate,
-        toDate: options.toDate,
-        constraints: state.config,
+        host: null,
+        viewerTimezone: options.viewerTimezone,
         dates: [],
-        slots: [],
-        emptyReason: 'HOST_INACTIVE',
+        slots: [] as SerializedManualSlot[],
+        emptyReason: 'UNASSIGNED' as SlotsEmptyReason,
       };
     }
 
-    const hasAnyConfiguredWindows =
-      state.windows.some((w) => w.isActive) ||
-      state.exceptions.some(
-        (e) => e.type === AvailabilityExceptionType.TEMPORARY_AVAILABILITY,
-      );
+    if (!host.isActive) {
+      return {
+        host,
+        viewerTimezone: options.viewerTimezone,
+        dates: [],
+        slots: [] as SerializedManualSlot[],
+        emptyReason: 'HOST_INACTIVE' as SlotsEmptyReason,
+      };
+    }
 
-    // Scan +-1 day in host timezone so timezone offsets never clip boundary slots
-    const scanStartDate = addDaysToDateKey(options.fromDate, -1);
-    const scanEndDate = addDaysToDateKey(options.toDate, 1);
+    await this.markExpiredSlots(
+      this.prisma,
+      { ownerRole: hostRole, ownerId: profileId },
+      options.now,
+    );
 
-    const scanStartUtc =
-      zonedDateTimeToUtc(scanStartDate, 0, hostTz, { strict: false }) ??
-      new Date(now.getTime() - 2 * 86_400_000);
-    const scanEndUtc =
-      zonedDateTimeToUtc(addDaysToDateKey(scanEndDate, 1), 0, hostTz, {
-        strict: false,
-      }) ?? new Date(now.getTime() + (MAX_SLOT_RANGE_DAYS + 3) * 86_400_000);
-
-    const totalBufferMs =
-      (state.config.bufferBeforeMinutes + state.config.bufferAfterMinutes) *
-      60_000;
-
-    const queryStartUtc = new Date(scanStartUtc.getTime() - totalBufferMs - 86_400_000);
-    const queryEndUtc = new Date(scanEndUtc.getTime() + totalBufferMs + 86_400_000);
-
-    const isMentor = state.host.hostRole === AvailabilityHostRole.MENTOR;
-    const [hostMeetings, studentMeetings] = await Promise.all([
+    const isMentor = hostRole === AvailabilityHostRole.MENTOR;
+    const [allFutureHostSlots, hostMeetings, studentMeetings] = await Promise.all([
+      this.prisma.availabilitySlot.findMany({
+        where: {
+          ownerRole: hostRole,
+          ownerId: profileId,
+          startAt: { gt: options.now },
+          status: {
+            in: [AvailabilitySlotStatus.AVAILABLE, AvailabilitySlotStatus.BOOKED],
+          },
+        },
+        include: SLOT_WITH_RELATIONS,
+        orderBy: [{ startAt: 'asc' }],
+      }),
       this.prisma.meeting.findMany({
         where: {
-          ...(isMentor ? { mentorId: state.host.id } : { curatorId: state.host.id }),
+          ...(isMentor ? { mentorId: profileId } : { curatorId: profileId }),
           archivedAt: null,
           status: { in: [MeetingStatus.SCHEDULED, MeetingStatus.RESCHEDULED] },
           ...(options.excludeMeetingId
             ? { id: { not: options.excludeMeetingId } }
             : {}),
-          scheduledEndAt: { gt: queryStartUtc },
-          scheduledStartAt: { lt: queryEndUtc },
+          scheduledEndAt: { gt: options.now },
         },
         select: { scheduledStartAt: true, scheduledEndAt: true },
-        orderBy: { scheduledStartAt: 'asc' },
       }),
       options.studentId
         ? this.prisma.meeting.findMany({
@@ -707,729 +1043,88 @@ export class AvailabilityService {
               ...(options.excludeMeetingId
                 ? { id: { not: options.excludeMeetingId } }
                 : {}),
-              scheduledEndAt: { gt: queryStartUtc },
-              scheduledStartAt: { lt: queryEndUtc },
+              scheduledEndAt: { gt: options.now },
             },
             select: { scheduledStartAt: true, scheduledEndAt: true },
-            orderBy: { scheduledStartAt: 'asc' },
           })
         : Promise.resolve([]),
     ]);
 
-    const minAllowedStartMs =
-      now.getTime() + state.config.minAdvanceBookingMinutes * 60_000;
-    const maxAllowedEndMs =
-      now.getTime() + state.config.maxBookingHorizonDays * 86_400_000;
+    let hasBookedInScope = false;
+    const bookableSlots: SerializedManualSlot[] = [];
 
-    // Prepare per-viewer-date tracking
-    const dateRangeDays = Math.min(
-      MAX_SLOT_RANGE_DAYS,
-      Math.max(0, diffDateKeysInDays(options.fromDate, options.toDate)),
-    );
-    const dateSummaryMap = new Map<
-      string,
-      {
-        availableCount: number;
-        totalWindowSlots: number;
-        blockedReason: string | null;
-        isBlocked: boolean;
-        outsideHorizonOnly: boolean;
-        hadCandidateInHorizon: boolean;
-      }
-    >();
-
-    for (let offset = 0; offset <= dateRangeDays; offset++) {
-      const dk = addDaysToDateKey(options.fromDate, offset);
-      dateSummaryMap.set(dk, {
-        availableCount: 0,
-        totalWindowSlots: 0,
-        blockedReason: null,
-        isBlocked: false,
-        outsideHorizonOnly: false,
-        hadCandidateInHorizon: false,
-      });
-    }
-
-    const slots: ComputedBookableSlot[] = [];
-    const seenStartIso = new Set<string>();
-
-    const totalScanDays = diffDateKeysInDays(scanStartDate, scanEndDate);
-    for (let dOffset = 0; dOffset <= totalScanDays; dOffset++) {
-      const hostDateKey = addDaysToDateKey(scanStartDate, dOffset);
-      const dayEval = this.computeEffectiveDayAvailability(
-        hostDateKey,
-        state.windows,
-        state.exceptions,
+    for (const raw of allFutureHostSlots) {
+      const serialized = this.serializeSlot(
+        raw,
+        options.viewerTimezone,
+        host,
+        options.now,
       );
 
-      // Record blocked metadata for viewer date if same dateKey exists
-      if (dayEval.isBlocked && dateSummaryMap.has(hostDateKey)) {
-        const entry = dateSummaryMap.get(hostDateKey)!;
-        entry.isBlocked = true;
-        entry.blockedReason = dayEval.blockedReason;
-      }
+      // Date range filtering in viewer timezone
+      if (options.date && serialized.date !== options.date) continue;
+      if (options.fromDate && serialized.date < options.fromDate) continue;
+      if (options.toDate && serialized.date > options.toDate) continue;
 
-      if (dayEval.isBlocked || dayEval.intervals.length === 0) {
+      if (serialized.status === AvailabilitySlotStatus.BOOKED) {
+        hasBookedInScope = true;
         continue;
       }
 
-      for (const iv of dayEval.intervals) {
-        const stepMinutes = Math.min(
-          60,
-          Math.max(
-            15,
-            iv.slotDurationMinutes ?? state.config.defaultSlotDurationMinutes ?? 30,
-          ),
-        );
-
-        const ivStartUtc = zonedDateTimeToUtc(hostDateKey, iv.startMinute, hostTz, {
-          strict: false,
-        });
-        const ivEndUtc = zonedDateTimeToUtc(hostDateKey, iv.endMinute, hostTz, {
-          strict: false,
-        });
-        if (!ivStartUtc || !ivEndUtc || ivEndUtc.getTime() <= ivStartUtc.getTime()) {
-          continue;
-        }
-
-        // Step in host wall-clock minutes first, converting each candidate to UTC strictly
-        // to avoid generating non-existent DST spring-forward slots
-        for (
-          let m = iv.startMinute;
-          m + durationMinutes <= iv.endMinute;
-          m += stepMinutes
-        ) {
-          const slotStartUtc = zonedDateTimeToUtc(hostDateKey, m, hostTz, {
-            strict: true,
-          });
-          if (!slotStartUtc) {
-            // Non-existent DST spring-forward local time — skip cleanly
-            continue;
-          }
-          const slotEndUtc = new Date(slotStartUtc.getTime() + durationMs);
-          if (slotEndUtc.getTime() > ivEndUtc.getTime()) {
-            continue;
-          }
-
-          // Double-check end wall-clock stays within effective schedule (guards DST transitions)
-          const scheduleCheck = this.checkIntervalInsideSchedule(
-            slotStartUtc,
-            slotEndUtc,
-            state,
-          );
-          if (!scheduleCheck.ok) {
-            continue;
-          }
-
-          const startIso = slotStartUtc.toISOString();
-          if (seenStartIso.has(startIso)) {
-            continue;
-          }
-
-          const viewerFmt = formatUtcSlotInTimezone(slotStartUtc, slotEndUtc, viewerTz);
-          if (
-            viewerFmt.date < options.fromDate ||
-            viewerFmt.date > options.toDate
-          ) {
-            continue;
-          }
-
-          const summary = dateSummaryMap.get(viewerFmt.date);
-          const startMs = slotStartUtc.getTime();
-          const endMs = slotEndUtc.getTime();
-
-          if (endMs > maxAllowedEndMs) {
-            if (summary) summary.outsideHorizonOnly = true;
-            continue;
-          }
-          if (summary) summary.hadCandidateInHorizon = true;
-
-          if (startMs < minAllowedStartMs) {
-            continue;
-          }
-
-          if (summary) {
-            summary.totalWindowSlots += 1;
-          }
-
-          // Check host conflict (including buffer time)
-          const hostConflict = hostMeetings.some((mtg) => {
-            const mStart = mtg.scheduledStartAt.getTime();
-            const mEnd = mtg.scheduledEndAt.getTime();
-            return (
-              startMs < mEnd + totalBufferMs && endMs + totalBufferMs > mStart
-            );
-          });
-          if (hostConflict) {
-            continue;
-          }
-
-          // Check student conflict
-          const studentConflict = studentMeetings.some((mtg) => {
-            const mStart = mtg.scheduledStartAt.getTime();
-            const mEnd = mtg.scheduledEndAt.getTime();
-            return startMs < mEnd && endMs > mStart;
-          });
-          if (studentConflict) {
-            continue;
-          }
-
-          seenStartIso.add(startIso);
-          if (summary) {
-            summary.availableCount += 1;
-          }
-
-          const hostFmt = formatUtcSlotInTimezone(slotStartUtc, slotEndUtc, hostTz);
-          slots.push({
-            id: `${state.host.hostRole}:${state.host.id}:${startIso}:${durationMinutes}`,
-            hostRole: state.host.hostRole,
-            hostId: state.host.id,
-            hostName: state.host.fullName,
-            startAt: startIso,
-            endAt: slotEndUtc.toISOString(),
-            durationMinutes,
-            date: viewerFmt.date,
-            endDate: viewerFmt.endDate,
-            startTime: viewerFmt.startTime,
-            endTime: viewerFmt.endTime,
-            timezone: viewerFmt.timezone,
-            hostDate: hostFmt.date,
-            hostStartTime: hostFmt.startTime,
-            hostEndTime: hostFmt.endTime,
-            hostTimezone: hostFmt.timezone,
-            available: true,
-          });
-        }
+      if (serialized.status !== AvailabilitySlotStatus.AVAILABLE) {
+        continue;
       }
+
+      // Never show a slot as available if host or student has a conflicting active meeting
+      const sStart = raw.startAt.getTime();
+      const sEnd = raw.endAt.getTime();
+      const hostBusy = hostMeetings.some(
+        (m) => m.scheduledStartAt.getTime() < sEnd && m.scheduledEndAt.getTime() > sStart,
+      );
+      if (hostBusy) {
+        hasBookedInScope = true;
+        continue;
+      }
+      const studentBusy = studentMeetings.some(
+        (m) => m.scheduledStartAt.getTime() < sEnd && m.scheduledEndAt.getTime() > sStart,
+      );
+      if (studentBusy) {
+        continue;
+      }
+
+      bookableSlots.push(serialized);
     }
 
-    slots.sort((a, b) => a.startAt.localeCompare(b.startAt));
-
-    const dates: DateAvailabilitySummary[] = [];
-    for (const [date, info] of dateSummaryMap.entries()) {
-      let status: DateAvailabilityStatus;
-      if (info.availableCount > 0) {
-        status = 'AVAILABLE';
-      } else if (info.isBlocked) {
-        status = 'BLOCKED';
-      } else if (info.totalWindowSlots > 0) {
-        status = 'ALL_BOOKED';
-      } else if (info.outsideHorizonOnly && !info.hadCandidateInHorizon) {
-        status = 'OUTSIDE_HORIZON';
-      } else {
-        status = 'UNAVAILABLE';
-      }
-      dates.push({
+    // Group distinct dates that have bookable slots
+    const dateCounts = new Map<string, number>();
+    for (const s of bookableSlots) {
+      dateCounts.set(s.date, (dateCounts.get(s.date) || 0) + 1);
+    }
+    const dates = Array.from(dateCounts.entries())
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([date, availableCount]) => ({
         date,
-        availableCount: info.availableCount,
-        totalWindowSlots: info.totalWindowSlots,
-        status,
-        blockedReason: info.blockedReason,
-      });
-    }
+        availableCount,
+        status: 'AVAILABLE' as const,
+      }));
 
     let emptyReason: SlotsEmptyReason = null;
-    if (slots.length === 0) {
-      if (!hasAnyConfiguredWindows) {
-        emptyReason = 'NO_AVAILABILITY_CONFIGURED';
-      } else if (dates.length > 0 && dates.every((d) => d.status === 'BLOCKED')) {
-        emptyReason = 'DATE_BLOCKED';
-      } else if (dates.some((d) => d.status === 'ALL_BOOKED')) {
+    if (bookableSlots.length === 0) {
+      if (allFutureHostSlots.length === 0) {
+        emptyReason = 'NO_SLOTS_PUBLISHED';
+      } else if (hasBookedInScope) {
         emptyReason = 'ALL_SLOTS_BOOKED';
-      } else if (dates.length > 0 && dates.every((d) => d.status === 'OUTSIDE_HORIZON')) {
-        emptyReason = 'OUTSIDE_HORIZON';
       } else {
         emptyReason = 'NO_AVAILABLE_SLOTS';
       }
     }
 
     return {
-      host: state.host,
-      viewerTimezone: viewerTz,
-      durationMinutes,
-      fromDate: options.fromDate,
-      toDate: options.toDate,
-      constraints: state.config,
+      host,
+      viewerTimezone: options.viewerTimezone,
       dates,
-      slots,
+      slots: bookableSlots,
       emptyReason,
-    };
-  }
-
-  // =========================================================================
-  // TRANSACTIONAL BOOKING VALIDATION (FINAL SERVER-SIDE GATE)
-  // =========================================================================
-
-  async validateBookingSlotTx(
-    tx: Prisma.TransactionClient,
-    params: {
-      hostRole: AvailabilityHostRole;
-      hostId: string;
-      studentId: string;
-      startAt: Date;
-      endAt: Date;
-      excludeMeetingId?: string;
-      now?: Date;
-    },
-  ): Promise<HostScheduleState> {
-    const now = params.now ?? new Date();
-    const state = await this.loadHostScheduleState(
-      tx,
-      params.hostRole,
-      params.hostId,
-      { requireActive: true },
-    );
-
-    const roleLabel =
-      params.hostRole === AvailabilityHostRole.MENTOR ? 'Mentor' : 'Curator';
-
-    // 1. Minimum advance booking notice & horizon
-    const minAllowedStartMs =
-      now.getTime() + state.config.minAdvanceBookingMinutes * 60_000;
-    if (params.startAt.getTime() < minAllowedStartMs - 60_000) {
-      if (state.config.minAdvanceBookingMinutes > 0) {
-        throw new BadRequestException(
-          `Meetings with this ${roleLabel.toLowerCase()} must be booked at least ${state.config.minAdvanceBookingMinutes} minutes in advance.`,
-        );
-      }
-      throw new BadRequestException('Meeting time must be in the future.');
-    }
-
-    const maxAllowedEndMs =
-      now.getTime() + state.config.maxBookingHorizonDays * 86_400_000;
-    if (params.endAt.getTime() > maxAllowedEndMs) {
-      throw new BadRequestException(
-        `Meetings cannot be booked more than ${state.config.maxBookingHorizonDays} days in advance.`,
-      );
-    }
-
-    // 2. Inside effective availability (weekly + temporary - blocked dates/ranges)
-    const scheduleCheck = this.checkIntervalInsideSchedule(
-      params.startAt,
-      params.endAt,
-      state,
-    );
-    if (!scheduleCheck.ok) {
-      throw new BadRequestException(scheduleCheck.reason);
-    }
-
-    // 3. Direct overlap check for BOTH host and student (across Curator & Mentor meetings)
-    const isMentor = params.hostRole === AvailabilityHostRole.MENTOR;
-    const directOverlap = await tx.meeting.findFirst({
-      where: {
-        archivedAt: null,
-        status: { in: [MeetingStatus.SCHEDULED, MeetingStatus.RESCHEDULED] },
-        ...(params.excludeMeetingId
-          ? { id: { not: params.excludeMeetingId } }
-          : {}),
-        OR: [
-          isMentor ? { mentorId: params.hostId } : { curatorId: params.hostId },
-          { studentId: params.studentId },
-        ],
-        AND: [
-          { scheduledStartAt: { lt: params.endAt } },
-          { scheduledEndAt: { gt: params.startAt } },
-        ],
-      },
-      select: {
-        id: true,
-        curatorId: true,
-        mentorId: true,
-        studentId: true,
-      },
-    });
-
-    if (directOverlap) {
-      const isHostOverlap = isMentor
-        ? directOverlap.mentorId === params.hostId
-        : directOverlap.curatorId === params.hostId;
-      if (isHostOverlap) {
-        throw new ConflictException(
-          `${roleLabel} already has a conflicting meeting at the selected time.`,
-        );
-      }
-      throw new ConflictException(
-        'Student already has a conflicting meeting at the selected time.',
-      );
-    }
-
-    // 4. Host buffer time check (only when bufferBefore/bufferAfter is configured)
-    const totalBufferMs =
-      (state.config.bufferBeforeMinutes + state.config.bufferAfterMinutes) *
-      60_000;
-    if (totalBufferMs > 0) {
-      const bufferedStart = new Date(params.startAt.getTime() - totalBufferMs);
-      const bufferedEnd = new Date(params.endAt.getTime() + totalBufferMs);
-      const bufferConflict = await tx.meeting.findFirst({
-        where: {
-          archivedAt: null,
-          status: { in: [MeetingStatus.SCHEDULED, MeetingStatus.RESCHEDULED] },
-          ...(params.excludeMeetingId
-            ? { id: { not: params.excludeMeetingId } }
-            : {}),
-          ...(isMentor
-            ? { mentorId: params.hostId }
-            : { curatorId: params.hostId }),
-          AND: [
-            { scheduledStartAt: { lt: bufferedEnd } },
-            { scheduledEndAt: { gt: bufferedStart } },
-          ],
-        },
-        select: { id: true },
-      });
-
-      if (bufferConflict) {
-        throw new ConflictException(
-          `${roleLabel} requires a buffer between meetings; this slot is too close to another meeting.`,
-        );
-      }
-    }
-
-    return state;
-  }
-
-  // =========================================================================
-  // EXISTING MEETINGS CONFLICT DETECTION ON SCHEDULE CHANGES
-  // =========================================================================
-
-  async findAffectedMeetingsForProposedSchedule(
-    tx: Prisma.TransactionClient | PrismaService,
-    proposedState: HostScheduleState,
-    now = new Date(),
-  ): Promise<AffectedMeetingInfo[]> {
-    const isMentor = proposedState.host.hostRole === AvailabilityHostRole.MENTOR;
-    const upcomingMeetings = await tx.meeting.findMany({
-      where: {
-        ...(isMentor
-          ? { mentorId: proposedState.host.id }
-          : { curatorId: proposedState.host.id }),
-        archivedAt: null,
-        status: { in: [MeetingStatus.SCHEDULED, MeetingStatus.RESCHEDULED] },
-        scheduledEndAt: { gt: now },
-      },
-      include: {
-        student: {
-          select: {
-            id: true,
-            user: { select: SAFE_USER_SELECT },
-          },
-        },
-      },
-      orderBy: { scheduledStartAt: 'asc' },
-    });
-
-    const affected: AffectedMeetingInfo[] = [];
-    for (const mtg of upcomingMeetings) {
-      const check = this.checkIntervalInsideSchedule(
-        mtg.scheduledStartAt,
-        mtg.scheduledEndAt,
-        proposedState,
-      );
-      if (!check.ok) {
-        affected.push({
-          id: mtg.id,
-          title: mtg.title,
-          scheduledStartAt: mtg.scheduledStartAt,
-          scheduledEndAt: mtg.scheduledEndAt,
-          durationMinutes: mtg.durationMinutes,
-          status: mtg.status,
-          studentId: mtg.studentId,
-          studentName: mtg.student?.user?.fullName || 'Student',
-          studentEmail: mtg.student?.user?.email || '',
-          reason: check.reason,
-        });
-      }
-    }
-
-    return affected;
-  }
-
-  private validateWeeklySlotsInput(
-    slots: Array<{
-      dayOfWeek: number;
-      startMinute: number;
-      endMinute: number;
-      slotDurationMinutes?: number;
-      isActive?: boolean;
-    }>,
-  ) {
-    const activeByDay = new Map<number, Array<{ startMinute: number; endMinute: number }>>();
-    for (const slot of slots) {
-      if (slot.endMinute <= slot.startMinute) {
-        throw new BadRequestException(
-          'Availability end time must be later than start time.',
-        );
-      }
-      if (slot.isActive !== false) {
-        const list = activeByDay.get(slot.dayOfWeek) ?? [];
-        list.push({ startMinute: slot.startMinute, endMinute: slot.endMinute });
-        activeByDay.set(slot.dayOfWeek, list);
-      }
-    }
-
-    for (const [, ranges] of activeByDay.entries()) {
-      const sorted = [...ranges].sort((a, b) => a.startMinute - b.startMinute);
-      for (let i = 1; i < sorted.length; i++) {
-        if (sorted[i].startMinute < sorted[i - 1].endMinute) {
-          throw new BadRequestException(
-            `Overlapping time ranges (${formatMinuteToHHMM(sorted[i - 1].startMinute)}–${formatMinuteToHHMM(sorted[i - 1].endMinute)} and ${formatMinuteToHHMM(sorted[i].startMinute)}–${formatMinuteToHHMM(sorted[i].endMinute)}) are not allowed on the same day.`,
-          );
-        }
-      }
-    }
-  }
-
-  private validateExceptionInput(dto: CreateAvailabilityExceptionDto) {
-    if (!isValidDateKey(dto.date)) {
-      throw new BadRequestException('Invalid date format. Expected YYYY-MM-DD.');
-    }
-    if (dto.type === AvailabilityExceptionType.BLOCKED_DATE) {
-      if (dto.endDate) {
-        if (!isValidDateKey(dto.endDate)) {
-          throw new BadRequestException('Invalid endDate format. Expected YYYY-MM-DD.');
-        }
-        if (dto.endDate < dto.date) {
-          throw new BadRequestException('endDate cannot be earlier than date.');
-        }
-        if (diffDateKeysInDays(dto.date, dto.endDate) > 60) {
-          throw new BadRequestException('A single blocked date range cannot exceed 60 days.');
-        }
-      }
-      return;
-    }
-
-    // BLOCKED_RANGE or TEMPORARY_AVAILABILITY
-    if (dto.startMinute === undefined || dto.endMinute === undefined) {
-      throw new BadRequestException(
-        'startMinute and endMinute are required for time-range exceptions.',
-      );
-    }
-    if (dto.endMinute <= dto.startMinute) {
-      throw new BadRequestException('End time must be later than start time.');
-    }
-  }
-
-  // =========================================================================
-  // PUBLIC SERVICE OPERATIONS (CALLED BY CONTROLLERS & MEETINGS SERVICE)
-  // =========================================================================
-
-  async getAvailability(
-    actor: AuthenticatedUser,
-    query: GetAvailabilityQueryDto,
-  ) {
-    const now = new Date();
-    const horizon = new Date(now.getTime() + 60 * 24 * 60 * 60 * 1000);
-    const todayKey = getZonedDateParts(now, 'UTC').dateKey;
-
-    if (actor.role === UserRole.STUDENT) {
-      if (!actor.studentProfileId) {
-        throw new ForbiddenException('Student profile is not linked.');
-      }
-
-      const [assignedPrimary, assignedMentor] = await Promise.all([
-        this.prisma.curatorStudentAssignment.findFirst({
-          where: {
-            studentId: actor.studentProfileId,
-            isActive: true,
-            assignmentRole: CuratorAssignmentRole.PRIMARY,
-          },
-          select: { curatorId: true },
-        }),
-        this.prisma.mentorStudentAssignment?.findFirst
-          ? this.prisma.mentorStudentAssignment.findFirst({
-              where: {
-                studentId: actor.studentProfileId,
-                isActive: true,
-              },
-              select: { mentorId: true },
-            })
-          : Promise.resolve(null),
-      ]);
-
-      if (
-        query.curatorId &&
-        (!assignedPrimary || query.curatorId !== assignedPrimary.curatorId)
-      ) {
-        throw new ForbiddenException(
-          'Students can only view their assigned curator’s availability.',
-        );
-      }
-      if (
-        query.mentorId &&
-        (!assignedMentor || query.mentorId !== assignedMentor.mentorId)
-      ) {
-        throw new ForbiddenException(
-          'Students can only view their assigned mentor’s availability.',
-        );
-      }
-
-      const [curatorState, mentorState] = await Promise.all([
-        assignedPrimary
-          ? this.loadHostScheduleState(
-              this.prisma,
-              AvailabilityHostRole.CURATOR,
-              assignedPrimary.curatorId,
-              { requireActive: true, fromDateKey: addDaysToDateKey(todayKey, -1) },
-            ).catch(() => null)
-          : Promise.resolve(null),
-        assignedMentor
-          ? this.loadHostScheduleState(
-              this.prisma,
-              AvailabilityHostRole.MENTOR,
-              assignedMentor.mentorId,
-              { requireActive: true, fromDateKey: addDaysToDateKey(todayKey, -1) },
-            ).catch(() => null)
-          : Promise.resolve(null),
-      ]);
-
-      const [curatorBusyMeetings, mentorBusyMeetings] = await Promise.all([
-        curatorState
-          ? this.prisma.meeting.findMany({
-              where: {
-                curatorId: curatorState.host.id,
-                archivedAt: null,
-                status: { in: [MeetingStatus.SCHEDULED, MeetingStatus.RESCHEDULED] },
-                scheduledEndAt: { gte: now },
-                scheduledStartAt: { lte: horizon },
-              },
-              select: { scheduledStartAt: true, scheduledEndAt: true },
-              orderBy: { scheduledStartAt: 'asc' },
-            })
-          : Promise.resolve([]),
-        mentorState
-          ? this.prisma.meeting.findMany({
-              where: {
-                mentorId: mentorState.host.id,
-                archivedAt: null,
-                status: { in: [MeetingStatus.SCHEDULED, MeetingStatus.RESCHEDULED] },
-                scheduledEndAt: { gte: now },
-                scheduledStartAt: { lte: horizon },
-              },
-              select: { scheduledStartAt: true, scheduledEndAt: true },
-              orderBy: { scheduledStartAt: 'asc' },
-            })
-          : Promise.resolve([]),
-      ]);
-
-      const curatorBusyIntervals = curatorBusyMeetings.map((m) => ({
-        startAt: m.scheduledStartAt,
-        endAt: m.scheduledEndAt,
-      }));
-      const mentorBusyIntervals = mentorBusyMeetings.map((m) => ({
-        startAt: m.scheduledStartAt,
-        endAt: m.scheduledEndAt,
-      }));
-
-      const activeHostRole: 'CURATOR' | 'MENTOR' | null =
-        query.hostRole === 'MENTOR' || query.mentorId
-          ? mentorState
-            ? 'MENTOR'
-            : null
-          : query.hostRole === 'CURATOR' || query.curatorId
-            ? curatorState
-              ? 'CURATOR'
-              : null
-            : curatorState
-              ? 'CURATOR'
-              : mentorState
-                ? 'MENTOR'
-                : null;
-
-      return {
-        activeHostRole,
-        curator: curatorState
-          ? {
-              id: curatorState.host.id,
-              fullName: curatorState.host.fullName,
-              timezone: curatorState.config.timezone,
-            }
-          : null,
-        mentor: mentorState
-          ? {
-              id: mentorState.host.id,
-              fullName: mentorState.host.fullName,
-              timezone: mentorState.config.timezone,
-            }
-          : null,
-        config:
-          activeHostRole === 'MENTOR'
-            ? mentorState?.config ?? null
-            : curatorState?.config ?? null,
-        curatorConfig: curatorState?.config ?? null,
-        mentorConfig: mentorState?.config ?? null,
-        windows:
-          activeHostRole === 'MENTOR'
-            ? mentorState?.windows ?? []
-            : curatorState?.windows ?? [],
-        busyIntervals:
-          activeHostRole === 'MENTOR'
-            ? mentorBusyIntervals
-            : curatorBusyIntervals,
-        exceptions:
-          activeHostRole === 'MENTOR'
-            ? mentorState?.exceptions ?? []
-            : curatorState?.exceptions ?? [],
-        curatorWindows: curatorState?.windows ?? [],
-        curatorBusyIntervals,
-        curatorExceptions: curatorState?.exceptions ?? [],
-        mentorWindows: mentorState?.windows ?? [],
-        mentorBusyIntervals,
-        mentorExceptions: mentorState?.exceptions ?? [],
-      };
-    }
-
-    // CURATOR, MENTOR, or ADMIN reading a host schedule
-    const target = this.resolveEditableHostTarget(actor, {
-      hostRole: query.hostRole,
-      curatorId: query.curatorId,
-      mentorId: query.mentorId,
-    });
-
-    const state = await this.loadHostScheduleState(
-      this.prisma,
-      target.hostRole,
-      target.profileId,
-      { requireActive: actor.role !== UserRole.ADMIN },
-    );
-
-    const isMentor = target.hostRole === AvailabilityHostRole.MENTOR;
-    const busyMeetings = await this.prisma.meeting.findMany({
-      where: {
-        ...(isMentor ? { mentorId: state.host.id } : { curatorId: state.host.id }),
-        archivedAt: null,
-        status: { in: [MeetingStatus.SCHEDULED, MeetingStatus.RESCHEDULED] },
-        scheduledEndAt: { gte: now },
-        scheduledStartAt: { lte: horizon },
-      },
-      select: { scheduledStartAt: true, scheduledEndAt: true },
-      orderBy: { scheduledStartAt: 'asc' },
-    });
-
-    const hostInfo = {
-      id: state.host.id,
-      fullName: state.host.fullName,
-      timezone: state.config.timezone,
-    };
-
-    const existingConflicts = await this.findAffectedMeetingsForProposedSchedule(
-      this.prisma,
-      state,
-      now,
-    );
-
-    return {
-      activeHostRole: target.hostRole,
-      host: state.host,
-      curator: isMentor ? (actor.role === UserRole.MENTOR ? hostInfo : null) : hostInfo,
-      mentor: isMentor ? hostInfo : null,
-      config: state.config,
-      windows: state.windows,
-      exceptions: state.exceptions,
-      busyIntervals: busyMeetings.map((m) => ({
-        startAt: m.scheduledStartAt,
-        endAt: m.scheduledEndAt,
-      })),
-      existingConflicts,
     };
   }
 
@@ -1442,24 +1137,18 @@ export class AvailabilityService {
       query.timezone || actor.timezone,
       'UTC',
     );
-    const todayInViewer = getZonedDateParts(now, viewerTimezone).dateKey;
 
-    const fromDate = query.date || query.fromDate || todayInViewer;
-    const toDate =
-      query.date ||
-      query.toDate ||
-      addDaysToDateKey(fromDate, 13);
-
-    if (!isValidDateKey(fromDate) || !isValidDateKey(toDate)) {
-      throw new BadRequestException('fromDate and toDate must be valid YYYY-MM-DD dates.');
+    if (query.date && !isValidDateKey(query.date)) {
+      throw new BadRequestException('Invalid date format. Expected YYYY-MM-DD.');
     }
-    if (toDate < fromDate) {
+    if (query.fromDate && !isValidDateKey(query.fromDate)) {
+      throw new BadRequestException('Invalid fromDate format.');
+    }
+    if (query.toDate && !isValidDateKey(query.toDate)) {
+      throw new BadRequestException('Invalid toDate format.');
+    }
+    if (query.fromDate && query.toDate && query.toDate < query.fromDate) {
       throw new BadRequestException('toDate cannot be earlier than fromDate.');
-    }
-    if (diffDateKeysInDays(fromDate, toDate) > MAX_SLOT_RANGE_DAYS) {
-      throw new BadRequestException(
-        `Date range cannot exceed ${MAX_SLOT_RANGE_DAYS} days.`,
-      );
     }
 
     if (actor.role === UserRole.STUDENT) {
@@ -1504,48 +1193,12 @@ export class AvailabilityService {
         );
       }
 
-      const buildUnassignedResponse = (
-        durationMinutes: number,
-      ): HostSlotsResponse => ({
+      const unassignedResponse = {
         host: null,
         viewerTimezone,
-        durationMinutes,
-        fromDate,
-        toDate,
-        constraints: null,
         dates: [],
-        slots: [],
-        emptyReason: 'UNASSIGNED',
-      });
-
-      const computeRoleSlots = async (
-        hostRole: AvailabilityHostRole,
-        profileId: string | null | undefined,
-      ): Promise<HostSlotsResponse> => {
-        if (!profileId) {
-          return buildUnassignedResponse(query.durationMinutes ?? 30);
-        }
-        try {
-          const state = await this.loadHostScheduleState(
-            this.prisma,
-            hostRole,
-            profileId,
-            { requireActive: false },
-          );
-          const dur =
-            query.durationMinutes ?? state.config.defaultSlotDurationMinutes ?? 30;
-          return this.computeBookableSlotsForHost(state, {
-            fromDate,
-            toDate,
-            durationMinutes: dur,
-            viewerTimezone,
-            studentId: actor.studentProfileId,
-            excludeMeetingId: query.excludeMeetingId,
-            now,
-          });
-        } catch {
-          return buildUnassignedResponse(query.durationMinutes ?? 30);
-        }
+        slots: [] as SerializedManualSlot[],
+        emptyReason: 'UNASSIGNED' as SlotsEmptyReason,
       };
 
       const wantCurator =
@@ -1559,16 +1212,38 @@ export class AvailabilityService {
 
       const [curatorSlots, mentorSlots] = await Promise.all([
         wantCurator
-          ? computeRoleSlots(
-              AvailabilityHostRole.CURATOR,
-              assignedPrimary?.curatorId,
-            )
+          ? assignedPrimary
+            ? this.loadBookableManualSlotsForHost(
+                AvailabilityHostRole.CURATOR,
+                assignedPrimary.curatorId,
+                {
+                  viewerTimezone,
+                  date: query.date,
+                  fromDate: query.fromDate,
+                  toDate: query.toDate,
+                  studentId: actor.studentProfileId,
+                  excludeMeetingId: query.excludeMeetingId,
+                  now,
+                },
+              )
+            : Promise.resolve(unassignedResponse)
           : Promise.resolve(null),
         wantMentor
-          ? computeRoleSlots(
-              AvailabilityHostRole.MENTOR,
-              assignedMentor?.mentorId,
-            )
+          ? assignedMentor
+            ? this.loadBookableManualSlotsForHost(
+                AvailabilityHostRole.MENTOR,
+                assignedMentor.mentorId,
+                {
+                  viewerTimezone,
+                  date: query.date,
+                  fromDate: query.fromDate,
+                  toDate: query.toDate,
+                  studentId: actor.studentProfileId,
+                  excludeMeetingId: query.excludeMeetingId,
+                  now,
+                },
+              )
+            : Promise.resolve(unassignedResponse)
           : Promise.resolve(null),
       ]);
 
@@ -1579,11 +1254,7 @@ export class AvailabilityService {
 
       return {
         viewerTimezone,
-        fromDate,
-        toDate,
         host: primary?.host ?? null,
-        durationMinutes: primary?.durationMinutes ?? query.durationMinutes ?? 30,
-        constraints: primary?.constraints ?? null,
         dates: primary?.dates ?? [],
         slots: primary?.slots ?? [],
         emptyReason: primary?.emptyReason ?? 'UNASSIGNED',
@@ -1592,508 +1263,281 @@ export class AvailabilityService {
       };
     }
 
-    // CURATOR, MENTOR, or ADMIN requesting slots for a host (preview or booking for a student)
+    // CURATOR, MENTOR, or ADMIN requesting published available slots for booking/rescheduling
     const target = this.resolveEditableHostTarget(actor, {
       hostRole: query.hostRole,
       curatorId: query.curatorId,
       mentorId: query.mentorId,
     });
 
-    const state = await this.loadHostScheduleState(
-      this.prisma,
+    return this.loadBookableManualSlotsForHost(
       target.hostRole,
       target.profileId,
-      { requireActive: false },
-    );
-    const dur =
-      query.durationMinutes ?? state.config.defaultSlotDurationMinutes ?? 30;
-
-    return this.computeBookableSlotsForHost(state, {
-      fromDate,
-      toDate,
-      durationMinutes: dur,
-      viewerTimezone,
-      studentId: query.studentId ?? null,
-      excludeMeetingId: query.excludeMeetingId ?? null,
-      now,
-    });
-  }
-
-  async previewConflicts(
-    actor: AuthenticatedUser,
-    dto: PreviewAvailabilityConflictsDto,
-  ) {
-    const target = this.resolveEditableHostTarget(actor, {
-      hostRole: dto.hostRole,
-      curatorId: dto.curatorId,
-      mentorId: dto.mentorId,
-    });
-
-    const currentState = await this.loadHostScheduleState(
-      this.prisma,
-      target.hostRole,
-      target.profileId,
-      { requireActive: false },
-    );
-
-    let nextTimezone = currentState.config.timezone;
-    if (dto.timezone !== undefined) {
-      if (!isValidIanaTimezone(dto.timezone)) {
-        throw new BadRequestException(`Invalid IANA timezone "${dto.timezone}".`);
-      }
-      nextTimezone = dto.timezone.trim();
-    }
-
-    let nextWindows = currentState.windows;
-    if (dto.slots !== undefined) {
-      this.validateWeeklySlotsInput(dto.slots);
-      nextWindows = dto.slots.map((s) => ({
-        dayOfWeek: s.dayOfWeek,
-        startMinute: s.startMinute,
-        endMinute: s.endMinute,
-        slotDurationMinutes: s.slotDurationMinutes ?? 30,
-        isActive: s.isActive !== false,
-      }));
-    }
-
-    let nextExceptions = [...currentState.exceptions];
-    if (dto.removeExceptionId) {
-      nextExceptions = nextExceptions.filter(
-        (ex) => ex.id !== dto.removeExceptionId,
-      );
-    }
-    if (dto.addException) {
-      this.validateExceptionInput(dto.addException);
-      nextExceptions.push({
-        id: 'preview-new',
-        hostRole: target.hostRole,
-        type: dto.addException.type,
-        date: dto.addException.date,
-        endDate:
-          dto.addException.type === AvailabilityExceptionType.BLOCKED_DATE
-            ? dto.addException.endDate || null
-            : null,
-        startMinute:
-          dto.addException.type === AvailabilityExceptionType.BLOCKED_DATE
-            ? null
-            : dto.addException.startMinute ?? null,
-        endMinute:
-          dto.addException.type === AvailabilityExceptionType.BLOCKED_DATE
-            ? null
-            : dto.addException.endMinute ?? null,
-        slotDurationMinutes: dto.addException.slotDurationMinutes ?? null,
-        reason: dto.addException.reason ?? null,
-        isHoliday: Boolean(dto.addException.isHoliday),
-      });
-    }
-
-    const proposedState: HostScheduleState = {
-      ...currentState,
-      host: { ...currentState.host, timezone: nextTimezone },
-      config: {
-        ...currentState.config,
-        timezone: nextTimezone,
-        isConfigured: true,
-        usingDefaultSchedule: false,
-      },
-      windows: nextWindows,
-      exceptions: nextExceptions,
-    };
-
-    const affectedMeetings = await this.findAffectedMeetingsForProposedSchedule(
-      this.prisma,
-      proposedState,
-    );
-
-    return {
-      hasConflicts: affectedMeetings.length > 0,
-      affectedMeetings,
-    };
-  }
-
-  async updateAvailability(
-    actor: AuthenticatedUser,
-    dto: UpdateAvailabilityDto,
-  ) {
-    const target = this.resolveEditableHostTarget(actor, {
-      hostRole: dto.hostRole,
-      curatorId: dto.curatorId,
-      mentorId: dto.mentorId,
-    });
-
-    this.validateWeeklySlotsInput(dto.slots);
-
-    if (dto.timezone !== undefined && !isValidIanaTimezone(dto.timezone)) {
-      throw new BadRequestException(`Invalid IANA timezone "${dto.timezone}".`);
-    }
-
-    const isMentor = target.hostRole === AvailabilityHostRole.MENTOR;
-
-    const result = await this.prisma.$transaction(async (tx) => {
-      const currentState = await this.loadHostScheduleState(
-        tx,
-        target.hostRole,
-        target.profileId,
-        { requireActive: false },
-      );
-
-      const nextTimezone = dto.timezone
-        ? dto.timezone.trim()
-        : currentState.config.timezone;
-
-      const nextConfig: ScheduleConfigView = {
-        timezone: nextTimezone,
-        defaultSlotDurationMinutes:
-          dto.defaultSlotDurationMinutes ??
-          currentState.config.defaultSlotDurationMinutes,
-        bufferBeforeMinutes:
-          dto.bufferBeforeMinutes ?? currentState.config.bufferBeforeMinutes,
-        bufferAfterMinutes:
-          dto.bufferAfterMinutes ?? currentState.config.bufferAfterMinutes,
-        minAdvanceBookingMinutes:
-          dto.minAdvanceBookingMinutes ??
-          currentState.config.minAdvanceBookingMinutes,
-        maxBookingHorizonDays:
-          dto.maxBookingHorizonDays ??
-          currentState.config.maxBookingHorizonDays,
-        isConfigured: true,
-        usingDefaultSchedule: false,
-      };
-
-      const nextWindows: WeeklyAvailabilityWindow[] = dto.slots.map((s) => ({
-        dayOfWeek: s.dayOfWeek,
-        startMinute: s.startMinute,
-        endMinute: s.endMinute,
-        slotDurationMinutes:
-          s.slotDurationMinutes ?? nextConfig.defaultSlotDurationMinutes,
-        isActive: s.isActive !== false,
-      }));
-
-      // Protect existing meetings: NEVER delete or cancel them; require explicit acknowledgement on conflict!
-      const proposedState: HostScheduleState = {
-        ...currentState,
-        host: { ...currentState.host, timezone: nextTimezone },
-        config: nextConfig,
-        windows: nextWindows,
-      };
-      const affectedMeetings = await this.findAffectedMeetingsForProposedSchedule(
-        tx,
-        proposedState,
-      );
-
-      if (affectedMeetings.length > 0 && !dto.acknowledgeConflicts) {
-        throw new ConflictException({
-          code: 'AVAILABILITY_MEETING_CONFLICT',
-          message:
-            'This availability change conflicts with existing scheduled meetings. Existing meetings will not be cancelled automatically. Review the affected meetings and confirm to save.',
-          affectedMeetings,
-        });
-      }
-
-      if (isMentor) {
-        await tx.mentorAvailability.deleteMany({
-          where: { mentorId: target.profileId },
-        });
-        if (nextWindows.length > 0) {
-          await tx.mentorAvailability.createMany({
-            data: nextWindows.map((s) => ({
-              mentorId: target.profileId,
-              dayOfWeek: s.dayOfWeek,
-              startMinute: s.startMinute,
-              endMinute: s.endMinute,
-              slotDurationMinutes: s.slotDurationMinutes,
-              isActive: s.isActive,
-            })),
-          });
-        }
-      } else {
-        await tx.curatorAvailability.deleteMany({
-          where: { curatorId: target.profileId },
-        });
-        if (nextWindows.length > 0) {
-          await tx.curatorAvailability.createMany({
-            data: nextWindows.map((s) => ({
-              curatorId: target.profileId,
-              dayOfWeek: s.dayOfWeek,
-              startMinute: s.startMinute,
-              endMinute: s.endMinute,
-              slotDurationMinutes: s.slotDurationMinutes,
-              isActive: s.isActive,
-            })),
-          });
-        }
-      }
-
-      // Upsert schedule configuration
-      if (tx.availabilityScheduleConfig?.upsert) {
-        await tx.availabilityScheduleConfig.upsert({
-          where: isMentor
-            ? { mentorId: target.profileId }
-            : { curatorId: target.profileId },
-          create: {
-            hostRole: target.hostRole,
-            curatorId: isMentor ? null : target.profileId,
-            mentorId: isMentor ? target.profileId : null,
-            timezone: nextConfig.timezone,
-            defaultSlotDurationMinutes: nextConfig.defaultSlotDurationMinutes,
-            bufferBeforeMinutes: nextConfig.bufferBeforeMinutes,
-            bufferAfterMinutes: nextConfig.bufferAfterMinutes,
-            minAdvanceBookingMinutes: nextConfig.minAdvanceBookingMinutes,
-            maxBookingHorizonDays: nextConfig.maxBookingHorizonDays,
-            isConfigured: true,
-          },
-          update: {
-            timezone: nextConfig.timezone,
-            defaultSlotDurationMinutes: nextConfig.defaultSlotDurationMinutes,
-            bufferBeforeMinutes: nextConfig.bufferBeforeMinutes,
-            bufferAfterMinutes: nextConfig.bufferAfterMinutes,
-            minAdvanceBookingMinutes: nextConfig.minAdvanceBookingMinutes,
-            maxBookingHorizonDays: nextConfig.maxBookingHorizonDays,
-            isConfigured: true,
-          },
-        });
-      }
-
-      // Keep user's configured timezone in sync when explicitly updated
-      if (dto.timezone && tx.user?.update) {
-        await tx.user.update({
-          where: { id: currentState.host.userId },
-          data: { timezone: nextConfig.timezone },
-        });
-      }
-
-      if (tx.activityLog?.create) {
-        await tx.activityLog.create({
-          data: {
-            actorUserId: actor.id,
-            curatorId: isMentor ? null : target.profileId,
-            mentorId: isMentor ? target.profileId : null,
-            category: 'meeting',
-            actionType: isMentor
-              ? 'MENTOR_AVAILABILITY_UPDATED'
-              : 'CURATOR_AVAILABILITY_UPDATED',
-            actionDescription: `${actor.fullName} updated ${isMentor ? 'mentor' : 'curator'} meeting availability (${nextWindows.length} range(s), tz: ${nextConfig.timezone})`,
-            entityType: isMentor ? 'mentor_profile' : 'curator_profile',
-            entityId: target.profileId,
-          },
-        });
-      }
-
-      return { affectedMeetings };
-    });
-
-    const refreshed = await this.getAvailability(actor, {
-      hostRole: target.hostRole,
-      curatorId: isMentor ? undefined : target.profileId,
-      mentorId: isMentor ? target.profileId : undefined,
-    });
-
-    return {
-      ...refreshed,
-      preservedAffectedMeetings: result.affectedMeetings,
-    };
-  }
-
-  async createException(
-    actor: AuthenticatedUser,
-    dto: CreateAvailabilityExceptionDto,
-  ) {
-    const target = this.resolveEditableHostTarget(actor, {
-      hostRole: dto.hostRole,
-      curatorId: dto.curatorId,
-      mentorId: dto.mentorId,
-    });
-
-    this.validateExceptionInput(dto);
-
-    const isMentor = target.hostRole === AvailabilityHostRole.MENTOR;
-
-    const { exception, affectedMeetings } = await this.prisma.$transaction(
-      async (tx) => {
-        const currentState = await this.loadHostScheduleState(
-          tx,
-          target.hostRole,
-          target.profileId,
-          { requireActive: false },
-        );
-
-        const candidateException: AvailabilityExceptionView = {
-          id: 'new',
-          hostRole: target.hostRole,
-          type: dto.type,
-          date: dto.date,
-          endDate:
-            dto.type === AvailabilityExceptionType.BLOCKED_DATE
-              ? dto.endDate || null
-              : null,
-          startMinute:
-            dto.type === AvailabilityExceptionType.BLOCKED_DATE
-              ? null
-              : dto.startMinute ?? null,
-          endMinute:
-            dto.type === AvailabilityExceptionType.BLOCKED_DATE
-              ? null
-              : dto.endMinute ?? null,
-          slotDurationMinutes:
-            dto.type === AvailabilityExceptionType.TEMPORARY_AVAILABILITY
-              ? dto.slotDurationMinutes ?? null
-              : null,
-          reason: dto.reason?.trim() || null,
-          isHoliday:
-            dto.type === AvailabilityExceptionType.BLOCKED_DATE
-              ? Boolean(dto.isHoliday)
-              : false,
-        };
-
-        const proposedState: HostScheduleState = {
-          ...currentState,
-          exceptions: [...currentState.exceptions, candidateException],
-        };
-
-        const conflicts =
-          dto.type === AvailabilityExceptionType.TEMPORARY_AVAILABILITY
-            ? []
-            : await this.findAffectedMeetingsForProposedSchedule(
-                tx,
-                proposedState,
-              );
-
-        if (conflicts.length > 0 && !dto.acknowledgeConflicts) {
-          throw new ConflictException({
-            code: 'AVAILABILITY_MEETING_CONFLICT',
-            message:
-              'Blocking this date or time range conflicts with existing scheduled meetings. Existing meetings will not be cancelled automatically. Review the affected meetings and confirm to continue.',
-            affectedMeetings: conflicts,
-          });
-        }
-
-        const created = await tx.availabilityException.create({
-          data: {
-            hostRole: target.hostRole,
-            curatorId: isMentor ? null : target.profileId,
-            mentorId: isMentor ? target.profileId : null,
-            type: candidateException.type,
-            date: candidateException.date,
-            endDate: candidateException.endDate,
-            startMinute: candidateException.startMinute,
-            endMinute: candidateException.endMinute,
-            slotDurationMinutes: candidateException.slotDurationMinutes,
-            reason: candidateException.reason,
-            isHoliday: candidateException.isHoliday,
-            createdById: actor.id,
-          },
-        });
-
-        if (tx.activityLog?.create) {
-          await tx.activityLog.create({
-            data: {
-              actorUserId: actor.id,
-              curatorId: isMentor ? null : target.profileId,
-              mentorId: isMentor ? target.profileId : null,
-              category: 'meeting',
-              actionType: 'AVAILABILITY_EXCEPTION_CREATED',
-              actionDescription: `${actor.fullName} added ${dto.type} on ${dto.date}${dto.endDate ? `..${dto.endDate}` : ''}`,
-              entityType: 'availability_exception',
-              entityId: created.id,
-            },
-          });
-        }
-
-        return { exception: created, affectedMeetings: conflicts };
+      {
+        viewerTimezone,
+        date: query.date,
+        fromDate: query.fromDate,
+        toDate: query.toDate,
+        studentId: query.studentId ?? null,
+        excludeMeetingId: query.excludeMeetingId ?? null,
+        now,
       },
     );
-
-    return {
-      exception,
-      preservedAffectedMeetings: affectedMeetings,
-    };
   }
 
-  async deleteException(
+  async getAvailability(
     actor: AuthenticatedUser,
-    exceptionId: string,
-    acknowledgeConflicts = false,
+    query: GetAvailabilityQueryDto,
   ) {
-    const existing = await this.prisma.availabilityException.findUnique({
-      where: { id: exceptionId },
+    const slotsRes: any = await this.getAvailableSlots(actor, {
+      curatorId: query.curatorId,
+      mentorId: query.mentorId,
+      hostRole: query.hostRole,
+      date: query.date,
     });
-    if (!existing) {
-      throw new NotFoundException(
-        `Availability exception "${exceptionId}" not found.`,
-      );
+
+    if (actor.role === UserRole.STUDENT) {
+      return {
+        activeHostRole:
+          query.hostRole ||
+          (slotsRes.curatorSlots?.host
+            ? 'CURATOR'
+            : slotsRes.mentorSlots?.host
+              ? 'MENTOR'
+              : null),
+        curator: slotsRes.curatorSlots?.host ?? null,
+        mentor: slotsRes.mentorSlots?.host ?? null,
+        curatorSlots: slotsRes.curatorSlots?.slots ?? [],
+        mentorSlots: slotsRes.mentorSlots?.slots ?? [],
+        slots: slotsRes.slots ?? [],
+      };
     }
 
-    // Enforce strict role-aware ownership
-    this.resolveEditableHostTarget(actor, {
-      hostRole: existing.hostRole,
-      curatorId: existing.curatorId,
-      mentorId: existing.mentorId,
-    });
-
-    const profileId =
-      existing.hostRole === AvailabilityHostRole.MENTOR
-        ? existing.mentorId!
-        : existing.curatorId!;
-
-    const affectedMeetings = await this.prisma.$transaction(async (tx) => {
-      let conflicts: AffectedMeetingInfo[] = [];
-
-      // Removing TEMPORARY_AVAILABILITY could orphan an existing meeting booked in that window
-      if (existing.type === AvailabilityExceptionType.TEMPORARY_AVAILABILITY) {
-        const currentState = await this.loadHostScheduleState(
-          tx,
-          existing.hostRole,
-          profileId,
-          { requireActive: false },
-        );
-        const proposedState: HostScheduleState = {
-          ...currentState,
-          exceptions: currentState.exceptions.filter(
-            (ex) => ex.id !== exceptionId,
-          ),
-        };
-        conflicts = await this.findAffectedMeetingsForProposedSchedule(
-          tx,
-          proposedState,
-        );
-        if (conflicts.length > 0 && !acknowledgeConflicts) {
-          throw new ConflictException({
-            code: 'AVAILABILITY_MEETING_CONFLICT',
-            message:
-              'Removing this temporary availability conflicts with existing scheduled meetings. Existing meetings will not be cancelled automatically.',
-            affectedMeetings: conflicts,
-          });
-        }
-      }
-
-      await tx.availabilityException.delete({ where: { id: exceptionId } });
-
-      if (tx.activityLog?.create) {
-        await tx.activityLog.create({
-          data: {
-            actorUserId: actor.id,
-            curatorId: existing.curatorId,
-            mentorId: existing.mentorId,
-            category: 'meeting',
-            actionType: 'AVAILABILITY_EXCEPTION_DELETED',
-            actionDescription: `${actor.fullName} removed ${existing.type} on ${existing.date}`,
-            entityType: 'availability_exception',
-            entityId: exceptionId,
-          },
-        });
-      }
-
-      return conflicts;
-    });
-
     return {
-      deletedId: exceptionId,
-      preservedAffectedMeetings: affectedMeetings,
+      activeHostRole: slotsRes.host?.hostRole ?? null,
+      host: slotsRes.host,
+      curator:
+        slotsRes.host?.hostRole === AvailabilityHostRole.CURATOR
+          ? slotsRes.host
+          : null,
+      mentor:
+        slotsRes.host?.hostRole === AvailabilityHostRole.MENTOR
+          ? slotsRes.host
+          : null,
+      slots: slotsRes.slots ?? [],
     };
   }
 
   // =========================================================================
-  // ADMIN OVERVIEW (CURATORS & MENTORS SEPARATED WITH CONFLICT DETECTION)
+  // TRANSACTIONAL BOOKING VALIDATION & SLOT STATE TRANSITIONS
+  // =========================================================================
+
+  /**
+   * Validates that a booking targets an explicitly published, unbooked, non-expired
+   * AvailabilitySlot belonging to the host and has zero host/student conflicts.
+   * Must be called inside a row-locked Prisma transaction.
+   */
+  async validateAndResolveBookingSlotTx(
+    tx: Prisma.TransactionClient,
+    params: {
+      hostRole: AvailabilityHostRole;
+      hostId: string;
+      studentId: string;
+      slotId?: string;
+      scheduledStartAt?: Date;
+      durationMinutes?: number;
+      excludeMeetingId?: string;
+      now?: Date;
+    },
+  ): Promise<{
+    slot: any;
+    startAt: Date;
+    endAt: Date;
+    durationMinutes: number;
+  }> {
+    const now = params.now ?? new Date();
+    const isMentor = params.hostRole === AvailabilityHostRole.MENTOR;
+    const roleLabel = isMentor ? 'Mentor' : 'Curator';
+
+    const host = await this.loadHostProfile(tx, params.hostRole, params.hostId, true);
+    if (!host) {
+      throw new NotFoundException(
+        `Active ${roleLabel.toLowerCase()} "${params.hostId}" not found.`,
+      );
+    }
+
+    let slot: any = null;
+    if (params.slotId) {
+      slot = await tx.availabilitySlot.findUnique({
+        where: { id: params.slotId },
+      });
+      if (
+        !slot ||
+        slot.ownerRole !== params.hostRole ||
+        slot.ownerId !== params.hostId
+      ) {
+        throw new BadRequestException(
+          `Selected availability slot does not belong to this ${roleLabel.toLowerCase()} or does not exist.`,
+        );
+      }
+    } else if (params.scheduledStartAt) {
+      const reqStart = params.scheduledStartAt;
+      const reqEnd = params.durationMinutes
+        ? new Date(reqStart.getTime() + params.durationMinutes * 60_000)
+        : undefined;
+      slot = await tx.availabilitySlot.findFirst({
+        where: {
+          ownerRole: params.hostRole,
+          ownerId: params.hostId,
+          startAt: { lte: reqStart },
+          endAt: { gte: reqEnd ?? reqStart },
+          status: {
+            in: [
+              AvailabilitySlotStatus.AVAILABLE,
+              AvailabilitySlotStatus.BOOKED,
+              AvailabilitySlotStatus.EXPIRED,
+              AvailabilitySlotStatus.CANCELLED,
+            ],
+          },
+        },
+        orderBy: [{ status: 'asc' }, { startAt: 'asc' }],
+      });
+      if (!slot) {
+        throw new BadRequestException(
+          `No published availability slot exists for this ${roleLabel.toLowerCase()} at the selected time.`,
+        );
+      }
+    } else {
+      throw new BadRequestException(
+        'Either slotId or scheduledStartAt must be provided.',
+      );
+    }
+
+    // Strict slot status checks
+    if (slot.status === AvailabilitySlotStatus.BOOKED) {
+      throw new ConflictException(
+        'This availability slot has already been booked by another student.',
+      );
+    }
+    if (slot.status === AvailabilitySlotStatus.CANCELLED) {
+      throw new BadRequestException(
+        'This availability slot has been cancelled and cannot be booked.',
+      );
+    }
+    if (
+      slot.status === AvailabilitySlotStatus.EXPIRED ||
+      slot.startAt.getTime() <= now.getTime()
+    ) {
+      throw new BadRequestException(
+        'This availability slot has expired and cannot be booked.',
+      );
+    }
+
+    const startAt = params.scheduledStartAt ?? slot.startAt;
+    const durationMinutes = params.durationMinutes ?? slot.durationMinutes;
+    const endAt = new Date(startAt.getTime() + durationMinutes * 60_000);
+
+    if (
+      startAt.getTime() < slot.startAt.getTime() ||
+      endAt.getTime() > slot.endAt.getTime()
+    ) {
+      throw new BadRequestException(
+        'Requested meeting time falls outside the published availability slot.',
+      );
+    }
+
+    // Direct overlap check across active meetings for both host and student
+    const directOverlap = await tx.meeting.findFirst({
+      where: {
+        archivedAt: null,
+        status: { in: [MeetingStatus.SCHEDULED, MeetingStatus.RESCHEDULED] },
+        ...(params.excludeMeetingId
+          ? { id: { not: params.excludeMeetingId } }
+          : {}),
+        OR: [
+          isMentor ? { mentorId: params.hostId } : { curatorId: params.hostId },
+          { studentId: params.studentId },
+        ],
+        AND: [
+          { scheduledStartAt: { lt: endAt } },
+          { scheduledEndAt: { gt: startAt } },
+        ],
+      },
+      select: { id: true, curatorId: true, mentorId: true, studentId: true },
+    });
+
+    if (directOverlap) {
+      const isHostOverlap = isMentor
+        ? directOverlap.mentorId === params.hostId
+        : directOverlap.curatorId === params.hostId;
+      if (isHostOverlap) {
+        throw new ConflictException(
+          `${roleLabel} already has a conflicting meeting at the selected time.`,
+        );
+      }
+      throw new ConflictException(
+        'Student already has a conflicting meeting at the selected time.',
+      );
+    }
+
+    return { slot, startAt, endAt, durationMinutes };
+  }
+
+  async claimSlotForMeetingTx(
+    tx: Prisma.TransactionClient,
+    slotId: string,
+    meetingId: string,
+  ): Promise<void> {
+    const claimed = await tx.availabilitySlot.updateMany({
+      where: {
+        id: slotId,
+        status: AvailabilitySlotStatus.AVAILABLE,
+        meetingId: null,
+      },
+      data: {
+        status: AvailabilitySlotStatus.BOOKED,
+        meetingId,
+      },
+    });
+    if (claimed.count !== 1) {
+      throw new ConflictException(
+        'This availability slot was just booked by someone else. Please choose another available slot.',
+      );
+    }
+  }
+
+  /**
+   * Restores a booked slot to AVAILABLE upon meeting cancellation/reschedule
+   * ONLY if the slot still exists, is BOOKED (not cancelled/deleted), and is still in the future.
+   */
+  async releaseSlotForMeetingTx(
+    tx: Prisma.TransactionClient,
+    meetingId: string,
+    now = new Date(),
+  ): Promise<void> {
+    if (!tx.availabilitySlot?.findUnique) return;
+    const slot = await tx.availabilitySlot.findUnique({
+      where: { meetingId },
+    });
+    if (!slot) return;
+    if (slot.status !== AvailabilitySlotStatus.BOOKED) return;
+
+    const nextStatus =
+      slot.startAt.getTime() > now.getTime()
+        ? AvailabilitySlotStatus.AVAILABLE
+        : AvailabilitySlotStatus.EXPIRED;
+
+    await tx.availabilitySlot.update({
+      where: { id: slot.id },
+      data: {
+        status: nextStatus,
+        meetingId: null,
+      },
+    });
+  }
+
+  // =========================================================================
+  // ADMIN OVERVIEW (CURATORS & MENTORS SEPARATED, MANUAL SLOTS ONLY)
   // =========================================================================
 
   async getAdminOverview(
@@ -2107,10 +1551,10 @@ export class AvailabilityService {
     }
 
     const now = new Date();
-    const todayKey = getZonedDateParts(now, 'UTC').dateKey;
+    await this.markExpiredSlots(this.prisma, undefined, now);
+
     const roleFilter = query.hostRole ?? 'ALL';
     const search = (query.search || '').trim().toLowerCase();
-
     const includeCurators = roleFilter === 'ALL' || roleFilter === 'CURATOR';
     const includeMentors = roleFilter === 'ALL' || roleFilter === 'MENTOR';
 
@@ -2138,86 +1582,64 @@ export class AvailabilityService {
 
     const buildHostOverview = async (
       hostRole: AvailabilityHostRole,
-      profileId: string,
+      profile: any,
     ) => {
-      const state = await this.loadHostScheduleState(
-        this.prisma,
+      const host: HostProfileSummary = {
         hostRole,
-        profileId,
-        { requireActive: false, fromDateKey: addDaysToDateKey(todayKey, -1) },
-      );
+        id: profile.id,
+        userId: profile.userId,
+        fullName: profile.user.fullName,
+        email: profile.user.email ?? '',
+        timezone: normalizeTimezone(profile.user.timezone, 'UTC'),
+        status: profile.status,
+        isActive:
+          (hostRole === AvailabilityHostRole.MENTOR
+            ? profile.status === MentorStatus.ACTIVE
+            : profile.status === CuratorStatus.ACTIVE) && !profile.archivedAt,
+      };
 
       const isMentor = hostRole === AvailabilityHostRole.MENTOR;
-      const upcomingMeetings = await this.prisma.meeting.findMany({
-        where: {
-          ...(isMentor ? { mentorId: profileId } : { curatorId: profileId }),
-          archivedAt: null,
-          status: { in: [MeetingStatus.SCHEDULED, MeetingStatus.RESCHEDULED] },
-          scheduledEndAt: { gt: now },
-        },
-        include: {
-          student: { select: { id: true, user: { select: SAFE_USER_SELECT } } },
-        },
-        orderBy: { scheduledStartAt: 'asc' },
-        take: 25,
-      });
+      const [rawSlots, upcomingMeetings] = await Promise.all([
+        this.prisma.availabilitySlot.findMany({
+          where: { ownerRole: hostRole, ownerId: profile.id },
+          include: SLOT_WITH_RELATIONS,
+          orderBy: [{ startAt: 'asc' }],
+        }),
+        this.prisma.meeting.findMany({
+          where: {
+            ...(isMentor ? { mentorId: profile.id } : { curatorId: profile.id }),
+            archivedAt: null,
+            status: { in: [MeetingStatus.SCHEDULED, MeetingStatus.RESCHEDULED] },
+            scheduledEndAt: { gt: now },
+          },
+          include: {
+            student: { select: { id: true, user: { select: SAFE_USER_SELECT } } },
+          },
+          orderBy: { scheduledStartAt: 'asc' },
+          take: 25,
+        }),
+      ]);
 
-      // Detect schedule conflicts: meetings outside availability / on blocked dates OR overlapping meetings
-      const conflicts: Array<{
-        meetingId: string;
-        title: string;
-        scheduledStartAt: Date;
-        scheduledEndAt: Date;
-        studentName: string;
-        type: 'OUTSIDE_AVAILABILITY' | 'OVERLAP';
-        reason: string;
-      }> = [];
-
-      for (let i = 0; i < upcomingMeetings.length; i++) {
-        const mtg = upcomingMeetings[i];
-        const check = this.checkIntervalInsideSchedule(
-          mtg.scheduledStartAt,
-          mtg.scheduledEndAt,
-          state,
-        );
-        if (!check.ok) {
-          conflicts.push({
-            meetingId: mtg.id,
-            title: mtg.title,
-            scheduledStartAt: mtg.scheduledStartAt,
-            scheduledEndAt: mtg.scheduledEndAt,
-            studentName: mtg.student?.user?.fullName || 'Student',
-            type: 'OUTSIDE_AVAILABILITY',
-            reason: check.reason,
-          });
-        }
-        // Check overlap with next meeting
-        if (i + 1 < upcomingMeetings.length) {
-          const nextMtg = upcomingMeetings[i + 1];
-          if (nextMtg.scheduledStartAt < mtg.scheduledEndAt) {
-            conflicts.push({
-              meetingId: nextMtg.id,
-              title: nextMtg.title,
-              scheduledStartAt: nextMtg.scheduledStartAt,
-              scheduledEndAt: nextMtg.scheduledEndAt,
-              studentName: nextMtg.student?.user?.fullName || 'Student',
-              type: 'OVERLAP',
-              reason: `Overlaps with "${mtg.title}"`,
-            });
-          }
-        }
-      }
+      const slots = rawSlots.map((s) =>
+        this.serializeSlot(s, host.timezone, host, now),
+      );
+      const upcomingSlots = slots.filter(
+        (s) =>
+          s.status === AvailabilitySlotStatus.AVAILABLE ||
+          (s.status === AvailabilitySlotStatus.BOOKED &&
+            new Date(s.endAt).getTime() > now.getTime()),
+      );
 
       return {
-        host: state.host,
-        config: state.config,
-        windows: state.windows,
-        exceptions: state.exceptions,
-        blockedDatesCount: state.exceptions.filter(
-          (e) =>
-            e.type === AvailabilityExceptionType.BLOCKED_DATE ||
-            e.type === AvailabilityExceptionType.BLOCKED_RANGE,
-        ).length,
+        host,
+        counts: {
+          total: slots.length,
+          available: slots.filter((s) => s.status === AvailabilitySlotStatus.AVAILABLE).length,
+          booked: slots.filter((s) => s.status === AvailabilitySlotStatus.BOOKED).length,
+          cancelled: slots.filter((s) => s.status === AvailabilitySlotStatus.CANCELLED).length,
+          expired: slots.filter((s) => s.status === AvailabilitySlotStatus.EXPIRED).length,
+        },
+        upcomingSlots: upcomingSlots.slice(0, 12),
         upcomingMeetingsCount: upcomingMeetings.length,
         upcomingMeetings: upcomingMeetings.map((m) => ({
           id: m.id,
@@ -2230,28 +1652,19 @@ export class AvailabilityService {
           studentName: m.student?.user?.fullName || 'Student',
           studentEmail: m.student?.user?.email || '',
         })),
-        conflicts,
-        hasConflicts: conflicts.length > 0,
       };
     };
 
-    const filteredCurators = curatorProfiles.filter((c) =>
-      filterBySearch(c.user.fullName, c.user.email ?? ''),
-    );
-    const filteredMentors = mentorProfiles.filter((m) =>
-      filterBySearch(m.user.fullName, m.user.email ?? ''),
-    );
-
     const [curators, mentors] = await Promise.all([
       Promise.all(
-        filteredCurators.map((c) =>
-          buildHostOverview(AvailabilityHostRole.CURATOR, c.id),
-        ),
+        curatorProfiles
+          .filter((c) => filterBySearch(c.user.fullName, c.user.email ?? ''))
+          .map((c) => buildHostOverview(AvailabilityHostRole.CURATOR, c)),
       ),
       Promise.all(
-        filteredMentors.map((m) =>
-          buildHostOverview(AvailabilityHostRole.MENTOR, m.id),
-        ),
+        mentorProfiles
+          .filter((m) => filterBySearch(m.user.fullName, m.user.email ?? ''))
+          .map((m) => buildHostOverview(AvailabilityHostRole.MENTOR, m)),
       ),
     ]);
 
@@ -2259,11 +1672,12 @@ export class AvailabilityService {
       summary: {
         totalCurators: curators.length,
         totalMentors: mentors.length,
-        totalConflicts:
-          curators.reduce((sum, c) => sum + c.conflicts.length, 0) +
-          mentors.reduce((sum, m) => sum + m.conflicts.length, 0),
-        curatorsWithConflicts: curators.filter((c) => c.hasConflicts).length,
-        mentorsWithConflicts: mentors.filter((m) => m.hasConflicts).length,
+        totalAvailableSlots:
+          curators.reduce((sum, c) => sum + c.counts.available, 0) +
+          mentors.reduce((sum, m) => sum + m.counts.available, 0),
+        totalBookedSlots:
+          curators.reduce((sum, c) => sum + c.counts.booked, 0) +
+          mentors.reduce((sum, m) => sum + m.counts.booked, 0),
       },
       curators,
       mentors,
