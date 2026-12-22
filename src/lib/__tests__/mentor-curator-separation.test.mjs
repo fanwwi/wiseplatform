@@ -171,7 +171,7 @@ test("Student profiles, homework tabs, Mentor/Curator pages, and Statistics UI w
     ["src/components/academic-profile/AcademicProfilePanel.jsx", "Add Examination"],
     ["src/components/requests/StudentRequestsPanel.jsx", "Send Request To"],
     ["src/app/mentor/students/page.jsx", "Onboard New Student"],
-    ["src/components/meetings/MeetingsWorkspace.jsx", "Schedule Meeting With"],
+    ["src/components/meetings/components/BookMeetingModal/BookMeetingModal.jsx", "Select Person"],
     ["src/components/meetings/MeetingsWorkspace.jsx", "Mentor Meetings"],
     ["src/components/deadlines/DeadlinesWorkspace.jsx", "Mentor Deadlines"],
     ["src/components/academic-profile/AcademicHeadlinesSection.jsx", "Academic Headlines & Exam Scores"],

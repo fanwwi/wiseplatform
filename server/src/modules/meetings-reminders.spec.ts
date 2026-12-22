@@ -206,8 +206,11 @@ describe('Phase 4 — Dedicated Meetings & 3d/1d/3h Automatic Reminders', () => 
 
       expect(createdMeetings).toHaveLength(1);
       expect(mtg.status).toBe(MeetingStatus.SCHEDULED);
-      expect(dispatchedNotifs).toHaveLength(1);
-      expect(dispatchedNotifs[0]).toMatchObject({
+      const curatorNotifs = dispatchedNotifs.filter((n) => n.recipientUserId === 'u-cur-1');
+      const studentNotifs = dispatchedNotifs.filter((n) => n.recipientUserId === 'u-stu-1');
+      expect(curatorNotifs).toHaveLength(1);
+      expect(studentNotifs).toHaveLength(1);
+      expect(curatorNotifs[0]).toMatchObject({
         recipientUserId: 'u-cur-1',
         eventType: NotificationEventType.MEETING_BOOKED,
         dedupeKey: 'meeting-booked:mtg-1:u-cur-1',

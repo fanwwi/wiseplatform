@@ -407,7 +407,13 @@ function createManualSlotsHarness() {
   };
 
   const ownership = new OwnershipService(prisma);
-  const notifications: any = { dispatch: jest.fn(async () => ({})) };
+  const dispatchedNotifications: any[] = [];
+  const notifications: any = {
+    dispatch: jest.fn(async (payload: any) => {
+      dispatchedNotifications.push(payload);
+      return payload;
+    }),
+  };
   const availabilityService = new AvailabilityService(prisma);
   const meetingsService = new MeetingsService(
     prisma,
@@ -418,7 +424,14 @@ function createManualSlotsHarness() {
     availabilityService,
   );
 
-  return { db, users, prisma, availabilityService, meetingsService };
+  return {
+    db,
+    users,
+    prisma,
+    dispatchedNotifications,
+    availabilityService,
+    meetingsService,
+  };
 }
 
 describe('WISE — Manual Availability Slots for Curators and Mentors (All 13 Acceptance Tests)', () => {
@@ -838,5 +851,113 @@ describe('WISE — Manual Availability Slots for Curators and Mentors (All 13 Ac
       title: 'Session With Active Primary Curator',
     });
     expect(booked.curatorId).toBe('cur-1');
+  });
+
+  it('Scenarios 11, 14–19: Structured booking/cancellation notifications, mandatory cancellation reason, 6-hour student rule, and auditable Admin override', async () => {
+    const {
+      db,
+      dispatchedNotifications,
+      availabilityService,
+      meetingsService,
+    } = createManualSlotsHarness();
+
+    // 1. Slot more than 6 hours away (2 days from now in Asia/Bishkek)
+    const futureDay = futureDateKey(3);
+    const farSlot = await availabilityService.createSlot(mentorActor, {
+      date: futureDay,
+      startTime: '14:00',
+      endTime: '15:00',
+      timezone: 'Asia/Bishkek',
+    });
+
+    // Student books the Mentor slot -> Mentor gets 1 structured notification, Student gets 1 confirmation, Curator gets 0!
+    const farMeeting = await meetingsService.createMeeting(student1Actor, {
+      slotId: farSlot.id,
+      hostRole: 'MENTOR',
+      title: 'SAT Strategy Call',
+      topic: 'Math pacing review',
+    });
+
+    const mentorBookNotifs = dispatchedNotifications.filter(
+      (n) => n.recipientUserId === 'u-men-1' && n.eventType === 'MEETING_BOOKED',
+    );
+    const curatorBookNotifs = dispatchedNotifications.filter(
+      (n) => n.recipientUserId === 'u-cur-1' && n.eventType === 'MEETING_BOOKED',
+    );
+    const studentConfirmNotifs = dispatchedNotifications.filter(
+      (n) => n.recipientUserId === 'u-stu-1' && n.eventType === 'MEETING_BOOKED',
+    );
+    expect(mentorBookNotifs).toHaveLength(1);
+    expect(curatorBookNotifs).toHaveLength(0);
+    expect(studentConfirmNotifs).toHaveLength(1);
+    expect(mentorBookNotifs[0].message).toContain('Amina Student');
+    expect(mentorBookNotifs[0].message).toContain('SAT Strategy Call');
+
+    // 15. Student CANNOT cancel without a cancellation reason
+    await expect(
+      meetingsService.cancelMeeting(student1Actor, farMeeting.id, { reason: '   ' }),
+    ).rejects.toThrow(BadRequestException);
+
+    // 14, 16, 17. Student CAN cancel > 6 hours before start with a reason -> slot becomes AVAILABLE again & Mentor gets notification with reason
+    await meetingsService.cancelMeeting(student1Actor, farMeeting.id, {
+      reason: 'School exam conflict',
+    });
+
+    const cancelNotifs = dispatchedNotifications.filter(
+      (n) => n.recipientUserId === 'u-men-1' && n.eventType === 'MEETING_CANCELLED',
+    );
+    expect(cancelNotifs).toHaveLength(1);
+    expect(cancelNotifs[0].message).toContain('Amina Student');
+    expect(cancelNotifs[0].message).toContain('SAT Strategy Call');
+    expect(cancelNotifs[0].message).toContain('School exam conflict');
+
+    const afterCancel: any = await availabilityService.getAvailableSlots(student1Actor, {
+      hostRole: 'MENTOR',
+      timezone: 'Asia/Bishkek',
+    });
+    expect(afterCancel.mentorSlots.slots[0].status).toBe(AvailabilitySlotStatus.AVAILABLE);
+    expect(afterCancel.mentorSlots.slots[0].available).toBe(true);
+
+    // 18. Meeting starting in 3 hours (< 6 hours) -> Student CANNOT cancel; Admin CAN override with audit log!
+    const soonStart = new Date(Date.now() + 3 * 60 * 60 * 1000);
+    const soonEnd = new Date(soonStart.getTime() + 60 * 60 * 1000);
+    const soonSlot = await availabilityService.createSlot(curatorActor, {
+      startAt: soonStart.toISOString(),
+      endAt: soonEnd.toISOString(),
+      timezone: 'Asia/Bishkek',
+    });
+
+    const soonMeeting = await meetingsService.createMeeting(student1Actor, {
+      slotId: soonSlot.id,
+      hostRole: 'CURATOR',
+      title: 'Urgent Essay Check',
+    });
+
+    await expect(
+      meetingsService.cancelMeeting(student1Actor, soonMeeting.id, {
+        reason: 'Too late to attend',
+      }),
+    ).rejects.toThrow(BadRequestException);
+
+    // Meeting stays SCHEDULED and slot stays BOOKED
+    expect(db.meetings.find((m) => m.id === soonMeeting.id)?.status).toBe(
+      MeetingStatus.SCHEDULED,
+    );
+    expect(db.slots.find((s) => s.id === soonSlot.id)?.status).toBe(
+      AvailabilitySlotStatus.BOOKED,
+    );
+
+    // Admin override succeeds and records MEETING_CANCELLED_ADMIN_OVERRIDE audit log
+    await meetingsService.cancelMeeting(adminActor, soonMeeting.id, {
+      reason: 'Medical emergency approved by Admin',
+    });
+    const auditLog = db.activityLogs.find(
+      (l) => l.actionType === 'MEETING_CANCELLED_ADMIN_OVERRIDE',
+    );
+    expect(auditLog).toBeDefined();
+    expect(auditLog.metadata.adminOverride).toBe(true);
+    expect(db.slots.find((s) => s.id === soonSlot.id)?.status).toBe(
+      AvailabilitySlotStatus.AVAILABLE,
+    );
   });
 });

@@ -64,8 +64,10 @@ function SlotScheduleColumn({
   const isMentor = roleType === "MENTOR";
   const roleLabel = isMentor ? tr("Mentor", "Ментор") : tr("Curator", "Куратор");
   const allSlots = useMemo(() => data?.slots || [], [data]);
-  const availCount = data?.availableCount ?? allSlots.filter((s) => s.available).length;
-  const bookedCount = data?.bookedCount ?? allSlots.filter((s) => !s.available).length;
+  const availCount =
+    data?.availableCount ?? allSlots.filter((s) => s.available).length;
+  const bookedCount =
+    data?.bookedCount ?? allSlots.filter((s) => !s.available).length;
 
   const groupedByDate = useMemo(() => {
     const map = new Map();
@@ -121,7 +123,8 @@ function SlotScheduleColumn({
       ) : !data?.host || groupedByDate.length === 0 ? (
         (() => {
           const copy = renderEmptyCopy(
-            data?.emptyReason || (data?.host ? "NO_SLOTS_PUBLISHED" : "UNASSIGNED"),
+            data?.emptyReason ||
+              (data?.host ? "NO_SLOTS_PUBLISHED" : "UNASSIGNED"),
             roleLabel,
             data?.host?.fullName,
             tr,
@@ -145,11 +148,12 @@ function SlotScheduleColumn({
               <div className={styles.slotRows}>
                 {daySlots.map((slot) => {
                   const isAvailable = Boolean(slot.available);
-                  const isBooked = slot.status === "BOOKED" || !isAvailable;
+                  const slotHostName = slot.hostName || data.host.fullName;
 
                   return (
                     <div
                       key={slot.id}
+                      data-slot-status={isAvailable ? "AVAILABLE" : "BOOKED"}
                       className={`${styles.slotLine} ${
                         isAvailable
                           ? styles.slotLineAvailable
@@ -157,43 +161,51 @@ function SlotScheduleColumn({
                       }`}
                     >
                       <div className={styles.slotLineInfo}>
-                        <span className={styles.slotLineTime}>
-                          <Clock size={13} /> {slot.startTime}–{slot.endTime}
-                        </span>
+                        <div className={styles.slotLinePrimary}>
+                          <span className={styles.slotLineTime}>
+                            <Clock size={13} /> {slot.startTime}–{slot.endTime}
+                          </span>
 
-                        {isAvailable ? (
-                          <span className={styles.availBadge}>
-                            <CheckCircle2 size={11} />{" "}
-                            {tr("Available", "Доступно")}
-                          </span>
-                        ) : slot.conflictWithOwnMeeting ? (
-                          <span className={styles.bookedBadge}>
-                            <Lock size={11} />{" "}
-                            {tr("Busy (Your Meeting)", "У вас другая встреча")}
-                          </span>
-                        ) : (
-                          <span className={styles.bookedBadge}>
-                            <Lock size={11} />{" "}
-                            {slot.bookedByMe
-                              ? tr("Booked (You)", "Забронировано вами")
-                              : tr("Booked", "Забронировано")}
-                          </span>
-                        )}
-
-                        <span className={styles.slotTzInline}>
-                          {formatShortTimezoneLabel(
-                            slot.timezone || viewerTimezone,
-                            locale,
+                          {isAvailable ? (
+                            <span className={styles.availBadge}>
+                              <CheckCircle2 size={11} />{" "}
+                              {tr("Available", "Доступно")}
+                            </span>
+                          ) : slot.conflictWithOwnMeeting ? (
+                            <span className={styles.bookedBadge}>
+                              <Lock size={11} />{" "}
+                              {tr("Busy (Your Meeting)", "У вас другая встреча")}
+                            </span>
+                          ) : (
+                            <span className={styles.bookedBadge}>
+                              <Lock size={11} />{" "}
+                              {slot.bookedByMe
+                                ? tr("Booked (You)", "Забронировано вами")
+                                : tr("Booked", "Забронировано")}
+                            </span>
                           )}
-                        </span>
+                        </div>
+
+                        <div className={styles.slotLineMeta}>
+                          <span>
+                            {roleLabel}: <strong>{slotHostName}</strong>
+                          </span>
+                          <span>·</span>
+                          <span className={styles.slotTzInline}>
+                            <Globe size={11} />{" "}
+                            {formatShortTimezoneLabel(
+                              slot.timezone || viewerTimezone,
+                              locale,
+                            )}
+                          </span>
+                        </div>
                       </div>
 
                       <div className={styles.slotLineAction}>
                         {isAvailable ? (
                           <button
                             type="button"
-                            className={adminStyles.primaryButton}
-                            style={{ padding: "5px 12px", fontSize: 12 }}
+                            className={styles.bookBtn}
                             onClick={() => onBookSlot(slot)}
                           >
                             {tr("Book", "Записаться")}
@@ -203,9 +215,7 @@ function SlotScheduleColumn({
                             className={styles.occupiedLabel}
                             aria-disabled="true"
                           >
-                            {isBooked
-                              ? tr("Unavailable", "Занято")
-                              : tr("Unavailable", "Недоступно")}
+                            {tr("Booked", "Занято")}
                           </span>
                         )}
                       </div>
@@ -253,6 +263,13 @@ export default function StudentAvailableSlotsPanel({
     ],
   );
 
+  // Sync when returning to tab so another student's booking never stays stale green
+  useEffect(() => {
+    const onFocus = () => setManualTick((t) => t + 1);
+    window.addEventListener("focus", onFocus);
+    return () => window.removeEventListener("focus", onFocus);
+  }, []);
+
   useEffect(() => {
     const controller = new AbortController();
     meetingsApi
@@ -294,10 +311,20 @@ export default function StudentAvailableSlotsPanel({
           </h2>
           <p className={styles.subheading}>
             {tr(
-              "All published slots are displayed below. You can book any Available slot; Booked slots are already reserved.",
-              "Ниже показаны все опубликованные слоты. Вы можете записаться на любой свободный слот; занятые отмечены статусом «Забронировано».",
+              "Select any green Available slot to book a meeting. Red slots are already booked.",
+              "Выберите любой зелёный свободный слот для записи. Красные слоты уже забронированы.",
             )}
           </p>
+          <div className={styles.legendRow}>
+            <span className={styles.legendItem}>
+              <span className={styles.dotGreen} />{" "}
+              {tr("Available (Bookable)", "Доступно (можно записаться)")}
+            </span>
+            <span className={styles.legendItem}>
+              <span className={styles.dotRed} />{" "}
+              {tr("Booked (Unavailable)", "Забронировано (занято)")}
+            </span>
+          </div>
         </div>
 
         <div className={styles.controlsRow}>
@@ -310,7 +337,7 @@ export default function StudentAvailableSlotsPanel({
               value={viewerTimezone}
               onChange={onChangeTimezone}
               options={tzOptions}
-              style={{ minWidth: 210 }}
+              style={{ minWidth: 230 }}
             />
           </div>
 

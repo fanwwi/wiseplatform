@@ -1,6 +1,14 @@
 "use client";
 
-import { CheckCircle2, ExternalLink, Pencil, Video, XCircle } from "lucide-react";
+import { useState } from "react";
+import {
+  AlertTriangle,
+  CheckCircle2,
+  ExternalLink,
+  Pencil,
+  Video,
+  XCircle,
+} from "lucide-react";
 import adminStyles from "../../../../app/admin/Admin.module.css";
 import { Modal, StatusBadge } from "../../../../app/admin/components/AdminUI";
 import { useLanguage } from "../../../../i18n/LanguageContext";
@@ -20,11 +28,17 @@ export default function MeetingDetailsModal({
   onMarkCompleted,
 }) {
   const { tr, locale } = useLanguage();
+  const [nowMs] = useState(() => Date.now());
   if (!meeting) return null;
 
   const isActive =
     meeting.rawStatus === "SCHEDULED" || meeting.rawStatus === "RESCHEDULED";
   const safeUrl = meeting.meetingUrl ? toSafeExternalUrl(meeting.meetingUrl) : null;
+  const startMs = meeting.scheduledStartAt
+    ? new Date(meeting.scheduledStartAt).getTime()
+    : 0;
+  const studentWithinSixHours =
+    isStudent && startMs > 0 && startMs - nowMs < 6 * 60 * 60 * 1000;
 
   return (
     <Modal title={meeting.title} onClose={onClose} maxWidth={560}>
@@ -96,6 +110,40 @@ export default function MeetingDetailsModal({
           </a>
         )}
 
+        {meeting.cancelledReason && (
+          <div className={styles.block}>
+            <span className={styles.infoLabel}>
+              {tr("Cancellation Reason", "Причина отмены")}
+            </span>
+            <p className={styles.blockText}>{meeting.cancelledReason}</p>
+          </div>
+        )}
+
+        {isActive && studentWithinSixHours && (
+          <div
+            role="note"
+            style={{
+              display: "flex",
+              alignItems: "flex-start",
+              gap: 9,
+              padding: "10px 12px",
+              borderRadius: 10,
+              background: "var(--wise-warning-bg)",
+              border: "1px solid var(--wise-warning-border)",
+              color: "var(--wise-warning-text)",
+              fontSize: 12.5,
+            }}
+          >
+            <AlertTriangle size={16} style={{ flexShrink: 0, marginTop: 1 }} />
+            <span>
+              {tr(
+                "Cancellation is no longer permitted through the student interface because less than 6 hours remain before the meeting starts.",
+                "Отмена встречи через кабинет студента недоступна, так как до начала осталось менее 6 часов.",
+              )}
+            </span>
+          </div>
+        )}
+
         {isActive && (
           <div className={styles.actions}>
             {!isStudent && (
@@ -119,7 +167,15 @@ export default function MeetingDetailsModal({
             <button
               type="button"
               className={adminStyles.dangerButton}
-              disabled={busy}
+              disabled={busy || studentWithinSixHours}
+              title={
+                studentWithinSixHours
+                  ? tr(
+                      "Cannot cancel within 6 hours of start time",
+                      "Нельзя отменить менее чем за 6 часов до начала",
+                    )
+                  : undefined
+              }
               onClick={() => onCancel(meeting)}
             >
               <XCircle size={14} /> {tr("Cancel Meeting", "Отменить")}

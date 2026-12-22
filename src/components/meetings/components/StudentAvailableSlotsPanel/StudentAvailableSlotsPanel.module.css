@@ -30,6 +30,37 @@
   color: var(--wise-muted);
 }
 
+.legendRow {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  flex-wrap: wrap;
+  margin-top: 6px;
+  font-size: 12px;
+  color: var(--wise-text-secondary);
+}
+
+.legendItem {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 600;
+}
+
+.dotGreen {
+  width: 9px;
+  height: 9px;
+  border-radius: 999px;
+  background: var(--wise-success-dot);
+}
+
+.dotRed {
+  width: 9px;
+  height: 9px;
+  border-radius: 999px;
+  background: var(--wise-danger-dot);
+}
+
 .controlsRow {
   display: flex;
   align-items: flex-end;
@@ -65,7 +96,7 @@
 
 .schedulesGrid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(330px, 1fr));
   gap: 14px;
   align-items: start;
 }
@@ -145,9 +176,9 @@
   font-weight: 700;
   padding: 2px 8px;
   border-radius: 999px;
-  background: var(--wise-neutral-bg);
-  color: var(--wise-neutral-text);
-  border: 1px solid var(--wise-neutral-border);
+  background: var(--wise-danger-bg);
+  color: var(--wise-danger-text);
+  border: 1px solid var(--wise-danger-border);
 }
 
 .dateGroups {
@@ -159,7 +190,7 @@
 .dateGroup {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 7px;
 }
 
 .dateGroupTitle {
@@ -173,7 +204,7 @@
 .slotRows {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 7px;
 }
 
 .slotLine {
@@ -182,71 +213,98 @@
   justify-content: space-between;
   gap: 10px;
   flex-wrap: wrap;
-  padding: 9px 11px;
+  padding: 10px 12px;
   border-radius: 10px;
-  border: 1px solid var(--wise-border);
+  border: 1.5px solid var(--wise-border);
   background: var(--wise-surface);
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
 }
 
+/* GREEN — Available & Bookable */
 .slotLineAvailable {
+  background: var(--wise-success-bg);
   border-color: var(--wise-success-border);
 }
 
+.slotLineAvailable:hover {
+  border-color: var(--wise-success-dot);
+  box-shadow: var(--wise-shadow-sm);
+}
+
+/* RED — Booked & Unavailable */
 .slotLineBooked {
-  background: var(--wise-neutral-bg);
-  border-color: var(--wise-neutral-border);
-  opacity: 0.86;
+  background: var(--wise-danger-bg);
+  border-color: var(--wise-danger-border);
+  cursor: not-allowed;
 }
 
 .slotLineInfo {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.slotLinePrimary {
   display: flex;
   align-items: center;
   gap: 8px;
   flex-wrap: wrap;
 }
 
+.slotLineMeta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 11.5px;
+  color: var(--wise-text-secondary);
+}
+
 .slotLineTime {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  font-size: 13.5px;
+  font-size: 14px;
   font-weight: 750;
   color: var(--wise-navy);
   font-variant-numeric: tabular-nums;
 }
 
 .slotLineBooked .slotLineTime {
-  color: var(--wise-muted);
+  color: var(--wise-danger-text);
 }
 
 .availBadge {
   display: inline-flex;
   align-items: center;
-  gap: 3px;
-  font-size: 11px;
-  font-weight: 750;
-  padding: 2px 8px;
-  border-radius: 999px;
-  background: var(--wise-success-bg);
-  color: var(--wise-success-text);
-  border: 1px solid var(--wise-success-border);
-}
-
-.bookedBadge {
-  display: inline-flex;
-  align-items: center;
-  gap: 3px;
+  gap: 4px;
   font-size: 11px;
   font-weight: 750;
   padding: 2px 8px;
   border-radius: 999px;
   background: var(--wise-surface);
-  color: var(--wise-muted);
-  border: 1px solid var(--wise-border-strong);
+  color: var(--wise-success-text);
+  border: 1px solid var(--wise-success-dot);
+}
+
+.bookedBadge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  font-weight: 750;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--wise-surface);
+  color: var(--wise-danger-text);
+  border: 1px solid var(--wise-danger-dot);
 }
 
 .slotTzInline {
-  font-size: 11px;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-size: 11.5px;
   color: var(--wise-muted);
 }
 
@@ -255,10 +313,25 @@
   align-items: center;
 }
 
+.bookBtn {
+  padding: 6px 14px;
+  border-radius: 8px;
+  border: 1px solid var(--wise-success-text);
+  background: var(--wise-success-text);
+  color: #ffffff;
+  font-size: 12.5px;
+  font-weight: 700;
+  transition: opacity 0.14s ease;
+}
+
+.bookBtn:hover {
+  opacity: 0.9;
+}
+
 .occupiedLabel {
   font-size: 11.5px;
-  font-weight: 650;
-  color: var(--wise-muted);
+  font-weight: 700;
+  color: var(--wise-danger-text);
   padding: 4px 8px;
 }
 

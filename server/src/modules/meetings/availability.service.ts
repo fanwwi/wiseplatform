@@ -1611,9 +1611,7 @@ export class AvailabilityService {
 
     // Strict slot status checks
     if (slot.status === AvailabilitySlotStatus.BOOKED) {
-      throw new ConflictException(
-        'This availability slot has already been booked by another student.',
-      );
+      throw new ConflictException('This slot has already been booked.');
     }
     if (slot.status === AvailabilitySlotStatus.CANCELLED) {
       throw new BadRequestException(
@@ -1696,9 +1694,7 @@ export class AvailabilityService {
       },
     });
     if (claimed.count !== 1) {
-      throw new ConflictException(
-        'This availability slot was just booked by someone else. Please choose another available slot.',
-      );
+      throw new ConflictException('This slot has already been booked.');
     }
   }
 

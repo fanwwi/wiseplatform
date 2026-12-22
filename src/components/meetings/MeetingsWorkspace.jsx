@@ -12,11 +12,12 @@ import {
 
 import styles from "../../app/admin/Admin.module.css";
 import localStyles from "./MeetingsWorkspace.module.css";
-import { ConfirmDialog, StatusBadge } from "../../app/admin/components/AdminUI";
+import { StatusBadge } from "../../app/admin/components/AdminUI";
 import WiseSelect from "../common/WiseSelect";
 import CreatorRoleBadge from "../common/CreatorRoleBadge";
 import GoogleCalendarConnectCard from "./GoogleCalendarConnectCard";
 import MeetingDetailsModal from "./components/MeetingDetailsModal/MeetingDetailsModal";
+import CancelMeetingModal from "./components/CancelMeetingModal/CancelMeetingModal";
 import MeetingsCalendar from "./components/MeetingsCalendar/MeetingsCalendar";
 import StudentAvailableSlotsPanel from "./components/StudentAvailableSlotsPanel/StudentAvailableSlotsPanel";
 import BookMeetingModal from "./components/BookMeetingModal/BookMeetingModal";
@@ -102,6 +103,7 @@ export default function MeetingsWorkspace({ role = "STUDENT" }) {
 
   const [detailMeeting, setDetailMeeting] = useState(null);
   const [cancelTarget, setCancelTarget] = useState(null);
+  const [cancelError, setCancelError] = useState("");
 
   const reload = useCallback(() => {
     setLoading(true);
@@ -285,22 +287,27 @@ export default function MeetingsWorkspace({ role = "STUDENT" }) {
     [meetings, tr],
   );
 
-  const handleConfirmCancel = async () => {
+  const handleConfirmCancel = async (reason) => {
     if (!cancelTarget) return;
     setBusy(true);
+    setCancelError("");
     try {
-      await meetingsApi.cancel(cancelTarget.id, "");
+      await meetingsApi.cancel(cancelTarget.id, reason);
       setCancelTarget(null);
       setDetailMeeting(null);
       setNotice(
         tr(
-          "Meeting cancelled. Available slots have been updated.",
-          "Встреча отменена. Свободные слоты обновлены.",
+          "Meeting cancelled. The time slot is available again.",
+          "Встреча отменена. Слот снова доступен для записи.",
         ),
       );
       reload();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed.");
+      setCancelError(
+        err instanceof Error
+          ? err.message
+          : tr("Unable to cancel meeting.", "Не удалось отменить встречу."),
+      );
     } finally {
       setBusy(false);
     }
@@ -789,6 +796,7 @@ export default function MeetingsWorkspace({ role = "STUDENT" }) {
       )}
 
       <MeetingDetailsModal
+        key={detailMeeting?.id || "closed"}
         meeting={detailMeeting}
         userTz={viewerTimezone}
         isStudent={isStudent}
@@ -796,20 +804,25 @@ export default function MeetingsWorkspace({ role = "STUDENT" }) {
         busy={busy}
         onClose={() => setDetailMeeting(null)}
         onEdit={openEditMeetingModal}
-        onCancel={(mtg) => setCancelTarget(mtg)}
+        onCancel={(mtg) => {
+          setCancelError("");
+          setCancelTarget(mtg);
+        }}
         onMarkCompleted={handleMarkCompleted}
       />
 
       {cancelTarget && (
-        <ConfirmDialog
-          title={tr("Cancel Meeting?", "Отменить встречу?")}
-          message={tr(
-            `Are you sure you want to cancel "${cancelTarget.title}"?`,
-            `Отменить встречу «${cancelTarget.title}»? Все участники получат уведомление.`,
-          )}
-          confirmLabel={tr("Cancel Meeting", "Отменить")}
-          danger
-          onCancel={() => setCancelTarget(null)}
+        <CancelMeetingModal
+          key={cancelTarget.id}
+          meeting={cancelTarget}
+          role={role}
+          userTz={viewerTimezone}
+          busy={busy}
+          error={cancelError}
+          onKeep={() => {
+            setCancelTarget(null);
+            setCancelError("");
+          }}
           onConfirm={handleConfirmCancel}
         />
       )}

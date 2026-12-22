@@ -2239,6 +2239,8 @@ export function mapMeeting(raw) {
     date: formatIsoDate(startAt),
     localDateKey: dateKey,
     durationMinutes: Number(raw.durationMinutes ?? 30),
+    slotId: raw.availabilitySlot?.id || raw.slotId || null,
+    slotTimezone: raw.availabilitySlot?.timezone || null,
     rawStatus: raw.status || "SCHEDULED",
     status: MEETING_STATUS_TO_UI[raw.status] || raw.status || "Scheduled",
     cancelledReason: raw.cancelledReason || "",

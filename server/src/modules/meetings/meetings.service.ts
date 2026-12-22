@@ -22,6 +22,7 @@ import { buildPaginatedResponse } from '../../common/utils/pagination.util';
 import { PrismaService } from '../../prisma/prisma.service';
 import { GoogleCalendarService } from '../google-calendar/google-calendar.service';
 import { NotificationsService } from '../notifications/notifications.service';
+import { formatUtcSlotInTimezone, normalizeTimezone } from './availability-time.util';
 import { AvailabilityService } from './availability.service';
 import {
   CancelMeetingDto,
@@ -66,6 +67,17 @@ const MEETING_INCLUDE = {
     },
   },
 } satisfies Prisma.MeetingInclude;
+
+const STUDENT_CANCELLATION_MIN_LEAD_MS = 6 * 60 * 60 * 1000; // 6 hours
+
+function formatSlotNotificationParts(
+  startAt: Date,
+  endAt: Date,
+  timezone?: string | null,
+) {
+  const safeTz = normalizeTimezone(timezone, 'UTC');
+  return formatUtcSlotInTimezone(startAt, endAt, safeTz);
+}
 
 function formatWhenForUser(date: Date, timezone?: string | null): string {
   const tz = timezone || 'UTC';
@@ -299,11 +311,23 @@ export class MeetingsService {
       return created;
     });
 
-    // Notify counterparty (never duplicate)
+    // Notify slot owner AND confirm to student (never duplicate)
     const hostUserId = meeting.curator?.userId ?? meeting.mentor?.userId;
     const hostUser = meeting.curator?.user ?? meeting.mentor?.user;
     const hostHref = isMentor ? '/mentor/meetings' : '/curator/meetings';
-    const rolePrefix = isMentor ? 'Mentor ' : '';
+    const hostRoleLabel = isMentor ? 'Mentor' : 'Curator';
+    const slotTz =
+      (meeting as any).availabilitySlot?.timezone || hostUser?.timezone || 'UTC';
+    const hostParts = formatSlotNotificationParts(
+      meeting.scheduledStartAt,
+      meeting.scheduledEndAt,
+      hostUser?.timezone || slotTz,
+    );
+    const studentParts = formatSlotNotificationParts(
+      meeting.scheduledStartAt,
+      meeting.scheduledEndAt,
+      meeting.student.user.timezone || slotTz,
+    );
 
     if (actor.role === UserRole.STUDENT) {
       if (hostUserId && hostUser) {
@@ -311,8 +335,8 @@ export class MeetingsService {
           recipientUserId: hostUserId,
           senderUserId: actor.id,
           eventType: NotificationEventType.MEETING_BOOKED,
-          title: `New ${rolePrefix}Meeting Booked: ${meeting.title}`,
-          message: `${meeting.student.user.fullName} booked a ${meeting.durationMinutes}-min meeting with you on ${formatWhenForUser(meeting.scheduledStartAt, hostUser.timezone)}.`,
+          title: `New Meeting Booked: ${meeting.title}`,
+          message: `Student: ${meeting.student.user.fullName} | Date: ${hostParts.date} | Time: ${hostParts.startTime}–${hostParts.endTime} (${hostParts.timezone}) | Title: ${meeting.title}`,
           relatedEntityType: 'meeting',
           relatedEntityId: meeting.id,
           targetHref: hostHref,
@@ -321,13 +345,28 @@ export class MeetingsService {
           sendEmail: true,
         });
       }
+
+      // Confirmation notification to the student
+      await this.notificationsService.dispatch({
+        recipientUserId: meeting.student.userId,
+        senderUserId: actor.id,
+        eventType: NotificationEventType.MEETING_BOOKED,
+        title: `Meeting Confirmed: ${meeting.title}`,
+        message: `${hostRoleLabel}: ${hostUser?.fullName || hostRoleLabel} | Date: ${studentParts.date} | Time: ${studentParts.startTime}–${studentParts.endTime} (${studentParts.timezone}) | Title: ${meeting.title}`,
+        relatedEntityType: 'meeting',
+        relatedEntityId: meeting.id,
+        targetHref: '/student/meetings',
+        adminHref: '/admin/meetings',
+        dedupeKey: `meeting-booked:${meeting.id}:${meeting.student.userId}`,
+        sendEmail: false,
+      });
     } else {
       await this.notificationsService.dispatch({
         recipientUserId: meeting.student.userId,
         senderUserId: actor.id,
         eventType: NotificationEventType.MEETING_BOOKED,
-        title: `New ${rolePrefix}Meeting Scheduled: ${meeting.title}`,
-        message: `${isMentor ? 'Mentor ' : ''}${hostUser?.fullName || actor.fullName} scheduled a ${meeting.durationMinutes}-min meeting with you on ${formatWhenForUser(meeting.scheduledStartAt, meeting.student.user.timezone)}.`,
+        title: `New ${hostRoleLabel} Meeting Scheduled: ${meeting.title}`,
+        message: `${hostRoleLabel}: ${hostUser?.fullName || actor.fullName} | Date: ${studentParts.date} | Time: ${studentParts.startTime}–${studentParts.endTime} (${studentParts.timezone}) | Title: ${meeting.title}`,
         relatedEntityType: 'meeting',
         relatedEntityId: meeting.id,
         targetHref: '/student/meetings',
@@ -341,8 +380,8 @@ export class MeetingsService {
           recipientUserId: hostUserId,
           senderUserId: actor.id,
           eventType: NotificationEventType.MEETING_BOOKED,
-          title: `New ${rolePrefix}Meeting Scheduled: ${meeting.title}`,
-          message: `${actor.fullName} scheduled a ${meeting.durationMinutes}-min meeting with ${meeting.student.user.fullName} on ${formatWhenForUser(meeting.scheduledStartAt, hostUser.timezone)}.`,
+          title: `New ${hostRoleLabel} Meeting Scheduled: ${meeting.title}`,
+          message: `Student: ${meeting.student.user.fullName} | Date: ${hostParts.date} | Time: ${hostParts.startTime}–${hostParts.endTime} (${hostParts.timezone}) | Title: ${meeting.title}`,
           relatedEntityType: 'meeting',
           relatedEntityId: meeting.id,
           targetHref: hostHref,
@@ -776,6 +815,27 @@ export class MeetingsService {
     const existing = await this.assertCanAccessMeeting(actor, meetingId, true);
 
     const now = new Date();
+    const trimmedReason = dto.reason?.trim() || '';
+    const msUntilStart = existing.scheduledStartAt.getTime() - now.getTime();
+    const withinSixHourWindow = msUntilStart < STUDENT_CANCELLATION_MIN_LEAD_MS;
+
+    // 6-hour cancellation rule & mandatory reason for students (calculated from actual UTC timestamp)
+    if (actor.role === UserRole.STUDENT) {
+      if (withinSixHourWindow) {
+        throw new BadRequestException(
+          'Meetings can only be cancelled at least 6 hours before the scheduled start time. Cancellation is no longer permitted through the student interface.',
+        );
+      }
+      if (!trimmedReason) {
+        throw new BadRequestException(
+          'A cancellation reason is required to cancel a meeting.',
+        );
+      }
+    }
+
+    const isAdminOverride =
+      actor.role === UserRole.ADMIN && withinSixHourWindow;
+
     const cancelled = await this.prisma.$transaction(async (tx) => {
       const claimed = await tx.meeting.updateMany({
         where: {
@@ -785,7 +845,7 @@ export class MeetingsService {
         },
         data: {
           status: MeetingStatus.CANCELLED,
-          cancelledReason: dto.reason?.trim() || null,
+          cancelledReason: trimmedReason || null,
           cancelledAt: now,
           cancelledById: actor.id,
         },
@@ -811,10 +871,24 @@ export class MeetingsService {
           curatorId: existing.curatorId,
           mentorId: existing.mentorId,
           category: 'meeting',
-          actionType: 'MEETING_CANCELLED',
-          actionDescription: `${actor.fullName} cancelled meeting "${existing.title}"`,
+          actionType: isAdminOverride
+            ? 'MEETING_CANCELLED_ADMIN_OVERRIDE'
+            : 'MEETING_CANCELLED',
+          actionDescription: isAdminOverride
+            ? `${actor.fullName} (Admin Override within 6h window) cancelled meeting "${existing.title}"${trimmedReason ? ` — Reason: ${trimmedReason}` : ''}`
+            : `${actor.fullName} cancelled meeting "${existing.title}"${trimmedReason ? ` — Reason: ${trimmedReason}` : ''}`,
           entityType: 'meeting',
           entityId: existing.id,
+          ...(isAdminOverride
+            ? {
+                metadata: {
+                  adminOverride: true,
+                  withinSixHourWindow: true,
+                  hoursBeforeStart: Number((msUntilStart / 3_600_000).toFixed(2)),
+                  reason: trimmedReason || null,
+                },
+              }
+            : {}),
         },
       });
 
@@ -822,7 +896,10 @@ export class MeetingsService {
     });
 
     const hostUserId = cancelled.curator?.userId ?? cancelled.mentor?.userId;
+    const hostUser = cancelled.curator?.user ?? cancelled.mentor?.user;
     const hostHref = cancelled.mentor ? '/mentor/meetings' : '/curator/meetings';
+    const slotTz =
+      (cancelled as any).availabilitySlot?.timezone || hostUser?.timezone || 'UTC';
     const recipientUserIds = (
       actor.role === UserRole.STUDENT
         ? [hostUserId]
@@ -832,15 +909,24 @@ export class MeetingsService {
     ).filter((id): id is string => Boolean(id));
 
     for (const rid of recipientUserIds) {
+      const targetUser =
+        rid === hostUserId && hostUser ? hostUser : cancelled.student.user;
+      const parts = formatSlotNotificationParts(
+        cancelled.scheduledStartAt,
+        cancelled.scheduledEndAt,
+        targetUser.timezone || slotTz,
+      );
       const rolePrefix = cancelled.mentor ? 'Mentor' : 'Curator';
+      const reasonSegment = cancelled.cancelledReason
+        ? ` | Reason: ${cancelled.cancelledReason}`
+        : '';
+
       await this.notificationsService.dispatch({
         recipientUserId: rid,
         senderUserId: actor.id,
         eventType: NotificationEventType.MEETING_CANCELLED,
         title: `${rolePrefix} Meeting Cancelled: ${cancelled.title}`,
-        message: cancelled.cancelledReason
-          ? `Cancelled by ${actor.fullName}: ${cancelled.cancelledReason}`
-          : `${actor.fullName} cancelled the meeting.`,
+        message: `Student: ${cancelled.student.user.fullName} | Meeting: ${cancelled.title} | Original Date & Time: ${parts.date} ${parts.startTime}–${parts.endTime} (${parts.timezone})${reasonSegment}`,
         relatedEntityType: 'meeting',
         relatedEntityId: cancelled.id,
         targetHref: rid === hostUserId ? hostHref : '/student/meetings',

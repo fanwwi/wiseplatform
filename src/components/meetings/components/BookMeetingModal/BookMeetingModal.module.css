@@ -149,26 +149,44 @@
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 1px;
+  gap: 2px;
   padding: 8px 6px;
   border-radius: 8px;
-  border: 1px solid var(--wise-border);
+  border: 1.5px solid var(--wise-border);
   background: var(--wise-surface);
   transition: all 0.14s ease;
 }
 
-.slotChip:hover {
-  border-color: var(--wise-accent);
+.slotChipAvailable {
+  background: var(--wise-success-bg);
+  border-color: var(--wise-success-border);
+}
+
+.slotChipAvailable:hover {
+  border-color: var(--wise-success-dot);
+}
+
+.slotChipBooked {
+  background: var(--wise-danger-bg);
+  border-color: var(--wise-danger-border);
+  cursor: not-allowed;
+  opacity: 0.9;
+}
+
+.slotChipBooked .slotChipTime,
+.slotChipBooked .slotChipStatus {
+  color: var(--wise-danger-text);
 }
 
 .slotChipActive {
-  background: var(--wise-accent);
-  border-color: var(--wise-accent);
+  background: var(--wise-success-text);
+  border-color: var(--wise-success-text);
   color: #ffffff;
 }
 
 .slotChipActive .slotChipTime,
-.slotChipActive .slotChipSub {
+.slotChipActive .slotChipSub,
+.slotChipActive .slotChipStatus {
   color: #ffffff;
 }
 
@@ -186,6 +204,84 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.slotChipStatus {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-size: 10.5px;
+  font-weight: 700;
+  color: var(--wise-success-text);
+}
+
+.readonlySlotCard {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 14px;
+  border-radius: 12px;
+  border: 1.5px solid var(--wise-success-border);
+  background: var(--wise-success-bg);
+}
+
+.readonlySlotHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.readonlyRoleBadge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13.5px;
+  font-weight: 750;
+  color: var(--wise-navy);
+}
+
+.readonlyAvailTag {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  font-weight: 750;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--wise-surface);
+  color: var(--wise-success-text);
+  border: 1px solid var(--wise-success-dot);
+}
+
+.readonlyGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  gap: 10px;
+}
+
+.readonlyField {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: var(--wise-surface);
+  border: 1px solid var(--wise-border);
+}
+
+.readonlyField span {
+  font-size: 10.5px;
+  font-weight: 650;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  color: var(--wise-muted);
+}
+
+.readonlyField strong {
+  font-size: 13px;
+  color: var(--wise-navy);
 }
 
 .selectedSummary {
