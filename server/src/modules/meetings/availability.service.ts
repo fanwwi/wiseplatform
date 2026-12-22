@@ -68,6 +68,8 @@ export interface SerializedManualSlot {
   description: string | null;
   status: AvailabilitySlotStatus;
   available: boolean;
+  bookedByMe?: boolean;
+  conflictWithOwnMeeting?: boolean;
   meetingId: string | null;
   meeting: {
     id: string;
@@ -968,7 +970,7 @@ export class AvailabilityService {
   // STUDENT & BOOKING AVAILABLE SLOTS (EXPLICITLY PUBLISHED SLOTS ONLY!)
   // =========================================================================
 
-  private async loadBookableManualSlotsForHost(
+  private async loadPublishedSlotsForHost(
     hostRole: AvailabilityHostRole,
     profileId: string,
     options: {
@@ -978,6 +980,7 @@ export class AvailabilityService {
       toDate?: string;
       studentId?: string | null;
       excludeMeetingId?: string | null;
+      privacySafe?: boolean;
       now: Date;
     },
   ) {
@@ -986,6 +989,9 @@ export class AvailabilityService {
       return {
         host: null,
         viewerTimezone: options.viewerTimezone,
+        availableCount: 0,
+        bookedCount: 0,
+        totalCount: 0,
         dates: [],
         slots: [] as SerializedManualSlot[],
         emptyReason: 'UNASSIGNED' as SlotsEmptyReason,
@@ -996,6 +1002,9 @@ export class AvailabilityService {
       return {
         host,
         viewerTimezone: options.viewerTimezone,
+        availableCount: 0,
+        bookedCount: 0,
+        totalCount: 0,
         dates: [],
         slots: [] as SerializedManualSlot[],
         emptyReason: 'HOST_INACTIVE' as SlotsEmptyReason,
@@ -1050,8 +1059,7 @@ export class AvailabilityService {
         : Promise.resolve([]),
     ]);
 
-    let hasBookedInScope = false;
-    const bookableSlots: SerializedManualSlot[] = [];
+    const visibleSlots: SerializedManualSlot[] = [];
 
     for (const raw of allFutureHostSlots) {
       const serialized = this.serializeSlot(
@@ -1066,64 +1074,122 @@ export class AvailabilityService {
       if (options.fromDate && serialized.date < options.fromDate) continue;
       if (options.toDate && serialized.date > options.toDate) continue;
 
-      if (serialized.status === AvailabilitySlotStatus.BOOKED) {
-        hasBookedInScope = true;
+      if (
+        serialized.status !== AvailabilitySlotStatus.AVAILABLE &&
+        serialized.status !== AvailabilitySlotStatus.BOOKED
+      ) {
         continue;
       }
 
-      if (serialized.status !== AvailabilitySlotStatus.AVAILABLE) {
+      const isOwnBooking = Boolean(
+        options.studentId &&
+          raw.meeting &&
+          raw.meeting.studentId === options.studentId,
+      );
+
+      // Privacy-safe sanitization for student view: NEVER leak other students' meeting details/notes/names
+      const baseSlot: SerializedManualSlot = options.privacySafe
+        ? {
+            ...serialized,
+            meeting: null,
+            meetingId: isOwnBooking ? serialized.meetingId : null,
+            bookedByMe: isOwnBooking,
+          }
+        : {
+            ...serialized,
+            bookedByMe: isOwnBooking,
+          };
+
+      if (baseSlot.status === AvailabilitySlotStatus.BOOKED) {
+        visibleSlots.push({
+          ...baseSlot,
+          status: AvailabilitySlotStatus.BOOKED,
+          available: false,
+        });
         continue;
       }
 
-      // Never show a slot as available if host or student has a conflicting active meeting
       const sStart = raw.startAt.getTime();
       const sEnd = raw.endAt.getTime();
       const hostBusy = hostMeetings.some(
         (m) => m.scheduledStartAt.getTime() < sEnd && m.scheduledEndAt.getTime() > sStart,
       );
       if (hostBusy) {
-        hasBookedInScope = true;
+        visibleSlots.push({
+          ...baseSlot,
+          status: AvailabilitySlotStatus.BOOKED,
+          available: false,
+        });
         continue;
       }
+
       const studentBusy = studentMeetings.some(
         (m) => m.scheduledStartAt.getTime() < sEnd && m.scheduledEndAt.getTime() > sStart,
       );
       if (studentBusy) {
+        visibleSlots.push({
+          ...baseSlot,
+          available: false,
+          conflictWithOwnMeeting: true,
+        });
         continue;
       }
 
-      bookableSlots.push(serialized);
+      visibleSlots.push({
+        ...baseSlot,
+        status: AvailabilitySlotStatus.AVAILABLE,
+        available: true,
+      });
     }
 
-    // Group distinct dates that have bookable slots
-    const dateCounts = new Map<string, number>();
-    for (const s of bookableSlots) {
-      dateCounts.set(s.date, (dateCounts.get(s.date) || 0) + 1);
+    // Group distinct dates with available & booked counts
+    const dateMap = new Map<string, { availableCount: number; bookedCount: number }>();
+    let availableCount = 0;
+    let bookedCount = 0;
+
+    for (const s of visibleSlots) {
+      const entry = dateMap.get(s.date) ?? { availableCount: 0, bookedCount: 0 };
+      if (s.available) {
+        entry.availableCount += 1;
+        availableCount += 1;
+      } else {
+        entry.bookedCount += 1;
+        bookedCount += 1;
+      }
+      dateMap.set(s.date, entry);
     }
-    const dates = Array.from(dateCounts.entries())
+
+    const dates = Array.from(dateMap.entries())
       .sort(([a], [b]) => a.localeCompare(b))
-      .map(([date, availableCount]) => ({
+      .map(([date, counts]) => ({
         date,
-        availableCount,
-        status: 'AVAILABLE' as const,
+        availableCount: counts.availableCount,
+        bookedCount: counts.bookedCount,
+        totalCount: counts.availableCount + counts.bookedCount,
+        status:
+          counts.availableCount > 0
+            ? ('AVAILABLE' as const)
+            : ('ALL_BOOKED' as const),
       }));
 
     let emptyReason: SlotsEmptyReason = null;
-    if (bookableSlots.length === 0) {
-      if (allFutureHostSlots.length === 0) {
-        emptyReason = 'NO_SLOTS_PUBLISHED';
-      } else if (hasBookedInScope) {
-        emptyReason = 'ALL_SLOTS_BOOKED';
-      } else {
-        emptyReason = 'NO_AVAILABLE_SLOTS';
-      }
+    if (visibleSlots.length === 0) {
+      emptyReason =
+        allFutureHostSlots.length === 0
+          ? 'NO_SLOTS_PUBLISHED'
+          : 'NO_AVAILABLE_SLOTS';
+    } else if (availableCount === 0) {
+      emptyReason = 'ALL_SLOTS_BOOKED';
     }
 
     return {
       host,
       viewerTimezone: options.viewerTimezone,
+      availableCount,
+      bookedCount,
+      totalCount: visibleSlots.length,
       dates,
-      slots: bookableSlots,
+      slots: visibleSlots,
       emptyReason,
     };
   }
@@ -1196,6 +1262,9 @@ export class AvailabilityService {
       const unassignedResponse = {
         host: null,
         viewerTimezone,
+        availableCount: 0,
+        bookedCount: 0,
+        totalCount: 0,
         dates: [],
         slots: [] as SerializedManualSlot[],
         emptyReason: 'UNASSIGNED' as SlotsEmptyReason,
@@ -1213,7 +1282,7 @@ export class AvailabilityService {
       const [curatorSlots, mentorSlots] = await Promise.all([
         wantCurator
           ? assignedPrimary
-            ? this.loadBookableManualSlotsForHost(
+            ? this.loadPublishedSlotsForHost(
                 AvailabilityHostRole.CURATOR,
                 assignedPrimary.curatorId,
                 {
@@ -1223,6 +1292,7 @@ export class AvailabilityService {
                   toDate: query.toDate,
                   studentId: actor.studentProfileId,
                   excludeMeetingId: query.excludeMeetingId,
+                  privacySafe: true,
                   now,
                 },
               )
@@ -1230,7 +1300,7 @@ export class AvailabilityService {
           : Promise.resolve(null),
         wantMentor
           ? assignedMentor
-            ? this.loadBookableManualSlotsForHost(
+            ? this.loadPublishedSlotsForHost(
                 AvailabilityHostRole.MENTOR,
                 assignedMentor.mentorId,
                 {
@@ -1240,6 +1310,7 @@ export class AvailabilityService {
                   toDate: query.toDate,
                   studentId: actor.studentProfileId,
                   excludeMeetingId: query.excludeMeetingId,
+                  privacySafe: true,
                   now,
                 },
               )
@@ -1270,7 +1341,7 @@ export class AvailabilityService {
       mentorId: query.mentorId,
     });
 
-    return this.loadBookableManualSlotsForHost(
+    return this.loadPublishedSlotsForHost(
       target.hostRole,
       target.profileId,
       {
@@ -1280,6 +1351,7 @@ export class AvailabilityService {
         toDate: query.toDate,
         studentId: query.studentId ?? null,
         excludeMeetingId: query.excludeMeetingId ?? null,
+        privacySafe: false,
         now,
       },
     );

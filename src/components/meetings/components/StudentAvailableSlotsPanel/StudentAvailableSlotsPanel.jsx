@@ -5,8 +5,10 @@ import {
   Calendar,
   CalendarOff,
   CheckCircle2,
+  Clock,
   Compass,
   Globe,
+  Lock,
   RefreshCw,
   UserCheck,
 } from "lucide-react";
@@ -21,49 +23,198 @@ import {
 } from "../../../../lib/timezoneUtils";
 import styles from "./StudentAvailableSlotsPanel.module.css";
 
-function renderEmptyStateCopy(emptyReason, hostLabel, hostName, tr) {
-  switch (emptyReason) {
-    case "UNASSIGNED":
-      return {
-        title: tr(`No ${hostLabel} assigned`, `${hostLabel} не назначен`),
-        desc: tr(
-          `Once an active ${hostLabel.toLowerCase()} is assigned to your account, their published available slots will appear here.`,
-          `Когда к вашему аккаунту будет назначен активный ${hostLabel.toLowerCase()}, здесь появятся опубликованные слоты.`,
-        ),
-      };
-    case "NO_SLOTS_PUBLISHED":
-      return {
-        title: tr("No available slots published yet", "Свободные слоты ещё не опубликованы"),
-        desc: tr(
-          `${hostName || hostLabel} has not published any available meeting slots yet. Check back soon or contact them directly.`,
-          `${hostName || hostLabel} пока не добавил(а) доступные слоты для встреч. Загляните позже или свяжитесь напрямую.`,
-        ),
-      };
-    case "ALL_SLOTS_BOOKED":
-      return {
-        title: tr("All published slots are booked", "Все опубликованные слоты заняты"),
-        desc: tr(
-          `All currently published slots for ${hostName || hostLabel} have been booked.`,
-          `Все опубликованные слоты (${hostName || hostLabel}) на данный момент забронированы.`,
-        ),
-      };
-    case "HOST_INACTIVE":
-      return {
-        title: tr("Unavailable", "Недоступно"),
-        desc: tr(
-          `${hostName || hostLabel} is currently inactive for bookings.`,
-          `${hostName || hostLabel} временно недоступен(а) для бронирования.`,
-        ),
-      };
-    default:
-      return {
-        title: tr("No available slots", "Нет доступных слотов"),
-        desc: tr(
-          "No open slots match the current filter.",
-          "Нет свободных слотов по текущему фильтру.",
-        ),
-      };
+function renderEmptyCopy(emptyReason, hostLabel, hostName, tr) {
+  if (emptyReason === "UNASSIGNED") {
+    return {
+      title: tr(`No ${hostLabel} assigned`, `${hostLabel} не назначен`),
+      desc: tr(
+        `Once an active ${hostLabel.toLowerCase()} is assigned to your account, their published time slots will appear here.`,
+        `Когда к вашему аккаунту будет назначен активный ${hostLabel.toLowerCase()}, здесь появятся опубликованные слоты.`,
+      ),
+    };
   }
+  if (emptyReason === "HOST_INACTIVE") {
+    return {
+      title: tr("Currently unavailable", "Временно недоступно"),
+      desc: tr(
+        `${hostName || hostLabel} is currently inactive for bookings.`,
+        `${hostName || hostLabel} временно недоступен(а) для записи.`,
+      ),
+    };
+  }
+  return {
+    title: tr("No time slots published yet", "Слоты ещё не опубликованы"),
+    desc: tr(
+      `${hostName || hostLabel} has not published any meeting slots yet.`,
+      `${hostName || hostLabel} пока не добавил(а) слоты для встреч.`,
+    ),
+  };
+}
+
+function SlotScheduleColumn({
+  roleType,
+  data,
+  loading,
+  viewerTimezone,
+  locale,
+  tr,
+  onBookSlot,
+}) {
+  const isMentor = roleType === "MENTOR";
+  const roleLabel = isMentor ? tr("Mentor", "Ментор") : tr("Curator", "Куратор");
+  const allSlots = useMemo(() => data?.slots || [], [data]);
+  const availCount = data?.availableCount ?? allSlots.filter((s) => s.available).length;
+  const bookedCount = data?.bookedCount ?? allSlots.filter((s) => !s.available).length;
+
+  const groupedByDate = useMemo(() => {
+    const map = new Map();
+    for (const s of allSlots) {
+      const list = map.get(s.date) || [];
+      list.push(s);
+      map.set(s.date, list);
+    }
+    return Array.from(map.entries()).sort(([a], [b]) => a.localeCompare(b));
+  }, [allSlots]);
+
+  return (
+    <div
+      className={`${styles.scheduleCard} ${
+        isMentor ? styles.scheduleCardMentor : styles.scheduleCardCurator
+      }`}
+    >
+      <div className={styles.scheduleCardHead}>
+        <div>
+          <span
+            className={`${styles.rolePill} ${
+              isMentor ? styles.rolePillMentor : styles.rolePillCurator
+            }`}
+          >
+            {isMentor ? <Compass size={13} /> : <UserCheck size={13} />}
+            {roleLabel}
+          </span>
+          <h3 className={styles.hostName}>
+            {data?.host?.fullName ||
+              (isMentor
+                ? tr("No Mentor assigned", "Ментор не назначен")
+                : tr("No Curator assigned", "Куратор не назначен"))}
+          </h3>
+        </div>
+
+        {data?.host && (
+          <div className={styles.countsWrap}>
+            <span className={styles.countPillAvail}>
+              {availCount} {tr("Available", "Своб.")}
+            </span>
+            <span className={styles.countPillBooked}>
+              {bookedCount} {tr("Booked", "Занято")}
+            </span>
+          </div>
+        )}
+      </div>
+
+      {loading && !data ? (
+        <div className={styles.emptyBox}>
+          <Calendar size={20} />
+          <p>{tr("Loading published slots...", "Загрузка слотов...")}</p>
+        </div>
+      ) : !data?.host || groupedByDate.length === 0 ? (
+        (() => {
+          const copy = renderEmptyCopy(
+            data?.emptyReason || (data?.host ? "NO_SLOTS_PUBLISHED" : "UNASSIGNED"),
+            roleLabel,
+            data?.host?.fullName,
+            tr,
+          );
+          return (
+            <div className={styles.emptyBox}>
+              <CalendarOff size={22} />
+              <strong>{copy.title}</strong>
+              <p>{copy.desc}</p>
+            </div>
+          );
+        })()
+      ) : (
+        <div className={styles.dateGroups}>
+          {groupedByDate.map(([dateKey, daySlots]) => (
+            <div key={dateKey} className={styles.dateGroup}>
+              <div className={styles.dateGroupTitle}>
+                {formatDateKeyFriendly(dateKey, locale)}
+              </div>
+
+              <div className={styles.slotRows}>
+                {daySlots.map((slot) => {
+                  const isAvailable = Boolean(slot.available);
+                  const isBooked = slot.status === "BOOKED" || !isAvailable;
+
+                  return (
+                    <div
+                      key={slot.id}
+                      className={`${styles.slotLine} ${
+                        isAvailable
+                          ? styles.slotLineAvailable
+                          : styles.slotLineBooked
+                      }`}
+                    >
+                      <div className={styles.slotLineInfo}>
+                        <span className={styles.slotLineTime}>
+                          <Clock size={13} /> {slot.startTime}–{slot.endTime}
+                        </span>
+
+                        {isAvailable ? (
+                          <span className={styles.availBadge}>
+                            <CheckCircle2 size={11} />{" "}
+                            {tr("Available", "Доступно")}
+                          </span>
+                        ) : slot.conflictWithOwnMeeting ? (
+                          <span className={styles.bookedBadge}>
+                            <Lock size={11} />{" "}
+                            {tr("Busy (Your Meeting)", "У вас другая встреча")}
+                          </span>
+                        ) : (
+                          <span className={styles.bookedBadge}>
+                            <Lock size={11} />{" "}
+                            {slot.bookedByMe
+                              ? tr("Booked (You)", "Забронировано вами")
+                              : tr("Booked", "Забронировано")}
+                          </span>
+                        )}
+
+                        <span className={styles.slotTzInline}>
+                          {slot.timezone || viewerTimezone}
+                        </span>
+                      </div>
+
+                      <div className={styles.slotLineAction}>
+                        {isAvailable ? (
+                          <button
+                            type="button"
+                            className={adminStyles.primaryButton}
+                            style={{ padding: "5px 12px", fontSize: 12 }}
+                            onClick={() => onBookSlot(slot)}
+                          >
+                            {tr("Book", "Записаться")}
+                          </button>
+                        ) : (
+                          <span
+                            className={styles.occupiedLabel}
+                            aria-disabled="true"
+                          >
+                            {isBooked
+                              ? tr("Unavailable", "Занято")
+                              : tr("Unavailable", "Недоступно")}
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
 }
 
 export default function StudentAvailableSlotsPanel({
@@ -74,10 +225,7 @@ export default function StudentAvailableSlotsPanel({
 }) {
   const { tr, locale } = useLanguage();
 
-  const [selectedHostRole, setSelectedHostRole] = useState("CURATOR");
-  const [selectedDate, setSelectedDate] = useState("ALL");
   const [manualTick, setManualTick] = useState(0);
-
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [curatorSlotsData, setCuratorSlotsData] = useState(null);
@@ -108,23 +256,6 @@ export default function StudentAvailableSlotsPanel({
         setCuratorSlotsData(res?.curatorSlots ?? null);
         setMentorSlotsData(res?.mentorSlots ?? null);
         setError("");
-        setSelectedHostRole((prev) => {
-          if (
-            prev === "CURATOR" &&
-            !res?.curatorSlots?.host &&
-            res?.mentorSlots?.host
-          ) {
-            return "MENTOR";
-          }
-          if (
-            prev === "MENTOR" &&
-            !res?.mentorSlots?.host &&
-            res?.curatorSlots?.host
-          ) {
-            return "CURATOR";
-          }
-          return prev;
-        });
       })
       .catch((err) => {
         if (err?.name === "AbortError") return;
@@ -132,8 +263,8 @@ export default function StudentAvailableSlotsPanel({
           err instanceof Error
             ? err.message
             : tr(
-                "Failed to load available slots.",
-                "Не удалось загрузить свободные слоты.",
+                "Failed to load published slots.",
+                "Не удалось загрузить расписание слотов.",
               ),
         );
       })
@@ -143,43 +274,20 @@ export default function StudentAvailableSlotsPanel({
     return () => controller.abort();
   }, [viewerTimezone, reloadKey, manualTick, tr]);
 
-  const activeData =
-    selectedHostRole === "MENTOR" ? mentorSlotsData : curatorSlotsData;
-  const activeHostLabel =
-    selectedHostRole === "MENTOR"
-      ? tr("Mentor", "Ментор")
-      : tr("Curator", "Куратор");
-
-  const dateSummaries = useMemo(() => activeData?.dates || [], [activeData]);
-  const allSlots = useMemo(() => activeData?.slots || [], [activeData]);
-
-  const effectiveSelectedDate =
-    selectedDate === "ALL" || dateSummaries.some((d) => d.date === selectedDate)
-      ? selectedDate
-      : "ALL";
-
-  const visibleSlots = useMemo(() => {
-    if (effectiveSelectedDate === "ALL") return allSlots;
-    return allSlots.filter((s) => s.date === effectiveSelectedDate);
-  }, [allSlots, effectiveSelectedDate]);
-
-  const curatorAvailableCount = curatorSlotsData?.slots?.length || 0;
-  const mentorAvailableCount = mentorSlotsData?.slots?.length || 0;
-
   return (
     <section
       className={styles.wrapper}
-      aria-label={tr("Available Meeting Slots", "Доступные слоты для встреч")}
+      aria-label={tr("Curator & Mentor Time Slots", "Слоты куратора и ментора")}
     >
       <div className={styles.topHeader}>
         <div>
           <h2 className={styles.heading}>
-            {tr("Available Meeting Slots", "Доступные слоты для записи")}
+            {tr("Curator & Mentor Time Slots", "Слоты куратора и ментора")}
           </h2>
           <p className={styles.subheading}>
             {tr(
-              "Select your Curator or Mentor to view the exact dates and times they have published for booking.",
-              "Выберите куратора или ментора, чтобы увидеть опубликованные ими даты и время для записи.",
+              "All published slots are displayed below. You can book any Available slot; Booked slots are already reserved.",
+              "Ниже показаны все опубликованные слоты. Вы можете записаться на любой свободный слот; занятые отмечены статусом «Забронировано».",
             )}
           </p>
         </div>
@@ -213,229 +321,33 @@ export default function StudentAvailableSlotsPanel({
         </div>
       </div>
 
-      {/* Distinct Available Curator Slots & Available Mentor Slots sections */}
-      <div className={styles.hostGrid}>
-        <button
-          type="button"
-          className={`${styles.hostCard} ${styles.hostCardCurator} ${
-            selectedHostRole === "CURATOR" ? styles.hostCardActive : ""
-          }`}
-          onClick={() => {
-            setSelectedHostRole("CURATOR");
-            setSelectedDate("ALL");
-          }}
-        >
-          <div className={styles.hostCardTop}>
-            <span className={`${styles.rolePill} ${styles.rolePillCurator}`}>
-              <UserCheck size={13} />{" "}
-              {tr("Available Curator Slots", "Свободные слоты куратора")}
-            </span>
-            <span className={styles.slotCountBadge}>
-              {curatorSlotsData?.host
-                ? tr(`${curatorAvailableCount} open`, `${curatorAvailableCount} своб.`)
-                : tr("Unassigned", "Не назначен")}
-            </span>
-          </div>
-          <div className={styles.hostName}>
-            {curatorSlotsData?.host?.fullName ||
-              tr("No Curator assigned yet", "Куратор ещё не назначен")}
-          </div>
-          <div className={styles.hostMeta}>
-            {curatorSlotsData?.host
-              ? curatorAvailableCount > 0
-                ? tr(
-                    "Click to view published Curator slots",
-                    "Нажмите, чтобы выбрать слот куратора",
-                  )
-                : tr(
-                    "No open slots published yet",
-                    "Опубликованных слотов пока нет",
-                  )
-              : tr(
-                  "Contact Admin to assign a Primary Curator",
-                  "Обратитесь к администратору",
-                )}
-          </div>
-        </button>
-
-        <button
-          type="button"
-          className={`${styles.hostCard} ${styles.hostCardMentor} ${
-            selectedHostRole === "MENTOR" ? styles.hostCardActive : ""
-          }`}
-          onClick={() => {
-            setSelectedHostRole("MENTOR");
-            setSelectedDate("ALL");
-          }}
-        >
-          <div className={styles.hostCardTop}>
-            <span className={`${styles.rolePill} ${styles.rolePillMentor}`}>
-              <Compass size={13} />{" "}
-              {tr("Available Mentor Slots", "Свободные слоты ментора")}
-            </span>
-            <span className={styles.slotCountBadge}>
-              {mentorSlotsData?.host
-                ? tr(`${mentorAvailableCount} open`, `${mentorAvailableCount} своб.`)
-                : tr("Unassigned", "Не назначен")}
-            </span>
-          </div>
-          <div className={styles.hostName}>
-            {mentorSlotsData?.host?.fullName ||
-              tr("No Mentor assigned yet", "Ментор ещё не назначен")}
-          </div>
-          <div className={styles.hostMeta}>
-            {mentorSlotsData?.host
-              ? mentorAvailableCount > 0
-                ? tr(
-                    "Click to view published Mentor slots",
-                    "Нажмите, чтобы выбрать слот ментора",
-                  )
-                : tr(
-                    "No open slots published yet",
-                    "Опубликованных слотов пока нет",
-                  )
-              : tr(
-                  "Assigned Mentors appear here independently",
-                  "Назначенный ментор появится здесь",
-                )}
-          </div>
-        </button>
-      </div>
-
-      {/* Selected Person's Published Slots */}
-      <div className={styles.slotsPanel}>
-        <div className={styles.slotsPanelHead}>
-          <div className={styles.slotsPanelTitle}>
-            <strong>
-              {selectedHostRole === "MENTOR"
-                ? tr("Available Mentor Slots", "Свободные слоты ментора")
-                : tr("Available Curator Slots", "Свободные слоты куратора")}
-            </strong>
-            {activeData?.host && (
-              <span className={styles.activeHostTag}>
-                — {activeData.host.fullName}
-              </span>
-            )}
-            <span className={styles.tzTag}>
-              <Globe size={12} /> {viewerTimezone}
-            </span>
-          </div>
+      {error && (
+        <div role="alert" className={styles.errorBox}>
+          {error}
         </div>
+      )}
 
-        {error && (
-          <div role="alert" className={styles.errorBox}>
-            {error}
-          </div>
-        )}
+      {/* Clearly separated Curator and Mentor schedules */}
+      <div className={styles.schedulesGrid}>
+        <SlotScheduleColumn
+          roleType="CURATOR"
+          data={curatorSlotsData}
+          loading={loading}
+          viewerTimezone={viewerTimezone}
+          locale={locale}
+          tr={tr}
+          onBookSlot={onSelectSlot}
+        />
 
-        {activeData?.host && dateSummaries.length > 0 && (
-          <div
-            className={styles.dateStrip}
-            role="tablist"
-            aria-label={tr("Filter by published date", "Фильтр по дате")}
-          >
-            <button
-              type="button"
-              role="tab"
-              aria-selected={effectiveSelectedDate === "ALL"}
-              className={`${styles.dateChip} ${
-                effectiveSelectedDate === "ALL" ? styles.dateChipSelected : ""
-              }`}
-              onClick={() => setSelectedDate("ALL")}
-            >
-              <span className={styles.dateChipDay}>
-                {tr("All Published Dates", "Все даты")}
-              </span>
-              <span className={styles.dateChipCount}>
-                {allSlots.length} {tr("open", "своб.")}
-              </span>
-            </button>
-
-            {dateSummaries.map((d) => {
-              const isSelected = effectiveSelectedDate === d.date;
-              return (
-                <button
-                  key={d.date}
-                  type="button"
-                  role="tab"
-                  aria-selected={isSelected}
-                  className={`${styles.dateChip} ${
-                    isSelected ? styles.dateChipSelected : ""
-                  }`}
-                  onClick={() => setSelectedDate(d.date)}
-                >
-                  <span className={styles.dateChipDay}>
-                    {formatDateKeyFriendly(d.date, locale)}
-                  </span>
-                  <span className={`${styles.dateChipCount} ${styles.countAvail}`}>
-                    {d.availableCount} {tr("open", "своб.")}
-                  </span>
-                </button>
-              );
-            })}
-          </div>
-        )}
-
-        {loading ? (
-          <div className={styles.emptyBox}>
-            <Calendar size={22} />
-            <p>{tr("Loading published available slots...", "Загрузка доступных слотов...")}</p>
-          </div>
-        ) : visibleSlots.length === 0 ? (
-          (() => {
-            const copy = renderEmptyStateCopy(
-              activeData?.emptyReason,
-              activeHostLabel,
-              activeData?.host?.fullName,
-              tr,
-            );
-            return (
-              <div className={styles.emptyBox}>
-                <CalendarOff size={24} />
-                <strong>{copy.title}</strong>
-                <p>{copy.desc}</p>
-              </div>
-            );
-          })()
-        ) : (
-          <div className={styles.slotsGrid}>
-            {visibleSlots.map((slot) => (
-              <button
-                key={slot.id}
-                type="button"
-                className={styles.slotCard}
-                onClick={() => onSelectSlot(slot)}
-              >
-                <div className={styles.slotCardTop}>
-                  <span className={styles.slotDate}>
-                    {formatDateKeyFriendly(slot.date, locale)}
-                  </span>
-                  <span className={styles.availBadge}>
-                    <CheckCircle2 size={11} /> {tr("Available", "Доступно")}
-                  </span>
-                </div>
-                <div className={styles.slotTime}>
-                  {slot.startTime} – {slot.endTime}
-                </div>
-                <div className={styles.slotTz}>
-                  <Globe size={11} /> {slot.timezone} · {slot.durationMinutes}{" "}
-                  {tr("min", "мин")}
-                </div>
-                {slot.description && (
-                  <div
-                    style={{
-                      fontSize: 11.5,
-                      color: "var(--wise-text-secondary)",
-                      marginTop: 2,
-                    }}
-                  >
-                    {slot.description}
-                  </div>
-                )}
-              </button>
-            ))}
-          </div>
-        )}
+        <SlotScheduleColumn
+          roleType="MENTOR"
+          data={mentorSlotsData}
+          loading={loading}
+          viewerTimezone={viewerTimezone}
+          locale={locale}
+          tr={tr}
+          onBookSlot={onSelectSlot}
+        />
       </div>
     </section>
   );

@@ -20,6 +20,8 @@ import MeetingDetailsModal from "./components/MeetingDetailsModal/MeetingDetails
 import MeetingsCalendar from "./components/MeetingsCalendar/MeetingsCalendar";
 import StudentAvailableSlotsPanel from "./components/StudentAvailableSlotsPanel/StudentAvailableSlotsPanel";
 import BookMeetingModal from "./components/BookMeetingModal/BookMeetingModal";
+import AddTimeSlotModal from "./components/AddTimeSlotModal/AddTimeSlotModal";
+import HostSlotsPanel from "./components/HostSlotsPanel/HostSlotsPanel";
 import AvailabilityManager from "./components/AvailabilityManager/AvailabilityManager";
 import AdminAvailabilityOverview from "./components/AdminAvailabilityOverview/AdminAvailabilityOverview";
 import { useAuth } from "../../app/providers/AuthProvider";
@@ -93,6 +95,10 @@ export default function MeetingsWorkspace({ role = "STUDENT" }) {
   const [bookPresetDate, setBookPresetDate] = useState(null);
   const [bookPresetHostRole, setBookPresetHostRole] = useState(null);
   const [bookPresetSlot, setBookPresetSlot] = useState(null);
+
+  // Add / Edit Time Slot modal state (Curator & Mentor)
+  const [showAddSlotModal, setShowAddSlotModal] = useState(false);
+  const [editingSlot, setEditingSlot] = useState(null);
 
   const [detailMeeting, setDetailMeeting] = useState(null);
   const [cancelTarget, setCancelTarget] = useState(null);
@@ -400,7 +406,20 @@ export default function MeetingsWorkspace({ role = "STUDENT" }) {
               className={styles.primaryButton}
               onClick={() => openNewBooking()}
             >
-              <Plus size={15} /> {tr("Book Meeting", "Запланировать")}
+              <Plus size={15} /> {tr("Book a Meeting", "Запланировать встречу")}
+            </button>
+          )}
+
+          {isHostStaff && (
+            <button
+              type="button"
+              className={styles.secondaryButton}
+              onClick={() => {
+                setEditingSlot(null);
+                setShowAddSlotModal(true);
+              }}
+            >
+              <Plus size={15} /> {tr("Add Time Slot", "Добавить слот")}
             </button>
           )}
         </div>
@@ -428,6 +447,28 @@ export default function MeetingsWorkspace({ role = "STUDENT" }) {
           onSelectSlot={(slot) =>
             openNewBooking(slot.date, slot.hostRole, slot)
           }
+        />
+      )}
+
+      {/* Curator & Mentor published time slots right below header actions (no separate page needed) */}
+      {isHostStaff && viewMode !== "availability" && (
+        <HostSlotsPanel
+          role={isMentor ? "MENTOR" : "CURATOR"}
+          viewerTimezone={viewerTimezone}
+          reloadKey={reloadTick}
+          onAddSlot={() => {
+            setEditingSlot(null);
+            setShowAddSlotModal(true);
+          }}
+          onEditSlot={(slot) => {
+            setEditingSlot(slot);
+            setShowAddSlotModal(true);
+          }}
+          onSlotDeleted={() => {
+            setNotice(tr("Time slot deleted.", "Слот удалён."));
+            reload();
+          }}
+          onOpenMeetingById={handleOpenMeetingById}
         />
       )}
 
@@ -713,6 +754,36 @@ export default function MeetingsWorkspace({ role = "STUDENT" }) {
                   ),
             );
             reload();
+          }}
+        />
+      )}
+
+      {/* Minimal Add / Edit Time Slot Modal (Date, Start Time, End Time) */}
+      {showAddSlotModal && (
+        <AddTimeSlotModal
+          key={editingSlot?.id || "new-slot"}
+          open={showAddSlotModal}
+          editingSlot={editingSlot}
+          hostRole={isMentor ? "MENTOR" : "CURATOR"}
+          timezone={viewerTimezone}
+          onClose={() => {
+            setShowAddSlotModal(false);
+            setEditingSlot(null);
+          }}
+          onSaved={(_slot, wasEdit) => {
+            setShowAddSlotModal(false);
+            setEditingSlot(null);
+            setNotice(
+              wasEdit
+                ? tr("Time slot updated.", "Слот обновлён.")
+                : tr("Time slot saved and published.", "Слот сохранён и опубликован."),
+            );
+            reload();
+          }}
+          onBookedConflict={(info) => {
+            setShowAddSlotModal(false);
+            setEditingSlot(null);
+            setError(info.message);
           }}
         />
       )}

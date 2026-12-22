@@ -586,15 +586,49 @@ describe('WISE — Manual Availability Slots for Curators and Mentors (All 13 Ac
     const winningStudent =
       bookedMeeting.studentId === 'stu-1' ? student1Actor : student2Actor;
 
-    // 7. Booked slot immediately disappears from available slots for students
-    const afterBook: any = await availabilityService.getAvailableSlots(student2Actor, {
+    // 7 & 8. Booked slot REMAINS VISIBLE to students with status=BOOKED, available=false, AND privacy-safe (zero private details leaked!)
+    const otherStudent =
+      bookedMeeting.studentId === 'stu-1' ? student2Actor : student1Actor;
+    const afterBookOther: any = await availabilityService.getAvailableSlots(otherStudent, {
       hostRole: 'CURATOR',
       timezone: 'UTC',
     });
-    expect(afterBook.curatorSlots.slots).toHaveLength(0);
-    expect(afterBook.curatorSlots.emptyReason).toBe('ALL_SLOTS_BOOKED');
+    expect(afterBookOther.curatorSlots.slots).toHaveLength(1);
+    expect(afterBookOther.curatorSlots.availableCount).toBe(0);
+    expect(afterBookOther.curatorSlots.bookedCount).toBe(1);
+    expect(afterBookOther.curatorSlots.emptyReason).toBe('ALL_SLOTS_BOOKED');
+    expect(afterBookOther.curatorSlots.slots[0]).toMatchObject({
+      id: slot.id,
+      status: AvailabilitySlotStatus.BOOKED,
+      available: false,
+      bookedByMe: false,
+      meetingId: null,
+      meeting: null,
+    });
 
-    // Slot record is BOOKED and linked to the meeting
+    // Winning student also sees status=BOOKED with bookedByMe=true
+    const afterBookWinner: any = await availabilityService.getAvailableSlots(winningStudent, {
+      hostRole: 'CURATOR',
+      timezone: 'UTC',
+    });
+    expect(afterBookWinner.curatorSlots.slots[0]).toMatchObject({
+      id: slot.id,
+      status: AvailabilitySlotStatus.BOOKED,
+      available: false,
+      bookedByMe: true,
+      meeting: null,
+    });
+
+    // Other student attempting to book the already-BOOKED slot is rejected with 409 Conflict
+    await expect(
+      meetingsService.createMeeting(otherStudent, {
+        slotId: slot.id,
+        hostRole: 'CURATOR',
+        title: 'Late Duplicate Attempt',
+      }),
+    ).rejects.toThrow(ConflictException);
+
+    // Slot record is BOOKED and linked to the meeting for the Curator owner
     const managed = await availabilityService.listManagedSlots(curatorActor, {});
     expect(managed.slots[0].status).toBe(AvailabilitySlotStatus.BOOKED);
     expect(managed.slots[0].meetingId).toBe(bookedMeeting.id);
@@ -604,13 +638,16 @@ describe('WISE — Manual Availability Slots for Curators and Mentors (All 13 Ac
       reason: 'Schedule conflict',
     });
 
-    const afterCancel: any = await availabilityService.getAvailableSlots(student2Actor, {
+    const afterCancel: any = await availabilityService.getAvailableSlots(otherStudent, {
       hostRole: 'CURATOR',
       timezone: 'UTC',
     });
     expect(afterCancel.curatorSlots.slots).toHaveLength(1);
+    expect(afterCancel.curatorSlots.availableCount).toBe(1);
+    expect(afterCancel.curatorSlots.bookedCount).toBe(0);
     expect(afterCancel.curatorSlots.slots[0].id).toBe(slot.id);
     expect(afterCancel.curatorSlots.slots[0].status).toBe(AvailabilitySlotStatus.AVAILABLE);
+    expect(afterCancel.curatorSlots.slots[0].available).toBe(true);
   });
 
   it('Tests 9, 10, 11 & 12: Curator and Mentor edit/delete own unbooked slots, neither can edit the other’s slots, Admin manages both, and booked slots protect existing meetings', async () => {

@@ -557,15 +557,28 @@ export default function BookMeetingModal({
           ) : (
             <div className={localStyles.slotChipsGrid}>
               {visibleSlots.map((slot) => {
-                const active = selectedSlot?.id === slot.id;
+                const isAvail = Boolean(slot.available);
+                const active = isAvail && selectedSlot?.id === slot.id;
                 return (
                   <button
                     key={slot.id}
                     type="button"
+                    disabled={!isAvail}
                     className={`${localStyles.slotChip} ${
                       active ? localStyles.slotChipActive : ""
                     }`}
-                    onClick={() => setSelectedSlot(slot)}
+                    style={
+                      !isAvail
+                        ? {
+                            opacity: 0.55,
+                            cursor: "not-allowed",
+                            background: "var(--wise-neutral-bg)",
+                          }
+                        : undefined
+                    }
+                    onClick={() => {
+                      if (isAvail) setSelectedSlot(slot);
+                    }}
                   >
                     <span className={localStyles.slotChipSub}>
                       {formatDateKeyFriendly(slot.date, locale)}
@@ -574,7 +587,11 @@ export default function BookMeetingModal({
                       {slot.startTime}–{slot.endTime}
                     </span>
                     <span className={localStyles.slotChipSub}>
-                      {slot.durationMinutes} {tr("min", "мин")} · {slot.timezone}
+                      {isAvail
+                        ? tr("Available", "Доступно")
+                        : slot.bookedByMe
+                          ? tr("Booked (You)", "Занято вами")
+                          : tr("Booked", "Забронировано")}
                     </span>
                   </button>
                 );
