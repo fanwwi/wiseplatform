@@ -13,6 +13,7 @@ import {
   History,
   Lock,
   MessageSquare,
+  Pencil,
   RefreshCw,
   Search,
   Send,
@@ -22,7 +23,7 @@ import {
 } from "lucide-react";
 
 import styles from "../../admin/Admin.module.css";
-import { StatusBadge } from "../../admin/components/AdminUI";
+import { Modal, StatusBadge } from "../../admin/components/AdminUI";
 import WiseSelect from "../../../components/common/WiseSelect";
 import CreatorRoleBadge from "../../../components/common/CreatorRoleBadge";
 import AssignmentReviewModal from "../../../components/assignments/AssignmentReviewModal";
@@ -30,7 +31,7 @@ import AssignmentHistoryModal from "../../../components/assignments/AssignmentHi
 import AssignmentTemplateGrid from "../../../components/assignments/AssignmentTemplateGrid";
 import { useAuth } from "../../providers/AuthProvider";
 import { useLanguage } from "../../../i18n/LanguageContext";
-import { ASSIGNMENT_STATUS_OPTIONS } from "../../../lib/apiMappers";
+import { ASSIGNMENT_STATUS_OPTIONS, PRIORITY_OPTIONS } from "../../../lib/apiMappers";
 import { assignmentsApi } from "../../../lib/services/assignmentsApi";
 import { mentorsApi } from "../../../lib/services/mentorsApi";
 import AssignmentDistributionWizard from "../../../components/assignments/AssignmentDistributionWizard";
@@ -212,6 +213,55 @@ export default function MentorAssignmentsPage() {
     const ownerRole = String(task.creatorRole || task.ownerRole || "").toUpperCase();
     return ownerRole === "MENTOR";
   }, []);
+
+  const [editTarget, setEditTarget] = useState(null);
+  const [editForm, setEditForm] = useState({
+    title: "",
+    description: "",
+    personalInstruction: "",
+    priority: "MEDIUM",
+    status: "ASSIGNED",
+    currentDeadlineAt: "",
+    rescheduleReason: "",
+    allowResubmission: true,
+  });
+
+  function openEditModal(item) {
+    setModalError("");
+    setEditForm({
+      title: item.title || "",
+      description: item.description || "",
+      personalInstruction: item.personalInstruction || "",
+      priority: item.rawPriority || "MEDIUM",
+      status: item.rawStatus || "ASSIGNED",
+      currentDeadlineAt: item.deadline || "",
+      rescheduleReason: "",
+      allowResubmission: item.allowResubmission !== false,
+    });
+    setEditTarget(item);
+  }
+
+  async function handleEditSubmit(e) {
+    e.preventDefault();
+    if (!editTarget || !editForm.title.trim()) return;
+    setBusy(true);
+    setModalError("");
+    try {
+      const updated = await assignmentsApi.update(editTarget.id, editForm);
+      if (updated?.id) {
+        setTasks((prev) =>
+          prev.map((t) => (t.id === updated.id ? { ...t, ...updated } : t)),
+        );
+      }
+      setEditTarget(null);
+      setFeedback(tr("Assignment updated.", "Задание обновлено."));
+      reload();
+    } catch (err) {
+      setModalError(err instanceof Error ? err.message : tr("Update failed.", "Ошибка обновления."));
+    } finally {
+      setBusy(false);
+    }
+  }
 
   async function handleReviewDecision(decision, extra = {}) {
     if (
@@ -543,9 +593,14 @@ export default function MentorAssignmentsPage() {
                                 compact
                               />
                             </div>
-                            {(task.personalInstruction || task.category) && (
-                              <div style={{ fontSize: 12, color: "var(--wise-muted)", marginTop: 2 }}>
-                                {task.personalInstruction || task.category}
+                            {(task.description || task.personalInstruction || task.category) && (
+                              <div style={{ fontSize: 12, color: "var(--wise-muted)", marginTop: 2, whiteSpace: "pre-wrap" }}>
+                                {task.description || task.personalInstruction || task.category}
+                              </div>
+                            )}
+                            {task.description && task.personalInstruction && (
+                              <div style={{ fontSize: 11.5, color: "var(--wise-accent-text)", marginTop: 2, whiteSpace: "pre-wrap" }}>
+                                {task.personalInstruction}
                               </div>
                             )}
                           </td>
@@ -591,6 +646,16 @@ export default function MentorAssignmentsPage() {
                               >
                                 <History size={14} />
                               </button>
+                              {canManageThis && task.rawStatus !== "APPROVED" && !task.isArchived && (
+                                <button
+                                  type="button"
+                                  className={styles.iconActionBtn}
+                                  title={tr("Edit", "Редактировать")}
+                                  onClick={() => openEditModal(task)}
+                                >
+                                  <Pencil size={13} />
+                                </button>
+                              )}
                             </div>
                           </td>
                         </tr>
@@ -682,6 +747,109 @@ export default function MentorAssignmentsPage() {
             </div>
           )}
         </section>
+      )}
+
+      {editTarget && (
+        <Modal
+          title={tr("Edit Student Assignment", "Редактировать задание")}
+          onClose={() => setEditTarget(null)}
+          maxWidth={560}
+        >
+          <form className={styles.formStack} onSubmit={handleEditSubmit}>
+            {modalError && <div style={{ color: "var(--wise-danger-text)", fontSize: 13 }}>{modalError}</div>}
+            <div className={styles.formField}>
+              <label>{tr("Title *", "Название *")}</label>
+              <input
+                required
+                value={editForm.title}
+                onChange={(e) => setEditForm((p) => ({ ...p, title: e.target.value }))}
+              />
+            </div>
+            <div className={styles.formField}>
+              <label>{tr("Description", "Описание")}</label>
+              <textarea
+                rows={4}
+                value={editForm.description}
+                onChange={(e) => setEditForm((p) => ({ ...p, description: e.target.value }))}
+                placeholder={tr(
+                  "Add or update assignment description...",
+                  "Добавьте или измените описание задания...",
+                )}
+              />
+            </div>
+            <div className={styles.formGrid}>
+              <div className={styles.formField}>
+                <label>{tr("Deadline", "Дедлайн")}</label>
+                <input
+                  type="date"
+                  value={editForm.currentDeadlineAt}
+                  onChange={(e) =>
+                    setEditForm((p) => ({ ...p, currentDeadlineAt: e.target.value }))
+                  }
+                />
+              </div>
+              <div className={styles.formField}>
+                <label>{tr("Priority", "Приоритет")}</label>
+                <WiseSelect
+                  value={editForm.priority}
+                  onChange={(val) => setEditForm((p) => ({ ...p, priority: val }))}
+                  options={PRIORITY_OPTIONS.map((o) => ({
+                    value: o.value,
+                    label: translateStatus(o.label),
+                  }))}
+                />
+              </div>
+              <div className={styles.formField}>
+                <label>{tr("Status", "Статус")}</label>
+                <WiseSelect
+                  value={editForm.status}
+                  onChange={(val) => setEditForm((p) => ({ ...p, status: val }))}
+                  options={ASSIGNMENT_STATUS_OPTIONS.map((o) => ({
+                    value: o.value,
+                    label: translateStatus(o.label),
+                  }))}
+                />
+              </div>
+            </div>
+            <div className={styles.formField}>
+              <label>{tr("Reschedule Reason (if changing deadline)", "Причина переноса срока")}</label>
+              <input
+                value={editForm.rescheduleReason}
+                onChange={(e) =>
+                  setEditForm((p) => ({ ...p, rescheduleReason: e.target.value }))
+                }
+              />
+            </div>
+            <div className={styles.formField}>
+              <label>{tr("Personal Instruction", "Персональная инструкция")}</label>
+              <textarea
+                rows={3}
+                value={editForm.personalInstruction}
+                onChange={(e) =>
+                  setEditForm((p) => ({ ...p, personalInstruction: e.target.value }))
+                }
+              />
+            </div>
+            <label style={{ display: "inline-flex", alignItems: "center", gap: 8, fontSize: 13 }}>
+              <input
+                type="checkbox"
+                checked={editForm.allowResubmission}
+                onChange={(e) =>
+                  setEditForm((p) => ({ ...p, allowResubmission: e.target.checked }))
+                }
+              />
+              {tr("Allow student resubmissions", "Разрешить пересдачу")}
+            </label>
+            <div className={styles.modalActions}>
+              <button type="button" className={styles.secondaryButton} onClick={() => setEditTarget(null)}>
+                {tr("Cancel", "Отмена")}
+              </button>
+              <button type="submit" className={styles.primaryButton} disabled={busy}>
+                {busy ? tr("Saving...", "Сохранение...") : tr("Save", "Сохранить")}
+              </button>
+            </div>
+          </form>
+        </Modal>
       )}
 
       {reviewTarget && (

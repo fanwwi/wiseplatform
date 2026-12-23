@@ -1,0 +1,404 @@
+.root {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.bannerSuccess {
+  padding: 10px 14px;
+  border-radius: 10px;
+  background: var(--wise-success-bg);
+  border: 1px solid var(--wise-success-border);
+  color: var(--wise-success-text);
+  font-size: 13px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.bannerError {
+  padding: 10px 14px;
+  border-radius: 10px;
+  background: var(--wise-danger-bg);
+  border: 1px solid var(--wise-danger-border);
+  color: var(--wise-danger-text);
+  font-size: 13px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.layoutGrid {
+  display: grid;
+  grid-template-columns: minmax(280px, 360px) 1fr;
+  gap: 16px;
+  align-items: start;
+}
+
+.treePanel {
+  background: var(--wise-surface);
+  border: 1px solid var(--wise-border);
+  border-radius: 14px;
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.treeHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.treeTitle {
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--wise-navy);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.treeList {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 600px;
+  overflow-y: auto;
+}
+
+.moduleNode {
+  border: 1px solid var(--wise-border);
+  border-radius: 10px;
+  background: var(--wise-surface);
+  overflow: hidden;
+}
+
+.nodeRow {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 10px;
+  width: 100%;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+  text-align: left;
+  color: var(--wise-text);
+  font-size: 13px;
+  transition: background 0.12s ease;
+}
+
+.nodeRow:hover {
+  background: var(--wise-surface-alt);
+}
+
+.nodeRowActive {
+  background: var(--wise-info-bg);
+  color: var(--wise-info-text);
+  font-weight: 650;
+}
+
+.expandBtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--wise-muted);
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.expandBtn:hover {
+  background: var(--wise-surface-alt);
+  color: var(--wise-text);
+}
+
+.nodeLabel {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.countPill {
+  font-size: 11px;
+  font-weight: 650;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: var(--wise-surface-alt);
+  color: var(--wise-muted);
+  border: 1px solid var(--wise-border);
+  flex-shrink: 0;
+}
+
+.countPillGranted {
+  background: var(--wise-success-bg);
+  color: var(--wise-success-text);
+  border-color: var(--wise-success-border);
+}
+
+.childrenList {
+  border-top: 1px solid var(--wise-border);
+  background: var(--wise-surface-alt);
+  padding: 6px 6px 6px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.stageNode {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.lessonsList {
+  padding-left: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.accessPanel {
+  background: var(--wise-surface);
+  border: 1px solid var(--wise-border);
+  border-radius: 14px;
+  padding: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.accessHeader {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--wise-border);
+}
+
+.scopePill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  background: var(--wise-info-bg);
+  color: var(--wise-info-text);
+  border: 1px solid var(--wise-info-border);
+  margin-bottom: 6px;
+}
+
+.accessTitle {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 750;
+  color: var(--wise-navy);
+}
+
+.accessSubtitle {
+  margin: 4px 0 0;
+  font-size: 12.5px;
+  color: var(--wise-muted);
+}
+
+.summaryStrip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+.roleSectionsGrid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.roleCard {
+  border: 1px solid var(--wise-border);
+  border-radius: 12px;
+  background: var(--wise-surface-alt);
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.roleCardHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.roleCardTitle {
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--wise-navy);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.quickActions {
+  display: inline-flex;
+  gap: 6px;
+}
+
+.linkBtn {
+  border: 0;
+  background: transparent;
+  color: var(--wise-accent-text);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  padding: 2px 4px;
+}
+
+.linkBtn:hover {
+  text-decoration: underline;
+}
+
+.linkBtn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.staffList {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 360px;
+  overflow-y: auto;
+}
+
+.staffRow {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 11px;
+  border-radius: 9px;
+  border: 1px solid var(--wise-border);
+  background: var(--wise-surface);
+  cursor: pointer;
+  transition: border-color 0.12s ease, background 0.12s ease;
+}
+
+.staffRow:hover {
+  border-color: var(--wise-accent-border);
+}
+
+.staffRowGranted {
+  border-color: var(--wise-success-border);
+  background: var(--wise-success-bg);
+}
+
+.staffRowInherited {
+  border-color: var(--wise-info-border);
+  background: var(--wise-info-bg);
+}
+
+.staffMeta {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.staffName {
+  font-size: 13px;
+  font-weight: 650;
+  color: var(--wise-text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.staffEmail {
+  font-size: 11.5px;
+  color: var(--wise-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.statusBadgeGranted {
+  font-size: 11px;
+  font-weight: 650;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: var(--wise-surface);
+  color: var(--wise-success-text);
+  border: 1px solid var(--wise-success-border);
+  flex-shrink: 0;
+}
+
+.statusBadgeInherited {
+  font-size: 11px;
+  font-weight: 650;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: var(--wise-surface);
+  color: var(--wise-info-text);
+  border: 1px solid var(--wise-info-border);
+  flex-shrink: 0;
+}
+
+.statusBadgeRevoked {
+  font-size: 11px;
+  font-weight: 600;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: var(--wise-surface-alt);
+  color: var(--wise-muted);
+  border: 1px solid var(--wise-border);
+  flex-shrink: 0;
+}
+
+.footerBar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding-top: 12px;
+  border-top: 1px solid var(--wise-border);
+}
+
+.unsavedHint {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--wise-warning-text);
+}
+
+.savedHint {
+  font-size: 12.5px;
+  color: var(--wise-muted);
+}
+
+@media (max-width: 960px) {
+  .layoutGrid {
+    grid-template-columns: 1fr;
+  }
+
+  .roleSectionsGrid {
+    grid-template-columns: 1fr;
+  }
+}

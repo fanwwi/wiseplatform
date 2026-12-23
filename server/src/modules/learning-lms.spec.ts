@@ -54,6 +54,7 @@ describe('Phase 5 — Video Lessons LMS & Quizzes (Feature 14)', () => {
         accessMode: LearningModuleAccessMode.ALL_STUDENTS,
         groupAccess: [],
         studentAccess: [],
+        staffAccess: [{ userId: 'user-cur-1' }],
         archivedAt: null,
         createdBy: null,
         stages: [

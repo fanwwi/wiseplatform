@@ -39,6 +39,7 @@ import {
   UpdateGroupLearningAccessDto,
   UpdateLearningModuleDto,
   UpdateLearningStageDto,
+  UpdateStaffLearningAccessDto,
   UpdateVideoLessonDto,
   UpsertLessonQuizDto,
   WatchLessonProgressDto,
@@ -388,5 +389,57 @@ export class LearningController {
     @Body() dto: UpdateGroupLearningAccessDto,
   ) {
     return this.learningService.updateGroupLearningAccess(user, groupId, dto);
+  }
+
+  @Get('staff-access')
+  @Roles(UserRole.ADMIN)
+  @ApiOperation({
+    summary:
+      'Get all active Curators, Mentors, and Learning Library hierarchy with current staff access grants (Admin only)',
+  })
+  getStaffLearningAccessOverview(@CurrentUser() user: AuthenticatedUser) {
+    return this.learningService.getStaffLearningAccessOverview(user);
+  }
+
+  @Put('modules/:moduleId/staff-access')
+  @Roles(UserRole.ADMIN)
+  @ApiOperation({
+    summary:
+      'Grant or revoke Curator and Mentor access to an entire learning module (Admin only)',
+  })
+  updateModuleStaffAccess(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('moduleId', ParseUUIDPipe) moduleId: string,
+    @Body() dto: UpdateStaffLearningAccessDto,
+  ) {
+    return this.learningService.updateModuleStaffAccess(user, moduleId, dto);
+  }
+
+  @Put('stages/:stageId/staff-access')
+  @Roles(UserRole.ADMIN)
+  @ApiOperation({
+    summary:
+      'Grant or revoke Curator and Mentor access to a specific learning stage (Admin only)',
+  })
+  updateStageStaffAccess(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('stageId', ParseUUIDPipe) stageId: string,
+    @Body() dto: UpdateStaffLearningAccessDto,
+  ) {
+    return this.learningService.updateStageStaffAccess(user, stageId, dto);
+  }
+
+  @Put('lessons/:lessonId/staff-access')
+  @Roles(UserRole.ADMIN)
+  @ApiOperation({
+    summary:
+      'Grant or revoke Curator and Mentor access to a specific video lesson (Admin only)',
+  })
+  updateLessonStaffAccess(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('lessonId', ParseUUIDPipe) lessonId: string,
+    @Body() dto: UpdateStaffLearningAccessDto,
+  ) {
+    return this.learningService.updateLessonStaffAccess(user, lessonId, dto);
   }
 }

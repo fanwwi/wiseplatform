@@ -103,4 +103,22 @@ export const learningApi = {
   updateGroupAccess(groupId, payload) {
     return apiClient.put(`/learning/groups/${groupId}/access`, payload);
   },
+  getStaffAccess() {
+    return apiClient.get('/learning/staff-access');
+  },
+  updateModuleStaffAccess(moduleId, staffUserIds) {
+    return apiClient.put(`/learning/modules/${moduleId}/staff-access`, {
+      staffUserIds,
+    });
+  },
+  updateStageStaffAccess(stageId, staffUserIds) {
+    return apiClient.put(`/learning/stages/${stageId}/staff-access`, {
+      staffUserIds,
+    });
+  },
+  updateLessonStaffAccess(lessonId, staffUserIds) {
+    return apiClient.put(`/learning/lessons/${lessonId}/staff-access`, {
+      staffUserIds,
+    });
+  },
 };

@@ -264,6 +264,34 @@ export default function AssignmentReviewModal({
 
         {effectiveError && <div className={styles.modalError}>{effectiveError}</div>}
 
+        {(target.description || target.personalInstruction) && (
+          <div
+            style={{
+              padding: "10px 12px",
+              borderRadius: 10,
+              background: "var(--wise-surface-alt)",
+              border: "1px solid var(--wise-border)",
+              fontSize: 13,
+              display: "flex",
+              flexDirection: "column",
+              gap: 6,
+            }}
+          >
+            {target.description && (
+              <div style={{ color: "var(--wise-text)", whiteSpace: "pre-wrap" }}>
+                <strong>{tr("Description:", "Описание:")}</strong>{" "}
+                {target.description}
+              </div>
+            )}
+            {target.personalInstruction && (
+              <div style={{ color: "var(--wise-accent-text)", whiteSpace: "pre-wrap" }}>
+                <strong>{tr("Personal Instruction:", "Персональная инструкция:")}</strong>{" "}
+                {target.personalInstruction}
+              </div>
+            )}
+          </div>
+        )}
+
         {(target.goalTitle ||
           target.milestoneTitle ||
           (Array.isArray(target.checklistItems) && target.checklistItems.length > 0)) && (

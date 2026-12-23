@@ -441,7 +441,12 @@ export default function StudentAssignmentsPanel({
     setBusy(true);
     setModalError("");
     try {
-      await assignmentsApi.update(editTarget.id, editForm);
+      const updated = await assignmentsApi.update(editTarget.id, editForm);
+      if (updated?.id) {
+        setAssignments((prev) =>
+          prev.map((a) => (a.id === updated.id ? { ...a, ...updated } : a)),
+        );
+      }
       setEditTarget(null);
       notify(tr("Assignment updated.", "Задание обновлено."));
     } catch (err) {
@@ -827,9 +832,28 @@ export default function StudentAssignmentsPanel({
                         </span>
                       )}
                     </div>
-                    {(item.personalInstruction || item.description) && (
-                      <p style={{ margin: "4px 0 0", fontSize: 12.5, color: "var(--wise-text-secondary)" }}>
-                        {item.personalInstruction || item.description}
+                    {item.description && (
+                      <p
+                        style={{
+                          margin: "4px 0 0",
+                          fontSize: 12.5,
+                          color: "var(--wise-text-secondary)",
+                          whiteSpace: "pre-wrap",
+                        }}
+                      >
+                        {item.description}
+                      </p>
+                    )}
+                    {item.personalInstruction && (
+                      <p
+                        style={{
+                          margin: "4px 0 0",
+                          fontSize: 12.5,
+                          color: "var(--wise-accent-text)",
+                          whiteSpace: "pre-wrap",
+                        }}
+                      >
+                        <strong>{tr("Note:", "Заметка:")}</strong> {item.personalInstruction}
                       </p>
                     )}
                     {isNotAccepted && item.rejectionReason && (
@@ -1260,6 +1284,18 @@ export default function StudentAssignmentsPanel({
                 onChange={(e) => setEditForm((p) => ({ ...p, title: e.target.value }))}
               />
             </div>
+            <div className={styles.formField}>
+              <label>{tr("Description", "Описание")}</label>
+              <textarea
+                rows={4}
+                value={editForm.description}
+                onChange={(e) => setEditForm((p) => ({ ...p, description: e.target.value }))}
+                placeholder={tr(
+                  "Add or update assignment description...",
+                  "Добавьте или измените описание задания...",
+                )}
+              />
+            </div>
             <div className={styles.formGrid}>
               <div className={styles.formField}>
                 <label>{tr("Due Date", "Дедлайн")}</label>
@@ -1269,6 +1305,17 @@ export default function StudentAssignmentsPanel({
                   onChange={(e) =>
                     setEditForm((p) => ({ ...p, currentDeadlineAt: e.target.value }))
                   }
+                />
+              </div>
+              <div className={styles.formField}>
+                <label>{tr("Priority", "Приоритет")}</label>
+                <WiseSelect
+                  value={editForm.priority}
+                  onChange={(val) => setEditForm((p) => ({ ...p, priority: val }))}
+                  options={PRIORITY_OPTIONS.map((o) => ({
+                    value: o.value,
+                    label: translateStatus(o.label),
+                  }))}
                 />
               </div>
               <div className={styles.formField}>

@@ -96,6 +96,16 @@ export class CreateLearningModuleDto {
   @ArrayMaxSize(1000)
   @IsUUID('4', { each: true })
   deniedStudentIds?: string[];
+
+  @ApiPropertyOptional({
+    type: [String],
+    description: 'Staff user IDs (CURATOR / MENTOR) explicitly granted access (Admin only)',
+  })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(500)
+  @IsUUID('4', { each: true })
+  staffUserIds?: string[];
 }
 
 export class UpdateLearningModuleDto {
@@ -161,6 +171,13 @@ export class UpdateLearningModuleDto {
   @ArrayMaxSize(1000)
   @IsUUID('4', { each: true })
   deniedStudentIds?: string[];
+
+  @ApiPropertyOptional({ type: [String] })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(500)
+  @IsUUID('4', { each: true })
+  staffUserIds?: string[];
 }
 
 export class CreateLearningStageDto {
@@ -246,6 +263,13 @@ export class UpdateLearningStageDto {
   @ArrayMaxSize(1000)
   @IsUUID('4', { each: true })
   deniedStudentIds?: string[];
+
+  @ApiPropertyOptional({ type: [String] })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(500)
+  @IsUUID('4', { each: true })
+  staffUserIds?: string[];
 }
 
 export class LessonVideoInputDto {
@@ -387,6 +411,13 @@ export class CreateVideoLessonDto {
   @ArrayMaxSize(1000)
   @IsUUID('4', { each: true })
   deniedStudentIds?: string[];
+
+  @ApiPropertyOptional({ type: [String] })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(500)
+  @IsUUID('4', { each: true })
+  staffUserIds?: string[];
 }
 
 export class UpdateVideoLessonDto {
@@ -482,6 +513,13 @@ export class UpdateVideoLessonDto {
   @ArrayMaxSize(1000)
   @IsUUID('4', { each: true })
   deniedStudentIds?: string[];
+
+  @ApiPropertyOptional({ type: [String] })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(500)
+  @IsUUID('4', { each: true })
+  staffUserIds?: string[];
 }
 
 export class ReorderLearningItemsDto {
@@ -701,6 +739,39 @@ export class UpdateGroupLearningAccessDto {
   @ArrayMaxSize(2000)
   @IsUUID('4', { each: true })
   lessonIds?: string[];
+}
+
+export class UpdateStaffLearningAccessDto {
+  @ApiPropertyOptional({
+    type: [String],
+    description:
+      'Combined list of Curator and Mentor user IDs explicitly granted access to this module, stage, or lesson',
+  })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(500)
+  @IsUUID('4', { each: true })
+  staffUserIds?: string[];
+
+  @ApiPropertyOptional({
+    type: [String],
+    description: 'Optional list of Curator user IDs (merged with staffUserIds if provided)',
+  })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(500)
+  @IsUUID('4', { each: true })
+  curatorUserIds?: string[];
+
+  @ApiPropertyOptional({
+    type: [String],
+    description: 'Optional list of Mentor user IDs (merged with staffUserIds if provided)',
+  })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(500)
+  @IsUUID('4', { each: true })
+  mentorUserIds?: string[];
 }
 
 export class ListModulesQueryDto {

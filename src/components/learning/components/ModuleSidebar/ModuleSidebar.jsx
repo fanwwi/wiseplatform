@@ -48,7 +48,12 @@ export default function ModuleSidebar({
 
       {modules.length === 0 ? (
         <div className={styles.emptyState}>
-          {tr("No learning modules yet.", "Учебных модулей пока нет.")}
+          {isAdmin
+            ? tr("No learning modules yet.", "Учебных модулей пока нет.")
+            : tr(
+                "No learning modules available yet.",
+                "Учебные модули пока недоступны.",
+              )}
         </div>
       ) : (
         <div className={styles.moduleList}>

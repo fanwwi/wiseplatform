@@ -432,6 +432,12 @@ model User {
   createdAvailabilitySlots      AvailabilitySlot[]          @relation("AvailabilitySlotCreatedBy")
   createdLearningModules      LearningModule[]              @relation("LearningModuleCreatedBy")
   createdVideoLessons         VideoLesson[]                 @relation("VideoLessonCreatedBy")
+  learningModuleStaffAccess   LearningModuleStaffAccess[]   @relation("LearningModuleStaffAccessUser")
+  grantedModuleStaffAccess    LearningModuleStaffAccess[]   @relation("LearningModuleStaffAccessGrantedBy")
+  learningStageStaffAccess    LearningStageStaffAccess[]    @relation("LearningStageStaffAccessUser")
+  grantedStageStaffAccess     LearningStageStaffAccess[]    @relation("LearningStageStaffAccessGrantedBy")
+  videoLessonStaffAccess      VideoLessonStaffAccess[]      @relation("VideoLessonStaffAccessUser")
+  grantedLessonStaffAccess    VideoLessonStaffAccess[]      @relation("VideoLessonStaffAccessGrantedBy")
   googleCalendarConnection    GoogleCalendarConnection?
 
   @@index([role, isActive])
@@ -2051,10 +2057,27 @@ model LearningModule {
   stages        LearningStage[]
   groupAccess   LearningModuleGroupAccess[]
   studentAccess LearningModuleStudentAccess[]
+  staffAccess   LearningModuleStaffAccess[]
 
   @@index([sortOrder, isActive, archivedAt])
   @@index([accessMode, isActive, archivedAt])
   @@map("learning_modules")
+}
+
+model LearningModuleStaffAccess {
+  id          String   @id @default(uuid()) @db.Uuid
+  moduleId    String   @map("module_id") @db.Uuid
+  userId      String   @map("user_id") @db.Uuid
+  grantedById String?  @map("granted_by_id") @db.Uuid
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  module    LearningModule @relation(fields: [moduleId], references: [id], onDelete: Cascade)
+  user      User           @relation("LearningModuleStaffAccessUser", fields: [userId], references: [id], onDelete: Cascade)
+  grantedBy User?          @relation("LearningModuleStaffAccessGrantedBy", fields: [grantedById], references: [id], onDelete: SetNull)
+
+  @@unique([moduleId, userId])
+  @@index([userId])
+  @@map("learning_module_staff_access")
 }
 
 model LearningModuleGroupAccess {
@@ -2097,11 +2120,28 @@ model LearningStage {
   createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt   DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  module  LearningModule @relation(fields: [moduleId], references: [id], onDelete: Cascade)
-  lessons VideoLesson[]
+  module      LearningModule             @relation(fields: [moduleId], references: [id], onDelete: Cascade)
+  lessons     VideoLesson[]
+  staffAccess LearningStageStaffAccess[]
 
   @@index([moduleId, sortOrder])
   @@map("learning_stages")
+}
+
+model LearningStageStaffAccess {
+  id          String   @id @default(uuid()) @db.Uuid
+  stageId     String   @map("stage_id") @db.Uuid
+  userId      String   @map("user_id") @db.Uuid
+  grantedById String?  @map("granted_by_id") @db.Uuid
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  stage     LearningStage @relation(fields: [stageId], references: [id], onDelete: Cascade)
+  user      User          @relation("LearningStageStaffAccessUser", fields: [userId], references: [id], onDelete: Cascade)
+  grantedBy User?         @relation("LearningStageStaffAccessGrantedBy", fields: [grantedById], references: [id], onDelete: SetNull)
+
+  @@unique([stageId, userId])
+  @@index([userId])
+  @@map("learning_stage_staff_access")
 }
 
 model VideoLesson {
@@ -2127,10 +2167,27 @@ model VideoLesson {
   videoProgress  LessonVideoProgress[]
   groupAccess    VideoLessonGroupAccess[]
   studentAccess  VideoLessonStudentAccess[]
+  staffAccess    VideoLessonStaffAccess[]
 
   @@index([stageId, sortOrder, isActive])
   @@index([accessMode, isActive, archivedAt])
   @@map("video_lessons")
+}
+
+model VideoLessonStaffAccess {
+  id          String   @id @default(uuid()) @db.Uuid
+  lessonId    String   @map("lesson_id") @db.Uuid
+  userId      String   @map("user_id") @db.Uuid
+  grantedById String?  @map("granted_by_id") @db.Uuid
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  lesson    VideoLesson @relation(fields: [lessonId], references: [id], onDelete: Cascade)
+  user      User        @relation("VideoLessonStaffAccessUser", fields: [userId], references: [id], onDelete: Cascade)
+  grantedBy User?       @relation("VideoLessonStaffAccessGrantedBy", fields: [grantedById], references: [id], onDelete: SetNull)
+
+  @@unique([lessonId, userId])
+  @@index([userId])
+  @@map("video_lesson_staff_access")
 }
 
 model VideoLessonGroupAccess {

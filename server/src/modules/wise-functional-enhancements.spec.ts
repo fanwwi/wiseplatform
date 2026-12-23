@@ -393,6 +393,7 @@ describe('WISE Functional Enhancements — Color Tags, Privacy, Access Control, 
       expect(archivedView.modules).toHaveLength(1);
       expect(archivedView.archivedModulesCount).toBe(1);
 
+      modulesStore[0].staffAccess = [{ userId: curatorActor.id }];
       await service.restoreModule(curatorActor, 'mod-1');
       expect(modulesStore[0].archivedAt).toBeNull();
 

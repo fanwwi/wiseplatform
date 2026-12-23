@@ -835,9 +835,22 @@ export default function StudentAssignmentsPage() {
                             )}
                           </div>
 
-                          {(task.personalInstruction || task.description) && (
-                            <p className={styles.description}>
-                              {task.personalInstruction || task.description}
+                          {task.description && (
+                            <p className={styles.description} style={{ whiteSpace: "pre-wrap" }}>
+                              {task.description}
+                            </p>
+                          )}
+                          {task.personalInstruction && (
+                            <p
+                              className={styles.description}
+                              style={{
+                                whiteSpace: "pre-wrap",
+                                color: "var(--wise-accent-text)",
+                                marginTop: task.description ? 4 : undefined,
+                              }}
+                            >
+                              <strong>{tr("Personal Instruction:", "Персональная инструкция:")}</strong>{" "}
+                              {task.personalInstruction}
                             </p>
                           )}
 
@@ -1081,21 +1094,21 @@ export default function StudentAssignmentsPage() {
             {(activeTask.description || activeTask.instructions || activeTask.personalInstruction || activeTask.submissionRequirements) && (
               <div style={{ padding: "10px 12px", borderRadius: 10, background: "var(--wise-surface-alt)", border: "1px solid var(--wise-border)", fontSize: 13 }}>
                 {activeTask.description && (
-                  <p style={{ margin: 0, color: "var(--wise-text)" }}>{activeTask.description}</p>
+                  <p style={{ margin: 0, color: "var(--wise-text)", whiteSpace: "pre-wrap" }}>{activeTask.description}</p>
                 )}
                 {activeTask.instructions && (
-                  <p style={{ margin: activeTask.description ? "6px 0 0" : 0, color: "var(--wise-text-secondary)" }}>
+                  <p style={{ margin: activeTask.description ? "6px 0 0" : 0, color: "var(--wise-text-secondary)", whiteSpace: "pre-wrap" }}>
                     <strong>{tr("Instructions:", "Инструкции:")}</strong> {activeTask.instructions}
                   </p>
                 )}
                 {activeTask.personalInstruction && (
-                  <p style={{ margin: activeTask.description || activeTask.instructions ? "6px 0 0" : 0, color: "var(--wise-accent-text)" }}>
+                  <p style={{ margin: activeTask.description || activeTask.instructions ? "6px 0 0" : 0, color: "var(--wise-accent-text)", whiteSpace: "pre-wrap" }}>
                     <strong>{tr("Personal Instruction:", "Персональная инструкция:")}</strong>{" "}
                     {activeTask.personalInstruction}
                   </p>
                 )}
                 {activeTask.submissionRequirements && (
-                  <p style={{ margin: "6px 0 0", fontSize: 12.5, color: "var(--wise-muted)" }}>
+                  <p style={{ margin: "6px 0 0", fontSize: 12.5, color: "var(--wise-muted)", whiteSpace: "pre-wrap" }}>
                     <strong>{tr("Submission Requirements:", "Требования к сдаче:")}</strong>{" "}
                     {activeTask.submissionRequirements}
                   </p>

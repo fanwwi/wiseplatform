@@ -42,6 +42,7 @@ import {
   UpdateGroupLearningAccessDto,
   UpdateLearningModuleDto,
   UpdateLearningStageDto,
+  UpdateStaffLearningAccessDto,
   UpdateVideoLessonDto,
   UpsertLessonQuizDto,
   VideoCompletionSource,
@@ -53,15 +54,28 @@ import {
   StudentMembershipContext,
   buildStudentMembershipContext,
   computeLessonVideoProgressState,
+  evaluateLessonAccessForStaff,
   evaluateLessonAccessForStudent,
+  evaluateModuleAccessForStaff,
   evaluateModuleAccessForStudent,
+  evaluateStageAccessForStaff,
+  filterCurriculumTreeForStaff,
   getMatchedGroupAccessRules,
   normalizeLessonVideos,
 } from './learning-access.util';
 import { VideoProviderRegistry } from './video-providers/video-provider.registry';
 import { PlaybackSessionResponse } from './video-providers/video-provider.types';
 
+const STAFF_ACCESS_INCLUDE = {
+  staffAccess: {
+    include: {
+      user: { select: SAFE_USER_SELECT },
+    },
+  },
+} as const;
+
 const MODULE_ACCESS_INCLUDE = {
+  ...STAFF_ACCESS_INCLUDE,
   groupAccess: {
     include: {
       group: {
@@ -119,6 +133,116 @@ export class LearningService {
     @Optional() private readonly accessCache?: LearningAccessCacheService,
   ) {
     this.providers = videoProviders ?? new VideoProviderRegistry();
+  }
+
+  private isRestrictedStaff(actor: AuthenticatedUser): boolean {
+    return actor.role === UserRole.CURATOR || actor.role === UserRole.MENTOR;
+  }
+
+  private assertStaffCanAccessModule(actor: AuthenticatedUser, mod: any) {
+    if (!this.isRestrictedStaff(actor)) return;
+    if (!evaluateModuleAccessForStaff(actor.id, mod).hasAccess) {
+      throw new ForbiddenException(
+        'You do not have access to this learning module.',
+      );
+    }
+  }
+
+  private assertStaffCanAccessStage(
+    actor: AuthenticatedUser,
+    stage: any,
+    mod: any,
+  ) {
+    if (!this.isRestrictedStaff(actor)) return;
+    if (!evaluateStageAccessForStaff(actor.id, stage, mod).hasAccess) {
+      throw new ForbiddenException(
+        'You do not have access to this learning stage.',
+      );
+    }
+  }
+
+  private assertStaffCanAccessLesson(
+    actor: AuthenticatedUser,
+    lesson: any,
+    stage: any,
+    mod: any,
+  ) {
+    if (!this.isRestrictedStaff(actor)) return;
+    if (!evaluateLessonAccessForStaff(actor.id, lesson, stage, mod).hasAccess) {
+      throw new ForbiddenException(
+        'You do not have access to this video lesson.',
+      );
+    }
+  }
+
+  private formatStaffAccess(staffAccessRows: any[] | undefined | null) {
+    const rows = Array.isArray(staffAccessRows) ? staffAccessRows : [];
+    const curators: Array<{ userId: string; fullName: string; email: string }> =
+      [];
+    const mentors: Array<{ userId: string; fullName: string; email: string }> =
+      [];
+    const userIds: string[] = [];
+
+    for (const row of rows) {
+      if (!row?.userId) continue;
+      if (row.user?.archivedAt) continue;
+      userIds.push(row.userId);
+      if (row.user?.role === UserRole.CURATOR) {
+        curators.push({
+          userId: row.userId,
+          fullName: row.user.fullName ?? '',
+          email: row.user.email ?? '',
+        });
+      } else if (row.user?.role === UserRole.MENTOR) {
+        mentors.push({
+          userId: row.userId,
+          fullName: row.user.fullName ?? '',
+          email: row.user.email ?? '',
+        });
+      }
+    }
+
+    return {
+      userIds: Array.from(new Set(userIds)),
+      curators,
+      mentors,
+    };
+  }
+
+  private async resolveAndValidateStaffUserIds(dto: {
+    staffUserIds?: string[];
+    curatorUserIds?: string[];
+    mentorUserIds?: string[];
+  }): Promise<string[]> {
+    const merged = Array.from(
+      new Set([
+        ...(dto.staffUserIds ?? []),
+        ...(dto.curatorUserIds ?? []),
+        ...(dto.mentorUserIds ?? []),
+      ]),
+    );
+    if (merged.length === 0) return [];
+
+    if (this.prisma.user?.findMany) {
+      const users = await this.prisma.user.findMany({
+        where: {
+          id: { in: merged },
+          archivedAt: null,
+          role: { in: [UserRole.CURATOR, UserRole.MENTOR] },
+        },
+        select: { id: true, role: true },
+      });
+      const validIds = new Set(users.map((u) => u.id));
+      for (const uid of merged) {
+        if (!validIds.has(uid)) {
+          throw new BadRequestException(
+            `Staff user "${uid}" not found, archived, or is not a Curator or Mentor.`,
+          );
+        }
+      }
+    }
+
+    return merged;
   }
 
   private async assertCanManageCurriculum(actor: AuthenticatedUser) {
@@ -624,6 +748,7 @@ export class LearningService {
           where: stageWhere,
           orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }],
           include: {
+            ...STAFF_ACCESS_INCLUDE,
             lessons: {
               where: lessonWhere,
               orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }],
@@ -888,6 +1013,7 @@ export class LearningService {
   private mapModuleForStaff(
     mod: any,
     curatorAssignedStudentIds: Set<string> | null,
+    includeStaffAccess = false,
   ) {
     return {
       id: mod.id,
@@ -897,6 +1023,9 @@ export class LearningService {
       isActive: mod.isActive,
       accessMode: mod.accessMode ?? LearningModuleAccessMode.RESTRICTED,
       access: this.formatModuleAccessForStaff(mod, curatorAssignedStudentIds),
+      ...(includeStaffAccess
+        ? { staffAccess: this.formatStaffAccess(mod.staffAccess) }
+        : {}),
       archivedAt: mod.archivedAt,
       createdById: mod.createdById,
       createdBy: mod.createdBy,
@@ -904,6 +1033,9 @@ export class LearningService {
       updatedAt: mod.updatedAt,
       stages: (mod.stages ?? []).map((st: any) => ({
         ...st,
+        ...(includeStaffAccess
+          ? { staffAccess: this.formatStaffAccess(st.staffAccess) }
+          : { staffAccess: undefined }),
         lessons: (st.lessons ?? []).map((l: any) => {
           const videos = normalizeLessonVideos(l).map((v) => ({
             ...v,
@@ -913,6 +1045,9 @@ export class LearningService {
             ...l,
             accessMode: l.accessMode ?? LessonAccessMode.INHERIT_MODULE,
             access: this.formatLessonAccessForStaff(l, curatorAssignedStudentIds),
+            ...(includeStaffAccess
+              ? { staffAccess: this.formatStaffAccess(l.staffAccess) }
+              : { staffAccess: undefined }),
             videos,
             videoCount: videos.length,
             isLocked: false,
@@ -1010,14 +1145,13 @@ export class LearningService {
 
   async getCurriculum(actor: AuthenticatedUser, query: ListModulesQueryDto) {
     const includeArchived =
-      actor.role !== UserRole.STUDENT && Boolean(query.includeArchived);
+      actor.role === UserRole.ADMIN && Boolean(query.includeArchived);
     const archivedOnly =
-      actor.role !== UserRole.STUDENT && Boolean(query.archivedOnly);
+      actor.role === UserRole.ADMIN && Boolean(query.archivedOnly);
 
-    if (actor.role !== UserRole.STUDENT) {
-      const [modules, scope, archivedModulesCount] = await Promise.all([
+    if (actor.role === UserRole.ADMIN) {
+      const [modules, archivedModulesCount] = await Promise.all([
         this.loadFullTree(includeArchived, { archivedOnly, forStaff: true }),
-        this.getCuratorAccessibleScope(actor),
         this.prisma.learningModule?.count
           ? this.prisma.learningModule.count({
               where: { archivedAt: { not: null } },
@@ -1027,7 +1161,24 @@ export class LearningService {
       return {
         archivedModulesCount,
         modules: modules.map((mod) =>
-          this.mapModuleForStaff(mod, scope.assignedStudentIds),
+          this.mapModuleForStaff(mod, null, true),
+        ),
+      };
+    }
+
+    if (this.isRestrictedStaff(actor)) {
+      const [allModules, scope] = await Promise.all([
+        this.loadFullTree(false, { archivedOnly: false, forStaff: false }),
+        this.getCuratorAccessibleScope(actor),
+      ]);
+      const authorizedModules = filterCurriculumTreeForStaff(
+        actor.id,
+        allModules,
+      );
+      return {
+        archivedModulesCount: 0,
+        modules: authorizedModules.map((mod) =>
+          this.mapModuleForStaff(mod, scope.assignedStudentIds, false),
         ),
       };
     }
@@ -1046,20 +1197,19 @@ export class LearningService {
   }
 
   async getModuleById(actor: AuthenticatedUser, moduleId: string) {
+    const isAdmin = actor.role === UserRole.ADMIN;
     const mod = await this.prisma.learningModule.findUnique({
       where: { id: moduleId },
       include: {
         createdBy: { select: SAFE_USER_SELECT },
         ...MODULE_ACCESS_INCLUDE,
         stages: {
-          where: actor.role === UserRole.STUDENT ? { archivedAt: null } : {},
+          where: isAdmin ? {} : { archivedAt: null },
           orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }],
           include: {
+            ...STAFF_ACCESS_INCLUDE,
             lessons: {
-              where:
-                actor.role === UserRole.STUDENT
-                  ? { archivedAt: null, isActive: true }
-                  : {},
+              where: isAdmin ? {} : { archivedAt: null, isActive: true },
               orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }],
               include: {
                 ...LESSON_ACCESS_INCLUDE,
@@ -1084,9 +1234,26 @@ export class LearningService {
       throw new NotFoundException('Learning module not found.');
     }
 
-    if (actor.role !== UserRole.STUDENT) {
+    if (isAdmin) {
+      return this.mapModuleForStaff(mod, null, true);
+    }
+
+    if (this.isRestrictedStaff(actor)) {
+      if (mod.archivedAt || !mod.isActive) {
+        throw new NotFoundException('Learning module is not available.');
+      }
+      const authorized = filterCurriculumTreeForStaff(actor.id, [mod]);
+      if (authorized.length === 0) {
+        throw new ForbiddenException(
+          'You do not have access to this learning module.',
+        );
+      }
       const scope = await this.getCuratorAccessibleScope(actor);
-      return this.mapModuleForStaff(mod, scope.assignedStudentIds);
+      return this.mapModuleForStaff(
+        authorized[0],
+        scope.assignedStudentIds,
+        false,
+      );
     }
 
     if (!actor.studentProfileId) {
@@ -1151,6 +1318,7 @@ export class LearningService {
         },
         stage: {
           include: {
+            ...STAFF_ACCESS_INCLUDE,
             module: {
               include: {
                 ...MODULE_ACCESS_INCLUDE,
@@ -1172,7 +1340,39 @@ export class LearningService {
       throw new NotFoundException('Video lesson not found.');
     }
 
-    if (actor.role !== UserRole.STUDENT) {
+    if (actor.role === UserRole.ADMIN) {
+      const videos = normalizeLessonVideos(lesson).map((v) => ({
+        ...v,
+        security: this.providers.inspectVideoSecurity(v.externalVideoUrl),
+      }));
+      return {
+        ...lesson,
+        accessMode: (lesson as any).accessMode ?? LessonAccessMode.INHERIT_MODULE,
+        access: this.formatLessonAccessForStaff(lesson, null),
+        staffAccess: this.formatStaffAccess((lesson as any).staffAccess),
+        videos,
+        videoCount: videos.length,
+        isLocked: false,
+        lockReason: null,
+      };
+    }
+
+    if (this.isRestrictedStaff(actor)) {
+      if (
+        lesson.archivedAt ||
+        !lesson.isActive ||
+        lesson.stage.archivedAt ||
+        lesson.stage.module.archivedAt ||
+        !lesson.stage.module.isActive
+      ) {
+        throw new NotFoundException('Video lesson is not available.');
+      }
+      this.assertStaffCanAccessLesson(
+        actor,
+        lesson,
+        lesson.stage,
+        lesson.stage.module,
+      );
       const scope = await this.getCuratorAccessibleScope(actor);
       const videos = normalizeLessonVideos(lesson).map((v) => ({
         ...v,
@@ -1182,6 +1382,7 @@ export class LearningService {
         ...lesson,
         accessMode: (lesson as any).accessMode ?? LessonAccessMode.INHERIT_MODULE,
         access: this.formatLessonAccessForStaff(lesson, scope.assignedStudentIds),
+        staffAccess: undefined,
         videos,
         videoCount: videos.length,
         isLocked: false,
@@ -1290,15 +1491,7 @@ export class LearningService {
     dto: RequestVideoPlaybackDto = {},
     requestOrigin?: string | null,
   ): Promise<PlaybackSessionResponse> {
-    if (
-      actor.role === UserRole.ADMIN ||
-      actor.role === UserRole.CURATOR ||
-      actor.role === UserRole.MENTOR
-    ) {
-      if (actor.role === UserRole.CURATOR || actor.role === UserRole.MENTOR) {
-        await this.assertCanManageCurriculum(actor);
-      }
-
+    if (actor.role === UserRole.ADMIN) {
       const lesson = await this.prisma.videoLesson.findUnique({
         where: { id: lessonId },
         include: {
@@ -1328,6 +1521,146 @@ export class LearningService {
       return this.providers.createPlaybackSession({
         actor,
         lessonId: lesson.id,
+        videoId: targetPart.id,
+        sourceUrl: targetPart.externalVideoUrl,
+        requestOrigin,
+      });
+    }
+
+    if (this.isRestrictedStaff(actor)) {
+      await this.assertCanManageCurriculum(actor);
+
+      const staffCacheKey = `staff:${actor.id}`;
+      const videoKey = dto.videoId ?? 'default';
+      const cachedLookup = this.accessCache
+        ? await this.accessCache.getDecision(staffCacheKey, lessonId, videoKey)
+        : null;
+
+      if (cachedLookup?.decision) {
+        const cached = cachedLookup.decision;
+        if (!cached.authorized) {
+          if (cached.statusCode === 404) {
+            throw new NotFoundException(
+              cached.reason || 'Video lesson is not available.',
+            );
+          }
+          throw new ForbiddenException(
+            cached.reason ||
+              'You do not have access to this learning module or video lesson.',
+          );
+        }
+        if (cached.sourceUrl && cached.videoId) {
+          return this.providers.createPlaybackSession({
+            actor,
+            lessonId: cached.lessonId,
+            videoId: cached.videoId,
+            sourceUrl: cached.sourceUrl,
+            requestOrigin,
+          });
+        }
+      }
+
+      const epochSnapshot = cachedLookup?.epoch ?? null;
+      const cacheStaffDeny = async (
+        statusCode: 403 | 404,
+        reason: string,
+      ): Promise<never> => {
+        if (this.accessCache && epochSnapshot) {
+          await this.accessCache.setDecision(
+            staffCacheKey,
+            lessonId,
+            videoKey,
+            {
+              authorized: false,
+              statusCode,
+              reason,
+              lessonId,
+              cachedAt: Date.now(),
+            },
+            epochSnapshot,
+          );
+        }
+        if (statusCode === 404) throw new NotFoundException(reason);
+        throw new ForbiddenException(reason);
+      };
+
+      const lesson = await this.prisma.videoLesson.findUnique({
+        where: { id: lessonId },
+        include: {
+          ...STAFF_ACCESS_INCLUDE,
+          videos: {
+            orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }],
+          },
+          stage: {
+            include: {
+              ...STAFF_ACCESS_INCLUDE,
+              module: {
+                include: {
+                  ...STAFF_ACCESS_INCLUDE,
+                },
+              },
+            },
+          },
+        },
+      });
+      if (
+        !lesson ||
+        lesson.archivedAt ||
+        !lesson.isActive ||
+        lesson.stage?.archivedAt ||
+        lesson.stage?.module?.archivedAt ||
+        lesson.stage?.module?.isActive === false
+      ) {
+        await cacheStaffDeny(404, 'Video lesson is not available.');
+      }
+
+      const staffEval = evaluateLessonAccessForStaff(
+        actor.id,
+        lesson as any,
+        (lesson as any).stage,
+        (lesson as any).stage?.module,
+      );
+      if (!staffEval.hasAccess) {
+        await cacheStaffDeny(
+          403,
+          'You do not have access to this learning module or video lesson.',
+        );
+      }
+
+      const parts = normalizeLessonVideos(lesson!);
+      if (parts.length === 0) {
+        await cacheStaffDeny(404, 'No video is configured for this lesson.');
+      }
+
+      const targetPart = dto.videoId
+        ? parts.find((p) => p.id === dto.videoId)
+        : parts[0];
+      if (!targetPart) {
+        throw new BadRequestException(
+          'The specified videoId does not belong to this lesson.',
+        );
+      }
+
+      if (this.accessCache && epochSnapshot) {
+        await this.accessCache.setDecision(
+          staffCacheKey,
+          lesson!.id,
+          videoKey,
+          {
+            authorized: true,
+            lessonId: lesson!.id,
+            moduleId: (lesson as any).stage?.module?.id,
+            videoId: targetPart.id,
+            sourceUrl: targetPart.externalVideoUrl,
+            cachedAt: Date.now(),
+          },
+          epochSnapshot,
+        );
+      }
+
+      return this.providers.createPlaybackSession({
+        actor,
+        lessonId: lesson!.id,
         videoId: targetPart.id,
         sourceUrl: targetPart.externalVideoUrl,
         requestOrigin,
@@ -1558,6 +1891,15 @@ export class LearningService {
       deniedStudentIds: dto.deniedStudentIds ?? [],
     });
 
+    const staffUserIdsToGrant =
+      actor.role === UserRole.ADMIN && dto.staffUserIds !== undefined
+        ? await this.resolveAndValidateStaffUserIds({
+            staffUserIds: dto.staffUserIds,
+          })
+        : this.isRestrictedStaff(actor)
+          ? [actor.id]
+          : [];
+
     const mod = await this.prisma.$transaction(async (tx) => {
       const sortOrder =
         dto.sortOrder ?? (await tx.learningModule.count()) + 1;
@@ -1607,6 +1949,20 @@ export class LearningService {
       ) {
         await tx.learningModuleStudentAccess.createMany({
           data: studentRowsToCreate,
+          skipDuplicates: true,
+        });
+      }
+
+      if (
+        staffUserIdsToGrant.length > 0 &&
+        tx.learningModuleStaffAccess?.createMany
+      ) {
+        await tx.learningModuleStaffAccess.createMany({
+          data: staffUserIdsToGrant.map((userId) => ({
+            moduleId: created.id,
+            userId,
+            grantedById: actor.id,
+          })),
           skipDuplicates: true,
         });
       }
@@ -1662,6 +2018,15 @@ export class LearningService {
       },
     });
     if (!existing) throw new NotFoundException('Learning module not found.');
+    this.assertStaffCanAccessModule(actor, existing);
+
+    const staffAccessProvided =
+      actor.role === UserRole.ADMIN && dto.staffUserIds !== undefined;
+    const resolvedStaffUserIds = staffAccessProvided
+      ? await this.resolveAndValidateStaffUserIds({
+          staffUserIds: dto.staffUserIds,
+        })
+      : null;
 
     const accessFieldsProvided =
       dto.accessMode !== undefined ||
@@ -1783,6 +2148,27 @@ export class LearningService {
         }
       }
 
+      if (staffAccessProvided && resolvedStaffUserIds !== null) {
+        if (tx.learningModuleStaffAccess?.deleteMany) {
+          await tx.learningModuleStaffAccess.deleteMany({
+            where: { moduleId },
+          });
+        }
+        if (
+          resolvedStaffUserIds.length > 0 &&
+          tx.learningModuleStaffAccess?.createMany
+        ) {
+          await tx.learningModuleStaffAccess.createMany({
+            data: resolvedStaffUserIds.map((userId) => ({
+              moduleId,
+              userId,
+              grantedById: actor.id,
+            })),
+            skipDuplicates: true,
+          });
+        }
+      }
+
       await tx.activityLog.create({
         data: {
           actorUserId: actor.id,
@@ -1832,6 +2218,7 @@ export class LearningService {
       include: { ...MODULE_ACCESS_INCLUDE },
     });
     if (!existing) throw new NotFoundException('Learning module not found.');
+    this.assertStaffCanAccessModule(actor, existing);
 
     const restored = await this.prisma.$transaction(async (tx) => {
       const saved = await tx.learningModule.update({
@@ -2013,8 +2400,10 @@ export class LearningService {
     await this.assertCanManageCurriculum(actor);
     const mod = await this.prisma.learningModule.findUnique({
       where: { id: dto.moduleId },
+      include: { ...STAFF_ACCESS_INCLUDE },
     });
     if (!mod) throw new NotFoundException('Parent learning module not found.');
+    this.assertStaffCanAccessModule(actor, mod);
 
     return this.prisma.$transaction(async (tx) => {
       const sortOrder =
@@ -2053,8 +2442,21 @@ export class LearningService {
     await this.assertCanManageCurriculum(actor);
     const existing = await this.prisma.learningStage.findUnique({
       where: { id: stageId },
+      include: {
+        ...STAFF_ACCESS_INCLUDE,
+        module: { include: { ...STAFF_ACCESS_INCLUDE } },
+      },
     });
     if (!existing) throw new NotFoundException('Learning stage not found.');
+    this.assertStaffCanAccessStage(actor, existing, (existing as any).module);
+
+    const stageStaffProvided =
+      actor.role === UserRole.ADMIN && dto.staffUserIds !== undefined;
+    const resolvedStageStaffIds = stageStaffProvided
+      ? await this.resolveAndValidateStaffUserIds({
+          staffUserIds: dto.staffUserIds,
+        })
+      : null;
 
     return this.prisma.$transaction(async (tx) => {
       const updated = await tx.learningStage.update({
@@ -2074,6 +2476,24 @@ export class LearningService {
                 : undefined,
         },
       });
+      if (stageStaffProvided && resolvedStageStaffIds !== null) {
+        if (tx.learningStageStaffAccess?.deleteMany) {
+          await tx.learningStageStaffAccess.deleteMany({ where: { stageId } });
+        }
+        if (
+          resolvedStageStaffIds.length > 0 &&
+          tx.learningStageStaffAccess?.createMany
+        ) {
+          await tx.learningStageStaffAccess.createMany({
+            data: resolvedStageStaffIds.map((userId) => ({
+              stageId,
+              userId,
+              grantedById: actor.id,
+            })),
+            skipDuplicates: true,
+          });
+        }
+      }
       await tx.activityLog.create({
         data: {
           actorUserId: actor.id,
@@ -2097,6 +2517,16 @@ export class LearningService {
     dto: ReorderLearningItemsDto,
   ) {
     await this.assertCanManageCurriculum(actor);
+    if (this.isRestrictedStaff(actor)) {
+      const mod = await this.prisma.learningModule.findUnique({
+        where: { id: moduleId },
+        include: { ...STAFF_ACCESS_INCLUDE },
+      });
+      if (!mod || mod.archivedAt) {
+        throw new NotFoundException('Learning module not found.');
+      }
+      this.assertStaffCanAccessModule(actor, mod);
+    }
     await this.prisma.$transaction(async (tx) => {
       for (let i = 0; i < dto.orderedIds.length; i++) {
         await tx.learningStage.updateMany({
@@ -2123,8 +2553,13 @@ export class LearningService {
     await this.assertCanManageCurriculum(actor);
     const stage = await this.prisma.learningStage.findUnique({
       where: { id: dto.stageId },
+      include: {
+        ...STAFF_ACCESS_INCLUDE,
+        module: { include: { ...STAFF_ACCESS_INCLUDE } },
+      },
     });
     if (!stage) throw new NotFoundException('Learning stage not found.');
+    this.assertStaffCanAccessStage(actor, stage, (stage as any).module);
 
     const normalizedVideos = this.normalizeInputVideos(
       dto.videos,
@@ -2154,6 +2589,13 @@ export class LearningService {
           deniedStudentIds: dto.deniedStudentIds ?? [],
         })
       : null;
+
+    const createLessonStaffIds =
+      actor.role === UserRole.ADMIN && dto.staffUserIds !== undefined
+        ? await this.resolveAndValidateStaffUserIds({
+            staffUserIds: dto.staffUserIds,
+          })
+        : [];
 
     return this.prisma.$transaction(async (tx) => {
       const sortOrder =
@@ -2204,6 +2646,20 @@ export class LearningService {
             skipDuplicates: true,
           });
         }
+      }
+
+      if (
+        createLessonStaffIds.length > 0 &&
+        tx.videoLessonStaffAccess?.createMany
+      ) {
+        await tx.videoLessonStaffAccess.createMany({
+          data: createLessonStaffIds.map((userId) => ({
+            lessonId: created.id,
+            userId,
+            grantedById: actor.id,
+          })),
+          skipDuplicates: true,
+        });
       }
 
       const createdVideos: any[] = [];
@@ -2262,12 +2718,32 @@ export class LearningService {
       where: { id: lessonId },
       include: {
         ...LESSON_ACCESS_INCLUDE,
+        stage: {
+          include: {
+            ...STAFF_ACCESS_INCLUDE,
+            module: { include: { ...STAFF_ACCESS_INCLUDE } },
+          },
+        },
         videos: {
           orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }],
         },
       },
     });
     if (!existing) throw new NotFoundException('Video lesson not found.');
+    this.assertStaffCanAccessLesson(
+      actor,
+      existing,
+      (existing as any).stage,
+      (existing as any).stage?.module,
+    );
+
+    const lessonStaffProvided =
+      actor.role === UserRole.ADMIN && dto.staffUserIds !== undefined;
+    const resolvedLessonStaffIds = lessonStaffProvided
+      ? await this.resolveAndValidateStaffUserIds({
+          staffUserIds: dto.staffUserIds,
+        })
+      : null;
 
     const lessonAccessProvided =
       dto.accessMode !== undefined ||
@@ -2410,6 +2886,25 @@ export class LearningService {
         }
       }
 
+      if (lessonStaffProvided && resolvedLessonStaffIds !== null) {
+        if (tx.videoLessonStaffAccess?.deleteMany) {
+          await tx.videoLessonStaffAccess.deleteMany({ where: { lessonId } });
+        }
+        if (
+          resolvedLessonStaffIds.length > 0 &&
+          tx.videoLessonStaffAccess?.createMany
+        ) {
+          await tx.videoLessonStaffAccess.createMany({
+            data: resolvedLessonStaffIds.map((userId) => ({
+              lessonId,
+              userId,
+              grantedById: actor.id,
+            })),
+            skipDuplicates: true,
+          });
+        }
+      }
+
       const existingVideos = Array.isArray(existing.videos) ? existing.videos : [];
       const existingById = new Map(existingVideos.map((v) => [v.id, v]));
 
@@ -2509,6 +3004,19 @@ export class LearningService {
     dto: ReorderLearningItemsDto,
   ) {
     await this.assertCanManageCurriculum(actor);
+    if (this.isRestrictedStaff(actor)) {
+      const stage = await this.prisma.learningStage.findUnique({
+        where: { id: stageId },
+        include: {
+          ...STAFF_ACCESS_INCLUDE,
+          module: { include: { ...STAFF_ACCESS_INCLUDE } },
+        },
+      });
+      if (!stage || stage.archivedAt) {
+        throw new NotFoundException('Learning stage not found.');
+      }
+      this.assertStaffCanAccessStage(actor, stage, (stage as any).module);
+    }
     await this.prisma.$transaction(async (tx) => {
       for (let i = 0; i < dto.orderedIds.length; i++) {
         await tx.videoLesson.updateMany({
@@ -2539,9 +3047,24 @@ export class LearningService {
     await this.assertCanManageCurriculum(actor);
     const lesson = await this.prisma.videoLesson.findUnique({
       where: { id: lessonId },
-      include: { quiz: true },
+      include: {
+        quiz: true,
+        ...STAFF_ACCESS_INCLUDE,
+        stage: {
+          include: {
+            ...STAFF_ACCESS_INCLUDE,
+            module: { include: { ...STAFF_ACCESS_INCLUDE } },
+          },
+        },
+      },
     });
     if (!lesson) throw new NotFoundException('Video lesson not found.');
+    this.assertStaffCanAccessLesson(
+      actor,
+      lesson,
+      (lesson as any).stage,
+      (lesson as any).stage?.module,
+    );
 
     for (let i = 0; i < dto.questions.length; i++) {
       const q = dto.questions[i];
@@ -3232,7 +3755,19 @@ export class LearningService {
       await this.ownership.assertCanReadStudent(actor, query.studentId);
     }
 
-    const tree = await this.loadFullTree(false);
+    const rawTree = await this.loadFullTree(false);
+    const tree = this.isRestrictedStaff(actor)
+      ? filterCurriculumTreeForStaff(actor.id, rawTree)
+      : rawTree;
+    if (
+      this.isRestrictedStaff(actor) &&
+      query.moduleId &&
+      !tree.some((m) => m.id === query.moduleId)
+    ) {
+      throw new ForbiddenException(
+        'You do not have access to this learning module.',
+      );
+    }
     const filteredModules = query.moduleId
       ? tree.filter((m) => m.id === query.moduleId)
       : tree;
@@ -3782,7 +4317,7 @@ export class LearningService {
       (actor.role === UserRole.CURATOR &&
         curatorAssignmentRole === CuratorAssignmentRole.PRIMARY);
 
-    const [student, activeTree] = await Promise.all([
+    const [student, rawActiveTree] = await Promise.all([
       this.prisma.studentProfile.findUnique({
         where: { id: studentId },
         include: {
@@ -3802,8 +4337,12 @@ export class LearningService {
           },
         },
       }),
-      this.loadFullTree(false, { forStaff: true }),
+      this.loadFullTree(false, { forStaff: actor.role === UserRole.ADMIN }),
     ]);
+
+    const activeTree = this.isRestrictedStaff(actor)
+      ? filterCurriculumTreeForStaff(actor.id, rawActiveTree)
+      : rawActiveTree;
 
     if (!student || student.archivedAt) {
       throw new NotFoundException('Student profile not found.');
@@ -3955,11 +4494,12 @@ export class LearningService {
 
     const mod = await this.prisma.learningModule.findUnique({
       where: { id: moduleId },
-      select: { id: true, title: true, archivedAt: true },
+      include: { ...STAFF_ACCESS_INCLUDE },
     });
     if (!mod || mod.archivedAt) {
       throw new NotFoundException('Learning module not found.');
     }
+    this.assertStaffCanAccessModule(actor, mod);
 
     await this.prisma.$transaction(async (tx) => {
       if (dto.action === StudentLearningAccessAction.INHERIT) {
@@ -4023,11 +4563,25 @@ export class LearningService {
 
     const lesson = await this.prisma.videoLesson.findUnique({
       where: { id: lessonId },
-      select: { id: true, title: true, archivedAt: true },
+      include: {
+        ...STAFF_ACCESS_INCLUDE,
+        stage: {
+          include: {
+            ...STAFF_ACCESS_INCLUDE,
+            module: { include: { ...STAFF_ACCESS_INCLUDE } },
+          },
+        },
+      },
     });
     if (!lesson || lesson.archivedAt) {
       throw new NotFoundException('Video lesson not found.');
     }
+    this.assertStaffCanAccessLesson(
+      actor,
+      lesson,
+      (lesson as any).stage,
+      (lesson as any).stage?.module,
+    );
 
     await this.prisma.$transaction(async (tx) => {
       if (dto.action === StudentLearningAccessAction.INHERIT) {
@@ -4107,7 +4661,12 @@ export class LearningService {
 
   async getGroupLearningAccess(actor: AuthenticatedUser, groupId: string) {
     const group = await this.assertCanManageGroupLearningAccess(actor, groupId);
-    const activeTree = await this.loadFullTree(false, { forStaff: true });
+    const rawActiveTree = await this.loadFullTree(false, {
+      forStaff: actor.role === UserRole.ADMIN,
+    });
+    const activeTree = this.isRestrictedStaff(actor)
+      ? filterCurriculumTreeForStaff(actor.id, rawActiveTree)
+      : rawActiveTree;
 
     const moduleIds: string[] = [];
     const lessonIds: string[] = [];
@@ -4254,5 +4813,324 @@ export class LearningService {
 
     await this.accessCache?.invalidateGlobalAccess();
     return this.getGroupLearningAccess(actor, groupId);
+  }
+
+  // -------------------------------------------------------------------------
+  // ADMIN PANEL: CURATOR & MENTOR LEARNING LIBRARY ACCESS MANAGEMENT
+  // -------------------------------------------------------------------------
+
+  async getStaffLearningAccessOverview(actor: AuthenticatedUser) {
+    if (actor.role !== UserRole.ADMIN) {
+      throw new ForbiddenException(
+        'Only administrators can manage staff Learning Library access.',
+      );
+    }
+
+    const [curatorProfiles, mentorProfiles, rawModules] = await Promise.all([
+      this.prisma.curatorProfile?.findMany
+        ? this.prisma.curatorProfile.findMany({
+            where: {
+              archivedAt: null,
+              user: { archivedAt: null, role: UserRole.CURATOR },
+            },
+            orderBy: [{ user: { fullName: 'asc' } }],
+            include: {
+              user: { select: SAFE_USER_SELECT },
+            },
+          })
+        : Promise.resolve([]),
+      this.prisma.mentorProfile?.findMany
+        ? this.prisma.mentorProfile.findMany({
+            where: {
+              archivedAt: null,
+              user: { archivedAt: null, role: UserRole.MENTOR },
+            },
+            orderBy: [{ user: { fullName: 'asc' } }],
+            include: {
+              user: { select: SAFE_USER_SELECT },
+            },
+          })
+        : Promise.resolve([]),
+      this.loadFullTree(false, { forStaff: true }),
+    ]);
+
+    const curators = curatorProfiles.map((cp: any) => ({
+      userId: cp.userId,
+      profileId: cp.id,
+      role: UserRole.CURATOR,
+      fullName: cp.user?.fullName ?? '',
+      email: cp.user?.email ?? '',
+      status: cp.status,
+      specialization: cp.specialization ?? null,
+      region: cp.region ?? null,
+    }));
+
+    const mentors = mentorProfiles.map((mp: any) => ({
+      userId: mp.userId,
+      profileId: mp.id,
+      role: UserRole.MENTOR,
+      fullName: mp.user?.fullName ?? '',
+      email: mp.user?.email ?? '',
+      status: mp.status,
+      specialization: mp.specialization ?? null,
+      region: mp.region ?? null,
+    }));
+
+    const modules = rawModules.map((mod: any) => {
+      const modStaff = this.formatStaffAccess(mod.staffAccess);
+      return {
+        id: mod.id,
+        title: mod.title,
+        description: mod.description,
+        isActive: mod.isActive,
+        accessMode: mod.accessMode,
+        staffUserIds: modStaff.userIds,
+        staffAccess: modStaff,
+        stages: (mod.stages ?? []).map((st: any) => {
+          const stStaff = this.formatStaffAccess(st.staffAccess);
+          return {
+            id: st.id,
+            moduleId: mod.id,
+            title: st.title,
+            staffUserIds: stStaff.userIds,
+            staffAccess: stStaff,
+            lessons: (st.lessons ?? []).map((l: any) => {
+              const lStaff = this.formatStaffAccess(l.staffAccess);
+              return {
+                id: l.id,
+                stageId: st.id,
+                moduleId: mod.id,
+                title: l.title,
+                isActive: l.isActive,
+                staffUserIds: lStaff.userIds,
+                staffAccess: lStaff,
+              };
+            }),
+          };
+        }),
+      };
+    });
+
+    return {
+      curators,
+      mentors,
+      modules,
+    };
+  }
+
+  async updateModuleStaffAccess(
+    actor: AuthenticatedUser,
+    moduleId: string,
+    dto: UpdateStaffLearningAccessDto,
+  ) {
+    if (actor.role !== UserRole.ADMIN) {
+      throw new ForbiddenException(
+        'Only administrators can manage staff Learning Library access.',
+      );
+    }
+
+    const mod = await this.prisma.learningModule.findUnique({
+      where: { id: moduleId },
+      include: { ...STAFF_ACCESS_INCLUDE },
+    });
+    if (!mod || mod.archivedAt) {
+      throw new NotFoundException('Learning module not found.');
+    }
+
+    const nextUserIds = await this.resolveAndValidateStaffUserIds(dto);
+    const previousUserIds = ((mod as any).staffAccess ?? []).map(
+      (s: any) => s.userId,
+    );
+
+    await this.prisma.$transaction(async (tx) => {
+      if (tx.learningModuleStaffAccess?.deleteMany) {
+        await tx.learningModuleStaffAccess.deleteMany({
+          where: { moduleId },
+        });
+      }
+      if (nextUserIds.length > 0 && tx.learningModuleStaffAccess?.createMany) {
+        await tx.learningModuleStaffAccess.createMany({
+          data: nextUserIds.map((userId) => ({
+            moduleId,
+            userId,
+            grantedById: actor.id,
+          })),
+          skipDuplicates: true,
+        });
+      }
+
+      await tx.activityLog.create({
+        data: {
+          actorUserId: actor.id,
+          category: 'learning',
+          actionType: 'LEARNING_MODULE_STAFF_ACCESS_UPDATED',
+          actionDescription: `${actor.fullName} updated staff access for learning module "${mod.title}" (${nextUserIds.length} staff member(s))`,
+          entityType: 'learning_module',
+          entityId: moduleId,
+          metadata: {
+            staffUserIds: nextUserIds,
+            previousCount: previousUserIds.length,
+            nextCount: nextUserIds.length,
+          },
+        },
+      });
+    });
+
+    await this.accessCache?.invalidateGlobalAccess();
+    const affectedStaff = Array.from(
+      new Set([...previousUserIds, ...nextUserIds]),
+    ).map((id) => `staff:${id}`);
+    if (affectedStaff.length > 0) {
+      await this.accessCache?.invalidateStudentsAccess(affectedStaff);
+    }
+
+    return {
+      moduleId,
+      staffUserIds: nextUserIds,
+    };
+  }
+
+  async updateStageStaffAccess(
+    actor: AuthenticatedUser,
+    stageId: string,
+    dto: UpdateStaffLearningAccessDto,
+  ) {
+    if (actor.role !== UserRole.ADMIN) {
+      throw new ForbiddenException(
+        'Only administrators can manage staff Learning Library access.',
+      );
+    }
+
+    const stage = await this.prisma.learningStage.findUnique({
+      where: { id: stageId },
+      include: { ...STAFF_ACCESS_INCLUDE },
+    });
+    if (!stage || stage.archivedAt) {
+      throw new NotFoundException('Learning stage not found.');
+    }
+
+    const nextUserIds = await this.resolveAndValidateStaffUserIds(dto);
+    const previousUserIds = ((stage as any).staffAccess ?? []).map(
+      (s: any) => s.userId,
+    );
+
+    await this.prisma.$transaction(async (tx) => {
+      if (tx.learningStageStaffAccess?.deleteMany) {
+        await tx.learningStageStaffAccess.deleteMany({
+          where: { stageId },
+        });
+      }
+      if (nextUserIds.length > 0 && tx.learningStageStaffAccess?.createMany) {
+        await tx.learningStageStaffAccess.createMany({
+          data: nextUserIds.map((userId) => ({
+            stageId,
+            userId,
+            grantedById: actor.id,
+          })),
+          skipDuplicates: true,
+        });
+      }
+
+      await tx.activityLog.create({
+        data: {
+          actorUserId: actor.id,
+          category: 'learning',
+          actionType: 'LEARNING_STAGE_STAFF_ACCESS_UPDATED',
+          actionDescription: `${actor.fullName} updated staff access for learning stage "${stage.title}" (${nextUserIds.length} staff member(s))`,
+          entityType: 'learning_stage',
+          entityId: stageId,
+          metadata: {
+            staffUserIds: nextUserIds,
+            previousCount: previousUserIds.length,
+            nextCount: nextUserIds.length,
+          },
+        },
+      });
+    });
+
+    await this.accessCache?.invalidateGlobalAccess();
+    const affectedStaff = Array.from(
+      new Set([...previousUserIds, ...nextUserIds]),
+    ).map((id) => `staff:${id}`);
+    if (affectedStaff.length > 0) {
+      await this.accessCache?.invalidateStudentsAccess(affectedStaff);
+    }
+
+    return {
+      stageId,
+      staffUserIds: nextUserIds,
+    };
+  }
+
+  async updateLessonStaffAccess(
+    actor: AuthenticatedUser,
+    lessonId: string,
+    dto: UpdateStaffLearningAccessDto,
+  ) {
+    if (actor.role !== UserRole.ADMIN) {
+      throw new ForbiddenException(
+        'Only administrators can manage staff Learning Library access.',
+      );
+    }
+
+    const lesson = await this.prisma.videoLesson.findUnique({
+      where: { id: lessonId },
+      include: { ...STAFF_ACCESS_INCLUDE },
+    });
+    if (!lesson || lesson.archivedAt) {
+      throw new NotFoundException('Video lesson not found.');
+    }
+
+    const nextUserIds = await this.resolveAndValidateStaffUserIds(dto);
+    const previousUserIds = ((lesson as any).staffAccess ?? []).map(
+      (s: any) => s.userId,
+    );
+
+    await this.prisma.$transaction(async (tx) => {
+      if (tx.videoLessonStaffAccess?.deleteMany) {
+        await tx.videoLessonStaffAccess.deleteMany({
+          where: { lessonId },
+        });
+      }
+      if (nextUserIds.length > 0 && tx.videoLessonStaffAccess?.createMany) {
+        await tx.videoLessonStaffAccess.createMany({
+          data: nextUserIds.map((userId) => ({
+            lessonId,
+            userId,
+            grantedById: actor.id,
+          })),
+          skipDuplicates: true,
+        });
+      }
+
+      await tx.activityLog.create({
+        data: {
+          actorUserId: actor.id,
+          category: 'learning',
+          actionType: 'VIDEO_LESSON_STAFF_ACCESS_UPDATED',
+          actionDescription: `${actor.fullName} updated staff access for video lesson "${lesson.title}" (${nextUserIds.length} staff member(s))`,
+          entityType: 'video_lesson',
+          entityId: lessonId,
+          metadata: {
+            staffUserIds: nextUserIds,
+            previousCount: previousUserIds.length,
+            nextCount: nextUserIds.length,
+          },
+        },
+      });
+    });
+
+    await this.accessCache?.invalidateGlobalAccess();
+    const affectedStaff = Array.from(
+      new Set([...previousUserIds, ...nextUserIds]),
+    ).map((id) => `staff:${id}`);
+    if (affectedStaff.length > 0) {
+      await this.accessCache?.invalidateStudentsAccess(affectedStaff);
+    }
+
+    return {
+      lessonId,
+      staffUserIds: nextUserIds,
+    };
   }
 }

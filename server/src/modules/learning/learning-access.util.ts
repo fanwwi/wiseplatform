@@ -35,6 +35,118 @@ export interface AccessStudentRule {
   accessType?: LearningAccessOverrideType | null;
 }
 
+export interface AccessStaffRule {
+  userId: string;
+}
+
+export interface StaffAccessRuleSource {
+  staffAccess?: AccessStaffRule[];
+}
+
+export function evaluateModuleAccessForStaff(
+  userId: string,
+  mod: StaffAccessRuleSource,
+): { hasAccess: boolean } {
+  const rules = Array.isArray(mod?.staffAccess) ? mod.staffAccess : [];
+  return {
+    hasAccess: rules.some((r) => r.userId === userId),
+  };
+}
+
+export function evaluateStageAccessForStaff(
+  userId: string,
+  stage: StaffAccessRuleSource,
+  mod: StaffAccessRuleSource,
+): { hasAccess: boolean; inheritedFromModule: boolean } {
+  if (evaluateModuleAccessForStaff(userId, mod).hasAccess) {
+    return { hasAccess: true, inheritedFromModule: true };
+  }
+  const stageRules = Array.isArray(stage?.staffAccess) ? stage.staffAccess : [];
+  return {
+    hasAccess: stageRules.some((r) => r.userId === userId),
+    inheritedFromModule: false,
+  };
+}
+
+export function evaluateLessonAccessForStaff(
+  userId: string,
+  lesson: StaffAccessRuleSource,
+  stage: StaffAccessRuleSource,
+  mod: StaffAccessRuleSource,
+): { hasAccess: boolean; inheritedFrom: 'MODULE' | 'STAGE' | null } {
+  if (evaluateModuleAccessForStaff(userId, mod).hasAccess) {
+    return { hasAccess: true, inheritedFrom: 'MODULE' };
+  }
+  const stageRules = Array.isArray(stage?.staffAccess) ? stage.staffAccess : [];
+  if (stageRules.some((r) => r.userId === userId)) {
+    return { hasAccess: true, inheritedFrom: 'STAGE' };
+  }
+  const lessonRules = Array.isArray(lesson?.staffAccess)
+    ? lesson.staffAccess
+    : [];
+  return {
+    hasAccess: lessonRules.some((r) => r.userId === userId),
+    inheritedFrom: null,
+  };
+}
+
+export function filterCurriculumTreeForStaff<
+  TMod extends StaffAccessRuleSource & {
+    stages?: Array<
+      StaffAccessRuleSource & {
+        lessons?: Array<StaffAccessRuleSource>;
+      }
+    >;
+  },
+>(userId: string, modules: TMod[]): TMod[] {
+  const authorizedModules: TMod[] = [];
+
+  for (const mod of modules) {
+    const modGranted = evaluateModuleAccessForStaff(userId, mod).hasAccess;
+    const rawStages = Array.isArray(mod.stages) ? mod.stages : [];
+
+    if (modGranted) {
+      authorizedModules.push(mod);
+      continue;
+    }
+
+    const filteredStages: typeof rawStages = [];
+    for (const stage of rawStages) {
+      const stageGranted = evaluateStageAccessForStaff(
+        userId,
+        stage,
+        mod,
+      ).hasAccess;
+      const rawLessons = Array.isArray(stage.lessons) ? stage.lessons : [];
+
+      if (stageGranted) {
+        filteredStages.push(stage);
+        continue;
+      }
+
+      const authorizedLessons = rawLessons.filter(
+        (lesson) =>
+          evaluateLessonAccessForStaff(userId, lesson, stage, mod).hasAccess,
+      );
+      if (authorizedLessons.length > 0) {
+        filteredStages.push({
+          ...stage,
+          lessons: authorizedLessons,
+        });
+      }
+    }
+
+    if (filteredStages.length > 0) {
+      authorizedModules.push({
+        ...mod,
+        stages: filteredStages,
+      });
+    }
+  }
+
+  return authorizedModules;
+}
+
 export interface ModuleAccessRuleSource {
   accessMode?: LearningModuleAccessMode | null;
   groupAccess?: AccessGroupRule[];

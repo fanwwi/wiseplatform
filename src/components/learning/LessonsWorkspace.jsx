@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Archive, Layers, PlayCircle, Plus, RefreshCw, Users } from "lucide-react";
+import { Archive, BookOpen, Layers, PlayCircle, Plus, RefreshCw, ShieldCheck, Users } from "lucide-react";
 import adminStyles from "../../app/admin/Admin.module.css";
 import { useAuth } from "../../app/providers/AuthProvider";
 import { useLanguage } from "../../i18n/LanguageContext";
@@ -14,6 +14,7 @@ import CurriculumGroupsPanel from "./components/CurriculumGroupsPanel/Curriculum
 import DeleteModuleModal from "./components/DeleteModuleModal/DeleteModuleModal";
 import LearningReports from "./components/LearningReports/LearningReports";
 import ModuleSidebar from "./components/ModuleSidebar/ModuleSidebar";
+import StaffLearningAccessPanel from "./components/StaffLearningAccessPanel/StaffLearningAccessPanel";
 import VideoLessonView from "./components/VideoLessonView/VideoLessonView";
 import styles from "./LessonsWorkspace.module.css";
 
@@ -80,7 +81,7 @@ export default function LessonsWorkspace({ role = "STUDENT" }) {
   const fetchCurriculum = useCallback(async () => {
     try {
       const [modRes, progRes] = await Promise.all([
-        learningApi.getModules({ includeArchived: isStaff && includeArchived }),
+        learningApi.getModules({ includeArchived: isAdmin && includeArchived }),
         isStudent ? learningApi.getMyProgress() : Promise.resolve(null),
       ]);
       const modList = modRes?.modules || [];
@@ -105,6 +106,9 @@ export default function LessonsWorkspace({ role = "STUDENT" }) {
         const firstOpen = flatLessons.find((l) => !l.isLocked) || flatLessons[0];
         return firstOpen?.id || null;
       });
+      if (flatLessons.length === 0) {
+        setActiveLessonDetail(null);
+      }
     } catch (err) {
       setError(
         err?.message || tr("Failed to load learning library.", "Не удалось загрузить видеоуроки."),
@@ -112,7 +116,7 @@ export default function LessonsWorkspace({ role = "STUDENT" }) {
     } finally {
       setLoading(false);
     }
-  }, [includeArchived, isStaff, isStudent, tr]);
+  }, [includeArchived, isAdmin, isStudent, tr]);
 
   const fetchReports = useCallback(async () => {
     if (!isStaff) return;
@@ -720,7 +724,7 @@ export default function LessonsWorkspace({ role = "STUDENT" }) {
         </div>
 
         <div className={styles.actions}>
-          {isStaff && tab === "curriculum" && (
+          {isAdmin && tab === "curriculum" && (
             <button
               type="button"
               className={adminStyles.primaryButton}
@@ -768,18 +772,29 @@ export default function LessonsWorkspace({ role = "STUDENT" }) {
             >
               <PlayCircle size={14} /> {tr("Curriculum", "Программа")}
             </button>
-            <button
-              type="button"
-              className={`${styles.tabBtn} ${tab === "archived" ? styles.tabBtnActive : ""}`}
-              onClick={() => setTab("archived")}
-            >
-              <Archive size={14} /> {tr("Archived Modules", "Архивированные модули")}
-              {archivedModulesCount > 0 && (
-                <span className={adminStyles.filterCount} style={{ marginLeft: 4 }}>
-                  {archivedModulesCount}
-                </span>
-              )}
-            </button>
+            {isAdmin && (
+              <button
+                type="button"
+                className={`${styles.tabBtn} ${tab === "staff-access" ? styles.tabBtnActive : ""}`}
+                onClick={() => setTab("staff-access")}
+              >
+                <ShieldCheck size={14} /> {tr("Staff Access", "Доступ сотрудников")}
+              </button>
+            )}
+            {isAdmin && (
+              <button
+                type="button"
+                className={`${styles.tabBtn} ${tab === "archived" ? styles.tabBtnActive : ""}`}
+                onClick={() => setTab("archived")}
+              >
+                <Archive size={14} /> {tr("Archived Modules", "Архивированные модули")}
+                {archivedModulesCount > 0 && (
+                  <span className={adminStyles.filterCount} style={{ marginLeft: 4 }}>
+                    {archivedModulesCount}
+                  </span>
+                )}
+              </button>
+            )}
             <button
               type="button"
               className={`${styles.tabBtn} ${tab === "groups" ? styles.tabBtnActive : ""}`}
@@ -795,7 +810,7 @@ export default function LessonsWorkspace({ role = "STUDENT" }) {
               <Users size={14} /> {tr("Student Progress & Reports", "Отчёты по студентам")}
             </button>
           </div>
-          {tab === "curriculum" && (
+          {isAdmin && tab === "curriculum" && (
             <label className={styles.archiveToggle}>
               <input
                 type="checkbox"
@@ -830,6 +845,25 @@ export default function LessonsWorkspace({ role = "STUDENT" }) {
       {error && <div className={styles.errorBanner}>{error}</div>}
 
       {tab === "curriculum" ? (
+        !isAdmin && !loading && modules.length === 0 ? (
+          <section className={adminStyles.panel}>
+            <div className={adminStyles.emptyState} style={{ padding: "56px 24px" }}>
+              <BookOpen size={36} />
+              <h3>
+                {tr(
+                  "No learning modules available yet.",
+                  "Учебные модули пока недоступны.",
+                )}
+              </h3>
+              <p>
+                {tr(
+                  "Your administrator has not granted you access to any learning modules yet.",
+                  "Администратор ещё не предоставил вам доступ ни к одному учебному модулю.",
+                )}
+              </p>
+            </div>
+          </section>
+        ) : (
         <div className={styles.curriculumGrid}>
           <ModuleSidebar
             modules={modules}
@@ -958,6 +992,13 @@ export default function LessonsWorkspace({ role = "STUDENT" }) {
             onOpenQuizBuilder={openQuizBuilder}
           />
         </div>
+        )
+      ) : tab === "staff-access" && isAdmin ? (
+        <StaffLearningAccessPanel
+          onAccessChanged={() => {
+            void fetchCurriculum();
+          }}
+        />
       ) : tab === "archived" ? (
         <ArchivedModulesPanel
           archivedModules={archivedModules}

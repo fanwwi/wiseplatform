@@ -301,10 +301,6 @@ export const assignmentsApi = {
   async update(assignmentId, payload) {
     const body = cleanPayload({
       title: payload.title?.trim(),
-      description: payload.description?.trim(),
-      instructions: payload.instructions?.trim(),
-      personalInstruction: payload.personalInstruction?.trim(),
-      submissionRequirements: payload.submissionRequirements?.trim(),
       externalLinks: Array.isArray(payload.externalLinks)
         ? payload.externalLinks
         : undefined,
@@ -328,6 +324,20 @@ export const assignmentsApi = {
           : undefined,
       overrideReason: payload.overrideReason?.trim(),
     });
+    if (payload.description !== undefined) {
+      body.description = String(payload.description ?? "").trim();
+    }
+    if (payload.instructions !== undefined) {
+      body.instructions = String(payload.instructions ?? "").trim();
+    }
+    if (payload.personalInstruction !== undefined) {
+      body.personalInstruction = String(payload.personalInstruction ?? "").trim();
+    }
+    if (payload.submissionRequirements !== undefined) {
+      body.submissionRequirements = String(
+        payload.submissionRequirements ?? "",
+      ).trim();
+    }
     const raw = await apiClient.patch(`/assignments/${assignmentId}`, body);
     return mapAssignment(raw);
   },

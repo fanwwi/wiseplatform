@@ -811,6 +811,10 @@ describe('Learning Library — Granular Module Access Control & Multi-Video Less
     it('enforces Curator assigned-student boundaries on module access and preserves hidden Admin grants', async () => {
       const { service, modulesStore } = createHarness();
 
+      // Admin grants staff access to Curator for mod-restricted so Curator can manage assigned students within it
+      const modRestrictedRef = modulesStore.find((m) => m.id === 'mod-restricted');
+      modRestrictedRef.staffAccess = [{ userId: curatorActor.id }];
+
       // Admin grants individual access to unassigned student 'stu-other' + assigned 'stu-a'
       await service.updateModule(adminActor, 'mod-restricted', {
         accessMode: LearningModuleAccessMode.RESTRICTED,

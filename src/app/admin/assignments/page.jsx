@@ -494,7 +494,12 @@ function AdminAssignmentsContent() {
     setBusy(true);
     setModalError("");
     try {
-      await assignmentsApi.update(editTarget.id, editForm);
+      const updated = await assignmentsApi.update(editTarget.id, editForm);
+      if (updated?.id) {
+        setTasks((prev) =>
+          prev.map((t) => (t.id === updated.id ? { ...t, ...updated } : t)),
+        );
+      }
       setEditTarget(null);
       setFeedback({ type: "success", text: tr("Assignment updated.", "Задание обновлено.") });
       reloadAll();
@@ -958,9 +963,14 @@ function AdminAssignmentsContent() {
                               compact
                             />
                           </div>
-                          <div style={{ fontSize: 12, color: "var(--wise-muted)", marginTop: 3 }}>
-                            {item.personalInstruction || item.description || "—"}
+                          <div style={{ fontSize: 12, color: "var(--wise-muted)", marginTop: 3, whiteSpace: "pre-wrap" }}>
+                            {item.description || item.personalInstruction || "—"}
                           </div>
+                          {item.description && item.personalInstruction && (
+                            <div style={{ fontSize: 11.5, color: "var(--wise-accent-text)", marginTop: 2, whiteSpace: "pre-wrap" }}>
+                              {item.personalInstruction}
+                            </div>
+                          )}
                         </td>
                         <td>
                           <Link
@@ -1571,6 +1581,18 @@ function AdminAssignmentsContent() {
                 onChange={(e) => setEditForm((p) => ({ ...p, title: e.target.value }))}
               />
             </div>
+            <div className={styles.formField}>
+              <label>{tr("Description", "Описание")}</label>
+              <textarea
+                rows={4}
+                value={editForm.description}
+                onChange={(e) => setEditForm((p) => ({ ...p, description: e.target.value }))}
+                placeholder={tr(
+                  "Add or update assignment description...",
+                  "Добавьте или измените описание задания...",
+                )}
+              />
+            </div>
             <div className={styles.formGrid}>
               <div className={styles.formField}>
                 <label>{tr("Deadline", "Дедлайн")}</label>
@@ -1580,6 +1602,17 @@ function AdminAssignmentsContent() {
                   onChange={(e) =>
                     setEditForm((p) => ({ ...p, currentDeadlineAt: e.target.value }))
                   }
+                />
+              </div>
+              <div className={styles.formField}>
+                <label>{tr("Priority", "Приоритет")}</label>
+                <WiseSelect
+                  value={editForm.priority}
+                  onChange={(val) => setEditForm((p) => ({ ...p, priority: val }))}
+                  options={PRIORITY_OPTIONS.map((o) => ({
+                    value: o.value,
+                    label: translateStatus(o.label),
+                  }))}
                 />
               </div>
               <div className={styles.formField}>

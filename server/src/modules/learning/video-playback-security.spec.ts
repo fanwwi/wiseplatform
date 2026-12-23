@@ -236,6 +236,7 @@ describe('WISE Secure Video Player & Playback Authorization Suite', () => {
       createdBy: { id: 'user-admin', fullName: 'WISE Admin', email: 'admin@wise.edu' },
       groupAccess: [{ id: 'ga-1', moduleId: 'mod-1', groupId: 'grp-alpha', group: groupAlpha }],
       studentAccess: [] as any[],
+      staffAccess: [{ userId: 'user-curator' }] as any[],
       stages: [
         {
           id: 'stg-1',
