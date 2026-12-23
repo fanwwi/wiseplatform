@@ -134,6 +134,74 @@ export const meetingsApi = {
     });
   },
 
+  async getMonthlyAvailability(params = {}, options = {}) {
+    return apiClient.get("/meetings/availability/monthly", {
+      signal: options.signal,
+      query: {
+        year: params.year,
+        month: params.month,
+        curatorId: params.curatorId || undefined,
+        mentorId: params.mentorId || undefined,
+        hostRole: params.hostRole || undefined,
+        timezone: params.timezone || undefined,
+      },
+    });
+  },
+
+  async previewMonthlyAvailability(payload) {
+    const body = cleanPayload({
+      curatorId: payload.curatorId || undefined,
+      mentorId: payload.mentorId || undefined,
+      hostRole: payload.hostRole || undefined,
+      year: Number(payload.year),
+      month: Number(payload.month),
+      timezone: payload.timezone,
+      slotDurationMinutes: payload.slotDurationMinutes
+        ? Number(payload.slotDurationMinutes)
+        : 60,
+      weeklySchedule: payload.weeklySchedule,
+      unavailableDates: Array.isArray(payload.unavailableDates)
+        ? payload.unavailableDates
+        : [],
+      description: payload.description?.trim() || undefined,
+      replaceUnbookedFutureSlots: Boolean(payload.replaceUnbookedFutureSlots),
+    });
+    return apiClient.post("/meetings/availability/monthly/preview", body);
+  },
+
+  async generateMonthlyAvailability(payload) {
+    const body = cleanPayload({
+      curatorId: payload.curatorId || undefined,
+      mentorId: payload.mentorId || undefined,
+      hostRole: payload.hostRole || undefined,
+      year: Number(payload.year),
+      month: Number(payload.month),
+      timezone: payload.timezone,
+      slotDurationMinutes: payload.slotDurationMinutes
+        ? Number(payload.slotDurationMinutes)
+        : 60,
+      weeklySchedule: payload.weeklySchedule,
+      unavailableDates: Array.isArray(payload.unavailableDates)
+        ? payload.unavailableDates
+        : [],
+      description: payload.description?.trim() || undefined,
+      replaceUnbookedFutureSlots: Boolean(payload.replaceUnbookedFutureSlots),
+    });
+    return apiClient.post("/meetings/availability/monthly/generate", body);
+  },
+
+  async toggleMonthlyUnavailableDate(payload) {
+    const body = cleanPayload({
+      curatorId: payload.curatorId || undefined,
+      mentorId: payload.mentorId || undefined,
+      hostRole: payload.hostRole || undefined,
+      date: payload.date,
+      unavailable: Boolean(payload.unavailable),
+      timezone: payload.timezone || undefined,
+    });
+    return apiClient.post("/meetings/availability/monthly/unavailable-date", body);
+  },
+
   async create(payload) {
     const body = cleanPayload({
       slotId: payload.slotId || undefined,
@@ -188,5 +256,76 @@ export const meetingsApi = {
     });
     const raw = await apiClient.post(`/meetings/${id}/cancel`, body);
     return mapMeeting(raw);
+  },
+
+  async saveNotes(meetingId, payload) {
+    const res = await apiClient.patch(`/meetings/${meetingId}/notes`, payload);
+    return {
+      ...res,
+      meeting: res?.meeting ? mapMeeting(res.meeting) : null,
+    };
+  },
+
+  async publishWorkspace(meetingId) {
+    const res = await apiClient.post(`/meetings/${meetingId}/publish-workspace`, {});
+    return {
+      ...res,
+      meeting: res?.meeting ? mapMeeting(res.meeting) : null,
+    };
+  },
+
+  async createFollowUpTask(meetingId, payload) {
+    const body = cleanPayload({
+      title: payload.title?.trim(),
+      description: payload.description?.trim() || undefined,
+      additionalInstructions: payload.additionalInstructions?.trim() || undefined,
+      deadlineAt: payload.deadlineAt ? toIsoDate(payload.deadlineAt) : undefined,
+      priority: payload.priority || "MEDIUM",
+      isPublished: Boolean(payload.isPublished),
+    });
+    return apiClient.post(`/meetings/${meetingId}/follow-up-tasks`, body);
+  },
+
+  async updateFollowUpTask(meetingId, taskId, payload) {
+    const body = {};
+    if (payload.title !== undefined) body.title = payload.title?.trim();
+    if (payload.description !== undefined) body.description = payload.description;
+    if (payload.additionalInstructions !== undefined) {
+      body.additionalInstructions = payload.additionalInstructions;
+    }
+    if (payload.deadlineAt !== undefined) {
+      body.deadlineAt = payload.deadlineAt ? toIsoDate(payload.deadlineAt) : null;
+    }
+    if (payload.priority !== undefined) body.priority = payload.priority;
+    if (payload.isPublished !== undefined) body.isPublished = Boolean(payload.isPublished);
+    if (payload.isCompleted !== undefined) body.isCompleted = Boolean(payload.isCompleted);
+    return apiClient.patch(`/meetings/${meetingId}/follow-up-tasks/${taskId}`, body);
+  },
+
+  async deleteFollowUpTask(meetingId, taskId) {
+    return apiClient.delete(`/meetings/${meetingId}/follow-up-tasks/${taskId}`);
+  },
+
+  async createHomework(meetingId, payload) {
+    const body = cleanPayload({
+      title: payload.title?.trim(),
+      description: payload.description?.trim() || undefined,
+      instructions: payload.instructions?.trim() || undefined,
+      deadlineAt: toIsoDate(payload.deadlineAt),
+      priority: payload.priority || "MEDIUM",
+    });
+    return apiClient.post(`/meetings/${meetingId}/homework`, body);
+  },
+
+  async updateHomework(meetingId, assignmentId, payload) {
+    const body = {};
+    if (payload.title !== undefined && payload.title?.trim()) {
+      body.title = payload.title.trim();
+    }
+    if (payload.description !== undefined) body.description = payload.description;
+    if (payload.instructions !== undefined) body.instructions = payload.instructions;
+    if (payload.deadlineAt) body.deadlineAt = toIsoDate(payload.deadlineAt);
+    if (payload.priority) body.priority = payload.priority;
+    return apiClient.patch(`/meetings/${meetingId}/homework/${assignmentId}`, body);
   },
 };

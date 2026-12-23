@@ -1,4 +1,4 @@
-import { toSafeExternalUrl } from "./urlSafety.js";
+import { toSafeExternalUrl, toSafeHttpsUrl } from "./urlSafety.js";
 
 const STUDENT_STATUS_TO_UI = {
   ACTIVE: "Active",
@@ -611,6 +611,12 @@ export function mapTestScore(raw) {
       ? {
           id: raw.document.id,
           title: raw.document.title || raw.document.originalFileName || "Document",
+          sourceType: raw.document.sourceType === "LINK" ? "LINK" : "FILE",
+          isExternalLink: raw.document.sourceType === "LINK",
+          externalUrl:
+            raw.document.sourceType === "LINK"
+              ? toSafeHttpsUrl(raw.document.externalUrl)
+              : null,
           originalFileName: raw.document.originalFileName || "",
           mimeType: raw.document.mimeType || "",
           fileSizeBytes: Number(raw.document.fileSizeBytes ?? 0),
@@ -748,18 +754,27 @@ export function mapGoalMilestone(raw) {
         }))
     : [];
   const attachments = Array.isArray(raw.attachments)
-    ? raw.attachments.map((att) => ({
-        id: att.id,
-        documentId: att.documentId,
-        title:
-          att.document?.title || att.document?.originalFileName || "Document",
-        originalFileName: att.document?.originalFileName || "",
-        mimeType: att.document?.mimeType || "",
-        fileSizeBytes: Number(att.document?.fileSizeBytes ?? 0),
-        fileSize: att.document?.fileSizeBytes
-          ? formatFileSize(Number(att.document.fileSizeBytes))
-          : "",
-      }))
+    ? raw.attachments.map((att) => {
+        const isExternalLink = att.document?.sourceType === "LINK";
+        return {
+          id: att.id,
+          documentId: att.documentId,
+          title:
+            att.document?.title || att.document?.originalFileName || "Document",
+          sourceType: isExternalLink ? "LINK" : "FILE",
+          isExternalLink,
+          externalUrl: isExternalLink
+            ? toSafeHttpsUrl(att.document?.externalUrl)
+            : null,
+          originalFileName: att.document?.originalFileName || "",
+          mimeType: att.document?.mimeType || "",
+          fileSizeBytes: Number(att.document?.fileSizeBytes ?? 0),
+          fileSize:
+            !isExternalLink && att.document?.fileSizeBytes
+              ? formatFileSize(Number(att.document.fileSizeBytes))
+              : "",
+        };
+      })
     : [];
   const rawStatus =
     raw.status || (raw.isCompleted ? "APPROVED" : "NOT_STARTED");
@@ -1446,6 +1461,9 @@ export function mapAssignment(raw) {
       : "",
     milestoneDueAt: raw.milestone?.dueAt || null,
     milestoneDueDate: formatIsoDate(raw.milestone?.dueAt),
+    meetingId: raw.meetingId || raw.meeting?.id || null,
+    meetingTitle: raw.meeting?.title || "",
+    meetingScheduledStartAt: raw.meeting?.scheduledStartAt || null,
     categoryId: raw.categoryId || raw.category?.id || null,
     category: raw.category?.name || "General",
     title: raw.title || "",
@@ -1966,12 +1984,52 @@ export function mapIssue(raw) {
 export function mapDocument(raw) {
   if (!raw) return null;
   const studentName = raw.student?.user?.fullName || "";
+  const isExternalLink =
+    raw.sourceType === "LINK" ||
+    Boolean(raw.isExternalLink) ||
+    raw.storageProvider === "external-link";
+  const safeExternalUrl = isExternalLink
+    ? toSafeHttpsUrl(raw.externalUrl)
+    : null;
+  let linkProvider = null;
+  if (safeExternalUrl) {
+    try {
+      const parsed = new URL(safeExternalUrl);
+      const host = parsed.hostname.toLowerCase();
+      if (host === "docs.google.com") {
+        linkProvider = parsed.pathname.startsWith("/spreadsheets/")
+          ? "Google Sheets"
+          : parsed.pathname.startsWith("/presentation/")
+            ? "Google Slides"
+            : "Google Docs";
+      } else if (host === "drive.google.com") {
+        linkProvider = "Google Drive";
+      } else if (
+        host === "notion.so" ||
+        host.endsWith(".notion.so") ||
+        host === "notion.site" ||
+        host.endsWith(".notion.site")
+      ) {
+        linkProvider = "Notion";
+      } else {
+        linkProvider = host.replace(/^www\./, "");
+      }
+    } catch {
+      linkProvider = "External Link";
+    }
+  }
   return {
     id: raw.id,
     studentId: raw.studentId || null,
     studentName,
     title: raw.title || raw.originalFileName || "Document",
     name: raw.title || raw.originalFileName || "Document",
+    description: raw.description || "",
+    category: raw.category || "",
+    sourceType: isExternalLink ? "LINK" : "FILE",
+    isExternalLink,
+    externalUrl: safeExternalUrl,
+    linkProvider,
     rawDocumentType: raw.documentType || "OTHER",
     documentType: raw.documentType || "OTHER",
     rawVerificationStatus: raw.verificationStatus || "PENDING",
@@ -1986,11 +2044,15 @@ export function mapDocument(raw) {
     originalFileName: raw.originalFileName || "",
     mimeType: raw.mimeType || "application/octet-stream",
     fileSizeBytes: Number(raw.fileSizeBytes ?? 0),
-    fileSizeLabel: formatFileSize(raw.fileSizeBytes ?? 0),
+    fileSizeLabel: isExternalLink
+      ? linkProvider || "External Link"
+      : formatFileSize(raw.fileSizeBytes ?? 0),
     storageProvider: raw.storageProvider || "metadata-only",
-    hasBinaryObject: Boolean(raw.hasBinaryObject),
-    downloadUrl: raw.downloadUrl || null,
+    hasBinaryObject: !isExternalLink && Boolean(raw.hasBinaryObject),
+    downloadUrl: !isExternalLink ? raw.downloadUrl || null : null,
+    uploadedById: raw.uploadedById || raw.uploadedBy?.id || null,
     uploadedByName: raw.uploadedBy?.fullName || "User",
+    uploadedByRole: raw.uploadedBy?.role || null,
     verifiedByName: raw.verifiedBy?.fullName || null,
     uploadedAt: raw.uploadedAt || raw.createdAt || null,
     uploadedDate: formatIsoDate(raw.uploadedAt || raw.createdAt),
@@ -2245,6 +2307,56 @@ export function mapMeeting(raw) {
     status: MEETING_STATUS_TO_UI[raw.status] || raw.status || "Scheduled",
     cancelledReason: raw.cancelledReason || "",
     cancelledAt: raw.cancelledAt || null,
+    meetingSummary: raw.meetingSummary || "",
+    topicsDiscussed: raw.topicsDiscussed || "",
+    studentProgress: raw.studentProgress || "",
+    problemsOrQuestions: raw.problemsOrQuestions || "",
+    additionalComments: raw.additionalComments || "",
+    internalStaffNotes:
+      raw.internalStaffNotes !== undefined ? raw.internalStaffNotes || "" : undefined,
+    notesPublished: Boolean(raw.notesPublished),
+    notesPublishedAt: raw.notesPublishedAt || null,
+    notesUpdatedAt: raw.notesUpdatedAt || null,
+    notesUpdatedByName: raw.notesUpdatedBy?.fullName || "",
+    followUpTasks: Array.isArray(raw.followUpTasks)
+      ? raw.followUpTasks.map((t) => ({
+          id: t.id,
+          meetingId: t.meetingId || raw.id,
+          title: t.title || "",
+          description: t.description || "",
+          additionalInstructions: t.additionalInstructions || "",
+          deadlineAt: t.deadlineAt || null,
+          deadlineDate: formatIsoDate(t.deadlineAt),
+          rawPriority: t.priority || "MEDIUM",
+          priority: PRIORITY_TO_UI[t.priority] || t.priority || "Medium",
+          isPublished: Boolean(t.isPublished),
+          publishedAt: t.publishedAt || null,
+          isCompleted: Boolean(t.isCompleted),
+          completedAt: t.completedAt || null,
+          createdByName: t.createdBy?.fullName || "",
+          createdAt: t.createdAt || null,
+          updatedAt: t.updatedAt || null,
+        }))
+      : [],
+    homeworkAssignments: Array.isArray(raw.homeworkAssignments)
+      ? raw.homeworkAssignments.map((hw) => ({
+          id: hw.id,
+          title: hw.title || "",
+          description: hw.description || "",
+          instructions: hw.instructions || "",
+          rawPriority: hw.priority || "MEDIUM",
+          priority: PRIORITY_TO_UI[hw.priority] || hw.priority || "Medium",
+          rawStatus: hw.status || "ASSIGNED",
+          status: ASSIGNMENT_STATUS_TO_UI[hw.status] || hw.status || "Assigned",
+          initialDeadlineAt: hw.initialDeadlineAt || null,
+          currentDeadlineAt: hw.currentDeadlineAt || null,
+          deadlineDate: formatIsoDate(hw.currentDeadlineAt),
+          creatorRole: hw.creatorRole || null,
+          assignedByName: hw.assignedBy?.fullName || "",
+          createdAt: hw.createdAt || null,
+          updatedAt: hw.updatedAt || null,
+        }))
+      : [],
     createdAt: raw.createdAt || null,
     updatedAt: raw.updatedAt || null,
   };

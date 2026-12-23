@@ -129,6 +129,24 @@ function resolveNotificationMeta(n) {
       labelRu: "Встреча отменена",
     };
   }
+  if (type === "MEETING_NOTES_PUBLISHED") {
+    return {
+      icon: FileCheck2,
+      tone: "TEAL",
+      group: "meetings",
+      labelEn: "Meeting Notes",
+      labelRu: "Заметки встречи",
+    };
+  }
+  if (type === "MEETING_FOLLOWUP_CREATED") {
+    return {
+      icon: ClipboardList,
+      tone: "TEAL",
+      group: "meetings",
+      labelEn: "Meeting Follow-up",
+      labelRu: "Задача по встрече",
+    };
+  }
   if (type === "DEADLINE_REMINDER") {
     return {
       icon: Clock3,

@@ -32,12 +32,13 @@ It replaces scattered spreadsheets and chat threads with real-time PostgreSQL pe
 
 - **Independent Curator & Mentor Support**: Every student can have an assigned **Curator** and an assigned **Mentor** simultaneously, each with independent accounts, calendars, assignments, goals, milestones, requests, statistics, and review authority.
 - **Homework & Assignment Lifecycle**: Task Bank templates, 3-mode distribution (`ALL`, `GROUPS`, `INDIVIDUAL`), explicit owner attribution (`All` / `Curator Assignments` / `Mentor Assignments`), multi-attempt submissions, revision requests, explicit rejections (`Not Accepted` with reason), overdue & missed-deadline tracking, and audited Admin overrides.
-- **Meetings & Separate Calendars**: Weekly availability configuration, conflict-free 1:1 booking for Students with both their Curator and their Mentor, unified Student/Staff deadline + meeting calendars with role-based filters, and optional Google Calendar sync.
+- **Meetings, Notes, Follow-up & Monthly Availability**: Monthly availability calendar and weekday schedule generator (with breaks, unavailable dates, IANA timezone conversion, idempotent duplicate prevention, and booked-meeting protection), conflict-free 1:1 booking for Students with both their Curator and their Mentor, structured 4-tab Meeting Details workspace (Information, Meeting Notes with private staff-only internal notes, Follow-up Tasks, and Homework integrated directly into the Assignments system via `meetingId`), unified Student/Staff deadline + meeting calendars, and optional Google Calendar sync.
 - **Requests**: Student review requests (essays, documents, college lists, general questions) with customizable categories and explicit recipient routing (`Curator`, `Mentor`, or `Both`).
 - **Goals & Milestones**: Weighted admission goals, milestone checklists, review workflows, and immutable plan history.
 - **Academic Profile & Flexible Examinations**: GPA, schools, academic records, extracurriculars, and an extensible **Academic Headlines** exam system supporting predefined exams (`IELTS`, `SAT`, `TOEFL`, `CSCA`, `ACT`, `Duolingo English Test`, `PTE Academic`, `Cambridge English`, `GRE`, `GMAT`) plus arbitrary **Other / Custom Exams** with custom scoring scales.
 - **University Applications**: Shared university catalog, admission cycles, per-student applications, checklist requirements, and readiness reviews.
-- **Learning Library & Resources**: Structured video modules, protected playback sessions (Cloudflare Stream support), quizzes, student/group access controls, and study guides.
+- **Documents & External Links**: Student document repository supporting both private binary file uploads (S3/R2 or local private disk) and staff-added public HTTPS external links (Google Docs, Drive, Sheets, Slides, Notion, etc.) with strict URL validation and role-isolated edit/delete ownership.
+- **Learning Library, Video Subtitles & Staff Access**: Structured video modules, protected playback sessions (Cloudflare Stream / YouTube / Vimeo embeds), multi-language `.srt`/`.vtt` video subtitle management with in-player CC switching, quizzes, student/group access controls, multi-module Curator/Mentor access assignment with dashboard access cards, and study guides.
 - **Notifications, Reports & Statistics**: In-app notification center with sender role attribution, email delivery abstraction, idempotent deadline/meeting reminders, role-separated statistics, and CSV/PDF reporting.
 - **Bilingual UI & Theme Support**: Full English and Russian localization (`EN` / `RU`) and Light/Dark theme support.
 
@@ -272,6 +273,17 @@ npm run dev
 ---
 
 ## 12. API Documentation
+
+- **API Documentation & Key Feature Endpoints** (all under `/api/v1`):
+  - **Video Subtitles**: `GET /learning/lessons/:lessonId/subtitles`, `GET /learning/lessons/:lessonId/subtitles/:subtitleId`, `POST /learning/lessons/:lessonId/subtitles`, `POST /learning/lessons/:lessonId/subtitles/upload`, `PATCH /learning/lessons/:lessonId/subtitles/:subtitleId`, `PUT /learning/lessons/:lessonId/subtitles/:subtitleId/replace`, `DELETE /learning/lessons/:lessonId/subtitles/:subtitleId`.
+  - **Staff Learning Access**: `GET /learning/my-staff-access`, `GET /learning/staff-access`, `PUT /learning/staff/:userId/modules`, `PUT /learning/staff-access/bulk`.
+  - **Meeting Notes, Follow-up Tasks & Homework**: `PATCH /meetings/:id/notes`, `POST /meetings/:id/publish-workspace`, `POST /meetings/:id/follow-up-tasks`, `PATCH /meetings/:id/follow-up-tasks/:taskId`, `DELETE /meetings/:id/follow-up-tasks/:taskId`, `POST /meetings/:id/homework`, `PATCH /meetings/:id/homework/:assignmentId`.
+  - **External Document Links**: `POST /documents/links` (plus existing `GET /documents/students/:studentId`, `PATCH /documents/:documentId`, `DELETE /documents/:documentId`).
+  - **Monthly Availability**: `GET /meetings/availability/monthly`, `POST /meetings/availability/monthly/preview`, `POST /meetings/availability/monthly/generate`, `POST /meetings/availability/monthly/unavailable-date`.
+
+### Known Limitations
+- **Video Subtitle Synchronization**: Synchronized caption overlays rely on player time events (supported for YouTube, Vimeo, Cloudflare Stream, and direct HTML5 playback). Embed providers that do not emit playback time postMessages (such as Loom) cannot advance synchronized caption overlays.
+- **External Document Links**: Only public `https://` URLs without embedded credentials or local/private network hosts are accepted; external links cannot be attached as binary assignment submission files or binary resource files (use the dedicated external link field instead).
 
 When `SWAGGER_ENABLED=true` (enabled by default in local development, disabled in production unless explicitly opted in), interactive OpenAPI 3.0 documentation is served at:
 

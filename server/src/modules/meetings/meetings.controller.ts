@@ -1,6 +1,7 @@
 import {
   Body,
   Controller,
+  Delete,
   Get,
   HttpCode,
   HttpStatus,
@@ -24,9 +25,14 @@ import { AuthenticatedUser } from '../../common/interfaces/authenticated-user.in
 import { AUTH_COOKIE_NAMES } from '../auth/auth.constants';
 import {
   CancelMeetingDto,
+  CreateFollowUpTaskDto,
   CreateMeetingDto,
+  CreateMeetingHomeworkDto,
   ListMeetingsQueryDto,
+  SaveMeetingNotesDto,
+  UpdateFollowUpTaskDto,
   UpdateMeetingDto,
+  UpdateMeetingHomeworkDto,
 } from './dto/meetings.dto';
 import { MeetingsService } from './meetings.service';
 
@@ -93,5 +99,103 @@ export class MeetingsController {
     @Body() dto: CancelMeetingDto,
   ) {
     return this.meetingsService.cancelMeeting(user, id, dto);
+  }
+
+  @Patch(':id/notes')
+  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.MENTOR)
+  @ApiOperation({
+    summary:
+      'Save draft or publish structured meeting notes (Admin, Curator, Mentor only)',
+  })
+  saveNotes(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: SaveMeetingNotesDto,
+  ) {
+    return this.meetingsService.saveMeetingNotes(user, id, dto);
+  }
+
+  @Post(':id/publish-workspace')
+  @HttpCode(HttpStatus.OK)
+  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.MENTOR)
+  @ApiOperation({
+    summary:
+      'Publish meeting notes and all draft follow-up tasks with a single deduplicated student notification',
+  })
+  publishWorkspace(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('id', ParseUUIDPipe) id: string,
+  ) {
+    return this.meetingsService.publishMeetingWorkspace(user, id);
+  }
+
+  @Post(':id/follow-up-tasks')
+  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.MENTOR)
+  @ApiOperation({ summary: 'Add a follow-up task to a meeting' })
+  createFollowUpTask(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: CreateFollowUpTaskDto,
+  ) {
+    return this.meetingsService.createFollowUpTask(user, id, dto);
+  }
+
+  @Patch(':id/follow-up-tasks/:taskId')
+  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.MENTOR, UserRole.STUDENT)
+  @ApiOperation({
+    summary:
+      'Update a meeting follow-up task (Staff edit/publish; Student can only mark published tasks complete)',
+  })
+  updateFollowUpTask(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Param('taskId', ParseUUIDPipe) taskId: string,
+    @Body() dto: UpdateFollowUpTaskDto,
+  ) {
+    return this.meetingsService.updateFollowUpTask(user, id, taskId, dto);
+  }
+
+  @Delete(':id/follow-up-tasks/:taskId')
+  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.MENTOR)
+  @ApiOperation({ summary: 'Archive/remove a meeting follow-up task' })
+  deleteFollowUpTask(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Param('taskId', ParseUUIDPipe) taskId: string,
+  ) {
+    return this.meetingsService.deleteFollowUpTask(user, id, taskId);
+  }
+
+  @Post(':id/homework')
+  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.MENTOR)
+  @ApiOperation({
+    summary:
+      'Create homework from a meeting directly in the existing WISE Assignments system',
+  })
+  createHomework(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: CreateMeetingHomeworkDto,
+  ) {
+    return this.meetingsService.createMeetingHomework(user, id, dto);
+  }
+
+  @Patch(':id/homework/:assignmentId')
+  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.MENTOR)
+  @ApiOperation({
+    summary: 'Edit homework created from a meeting inside the Assignments system',
+  })
+  updateHomework(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Param('assignmentId', ParseUUIDPipe) assignmentId: string,
+    @Body() dto: UpdateMeetingHomeworkDto,
+  ) {
+    return this.meetingsService.updateMeetingHomework(
+      user,
+      id,
+      assignmentId,
+      dto,
+    );
   }
 }

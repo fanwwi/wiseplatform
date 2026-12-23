@@ -105,8 +105,37 @@ export default function MeetingsWorkspace({ role = "STUDENT" }) {
   const [editingSlot, setEditingSlot] = useState(null);
 
   const [detailMeeting, setDetailMeeting] = useState(null);
+  const [detailInitialTab, setDetailInitialTab] = useState("info");
   const [cancelTarget, setCancelTarget] = useState(null);
   const [cancelError, setCancelError] = useState("");
+
+  // Support deep-linking from student notifications (?meetingId=<id>&tab=notes|tasks|homework)
+  useEffect(() => {
+    if (!authReady || typeof window === "undefined") return;
+    const params = new URLSearchParams(window.location.search);
+    const requestedMeetingId = params.get("meetingId");
+    const requestedTab = params.get("tab");
+    if (!requestedMeetingId) return;
+    const validTab =
+      requestedTab && ["info", "notes", "tasks", "homework"].includes(requestedTab)
+        ? requestedTab
+        : "info";
+    let active = true;
+    meetingsApi
+      .getById(requestedMeetingId)
+      .then((mtg) => {
+        if (active && mtg) {
+          setDetailInitialTab(validTab);
+          setDetailMeeting(mtg);
+        }
+      })
+      .catch(() => {
+        // Ignore invalid/unauthorized deep-link IDs
+      });
+    return () => {
+      active = false;
+    };
+  }, [authReady]);
 
   const reload = useCallback(() => {
     setLoading(true);
@@ -806,17 +835,26 @@ export default function MeetingsWorkspace({ role = "STUDENT" }) {
       <MeetingDetailsModal
         key={detailMeeting?.id || "closed"}
         meeting={detailMeeting}
+        initialTab={detailInitialTab}
         userTz={viewerTimezone}
         isStudent={isStudent}
         isMentor={isMentor}
+        isAdmin={isAdmin}
         busy={busy}
-        onClose={() => setDetailMeeting(null)}
+        onClose={() => {
+          setDetailMeeting(null);
+          setDetailInitialTab("info");
+        }}
         onEdit={openEditMeetingModal}
         onCancel={(mtg) => {
           setCancelError("");
           setCancelTarget(mtg);
         }}
         onMarkCompleted={handleMarkCompleted}
+        onMeetingUpdated={(updatedMtg) => {
+          setDetailMeeting(updatedMtg);
+          reload();
+        }}
       />
 
       {cancelTarget && (

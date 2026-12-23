@@ -280,7 +280,9 @@ export class VideoProviderRegistry {
         ? 'ADMIN'
         : params.actor.role === 'CURATOR'
           ? 'CURATOR'
-          : 'STUDENT';
+          : params.actor.role === 'MENTOR'
+            ? 'MENTOR'
+            : 'STUDENT';
 
     const adapter = asset
       ? this.adapters.find((a) => a.type === asset.provider) ?? null

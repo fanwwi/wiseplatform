@@ -31,7 +31,7 @@ export interface VideoPlaybackBuildContext {
   asset: ParsedVideoAsset;
   ttlSeconds: number;
   clientOrigin: string | null;
-  viewerRole: 'STUDENT' | 'ADMIN' | 'CURATOR';
+  viewerRole: 'STUDENT' | 'ADMIN' | 'CURATOR' | 'MENTOR';
 }
 
 export interface VideoPlaybackBuildResult {
@@ -63,6 +63,18 @@ export interface VideoWatermarkPayload {
   subtext?: string;
 }
 
+export interface PlaybackSubtitleTrackSummary {
+  id: string;
+  lessonId: string;
+  videoId: string | null;
+  languageCode: string;
+  languageLabel: string;
+  sourceFormat: string;
+  originalFileName: string | null;
+  isDefault: boolean;
+  updatedAt: string;
+}
+
 export interface PlaybackSessionResponse {
   lessonId: string;
   videoId: string;
@@ -81,6 +93,7 @@ export interface PlaybackSessionResponse {
     sandbox: string;
   };
   watermark: VideoWatermarkPayload | null;
+  subtitles?: PlaybackSubtitleTrackSummary[];
   providerNotice?: string;
 }
 

@@ -30,9 +30,9 @@ This sitemap reflects every live route in `src/app/` organized by role. Access t
 | Academic Operations | `/admin/goals` | Platform-wide Goals & Milestones workspace with student/staff filters and progress tracking. |
 | Academic Operations | `/admin/requests` | All **Requests** addressed to Curators and Mentors + **Request Categories** manager tab. |
 | Academic Operations | `/admin/resources` | Study Resources library management (guides, categories, audience targeting). |
-| Academic Operations | `/admin/lessons` | Learning Library & Video Lessons authoring, modules, quizzes, curriculum groups, and learning reports. |
+| Academic Operations | `/admin/lessons` | Learning Library & Video Lessons authoring, multi-language `.srt`/`.vtt` video subtitle management, modules, quizzes, curriculum groups, multi-module **Staff Access** management for Curators & Mentors, and learning reports. |
 | Academic Operations | `/admin/deadlines` | Platform-wide Deadlines (List view with Curator/Mentor source filters, combined Calendar view, and Reschedule Audit History). |
-| Academic Operations | `/admin/meetings` | Curator & Mentor Meetings calendar/list, host role filters (`All`, `Curator Meetings`, `Mentor Meetings`), booking modal, and Google Calendar sync card. |
+| Academic Operations | `/admin/meetings` | Curator & Mentor Meetings calendar/list, host role filters (`All`, `Curator Meetings`, `Mentor Meetings`), 4-tab Meeting Details workspace (Information, Meeting Notes + private internal notes, Follow-up Tasks, Homework), Monthly Availability scheduler, booking modal, and Google Calendar sync card. |
 | System & Insights | `/admin/notifications` | Notification Center (Inbox with `From Curator` / `From Mentor` filters, Broadcast Announcements, Preferences, and Reminder Sweep trigger). |
 | System & Insights | `/admin/reports` | Live PostgreSQL cohort reports, Curator vs Mentor workload breakdown, and CSV/PDF export. |
 | System & Insights | `/admin/statistics` | Interactive Statistics workspace with Student, Curator, and Mentor selectors, charts, and PDF export. |
@@ -57,14 +57,14 @@ This sitemap reflects every live route in `src/app/` organized by role. Access t
 | Section | Route | Description |
 | --- | --- | --- |
 | Workspace | `/curator` | Redirects to `/curator/dashboard`. |
-| Workspace | `/curator/dashboard` | Curator dashboard: assigned students, Curator review queue, overdue/rejected counts, and upcoming activity. |
+| Workspace | `/curator/dashboard` | Curator dashboard: assigned students, **My Learning Library Access** card (authorized modules with deep-links), Curator review queue, overdue/rejected counts, and upcoming activity. |
 | Workspace | `/curator/students` | Assigned student roster (showing each student's assigned Mentor alongside Curator role), student onboarding modal, and Student Groups manager. |
 | Workspace | `/curator/assignments` | Curator-owned assignments & review queue, Task Bank, Distribution Wizard, acceptance/revision/rejection (`Not Accepted`) modals. |
 | Workspace | `/curator/goals` | Goals & Milestones workspace for assigned students (independent Curator ownership). |
 | Workspace | `/curator/resources` | Study Resources library authoring and distribution. |
-| Workspace | `/curator/lessons` | Learning Library & Video Lessons authoring and student access management. |
+| Workspace | `/curator/lessons` | Authorized Learning Library modules & Video Lessons (supports `?moduleId=` / `?lessonId=` deep-links), subtitle management on accessible lessons, and student access management. |
 | Workspace | `/curator/deadlines` | Curator Deadlines & Calendar (Curator meetings + Curator deadlines separated from Mentor events). |
-| Workspace | `/curator/meetings` | Curator Meetings calendar/list, weekly availability editor, booking modal, and Google Calendar sync. |
+| Workspace | `/curator/meetings` | Curator Meetings calendar/list, Monthly Availability scheduler & individual slots manager, 4-tab Meeting Details (notes, private internal notes, follow-up tasks, homework), booking modal, and Google Calendar sync. |
 | Workspace | `/curator/requests` | Incoming **Requests** addressed to the Curator (review, approve, or request revisions). |
 | Account | `/curator/notifications` | Notification Center (Inbox, Broadcasts to assigned students, Preferences). |
 | Account | `/curator/statistics` | Statistics & analytics for the Curator's assigned students. |
@@ -88,14 +88,14 @@ This sitemap reflects every live route in `src/app/` organized by role. Access t
 | Section | Route | Description |
 | --- | --- | --- |
 | Workspace | `/mentor` | Redirects to `/mentor/dashboard`. |
-| Workspace | `/mentor/dashboard` | Mentor dashboard: assigned students, Mentor-created assignments, review queue, overdue & rejected stats. |
+| Workspace | `/mentor/dashboard` | Mentor dashboard: assigned students, **My Learning Library Access** card (authorized modules with deep-links), Mentor-created assignments, review queue, overdue & rejected stats. |
 | Workspace | `/mentor/students` | Assigned student roster (showing each student's Primary Curator alongside Mentor assignment), **Onboard New Student** modal, and Student Groups manager. |
 | Workspace | `/mentor/assignments` | Mentor-owned assignments & review queue, Task Bank, Distribution Wizard, review/revision/rejection modals. |
 | Workspace | `/mentor/goals` | Goals & Milestones workspace for assigned students (independent Mentor ownership). |
 | Workspace | `/mentor/resources` | Study Resources library authoring and assignment. |
-| Workspace | `/mentor/lessons` | Learning Library & Video Lessons authoring and student access management. |
+| Workspace | `/mentor/lessons` | Authorized Learning Library modules & Video Lessons (supports `?moduleId=` / `?lessonId=` deep-links), subtitle management on accessible lessons, and student access management. |
 | Workspace | `/mentor/deadlines` | Mentor Deadlines & Calendar (Mentor meetings + Mentor deadlines, isolated from Curator-only events). |
-| Workspace | `/mentor/meetings` | Mentor Meetings calendar/list, Mentor weekly availability editor, booking modal, and Google Calendar sync. |
+| Workspace | `/mentor/meetings` | Mentor Meetings calendar/list, Mentor Monthly Availability scheduler & individual slots manager, 4-tab Meeting Details (notes, private internal notes, follow-up tasks, homework), booking modal, and Google Calendar sync. |
 | Workspace | `/mentor/requests` | Incoming **Requests** addressed to the Mentor (review, approve, or request revisions). |
 | Account | `/mentor/notifications` | Notification Center (Inbox, Broadcasts to assigned students, Preferences). |
 | Account | `/mentor/statistics` | Statistics & analytics for the Mentor's assigned students. |
@@ -124,10 +124,10 @@ This sitemap reflects every live route in `src/app/` organized by role. Access t
 | Workspace | `/student/assignments` | Full Homework & Assignments workspace with **All**, **Curator Assignments**, and **Mentor Assignments** tabs, creator role badges, submission/resubmission modal, checklist tracking, and review/rejection history. |
 | Workspace | `/student/universities` | University catalog browser and personal University Applications checklist tracker. |
 | Workspace | `/student/deadlines` | Read-only Deadlines List (with Curator/Mentor source filters) and **Student Calendar** combining Curator Meetings, Mentor Meetings, Curator Deadlines, Mentor Deadlines, and academic deadlines. |
-| Workspace | `/student/meetings` | **Meetings**: Displays both Assigned Curator and Assigned Mentor, lets the student book/reschedule/cancel 1:1 sessions with either **Curator** or **Mentor** against their real availability, filter by host role, and sync Google Calendar. |
+| Workspace | `/student/meetings` | **Meetings**: Displays both Assigned Curator and Assigned Mentor, lets the student book/reschedule/cancel 1:1 sessions against real monthly/manual availability, open published **Meeting Notes**, check off published **Follow-up Tasks**, view linked **Homework** (supports `?meetingId=&tab=notes\|tasks\|homework` deep-links from notifications), filter by host role, and sync Google Calendar. |
 | Workspace | `/student/statistics` | Personal academic, assignment, and goal progress statistics with Curator/Mentor breakdown. |
 | Study Materials | `/student/resources` | Audience-targeted study resources with bookmarks and reading progress. |
-| Study Materials | `/student/lessons` | Video Lessons player (sequential progress enforcement, protected video playback, and module quizzes). |
+| Study Materials | `/student/lessons` | Video Lessons player (sequential progress enforcement, protected video playback, in-player CC subtitle language switcher, and module quizzes). |
 | Communication | `/student/notifications` | Notification Center with **From Curator** / **From Mentor** filters, sender role badges, read/archive actions, and notification preferences. |
 | Communication | `/student/messages` | Alias route rendering the Student Notification Center. |
 | Communication | `/student/requests` | **Requests**: Submit essay/document/general review requests and explicitly select the recipient (**Curator**, **Mentor**, or **Both**), view responses, and resubmit revisions. |

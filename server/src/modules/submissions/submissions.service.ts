@@ -301,6 +301,11 @@ export class SubmissionsService {
     }
 
     for (const doc of linkedDocs) {
+      if (doc.sourceType === 'LINK') {
+        throw new BadRequestException(
+          `Document "${doc.title}" is an external link and cannot be attached as a submission file. Paste the URL in the external link field instead.`,
+        );
+      }
       if (Number(doc.fileSizeBytes) > MAX_ASSIGNMENT_SUBMISSION_FILE_SIZE_BYTES) {
         throw new BadRequestException(
           `Document "${doc.originalFileName || doc.title}" exceeds the 5 MB maximum size limit for assignment submissions.`,

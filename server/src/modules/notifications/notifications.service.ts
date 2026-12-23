@@ -116,6 +116,8 @@ export class NotificationsService implements OnModuleInit, OnModuleDestroy {
       case NotificationEventType.MEETING_BOOKED:
       case NotificationEventType.MEETING_UPDATED:
       case NotificationEventType.MEETING_CANCELLED:
+      case NotificationEventType.MEETING_NOTES_PUBLISHED:
+      case NotificationEventType.MEETING_FOLLOWUP_CREATED:
         return prefs.feedbackAlerts;
       case NotificationEventType.OVERDUE:
         return prefs.overdueAlerts;

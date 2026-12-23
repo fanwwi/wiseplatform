@@ -451,6 +451,14 @@ export class ListAssignmentsQueryDto extends PaginationQueryDto {
   @IsUUID('4')
   milestoneId?: string;
 
+  @ApiPropertyOptional({
+    format: 'uuid',
+    description: 'Optional Meeting ID when this homework assignment originates from a meeting',
+  })
+  @IsOptional()
+  @IsUUID('4')
+  meetingId?: string;
+
   @ApiPropertyOptional({ default: false })
   @IsOptional()
   @Transform(({ value }) => value === 'true' || value === true)
@@ -558,6 +566,14 @@ export class CreateStudentAssignmentDto {
   milestoneId?: string;
 
   @ApiPropertyOptional({
+    format: 'uuid',
+    description: 'Optional Meeting ID when this homework assignment originates from a meeting',
+  })
+  @IsOptional()
+  @IsUUID('4')
+  meetingId?: string;
+
+  @ApiPropertyOptional({
     type: InlineNewMilestoneDto,
     description: 'Create a new Milestone under a Goal and attach this assignment to it immediately',
   })
@@ -622,6 +638,14 @@ export class DistributeAssignmentTargetDto {
   @IsOptional()
   @IsUUID('4')
   milestoneId?: string;
+
+  @ApiPropertyOptional({
+    format: 'uuid',
+    description: 'Optional Meeting ID when this homework assignment originates from a meeting',
+  })
+  @IsOptional()
+  @IsUUID('4')
+  meetingId?: string;
 
   @ApiPropertyOptional({ type: InlineNewMilestoneDto })
   @IsOptional()
@@ -700,6 +724,14 @@ export class DistributeAssignmentDto {
   @IsOptional()
   @IsUUID('4')
   milestoneId?: string;
+
+  @ApiPropertyOptional({
+    format: 'uuid',
+    description: 'Optional Meeting ID when this homework assignment originates from a meeting',
+  })
+  @IsOptional()
+  @IsUUID('4')
+  meetingId?: string;
 
   @ApiPropertyOptional({
     type: InlineNewMilestoneDto,

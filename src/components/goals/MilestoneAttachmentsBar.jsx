@@ -43,24 +43,31 @@ export default function MilestoneAttachmentsBar({ milestone, tr, indented = true
         );
       })}
       {attachments.map((att) => {
-        const downloadHref = att.documentId
-          ? toSafeDownloadUrl(documentsApi.getDirectDownloadUrl(att.documentId))
-          : null;
-        return downloadHref ? (
+        const isExt = Boolean(att.isExternalLink);
+        const targetHref = isExt
+          ? att.externalUrl || null
+          : att.documentId
+            ? toSafeDownloadUrl(documentsApi.getDirectDownloadUrl(att.documentId))
+            : null;
+        return targetHref ? (
           <a
             key={att.id || att.documentId}
-            href={downloadHref}
+            href={targetHref}
             target="_blank"
             rel="noopener noreferrer"
-            className={`${adminStyles.badge} ${adminStyles.badgeGray} ${styles.resourceLinkChip}`}
-            title={tr("Download document", "Скачать документ")}
+            className={`${adminStyles.badge} ${isExt ? adminStyles.badgeBlue : adminStyles.badgeGray} ${styles.resourceLinkChip}`}
+            title={
+              isExt
+                ? tr("Open external document link", "Открыть внешнюю ссылку")
+                : tr("Download document", "Скачать документ")
+            }
           >
-            <Paperclip size={11} />
+            {isExt ? <Link2 size={11} /> : <Paperclip size={11} />}
             <span>
               {att.title}
-              {att.fileSize ? ` (${att.fileSize})` : ""}
+              {!isExt && att.fileSize ? ` (${att.fileSize})` : ""}
             </span>
-            <Download size={10} />
+            {isExt ? <ExternalLink size={10} /> : <Download size={10} />}
           </a>
         ) : (
           <span

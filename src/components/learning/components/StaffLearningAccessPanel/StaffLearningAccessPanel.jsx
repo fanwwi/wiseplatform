@@ -46,6 +46,12 @@ export default function StaffLearningAccessPanel({ onAccessChanged }) {
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
 
+  // View mode: "by-staff" (select Curator/Mentor -> multi-select modules) | "by-content" (existing tree -> staff)
+  const [viewMode, setViewMode] = useState("by-staff");
+  const [selectedStaffUserId, setSelectedStaffUserId] = useState(null);
+  const [moduleSearch, setModuleSearch] = useState("");
+  const [staffModuleDraft, setStaffModuleDraft] = useState(null); // { userId: string, moduleIds: Set<string> } | null
+
   // Tree navigation & selection: { type: "module" | "stage" | "lesson", moduleId, stageId?, lessonId? }
   const [selectedTarget, setSelectedTarget] = useState(null);
   const [expandedModules, setExpandedModules] = useState({});
@@ -81,6 +87,15 @@ export default function StaffLearningAccessPanel({ onAccessChanged }) {
         setMentors(nextMentors);
         setModules(nextModules);
         setDraftState(null);
+        setStaffModuleDraft(null);
+
+        const allNextStaff = [...nextCurators, ...nextMentors];
+        setSelectedStaffUserId((prevId) => {
+          if (prevId && allNextStaff.some((s) => s.userId === prevId)) {
+            return prevId;
+          }
+          return allNextStaff[0]?.userId ?? null;
+        });
 
         setSelectedTarget((prev) => {
           if (prev) {
@@ -195,6 +210,168 @@ export default function StaffLearningAccessPanel({ onAccessChanged }) {
     if (!resolvedSelection) return false;
     return !setsEqual(draftUserIds, resolvedSelection.directUserIds);
   }, [draftUserIds, resolvedSelection]);
+
+  const allStaffMembers = useMemo(
+    () => [...curators, ...mentors],
+    [curators, mentors],
+  );
+
+  const selectedStaffMember = useMemo(
+    () => allStaffMembers.find((s) => s.userId === selectedStaffUserId) || null,
+    [allStaffMembers, selectedStaffUserId],
+  );
+
+  const savedModuleIdsForSelectedStaff = useMemo(() => {
+    if (!selectedStaffMember) return new Set();
+    const uid = selectedStaffMember.userId;
+    return new Set(
+      modules
+        .filter((mod) => (mod.staffUserIds || []).includes(uid))
+        .map((mod) => mod.id),
+    );
+  }, [modules, selectedStaffMember]);
+
+  const partialModuleIdsForSelectedStaff = useMemo(() => {
+    if (!selectedStaffMember) return new Set();
+    const uid = selectedStaffMember.userId;
+    return new Set(
+      modules
+        .filter((mod) => {
+          if ((mod.staffUserIds || []).includes(uid)) return false;
+          return (mod.stages || []).some(
+            (st) =>
+              (st.staffUserIds || []).includes(uid) ||
+              (st.lessons || []).some((l) => (l.staffUserIds || []).includes(uid)),
+          );
+        })
+        .map((mod) => mod.id),
+    );
+  }, [modules, selectedStaffMember]);
+
+  const draftModuleIdsForSelectedStaff = useMemo(() => {
+    if (!selectedStaffMember) return new Set();
+    if (staffModuleDraft && staffModuleDraft.userId === selectedStaffMember.userId) {
+      return staffModuleDraft.moduleIds;
+    }
+    return new Set(savedModuleIdsForSelectedStaff);
+  }, [savedModuleIdsForSelectedStaff, selectedStaffMember, staffModuleDraft]);
+
+  const hasUnsavedStaffModules = useMemo(() => {
+    if (!selectedStaffMember) return false;
+    if (
+      !setsEqual(draftModuleIdsForSelectedStaff, savedModuleIdsForSelectedStaff)
+    ) {
+      return true;
+    }
+    // Also allow saving when the admin explicitly touched the draft (e.g. Clear Selection)
+    // to clear partial stage/lesson-only grants.
+    return Boolean(
+      staffModuleDraft &&
+        staffModuleDraft.userId === selectedStaffMember.userId &&
+        partialModuleIdsForSelectedStaff.size > 0,
+    );
+  }, [
+    draftModuleIdsForSelectedStaff,
+    partialModuleIdsForSelectedStaff.size,
+    savedModuleIdsForSelectedStaff,
+    selectedStaffMember,
+    staffModuleDraft,
+  ]);
+
+  const filteredModulesForStaffMode = useMemo(() => {
+    const q = moduleSearch.trim().toLowerCase();
+    if (!q) return modules;
+    return modules.filter(
+      (mod) =>
+        (mod.title || "").toLowerCase().includes(q) ||
+        (mod.description || "").toLowerCase().includes(q),
+    );
+  }, [moduleSearch, modules]);
+
+  const updateStaffModuleDraft = (updater) => {
+    if (!selectedStaffMember) return;
+    const uid = selectedStaffMember.userId;
+    setStaffModuleDraft((prev) => {
+      const base =
+        prev && prev.userId === uid
+          ? new Set(prev.moduleIds)
+          : new Set(savedModuleIdsForSelectedStaff);
+      return { userId: uid, moduleIds: updater(base) };
+    });
+  };
+
+  const toggleModuleForSelectedStaff = (moduleId) => {
+    updateStaffModuleDraft((next) => {
+      if (next.has(moduleId)) next.delete(moduleId);
+      else next.add(moduleId);
+      return next;
+    });
+  };
+
+  const handleSaveStaffMemberModules = async () => {
+    if (!selectedStaffMember || saving || !hasUnsavedStaffModules) return;
+    setSaving(true);
+    setError("");
+    setNotice("");
+    const nextModuleIds = Array.from(draftModuleIdsForSelectedStaff);
+    const uid = selectedStaffMember.userId;
+    try {
+      await learningApi.setStaffMemberModules(uid, nextModuleIds);
+      const nextSet = new Set(nextModuleIds);
+      setModules((prev) =>
+        prev.map((mod) => {
+          const current = new Set(mod.staffUserIds || []);
+          if (nextSet.has(mod.id)) {
+            current.add(uid);
+            return { ...mod, staffUserIds: Array.from(current) };
+          }
+          current.delete(uid);
+          // Mirror backend revocation of all nested stage/lesson grants outside the selected modules
+          return {
+            ...mod,
+            staffUserIds: Array.from(current),
+            stages: (mod.stages || []).map((st) => ({
+              ...st,
+              staffUserIds: (st.staffUserIds || []).filter((id) => id !== uid),
+              lessons: (st.lessons || []).map((l) => ({
+                ...l,
+                staffUserIds: (l.staffUserIds || []).filter((id) => id !== uid),
+              })),
+            })),
+          };
+        }),
+      );
+      setStaffModuleDraft(null);
+      setNotice(
+        tr(
+          `Saved Learning Library module access for ${selectedStaffMember.fullName} (${nextModuleIds.length} module(s)).`,
+          `Доступ к модулям для ${selectedStaffMember.fullName} сохранён (${nextModuleIds.length}).`,
+        ),
+      );
+      onAccessChanged?.();
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : tr("Failed to save module access.", "Не удалось сохранить доступ к модулям."),
+      );
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const getGrantedModuleCountForStaff = useCallback(
+    (userId) =>
+      modules.filter((mod) => {
+        if ((mod.staffUserIds || []).includes(userId)) return true;
+        return (mod.stages || []).some(
+          (st) =>
+            (st.staffUserIds || []).includes(userId) ||
+            (st.lessons || []).some((l) => (l.staffUserIds || []).includes(userId)),
+        );
+      }).length,
+    [modules],
+  );
 
   const filteredModules = useMemo(() => {
     const q = contentSearch.trim().toLowerCase();
@@ -480,6 +657,329 @@ export default function StaffLearningAccessPanel({ onAccessChanged }) {
         </div>
       )}
 
+      <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
+        <button
+          type="button"
+          className={`${adminStyles.filterPill} ${
+            viewMode === "by-staff" ? adminStyles.filterPillActive : ""
+          }`}
+          onClick={() => setViewMode("by-staff")}
+        >
+          <UserCheck size={13} />{" "}
+          {tr("Select Learning Modules by Staff Member", "Выбор модулей для сотрудника")}
+        </button>
+        <button
+          type="button"
+          className={`${adminStyles.filterPill} ${
+            viewMode === "by-content" ? adminStyles.filterPillActive : ""
+          }`}
+          onClick={() => setViewMode("by-content")}
+        >
+          <BookOpen size={13} />{" "}
+          {tr("Granular Access by Module / Stage / Lesson", "Доступ по модулю / разделу / уроку")}
+        </button>
+      </div>
+
+      {viewMode === "by-staff" ? (
+        <div className={styles.layoutGrid}>
+          {/* Left: Curators & Mentors list */}
+          <section className={styles.treePanel}>
+            <div className={styles.treeHeader}>
+              <span className={styles.treeTitle}>
+                <UserCheck size={15} />
+                {tr("Curators & Mentors", "Кураторы и менторы")}
+              </span>
+              <button
+                type="button"
+                className={adminStyles.smallButton}
+                disabled={loading || saving}
+                onClick={triggerReload}
+                title={tr("Refresh", "Обновить")}
+              >
+                <RefreshCw size={12} />
+              </button>
+            </div>
+
+            <div className={adminStyles.searchInputWrap}>
+              <Search size={13} />
+              <input
+                type="text"
+                value={staffSearch}
+                onChange={(e) => setStaffSearch(e.target.value)}
+                placeholder={tr("Search curator or mentor...", "Поиск куратора или ментора...")}
+              />
+            </div>
+
+            {loading ? (
+              <p style={{ fontSize: 13, color: "var(--wise-muted)", margin: "6px 0" }}>
+                {tr("Loading staff...", "Загрузка сотрудников...")}
+              </p>
+            ) : filteredCurators.length === 0 && filteredMentors.length === 0 ? (
+              <p style={{ fontSize: 13, color: "var(--wise-muted)", margin: "6px 0" }}>
+                {tr("No active Curators or Mentors found.", "Активные кураторы и менторы не найдены.")}
+              </p>
+            ) : (
+              <div className={styles.treeList}>
+                {filteredCurators.length > 0 && (
+                  <div style={{ fontSize: 11, fontWeight: 700, color: "var(--wise-muted)", padding: "4px 6px", textTransform: "uppercase" }}>
+                    {tr("Curators", "Кураторы")} ({filteredCurators.length})
+                  </div>
+                )}
+                {filteredCurators.map((staff) => {
+                  const isActive = selectedStaffUserId === staff.userId;
+                  const count = getGrantedModuleCountForStaff(staff.userId);
+                  return (
+                    <button
+                      key={staff.userId}
+                      type="button"
+                      className={`${styles.nodeRow} ${isActive ? styles.nodeRowActive : ""}`}
+                      style={{ borderRadius: 8, border: "1px solid var(--wise-border)" }}
+                      onClick={() => setSelectedStaffUserId(staff.userId)}
+                    >
+                      <UserCheck size={14} />
+                      <span className={styles.nodeLabel} title={`${staff.fullName} (${staff.email})`}>
+                        {staff.fullName}
+                      </span>
+                      <span className={`${styles.countPill} ${count > 0 ? styles.countPillGranted : ""}`}>
+                        {count}
+                      </span>
+                    </button>
+                  );
+                })}
+
+                {filteredMentors.length > 0 && (
+                  <div style={{ fontSize: 11, fontWeight: 700, color: "var(--wise-muted)", padding: "8px 6px 4px", textTransform: "uppercase" }}>
+                    {tr("Mentors", "Менторы")} ({filteredMentors.length})
+                  </div>
+                )}
+                {filteredMentors.map((staff) => {
+                  const isActive = selectedStaffUserId === staff.userId;
+                  const count = getGrantedModuleCountForStaff(staff.userId);
+                  return (
+                    <button
+                      key={staff.userId}
+                      type="button"
+                      className={`${styles.nodeRow} ${isActive ? styles.nodeRowActive : ""}`}
+                      style={{ borderRadius: 8, border: "1px solid var(--wise-border)" }}
+                      onClick={() => setSelectedStaffUserId(staff.userId)}
+                    >
+                      <Compass size={14} />
+                      <span className={styles.nodeLabel} title={`${staff.fullName} (${staff.email})`}>
+                        {staff.fullName}
+                      </span>
+                      <span className={`${styles.countPill} ${count > 0 ? styles.countPillGranted : ""}`}>
+                        {count}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </section>
+
+          {/* Right: Multiple Module Selection Checkboxes */}
+          <section className={styles.accessPanel}>
+            {!selectedStaffMember ? (
+              <div className={adminStyles.emptyState}>
+                <ShieldCheck size={28} />
+                <h3>{tr("Select learning modules", "Выберите учебные модули")}</h3>
+                <p>
+                  {tr(
+                    "Choose a Curator or Mentor on the left to grant or revoke multiple Learning Library modules at once.",
+                    "Выберите куратора или ментора слева, чтобы назначить или отозвать доступ сразу к нескольким модулям.",
+                  )}
+                </p>
+              </div>
+            ) : (
+              <>
+                <div className={styles.accessHeader}>
+                  <div>
+                    <div className={styles.scopePill}>
+                      <ShieldCheck size={12} />
+                      {selectedStaffMember.role === "MENTOR"
+                        ? tr("Mentor · Learning Library Modules", "Ментор · Модули библиотеки")
+                        : tr("Curator · Learning Library Modules", "Куратор · Модули библиотеки")}
+                    </div>
+                    <h2 className={styles.accessTitle}>{selectedStaffMember.fullName}</h2>
+                    <p className={styles.accessSubtitle}>
+                      {selectedStaffMember.email} —{" "}
+                      {tr(
+                        "Select learning modules to grant access. Previously granted modules are pre-checked. Revoking access preserves all historical records.",
+                        "Отметьте учебные модули для предоставления доступа. Ранее выданные модули уже отмечены. Отзыв доступа не удаляет историю.",
+                      )}
+                    </p>
+                  </div>
+
+                  <button
+                    type="button"
+                    className={adminStyles.primaryButton}
+                    disabled={saving || !hasUnsavedStaffModules}
+                    onClick={() => void handleSaveStaffMemberModules()}
+                  >
+                    <Save size={14} />
+                    {saving
+                      ? tr("Saving...", "Сохранение...")
+                      : tr("Save Changes", "Сохранить изменения")}
+                  </button>
+                </div>
+
+                <div className={styles.summaryStrip}>
+                  <span className={`${adminStyles.badge} ${adminStyles.badgeBlue}`}>
+                    <BookOpen size={12} />{" "}
+                    {tr("Selected modules:", "Выбрано модулей:")}{" "}
+                    {draftModuleIdsForSelectedStaff.size}/{modules.length}
+                  </span>
+                  <div className={styles.quickActions}>
+                    <button
+                      type="button"
+                      className={adminStyles.smallButton}
+                      disabled={saving || modules.length === 0}
+                      onClick={() =>
+                        updateStaffModuleDraft(
+                          () => new Set(modules.map((m) => m.id)),
+                        )
+                      }
+                    >
+                      {tr("Select All", "Выбрать все")}
+                    </button>
+                    <button
+                      type="button"
+                      className={adminStyles.smallButton}
+                      disabled={saving || draftModuleIdsForSelectedStaff.size === 0}
+                      onClick={() => updateStaffModuleDraft(() => new Set())}
+                    >
+                      {tr("Clear Selection", "Очистить выбор")}
+                    </button>
+                  </div>
+                  <div className={adminStyles.searchInputWrap} style={{ marginLeft: "auto", maxWidth: 260 }}>
+                    <Search size={13} />
+                    <input
+                      type="text"
+                      value={moduleSearch}
+                      onChange={(e) => setModuleSearch(e.target.value)}
+                      placeholder={tr("Filter learning modules...", "Поиск модуля...")}
+                    />
+                  </div>
+                </div>
+
+                <div className={styles.roleCard}>
+                  <div className={styles.roleCardHeader}>
+                    <span className={styles.roleCardTitle}>
+                      <BookOpen size={15} />
+                      {tr("Select learning modules", "Выберите учебные модули")}
+                    </span>
+                  </div>
+
+                  {filteredModulesForStaffMode.length === 0 ? (
+                    <p style={{ margin: 0, fontSize: 13, color: "var(--wise-muted)" }}>
+                      {tr("No active learning modules found.", "Активных модулей не найдено.")}
+                    </p>
+                  ) : (
+                    <div className={styles.staffList}>
+                      {filteredModulesForStaffMode.map((mod) => {
+                        const checked = draftModuleIdsForSelectedStaff.has(mod.id);
+                        const hasPartialChildGrant =
+                          !checked && partialModuleIdsForSelectedStaff.has(mod.id);
+                        const stageCount = (mod.stages || []).length;
+                        const lessonCount = (mod.stages || []).reduce(
+                          (acc, st) => acc + (st.lessons || []).length,
+                          0,
+                        );
+                        return (
+                          <label
+                            key={mod.id}
+                            className={
+                              checked
+                                ? `${styles.staffRow} ${styles.staffRowGranted}`
+                                : styles.staffRow
+                            }
+                          >
+                            <input
+                              type="checkbox"
+                              checked={checked}
+                              disabled={saving}
+                              onChange={() => toggleModuleForSelectedStaff(mod.id)}
+                            />
+                            <span className={styles.staffMeta}>
+                              <span className={styles.staffName}>
+                                {mod.title}
+                                {mod.isActive === false && (
+                                  <span style={{ marginLeft: 6, fontSize: 11, color: "var(--wise-muted)" }}>
+                                    ({tr("Inactive", "Неактивен")})
+                                  </span>
+                                )}
+                              </span>
+                              <span className={styles.staffEmail}>
+                                {stageCount} {tr("stage(s)", "раздел(ов)")} · {lessonCount}{" "}
+                                {tr("lesson(s)", "урок(ов)")}
+                              </span>
+                            </span>
+                            {checked ? (
+                              <span className={styles.statusBadgeGranted}>
+                                <Check size={10} style={{ verticalAlign: "-1px", marginRight: 3 }} />
+                                {tr("Granted", "Доступ есть")}
+                              </span>
+                            ) : hasPartialChildGrant ? (
+                              <span className={styles.statusBadgeInherited}>
+                                {tr("Partial (Stage/Lesson)", "Частичный (раздел/урок)")}
+                              </span>
+                            ) : (
+                              <span className={styles.statusBadgeRevoked}>
+                                {tr("No access", "Нет доступа")}
+                              </span>
+                            )}
+                          </label>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+
+                <div className={styles.footerBar}>
+                  {hasUnsavedStaffModules ? (
+                    <span className={styles.unsavedHint}>
+                      {tr(
+                        "You have unsaved module access changes. Click Save Changes to persist.",
+                        "Есть несохранённые изменения доступа к модулям. Нажмите «Сохранить изменения».",
+                      )}
+                    </span>
+                  ) : (
+                    <span className={styles.savedHint}>
+                      {tr(
+                        "Module permissions for this staff member are saved.",
+                        "Доступ к модулям для этого сотрудника сохранён.",
+                      )}
+                    </span>
+                  )}
+                  <div style={{ display: "flex", gap: 8 }}>
+                    {hasUnsavedStaffModules && (
+                      <button
+                        type="button"
+                        className={adminStyles.secondaryButton}
+                        disabled={saving}
+                        onClick={() => setStaffModuleDraft(null)}
+                      >
+                        {tr("Reset", "Сбросить")}
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      className={adminStyles.primaryButton}
+                      disabled={saving || !hasUnsavedStaffModules}
+                      onClick={() => void handleSaveStaffMemberModules()}
+                    >
+                      <Save size={14} />
+                      {saving
+                        ? tr("Saving...", "Сохранение...")
+                        : tr("Save Changes", "Сохранить изменения")}
+                    </button>
+                  </div>
+                </div>
+              </>
+            )}
+          </section>
+        </div>
+      ) : (
       <div className={styles.layoutGrid}>
         {/* Left: Content Hierarchy Selector (Modules -> Stages -> Lessons) */}
         <section className={styles.treePanel}>
@@ -799,6 +1299,7 @@ export default function StaffLearningAccessPanel({ onAccessChanged }) {
           )}
         </section>
       </div>
+      )}
     </div>
   );
 }

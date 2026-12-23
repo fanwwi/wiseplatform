@@ -4,6 +4,8 @@ import {
   Delete,
   Get,
   Header,
+  HttpCode,
+  HttpStatus,
   Param,
   ParseUUIDPipe,
   Patch,
@@ -26,8 +28,11 @@ import { AvailabilityService } from './availability.service';
 import {
   AdminAvailabilityOverviewQueryDto,
   CreateManualSlotDto,
+  GenerateMonthlyAvailabilityDto,
   GetAvailableSlotsQueryDto,
+  GetMonthlyAvailabilityQueryDto,
   ListManagedSlotsQueryDto,
+  ToggleUnavailableDateDto,
   UpdateManualSlotDto,
 } from './dto/availability.dto';
 import { GetAvailabilityQueryDto } from './dto/meetings.dto';
@@ -134,5 +139,61 @@ export class AvailabilityController {
     @Query() query: AdminAvailabilityOverviewQueryDto,
   ) {
     return this.availabilityService.getAdminOverview(user, query);
+  }
+
+  @Get('monthly')
+  @Header('Cache-Control', 'no-store, no-cache, must-revalidate')
+  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.MENTOR)
+  @ApiOperation({
+    summary:
+      'Get monthly availability schedule configuration, calendar daily summary, and slots for a selected month',
+  })
+  getMonthlyAvailability(
+    @CurrentUser() user: AuthenticatedUser,
+    @Query() query: GetMonthlyAvailabilityQueryDto,
+  ) {
+    return this.availabilityService.getMonthlyAvailability(user, query);
+  }
+
+  @Post('monthly/preview')
+  @HttpCode(HttpStatus.OK)
+  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.MENTOR)
+  @ApiOperation({
+    summary:
+      'Preview generated availability slots for a selected month before saving',
+  })
+  previewMonthlyAvailability(
+    @CurrentUser() user: AuthenticatedUser,
+    @Body() dto: GenerateMonthlyAvailabilityDto,
+  ) {
+    return this.availabilityService.previewMonthlyAvailability(user, dto);
+  }
+
+  @Post('monthly/generate')
+  @HttpCode(HttpStatus.OK)
+  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.MENTOR)
+  @ApiOperation({
+    summary:
+      'Generate and persist availability slots for a selected month using a weekly schedule (preserves booked meetings)',
+  })
+  generateMonthlyAvailability(
+    @CurrentUser() user: AuthenticatedUser,
+    @Body() dto: GenerateMonthlyAvailabilityDto,
+  ) {
+    return this.availabilityService.generateMonthlyAvailability(user, dto);
+  }
+
+  @Post('monthly/unavailable-date')
+  @HttpCode(HttpStatus.OK)
+  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.MENTOR)
+  @ApiOperation({
+    summary:
+      'Mark or unmark a specific date as unavailable (removes unbooked future slots on that date while keeping booked meetings intact)',
+  })
+  toggleMonthlyUnavailableDate(
+    @CurrentUser() user: AuthenticatedUser,
+    @Body() dto: ToggleUnavailableDateDto,
+  ) {
+    return this.availabilityService.toggleMonthlyUnavailableDate(user, dto);
   }
 }

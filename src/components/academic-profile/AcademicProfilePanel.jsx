@@ -986,21 +986,34 @@ export default function AcademicProfilePanel({
                             </a>
                           )}
                           {ts.document && (
-                            <a
-                              href={documentsApi.getDirectDownloadUrl(ts.document.id)}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              style={{
-                                display: "inline-flex",
-                                alignItems: "center",
-                                gap: 4,
-                                fontSize: 12,
-                                fontWeight: 600,
-                                color: "var(--wise-purple-text)",
-                              }}
-                            >
-                              <FileText size={12} /> {ts.document.title || ts.document.originalFileName}
-                            </a>
+                            (() => {
+                              const docHref = ts.document.isExternalLink
+                                ? ts.document.externalUrl
+                                : documentsApi.getDirectDownloadUrl(ts.document.id);
+                              if (!docHref) return null;
+                              return (
+                                <a
+                                  href={docHref}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  style={{
+                                    display: "inline-flex",
+                                    alignItems: "center",
+                                    gap: 4,
+                                    fontSize: 12,
+                                    fontWeight: 600,
+                                    color: "var(--wise-purple-text)",
+                                  }}
+                                >
+                                  {ts.document.isExternalLink ? (
+                                    <ExternalLink size={12} />
+                                  ) : (
+                                    <FileText size={12} />
+                                  )}{" "}
+                                  {ts.document.title || ts.document.originalFileName}
+                                </a>
+                              );
+                            })()
                           )}
                         </div>
                       )}

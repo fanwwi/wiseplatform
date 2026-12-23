@@ -206,6 +206,11 @@ enum DocumentType {
   OTHER
 }
 
+enum DocumentSourceType {
+  FILE
+  LINK
+}
+
 enum ResourceType {
   PDF
   VIDEO
@@ -262,6 +267,8 @@ enum NotificationEventType {
   MEETING_UPDATED
   MEETING_CANCELLED
   MEETING_REMINDER
+  MEETING_NOTES_PUBLISHED
+  MEETING_FOLLOWUP_CREATED
 }
 
 enum MeetingStatus {
@@ -428,10 +435,15 @@ model User {
   reviewedRequirements        ApplicationRequirement[]      @relation("RequirementReviewedBy")
   createdMeetings             Meeting[]                     @relation("MeetingCreatedBy")
   cancelledMeetings           Meeting[]                     @relation("MeetingCancelledBy")
+  updatedMeetingNotes         Meeting[]                     @relation("MeetingNotesUpdatedBy")
+  createdMeetingFollowUpTasks MeetingFollowUpTask[]         @relation("MeetingFollowUpTaskCreatedBy")
   createdAvailabilityExceptions AvailabilityException[]     @relation("AvailabilityExceptionCreatedBy")
   createdAvailabilitySlots      AvailabilitySlot[]          @relation("AvailabilitySlotCreatedBy")
+  updatedMonthlySchedules       MonthlyAvailabilitySchedule[] @relation("MonthlyAvailabilityScheduleUpdatedBy")
   createdLearningModules      LearningModule[]              @relation("LearningModuleCreatedBy")
   createdVideoLessons         VideoLesson[]                 @relation("VideoLessonCreatedBy")
+  createdVideoSubtitles       LessonVideoSubtitle[]         @relation("VideoSubtitleCreatedBy")
+  updatedVideoSubtitles       LessonVideoSubtitle[]         @relation("VideoSubtitleUpdatedBy")
   learningModuleStaffAccess   LearningModuleStaffAccess[]   @relation("LearningModuleStaffAccessUser")
   grantedModuleStaffAccess    LearningModuleStaffAccess[]   @relation("LearningModuleStaffAccessGrantedBy")
   learningStageStaffAccess    LearningStageStaffAccess[]    @relation("LearningStageStaffAccessUser")
@@ -560,6 +572,7 @@ model CuratorProfile {
   scheduleConfig     AvailabilityScheduleConfig?
   availabilityExceptions AvailabilityException[]
   availabilitySlots      AvailabilitySlot[]
+  monthlySchedules       MonthlyAvailabilitySchedule[]
   meetings           Meeting[]
 
   @@index([status, archivedAt])
@@ -624,6 +637,7 @@ model StudentProfile {
   requests               StudentRequest[]
   activityLogs           ActivityLog[]
   meetings               Meeting[]
+  meetingFollowUpTasks   MeetingFollowUpTask[]
   videoLessonProgress    VideoLessonProgress[]
   lessonVideoProgress    LessonVideoProgress[]
   learningModuleAccess   LearningModuleStudentAccess[]
@@ -704,6 +718,7 @@ model MentorProfile {
   scheduleConfig     AvailabilityScheduleConfig?
   availabilityExceptions AvailabilityException[]
   availabilitySlots      AvailabilitySlot[]
+  monthlySchedules       MonthlyAvailabilitySchedule[]
   meetings           Meeting[]
 
   @@index([status, archivedAt])
@@ -1265,6 +1280,7 @@ model StudentAssignment {
   responsibleReviewerId String?          @map("responsible_reviewer_id") @db.Uuid
   goalId                String?          @map("goal_id") @db.Uuid
   milestoneId           String?          @map("milestone_id") @db.Uuid
+  meetingId             String?          @map("meeting_id") @db.Uuid
   categoryId            String?          @map("category_id") @db.Uuid
   title                  String
   description            String?
@@ -1301,6 +1317,7 @@ model StudentAssignment {
   rejectedBy          User?                        @relation("StudentAssignmentRejectedBy", fields: [rejectedById], references: [id], onDelete: SetNull)
   goal                Goal?                        @relation(fields: [goalId], references: [id], onDelete: SetNull)
   milestone           GoalMilestone?               @relation(fields: [milestoneId], references: [id], onDelete: SetNull)
+  meeting             Meeting?                     @relation(fields: [meetingId], references: [id], onDelete: SetNull)
   category            AssignmentCategory?          @relation(fields: [categoryId], references: [id], onDelete: SetNull)
   submissions         AssignmentSubmission[]
   reviews             AssignmentReview[]
@@ -1317,6 +1334,7 @@ model StudentAssignment {
   @@index([currentDeadlineAt, status])
   @@index([goalId])
   @@index([milestoneId])
+  @@index([meetingId])
   @@index([milestoneId, sortOrder])
   @@map("student_assignments")
 }
@@ -1487,6 +1505,10 @@ model Document {
   uploadedById       String             @map("uploaded_by_id") @db.Uuid
   verifiedById       String?            @map("verified_by_id") @db.Uuid
   title              String
+  description        String?
+  category           String?
+  sourceType         DocumentSourceType @default(FILE) @map("source_type")
+  externalUrl        String?            @map("external_url")
   documentType       DocumentType       @default(OTHER) @map("document_type")
   verificationStatus VerificationStatus @default(PENDING) @map("verification_status")
   originalFileName   String             @map("original_file_name")
@@ -1512,6 +1534,7 @@ model Document {
   resources               Resource[]
 
   @@index([studentId, documentType, archivedAt])
+  @@index([studentId, sourceType, archivedAt])
   @@index([verificationStatus])
   @@map("documents")
 }
@@ -2002,39 +2025,107 @@ model AvailabilitySlot {
   @@map("availability_slots")
 }
 
-model Meeting {
-  id               String        @id @default(uuid()) @db.Uuid
-  curatorId        String?       @map("curator_id") @db.Uuid
-  mentorId         String?       @map("mentor_id") @db.Uuid
-  studentId        String        @map("student_id") @db.Uuid
-  createdById      String        @map("created_by_id") @db.Uuid
-  title            String
-  topic            String?
-  notes            String?
-  meetingUrl       String?       @map("meeting_url")
-  scheduledStartAt DateTime      @map("scheduled_start_at") @db.Timestamptz(3)
-  scheduledEndAt   DateTime      @map("scheduled_end_at") @db.Timestamptz(3)
-  durationMinutes  Int           @default(30) @map("duration_minutes")
-  status           MeetingStatus @default(SCHEDULED)
-  cancelledReason  String?       @map("cancelled_reason")
-  cancelledAt      DateTime?     @map("cancelled_at") @db.Timestamptz(3)
-  cancelledById    String?       @map("cancelled_by_id") @db.Uuid
-  archivedAt       DateTime?     @map("archived_at") @db.Timestamptz(3)
-  createdAt        DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt        DateTime      @updatedAt @map("updated_at") @db.Timestamptz(3)
+model MonthlyAvailabilitySchedule {
+  id                  String               @id @default(uuid()) @db.Uuid
+  ownerId             String               @map("owner_id") @db.Uuid
+  ownerRole           AvailabilityHostRole @map("owner_role")
+  curatorId           String?              @map("curator_id") @db.Uuid
+  mentorId            String?              @map("mentor_id") @db.Uuid
+  year                Int
+  month               Int
+  timezone            String               @default("UTC")
+  slotDurationMinutes Int                  @default(30) @map("slot_duration_minutes")
+  weeklyRules         Json                 @default("{}") @map("weekly_rules")
+  unavailableDates    Json                 @default("[]") @map("unavailable_dates")
+  lastGeneratedAt     DateTime?            @map("last_generated_at") @db.Timestamptz(3)
+  updatedById         String?              @map("updated_by_id") @db.Uuid
+  createdAt           DateTime             @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt           DateTime             @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  curator          CuratorProfile?   @relation(fields: [curatorId], references: [id], onDelete: Restrict)
-  mentor           MentorProfile?    @relation(fields: [mentorId], references: [id], onDelete: Restrict)
-  student          StudentProfile    @relation(fields: [studentId], references: [id], onDelete: Restrict)
-  createdBy        User              @relation("MeetingCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
-  cancelledBy      User?             @relation("MeetingCancelledBy", fields: [cancelledById], references: [id], onDelete: SetNull)
-  availabilitySlot AvailabilitySlot?
+  curator   CuratorProfile? @relation(fields: [curatorId], references: [id], onDelete: Cascade)
+  mentor    MentorProfile?  @relation(fields: [mentorId], references: [id], onDelete: Cascade)
+  updatedBy User?           @relation("MonthlyAvailabilityScheduleUpdatedBy", fields: [updatedById], references: [id], onDelete: SetNull)
+
+  @@unique([ownerRole, ownerId, year, month])
+  @@index([curatorId, year, month])
+  @@index([mentorId, year, month])
+  @@map("monthly_availability_schedules")
+}
+
+model Meeting {
+  id                  String        @id @default(uuid()) @db.Uuid
+  curatorId           String?       @map("curator_id") @db.Uuid
+  mentorId            String?       @map("mentor_id") @db.Uuid
+  studentId           String        @map("student_id") @db.Uuid
+  createdById         String        @map("created_by_id") @db.Uuid
+  title               String
+  topic               String?
+  notes               String?
+  meetingSummary      String?       @map("meeting_summary")
+  topicsDiscussed     String?       @map("topics_discussed")
+  studentProgress     String?       @map("student_progress")
+  problemsOrQuestions String?       @map("problems_or_questions")
+  additionalComments  String?       @map("additional_comments")
+  internalStaffNotes  String?       @map("internal_staff_notes")
+  notesPublished      Boolean       @default(false) @map("notes_published")
+  notesPublishedAt    DateTime?     @map("notes_published_at") @db.Timestamptz(3)
+  notesUpdatedAt      DateTime?     @map("notes_updated_at") @db.Timestamptz(3)
+  notesUpdatedById    String?       @map("notes_updated_by_id") @db.Uuid
+  meetingUrl          String?       @map("meeting_url")
+  scheduledStartAt    DateTime      @map("scheduled_start_at") @db.Timestamptz(3)
+  scheduledEndAt      DateTime      @map("scheduled_end_at") @db.Timestamptz(3)
+  durationMinutes     Int           @default(30) @map("duration_minutes")
+  status              MeetingStatus @default(SCHEDULED)
+  cancelledReason     String?       @map("cancelled_reason")
+  cancelledAt         DateTime?     @map("cancelled_at") @db.Timestamptz(3)
+  cancelledById       String?       @map("cancelled_by_id") @db.Uuid
+  archivedAt          DateTime?     @map("archived_at") @db.Timestamptz(3)
+  createdAt           DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt           DateTime      @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  curator             CuratorProfile?       @relation(fields: [curatorId], references: [id], onDelete: Restrict)
+  mentor              MentorProfile?        @relation(fields: [mentorId], references: [id], onDelete: Restrict)
+  student             StudentProfile        @relation(fields: [studentId], references: [id], onDelete: Restrict)
+  createdBy           User                  @relation("MeetingCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
+  cancelledBy         User?                 @relation("MeetingCancelledBy", fields: [cancelledById], references: [id], onDelete: SetNull)
+  notesUpdatedBy      User?                 @relation("MeetingNotesUpdatedBy", fields: [notesUpdatedById], references: [id], onDelete: SetNull)
+  availabilitySlot    AvailabilitySlot?
+  followUpTasks       MeetingFollowUpTask[]
+  homeworkAssignments StudentAssignment[]
 
   @@index([curatorId, scheduledStartAt])
   @@index([mentorId, scheduledStartAt])
   @@index([studentId, scheduledStartAt])
   @@index([status, scheduledStartAt])
   @@map("meetings")
+}
+
+model MeetingFollowUpTask {
+  id                     String        @id @default(uuid()) @db.Uuid
+  meetingId              String        @map("meeting_id") @db.Uuid
+  studentId              String        @map("student_id") @db.Uuid
+  createdById            String        @map("created_by_id") @db.Uuid
+  title                  String
+  description            String?
+  additionalInstructions String?       @map("additional_instructions")
+  deadlineAt             DateTime?     @map("deadline_at") @db.Timestamptz(3)
+  priority               PriorityLevel @default(MEDIUM)
+  isPublished            Boolean       @default(false) @map("is_published")
+  publishedAt            DateTime?     @map("published_at") @db.Timestamptz(3)
+  isCompleted            Boolean       @default(false) @map("is_completed")
+  completedAt            DateTime?     @map("completed_at") @db.Timestamptz(3)
+  sortOrder              Int           @default(0) @map("sort_order")
+  archivedAt             DateTime?     @map("archived_at") @db.Timestamptz(3)
+  createdAt              DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt              DateTime      @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  meeting   Meeting        @relation(fields: [meetingId], references: [id], onDelete: Cascade)
+  student   StudentProfile @relation(fields: [studentId], references: [id], onDelete: Restrict)
+  createdBy User           @relation("MeetingFollowUpTaskCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
+
+  @@index([meetingId, archivedAt, sortOrder])
+  @@index([studentId, isPublished, archivedAt])
+  @@map("meeting_follow_up_tasks")
 }
 
 // =============================================================================
@@ -2162,6 +2253,7 @@ model VideoLesson {
   stage          LearningStage              @relation(fields: [stageId], references: [id], onDelete: Cascade)
   createdBy      User?                      @relation("VideoLessonCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
   videos         LessonVideo[]
+  subtitles      LessonVideoSubtitle[]
   quiz           LessonQuiz?
   progresses     VideoLessonProgress[]
   videoProgress  LessonVideoProgress[]
@@ -2233,9 +2325,36 @@ model LessonVideo {
 
   lesson     VideoLesson           @relation(fields: [lessonId], references: [id], onDelete: Cascade)
   progresses LessonVideoProgress[]
+  subtitles  LessonVideoSubtitle[]
 
   @@index([lessonId, sortOrder])
   @@map("lesson_videos")
+}
+
+model LessonVideoSubtitle {
+  id               String   @id @default(uuid()) @db.Uuid
+  lessonId         String   @map("lesson_id") @db.Uuid
+  videoId          String?  @map("video_id") @db.Uuid
+  languageCode     String   @map("language_code") @db.VarChar(16)
+  languageLabel    String   @map("language_label") @db.VarChar(64)
+  sourceFormat     String   @default("VTT") @map("source_format") @db.VarChar(16)
+  originalFileName String?  @map("original_file_name")
+  vttContent       String   @map("vtt_content")
+  isDefault        Boolean  @default(false) @map("is_default")
+  createdById      String?  @map("created_by_id") @db.Uuid
+  updatedById      String?  @map("updated_by_id") @db.Uuid
+  createdAt        DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt        DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  lesson    VideoLesson  @relation(fields: [lessonId], references: [id], onDelete: Cascade)
+  video     LessonVideo? @relation(fields: [videoId], references: [id], onDelete: Cascade)
+  createdBy User?        @relation("VideoSubtitleCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  updatedBy User?        @relation("VideoSubtitleUpdatedBy", fields: [updatedById], references: [id], onDelete: SetNull)
+
+  @@index([lessonId, videoId])
+  @@index([videoId, languageCode])
+  @@index([lessonId, languageCode])
+  @@map("lesson_video_subtitles")
 }
 
 model LessonVideoProgress {

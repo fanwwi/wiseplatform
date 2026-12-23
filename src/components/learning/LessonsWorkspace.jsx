@@ -71,6 +71,7 @@ export default function LessonsWorkspace({ role = "STUDENT" }) {
   const [stageModal, setStageModal] = useState(null);
   const [lessonModal, setLessonModal] = useState(null);
   const [quizModal, setQuizModal] = useState(null);
+  const [subtitleRefreshNonce, setSubtitleRefreshNonce] = useState(0);
 
   useEffect(() => {
     if (!notice) return;
@@ -92,10 +93,22 @@ export default function LessonsWorkspace({ role = "STUDENT" }) {
       }
       setMyProgress(progRes);
 
+      const urlParams =
+        typeof window !== "undefined"
+          ? new URLSearchParams(window.location.search)
+          : null;
+      const requestedModuleId = urlParams?.get("moduleId") || null;
+      const requestedLessonId = urlParams?.get("lessonId") || null;
+
       if (modList.length > 0) {
-        setExpandedModules((prev) =>
-          Object.keys(prev).length === 0 ? { [modList[0].id]: true } : prev,
-        );
+        setExpandedModules((prev) => {
+          if (Object.keys(prev).length > 0) return prev;
+          const preferredMod =
+            requestedModuleId && modList.some((m) => m.id === requestedModuleId)
+              ? requestedModuleId
+              : modList[0].id;
+          return { [preferredMod]: true };
+        });
       }
 
       const flatLessons = modList.flatMap((m) =>
@@ -103,6 +116,19 @@ export default function LessonsWorkspace({ role = "STUDENT" }) {
       );
       setSelectedLessonId((prevId) => {
         if (prevId && flatLessons.some((l) => l.id === prevId)) return prevId;
+        if (
+          requestedLessonId &&
+          flatLessons.some((l) => l.id === requestedLessonId)
+        ) {
+          return requestedLessonId;
+        }
+        if (requestedModuleId) {
+          const targetMod = modList.find((m) => m.id === requestedModuleId);
+          const firstInMod = (targetMod?.stages || []).flatMap(
+            (s) => s.lessons || [],
+          )[0];
+          if (firstInMod) return firstInMod.id;
+        }
         const firstOpen = flatLessons.find((l) => !l.isLocked) || flatLessons[0];
         return firstOpen?.id || null;
       });
@@ -990,6 +1016,8 @@ export default function LessonsWorkspace({ role = "STUDENT" }) {
             }}
             onToggleArchiveLesson={handleToggleArchiveLesson}
             onOpenQuizBuilder={openQuizBuilder}
+            subtitleRefreshNonce={subtitleRefreshNonce}
+            onSubtitlesChanged={() => setSubtitleRefreshNonce((n) => n + 1)}
           />
         </div>
         )
@@ -1053,6 +1081,7 @@ export default function LessonsWorkspace({ role = "STUDENT" }) {
         quizModal={quizModal}
         setQuizModal={setQuizModal}
         onSaveQuiz={handleSaveQuiz}
+        onSubtitlesChanged={() => setSubtitleRefreshNonce((n) => n + 1)}
         busy={busy}
       />
     </div>

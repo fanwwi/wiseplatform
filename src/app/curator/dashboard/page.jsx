@@ -19,6 +19,7 @@ import { curatorsApi } from "../../../lib/services/curatorsApi";
 import { goalsApi } from "../../../lib/services/goalsApi";
 import { applicationsApi } from "../../../lib/services/applicationsApi";
 import { RoadmapStatusBadge } from "../../../components/common/RoadmapBadge";
+import MyLearningLibraryAccessCard from "../../../components/learning/components/MyLearningLibraryAccessCard/MyLearningLibraryAccessCard";
 
 export default function CuratorDashboardPage() {
   const { user, isLoading: authLoading } = useAuth();
@@ -229,6 +230,7 @@ export default function CuratorDashboardPage() {
           marginTop: 18,
         }}
       >
+        <MyLearningLibraryAccessCard role="CURATOR" reloadTick={reloadTick} />
         <section className={styles.panel}>
           <div className={styles.panelHeader}>
             <div>

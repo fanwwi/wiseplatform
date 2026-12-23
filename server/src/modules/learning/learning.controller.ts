@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   Body,
   Controller,
   Delete,
@@ -13,7 +14,10 @@ import {
   Put,
   Query,
   Req,
+  UploadedFile,
+  UseInterceptors,
 } from '@nestjs/common';
+import { FileInterceptor } from '@nestjs/platform-express';
 import {
   ApiBearerAuth,
   ApiCookieAuth,
@@ -27,13 +31,17 @@ import { Roles } from '../../common/decorators/roles.decorator';
 import { AuthenticatedUser } from '../../common/interfaces/authenticated-user.interface';
 import { AUTH_COOKIE_NAMES } from '../auth/auth.constants';
 import {
+  BulkStaffModuleAccessDto,
   CreateLearningModuleDto,
   CreateLearningStageDto,
   CreateVideoLessonDto,
+  CreateVideoSubtitleDto,
   LearningReportsQueryDto,
   ListModulesQueryDto,
+  ListSubtitlesQueryDto,
   ReorderLearningItemsDto,
   RequestVideoPlaybackDto,
+  SetStaffMemberModuleAccessDto,
   SetStudentLearningAccessDto,
   SubmitQuizAttemptDto,
   UpdateGroupLearningAccessDto,
@@ -41,9 +49,12 @@ import {
   UpdateLearningStageDto,
   UpdateStaffLearningAccessDto,
   UpdateVideoLessonDto,
+  UpdateVideoSubtitleDto,
+  UploadVideoSubtitleDto,
   UpsertLessonQuizDto,
   WatchLessonProgressDto,
 } from './dto/learning.dto';
+import { MAX_SUBTITLE_BYTES } from './subtitles.util';
 import { LearningService } from './learning.service';
 
 @ApiTags('Learning LMS')
@@ -100,6 +111,17 @@ export class LearningController {
     return this.learningService.getMyProgress(user);
   }
 
+  @Get('my-staff-access')
+  @Header('Cache-Control', 'no-store, private')
+  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.MENTOR)
+  @ApiOperation({
+    summary:
+      'Get authorized Learning Library modules for the authenticated Curator, Mentor, or Admin dashboard',
+  })
+  getMyStaffAccess(@CurrentUser() user: AuthenticatedUser) {
+    return this.learningService.getMyStaffLearningAccess(user);
+  }
+
   @Get('reports')
   @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.MENTOR)
   @ApiOperation({
@@ -141,6 +163,124 @@ export class LearningController {
     const rawOrigin = req?.headers?.origin;
     const origin = Array.isArray(rawOrigin) ? rawOrigin[0] : rawOrigin ?? null;
     return this.learningService.requestVideoPlayback(user, lessonId, dto, origin);
+  }
+
+  @Get('lessons/:lessonId/subtitles')
+  @Header('Cache-Control', 'no-store, private')
+  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.MENTOR, UserRole.STUDENT)
+  @ApiOperation({
+    summary: 'List authorized subtitle tracks for a video lesson (or specific video part)',
+  })
+  listLessonSubtitles(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('lessonId', ParseUUIDPipe) lessonId: string,
+    @Query() query: ListSubtitlesQueryDto,
+  ) {
+    return this.learningService.listLessonSubtitles(user, lessonId, query);
+  }
+
+  @Get('lessons/:lessonId/subtitles/:subtitleId')
+  @Header('Cache-Control', 'no-store, private')
+  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.MENTOR, UserRole.STUDENT)
+  @ApiOperation({
+    summary: 'Get a single authorized subtitle track including WebVTT content',
+  })
+  getLessonSubtitle(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('lessonId', ParseUUIDPipe) lessonId: string,
+    @Param('subtitleId', ParseUUIDPipe) subtitleId: string,
+  ) {
+    return this.learningService.getLessonSubtitleById(user, lessonId, subtitleId);
+  }
+
+  @Post('lessons/:lessonId/subtitles')
+  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.MENTOR)
+  @ApiOperation({
+    summary: 'Add a subtitle track (SRT or VTT content) to a video lesson',
+  })
+  createLessonSubtitle(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('lessonId', ParseUUIDPipe) lessonId: string,
+    @Body() dto: CreateVideoSubtitleDto,
+  ) {
+    return this.learningService.createLessonSubtitle(user, lessonId, dto);
+  }
+
+  @Post('lessons/:lessonId/subtitles/upload')
+  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.MENTOR)
+  @UseInterceptors(
+    FileInterceptor('file', {
+      limits: { fileSize: MAX_SUBTITLE_BYTES },
+    }),
+  )
+  @ApiOperation({
+    summary: 'Upload an .srt or .vtt subtitle file for a video lesson',
+  })
+  uploadLessonSubtitle(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('lessonId', ParseUUIDPipe) lessonId: string,
+    @UploadedFile()
+    file: { originalname: string; mimetype: string; size: number; buffer: Buffer } | undefined,
+    @Body() dto: UploadVideoSubtitleDto,
+  ) {
+    if (!file || !file.buffer) {
+      throw new BadRequestException('Please attach a valid .srt or .vtt subtitle file.');
+    }
+    return this.learningService.uploadLessonSubtitle(user, lessonId, file, dto);
+  }
+
+  @Patch('lessons/:lessonId/subtitles/:subtitleId')
+  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.MENTOR)
+  @ApiOperation({
+    summary: 'Edit an existing subtitle track content, language, or default flag',
+  })
+  updateLessonSubtitle(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('lessonId', ParseUUIDPipe) lessonId: string,
+    @Param('subtitleId', ParseUUIDPipe) subtitleId: string,
+    @Body() dto: UpdateVideoSubtitleDto,
+  ) {
+    return this.learningService.updateLessonSubtitle(user, lessonId, subtitleId, dto);
+  }
+
+  @Put('lessons/:lessonId/subtitles/:subtitleId/replace')
+  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.MENTOR)
+  @UseInterceptors(
+    FileInterceptor('file', {
+      limits: { fileSize: MAX_SUBTITLE_BYTES },
+    }),
+  )
+  @ApiOperation({
+    summary: 'Replace an existing subtitle track with a new uploaded .srt or .vtt file',
+  })
+  replaceLessonSubtitle(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('lessonId', ParseUUIDPipe) lessonId: string,
+    @Param('subtitleId', ParseUUIDPipe) subtitleId: string,
+    @UploadedFile()
+    file: { originalname: string; mimetype: string; size: number; buffer: Buffer } | undefined,
+    @Body() dto: UpdateVideoSubtitleDto,
+  ) {
+    return this.learningService.replaceLessonSubtitle(
+      user,
+      lessonId,
+      subtitleId,
+      file,
+      dto,
+    );
+  }
+
+  @Delete('lessons/:lessonId/subtitles/:subtitleId')
+  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.MENTOR)
+  @ApiOperation({
+    summary: 'Remove a subtitle track from a video lesson',
+  })
+  deleteLessonSubtitle(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('lessonId', ParseUUIDPipe) lessonId: string,
+    @Param('subtitleId', ParseUUIDPipe) subtitleId: string,
+  ) {
+    return this.learningService.deleteLessonSubtitle(user, lessonId, subtitleId);
   }
 
   @Post('modules')
@@ -441,5 +581,32 @@ export class LearningController {
     @Body() dto: UpdateStaffLearningAccessDto,
   ) {
     return this.learningService.updateLessonStaffAccess(user, lessonId, dto);
+  }
+
+  @Put('staff/:userId/modules')
+  @Roles(UserRole.ADMIN)
+  @ApiOperation({
+    summary:
+      'Set the complete list of learning modules accessible to a specific Curator or Mentor (Admin only)',
+  })
+  setStaffMemberModuleAccess(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('userId', ParseUUIDPipe) userId: string,
+    @Body() dto: SetStaffMemberModuleAccessDto,
+  ) {
+    return this.learningService.setStaffMemberModuleAccess(user, userId, dto);
+  }
+
+  @Put('staff-access/bulk')
+  @Roles(UserRole.ADMIN)
+  @ApiOperation({
+    summary:
+      'Bulk set, grant, or revoke multiple learning modules for one or multiple Curators and Mentors (Admin only)',
+  })
+  bulkUpdateStaffModuleAccess(
+    @CurrentUser() user: AuthenticatedUser,
+    @Body() dto: BulkStaffModuleAccessDto,
+  ) {
+    return this.learningService.bulkUpdateStaffModuleAccess(user, dto);
   }
 }

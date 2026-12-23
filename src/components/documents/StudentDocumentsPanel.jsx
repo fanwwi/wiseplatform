@@ -5,7 +5,10 @@ import {
   Archive,
   CheckCircle2,
   Download,
+  ExternalLink,
   FileText,
+  Link2,
+  Pencil,
   Plus,
   Upload,
   XCircle,
@@ -13,10 +16,11 @@ import {
 
 import styles from "../../app/admin/Admin.module.css";
 import { Modal, StatusBadge } from "../../app/admin/components/AdminUI";
+import { useAuth } from "../../app/providers/AuthProvider";
 import WiseSelect from "../common/WiseSelect";
 import { useLanguage } from "../../i18n/LanguageContext";
 import { documentsApi } from "../../lib/services/documentsApi";
-import { toSafeDownloadUrl } from "../../lib/urlSafety";
+import { toSafeDownloadUrl, toSafeHttpsUrl } from "../../lib/urlSafety";
 
 const DOC_TYPES = [
   { value: "TRANSCRIPT", label: "Transcript", labelRu: "Транскрипт" },
@@ -28,6 +32,16 @@ const DOC_TYPES = [
   { value: "OTHER", label: "Other", labelRu: "Другое" },
 ];
 
+function isValidHttpsLink(raw) {
+  return Boolean(toSafeHttpsUrl(raw));
+}
+
+function getDocumentTypeLabel(rawType, lang) {
+  const match = DOC_TYPES.find((item) => item.value === rawType);
+  if (!match) return rawType || "Other";
+  return lang === "ru" ? match.labelRu : match.label;
+}
+
 export default function StudentDocumentsPanel({
   studentId,
   readOnly = false,
@@ -35,14 +49,26 @@ export default function StudentDocumentsPanel({
   onMutated,
 }) {
   const { tr, lang } = useLanguage();
+  const { user } = useAuth();
+  const isStaff =
+    user?.role === "ADMIN" || user?.role === "CURATOR" || user?.role === "MENTOR";
+  const canAddLinks = isStaff && !readOnly;
+
   const [docs, setDocs] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [modalError, setModalError] = useState("");
   const [busy, setBusy] = useState(false);
   const [reloadTick, setReloadTick] = useState(0);
 
-  const [showAdd, setShowAdd] = useState(false);
+  // Add / Edit modal state
+  const [showModal, setShowModal] = useState(false);
+  const [editingDoc, setEditingDoc] = useState(null);
+  const [addMode, setAddMode] = useState("FILE"); // "FILE" | "LINK"
   const [title, setTitle] = useState("");
+  const [externalUrl, setExternalUrl] = useState("");
+  const [description, setDescription] = useState("");
+  const [category, setCategory] = useState("");
   const [documentType, setDocumentType] = useState("TRANSCRIPT");
   const [pickedFile, setPickedFile] = useState(null);
 
@@ -77,39 +103,143 @@ export default function StudentDocumentsPanel({
     };
   }, [studentId, reloadTick, tr]);
 
-  const handleUploadOrRegister = async (e) => {
-    e.preventDefault();
-    if (!title.trim() && !pickedFile) return;
-    setBusy(true);
+  const resetForm = () => {
+    setEditingDoc(null);
+    setAddMode("FILE");
+    setTitle("");
+    setExternalUrl("");
+    setDescription("");
+    setCategory("");
+    setDocumentType("TRANSCRIPT");
+    setPickedFile(null);
+  };
+
+  const openAddModal = (initialMode = "FILE") => {
+    resetForm();
+    setAddMode(initialMode === "LINK" && canAddLinks ? "LINK" : "FILE");
     setError("");
-    try {
-      if (pickedFile) {
-        await documentsApi.uploadFile({
-          file: pickedFile,
-          studentId,
-          title: title.trim() || pickedFile.name,
+    setModalError("");
+    setShowModal(true);
+  };
+
+  const openEditModal = (doc) => {
+    setEditingDoc(doc);
+    setAddMode(doc.isExternalLink ? "LINK" : "FILE");
+    setTitle(doc.title || "");
+    setExternalUrl(doc.externalUrl || "");
+    setDescription(doc.description || "");
+    setCategory(doc.category || "");
+    setDocumentType(doc.rawDocumentType || "OTHER");
+    setPickedFile(null);
+    setError("");
+    setModalError("");
+    setShowModal(true);
+  };
+
+  const handleSubmit = async (e) => {
+    e.preventDefault();
+    setError("");
+    setModalError("");
+
+    if (editingDoc) {
+      if (!title.trim()) {
+        setModalError(tr("Document title is required.", "Укажите название документа."));
+        return;
+      }
+      if (editingDoc.isExternalLink && !isValidHttpsLink(externalUrl)) {
+        setModalError(
+          tr(
+            "Please enter a valid public HTTPS URL (e.g., https://docs.google.com/...).",
+            "Введите корректную публичную HTTPS-ссылку (например, https://docs.google.com/...).",
+          ),
+        );
+        return;
+      }
+      setBusy(true);
+      try {
+        await documentsApi.update(editingDoc.id, {
+          title: title.trim(),
+          description: description.trim(),
+          category: category.trim(),
           documentType,
-          folder: "documents",
+          ...(editingDoc.isExternalLink ? { externalUrl: externalUrl.trim() } : {}),
         });
-      } else {
-        await documentsApi.create({
+        setShowModal(false);
+        resetForm();
+        load();
+        onMutated?.();
+      } catch (err) {
+        setModalError(err instanceof Error ? err.message : "Failed.");
+      } finally {
+        setBusy(false);
+      }
+      return;
+    }
+
+    if (addMode === "LINK") {
+      if (!title.trim()) {
+        setModalError(tr("Document title is required.", "Укажите название документа."));
+        return;
+      }
+      if (!isValidHttpsLink(externalUrl)) {
+        setModalError(
+          tr(
+            "Please enter a valid public HTTPS link (e.g. Google Docs, Drive, Sheets, or Notion). Unsafe or local URLs are blocked.",
+            "Введите корректную публичную HTTPS-ссылку (Google Docs, Drive, Sheets, Notion и др.). Небезопасные и локальные ссылки заблокированы.",
+          ),
+        );
+        return;
+      }
+      setBusy(true);
+      try {
+        await documentsApi.createLink({
           studentId,
           title: title.trim(),
+          externalUrl: externalUrl.trim(),
+          description: description.trim() || undefined,
+          category: category.trim() || undefined,
           documentType,
-          originalFileName: `${title.trim().replace(/\s+/g, "_")}.pdf`,
-          mimeType: "application/pdf",
-          fileSizeBytes: 1024,
         });
+        setShowModal(false);
+        resetForm();
+        load();
+        onMutated?.();
+      } catch (err) {
+        setModalError(err instanceof Error ? err.message : "Failed.");
+      } finally {
+        setBusy(false);
       }
+      return;
+    }
 
-      setShowAdd(false);
-      setTitle("");
-      setDocumentType("TRANSCRIPT");
-      setPickedFile(null);
+    // FILE mode
+    if (!pickedFile) {
+      setModalError(
+        tr(
+          "Please attach a file to upload.",
+          "Выберите файл для загрузки.",
+        ),
+      );
+      return;
+    }
+
+    setBusy(true);
+    try {
+      await documentsApi.uploadFile({
+        file: pickedFile,
+        studentId,
+        title: title.trim() || pickedFile.name,
+        description: description.trim() || undefined,
+        category: category.trim() || undefined,
+        documentType,
+        folder: "documents",
+      });
+      setShowModal(false);
+      resetForm();
       load();
       onMutated?.();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed.");
+      setModalError(err instanceof Error ? err.message : "Failed.");
     } finally {
       setBusy(false);
     }
@@ -134,6 +264,7 @@ export default function StudentDocumentsPanel({
 
   const handleArchive = async (doc) => {
     setBusy(true);
+    setError("");
     try {
       await documentsApi.archive(doc.id);
       load();
@@ -145,40 +276,98 @@ export default function StudentDocumentsPanel({
     }
   };
 
+  const canModifyDoc = (doc) => {
+    if (readOnly) return false;
+    if (user?.role === "ADMIN") return true;
+    if (user?.role === "CURATOR" || user?.role === "MENTOR") {
+      const creatorRole = doc.uploadedByRole;
+      if (
+        doc.uploadedById !== user?.id &&
+        creatorRole &&
+        creatorRole !== "STUDENT" &&
+        creatorRole !== user.role
+      ) {
+        return false;
+      }
+      return true;
+    }
+    // Students can only modify/delete their own unverified uploaded files — never staff-managed records or links
+    return (
+      !doc.isExternalLink &&
+      doc.uploadedById === user?.id &&
+      doc.rawVerificationStatus !== "VERIFIED"
+    );
+  };
+
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
+      <div
+        style={{
+          display: "flex",
+          justifyContent: "space-between",
+          alignItems: "center",
+          gap: 10,
+          flexWrap: "wrap",
+        }}
+      >
         <div>
           <h3 style={{ margin: 0, fontSize: 16.5, color: "var(--wise-navy)" }}>
-            {tr("Documents & Files", "Документы и файлы")}
+            {tr("Documents & External Links", "Документы и ссылки")}
           </h3>
           <p style={{ margin: "3px 0 0", fontSize: 12.5, color: "var(--wise-muted)" }}>
             {tr(
-              "Upload real PDF, DOCX, or image files privately; curators, mentors, and admins can download and verify them.",
-              "Загружайте реальные PDF, DOCX и изображения; кураторы, менторы и администраторы могут их скачивать и проверять.",
+              "Uploaded files and shared HTTPS document links (Google Docs, Drive, Sheets, Notion) appear together here.",
+              "Загруженные файлы и внешние HTTPS-ссылки (Google Docs, Drive, Sheets, Notion) отображаются в одном списке.",
             )}
           </p>
         </div>
         {!readOnly && (
-          <button type="button" className={styles.primaryButton} onClick={() => setShowAdd(true)}>
-            <Plus size={14} />
-            {tr("Upload Document", "Загрузить документ")}
-          </button>
+          <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+            {canAddLinks && (
+              <button
+                type="button"
+                className={styles.secondaryButton}
+                onClick={() => openAddModal("LINK")}
+              >
+                <Link2 size={14} />
+                {tr("Add External Link", "Добавить ссылку")}
+              </button>
+            )}
+            <button
+              type="button"
+              className={styles.primaryButton}
+              onClick={() => openAddModal("FILE")}
+            >
+              <Plus size={14} />
+              {tr("Upload File", "Загрузить файл")}
+            </button>
+          </div>
         )}
       </div>
 
       {error && (
-        <div style={{ padding: "10px 14px", borderRadius: 10, background: "var(--wise-danger-bg)", border: "1px solid var(--wise-danger-border)", color: "var(--wise-danger-text)", fontSize: 13 }}>
+        <div
+          style={{
+            padding: "10px 14px",
+            borderRadius: 10,
+            background: "var(--wise-danger-bg)",
+            border: "1px solid var(--wise-danger-border)",
+            color: "var(--wise-danger-text)",
+            fontSize: 13,
+          }}
+        >
           {error}
         </div>
       )}
 
       {loading ? (
-        <p style={{ color: "var(--wise-muted)", fontSize: 13 }}>{tr("Loading documents...", "Загрузка документов...")}</p>
+        <p style={{ color: "var(--wise-muted)", fontSize: 13 }}>
+          {tr("Loading documents...", "Загрузка документов...")}
+        </p>
       ) : docs.length === 0 ? (
         <div className={styles.emptyState}>
           <FileText size={28} />
-          <h3>{tr("No documents uploaded yet", "Документов пока нет")}</h3>
+          <h3>{tr("No documents or links added yet", "Документов и ссылок пока нет")}</h3>
         </div>
       ) : (
         <div className={styles.tableWrap}>
@@ -186,134 +375,373 @@ export default function StudentDocumentsPanel({
             <thead>
               <tr>
                 <th>{tr("Document", "Документ")}</th>
-                <th>{tr("Type", "Тип")}</th>
-                <th>{tr("Size", "Размер")}</th>
-                <th>{tr("Verification", "Статус")}</th>
+                <th>{tr("Type & Category", "Тип и категория")}</th>
+                <th>{tr("Added By", "Добавил")}</th>
+                <th>{tr("Date Added", "Дата")}</th>
+                <th>{tr("Status", "Статус")}</th>
                 <th style={{ textAlign: "right" }}>{tr("Actions", "Действия")}</th>
               </tr>
             </thead>
             <tbody>
-              {docs.map((doc) => (
-                <tr key={doc.id}>
-                  <td>
-                    <div style={{ fontWeight: 650, color: "var(--wise-navy)" }}>{doc.title}</div>
-                    <div style={{ fontSize: 11.5, color: "var(--wise-muted)" }}>
-                      {doc.originalFileName} · {doc.uploadedDate}
-                    </div>
-                  </td>
-                  <td>{doc.documentType}</td>
-                  <td style={{ fontSize: 12.5, color: "var(--wise-text-secondary)" }}>{doc.fileSizeLabel}</td>
-                  <td>
-                    <StatusBadge value={doc.verificationStatus} />
-                  </td>
-                  <td style={{ textAlign: "right" }}>
-                    <div style={{ display: "inline-flex", gap: 6, alignItems: "center" }}>
-                      {doc.hasBinaryObject && toSafeDownloadUrl(documentsApi.getDirectDownloadUrl(doc.id)) && (
-                        <a
-                          href={toSafeDownloadUrl(documentsApi.getDirectDownloadUrl(doc.id))}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className={styles.smallButton}
-                          title={tr("Download file", "Скачать файл")}
+              {docs.map((doc) => {
+                const safeLink = doc.isExternalLink
+                  ? toSafeHttpsUrl(doc.externalUrl)
+                  : null;
+                let safeLinkHost = "";
+                if (safeLink) {
+                  try {
+                    safeLinkHost = new URL(safeLink).hostname;
+                  } catch {
+                    safeLinkHost = "";
+                  }
+                }
+                const safeDownload =
+                  !doc.isExternalLink && doc.hasBinaryObject
+                    ? toSafeDownloadUrl(documentsApi.getDirectDownloadUrl(doc.id))
+                    : null;
+                const modifiable = canModifyDoc(doc);
+
+                return (
+                  <tr key={doc.id}>
+                    <td>
+                      <div
+                        style={{
+                          display: "flex",
+                          alignItems: "center",
+                          gap: 6,
+                          fontWeight: 650,
+                          color: "var(--wise-navy)",
+                        }}
+                      >
+                        {doc.isExternalLink ? (
+                          <Link2 size={14} color="var(--wise-accent)" />
+                        ) : (
+                          <FileText size={14} color="var(--wise-muted)" />
+                        )}
+                        <span>{doc.title}</span>
+                      </div>
+                      {doc.description && (
+                        <div
+                          style={{
+                            fontSize: 12,
+                            color: "var(--wise-text-secondary)",
+                            marginTop: 2,
+                          }}
                         >
-                          <Download size={13} />
-                          {tr("Download", "Скачать")}
-                        </a>
+                          {doc.description}
+                        </div>
                       )}
-                      {canVerify && !readOnly && doc.rawVerificationStatus !== "VERIFIED" && (
-                        <button
-                          type="button"
-                          className={styles.smallButton}
-                          disabled={busy}
-                          onClick={() => handleVerify(doc, "VERIFIED")}
-                          title={tr("Verify document", "Подтвердить")}
-                        >
-                          <CheckCircle2 size={13} color="var(--wise-success-text)" />
-                        </button>
-                      )}
-                      {canVerify &&
-                        !readOnly &&
-                        doc.rawVerificationStatus !== "REJECTED" &&
-                        doc.rawVerificationStatus !== "VERIFIED" && (
-                        <button
-                          type="button"
-                          className={styles.smallButton}
-                          disabled={busy}
-                          onClick={() => handleVerify(doc, "REJECTED")}
-                          title={tr("Reject document", "Отклонить")}
-                        >
-                          <XCircle size={13} color="var(--wise-danger-text)" />
-                        </button>
-                      )}
-                      {!readOnly && (
-                        <button
-                          type="button"
-                          className={styles.iconBtn}
-                          disabled={busy}
-                          onClick={() => handleArchive(doc)}
-                          title={tr("Archive", "В архив")}
-                        >
-                          <Archive size={13} />
-                        </button>
-                      )}
-                    </div>
-                  </td>
-                </tr>
-              ))}
+                      <div style={{ fontSize: 11.5, color: "var(--wise-muted)", marginTop: 2 }}>
+                        {doc.isExternalLink
+                          ? doc.linkProvider || doc.originalFileName || tr("External Link", "Внешняя ссылка")
+                          : `${doc.originalFileName} · ${doc.fileSizeLabel}`}
+                      </div>
+                    </td>
+                    <td>
+                      <div style={{ display: "flex", flexDirection: "column", gap: 3 }}>
+                        <span style={{ fontSize: 12.5, fontWeight: 600 }}>
+                          {doc.isExternalLink
+                            ? tr("External Link", "Ссылка")
+                            : tr("Uploaded File", "Файл")}
+                          {" · "}
+                          {getDocumentTypeLabel(doc.rawDocumentType || doc.documentType, lang)}
+                        </span>
+                        {doc.category && (
+                          <span style={{ fontSize: 11.5, color: "var(--wise-muted)" }}>
+                            {doc.category}
+                          </span>
+                        )}
+                      </div>
+                    </td>
+                    <td style={{ fontSize: 12.5, color: "var(--wise-text-secondary)" }}>
+                      {doc.uploadedByName}
+                    </td>
+                    <td style={{ fontSize: 12.5, color: "var(--wise-text-secondary)" }}>
+                      {doc.uploadedDate}
+                    </td>
+                    <td>
+                      <StatusBadge value={doc.verificationStatus} />
+                    </td>
+                    <td style={{ textAlign: "right" }}>
+                      <div
+                        style={{
+                          display: "inline-flex",
+                          gap: 6,
+                          alignItems: "center",
+                          flexWrap: "wrap",
+                          justifyContent: "flex-end",
+                        }}
+                      >
+                        {safeLink && (
+                          <a
+                            href={safeLink}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className={styles.smallButton}
+                            title={
+                              safeLinkHost
+                                ? `${tr("Open external link", "Открыть внешнюю ссылку")} (${safeLinkHost})`
+                                : tr("Open external document link", "Открыть внешнюю ссылку")
+                            }
+                          >
+                            <ExternalLink size={13} />
+                            {tr("Open Link", "Открыть")}
+                          </a>
+                        )}
+                        {safeDownload && (
+                          <a
+                            href={safeDownload}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className={styles.smallButton}
+                            title={tr("Download file", "Скачать файл")}
+                          >
+                            <Download size={13} />
+                            {tr("Download", "Скачать")}
+                          </a>
+                        )}
+                        {canVerify &&
+                          !readOnly &&
+                          doc.rawVerificationStatus !== "VERIFIED" && (
+                            <button
+                              type="button"
+                              className={styles.smallButton}
+                              disabled={busy}
+                              onClick={() => handleVerify(doc, "VERIFIED")}
+                              title={tr("Verify document", "Подтвердить")}
+                            >
+                              <CheckCircle2 size={13} color="var(--wise-success-text)" />
+                            </button>
+                          )}
+                        {canVerify &&
+                          !readOnly &&
+                          doc.rawVerificationStatus !== "REJECTED" &&
+                          doc.rawVerificationStatus !== "VERIFIED" && (
+                            <button
+                              type="button"
+                              className={styles.smallButton}
+                              disabled={busy}
+                              onClick={() => handleVerify(doc, "REJECTED")}
+                              title={tr("Reject document", "Отклонить")}
+                            >
+                              <XCircle size={13} color="var(--wise-danger-text)" />
+                            </button>
+                          )}
+                        {modifiable && isStaff && (
+                          <button
+                            type="button"
+                            className={styles.iconBtn}
+                            disabled={busy}
+                            onClick={() => openEditModal(doc)}
+                            title={tr("Edit document", "Редактировать")}
+                          >
+                            <Pencil size={13} />
+                          </button>
+                        )}
+                        {modifiable && (
+                          <button
+                            type="button"
+                            className={styles.iconBtn}
+                            disabled={busy}
+                            onClick={() => handleArchive(doc)}
+                            title={tr("Delete / Archive", "Удалить / В архив")}
+                          >
+                            <Archive size={13} />
+                          </button>
+                        )}
+                      </div>
+                    </td>
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
         </div>
       )}
 
-      {showAdd && (
+      {showModal && (
         <Modal
-          title={tr("Upload Document", "Загрузить документ")}
-          onClose={() => setShowAdd(false)}
-          maxWidth={490}
+          title={
+            editingDoc
+              ? tr("Edit Document", "Редактировать документ")
+              : addMode === "LINK"
+                ? tr("Add External Document Link", "Добавить внешнюю ссылку")
+                : tr("Upload Document File", "Загрузить файл документа")
+          }
+          onClose={() => {
+            setShowModal(false);
+            setModalError("");
+            resetForm();
+          }}
+          maxWidth={520}
         >
-          <form onSubmit={handleUploadOrRegister} style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+          <form
+            onSubmit={handleSubmit}
+            style={{ display: "flex", flexDirection: "column", gap: 12 }}
+          >
+            {modalError && (
+              <div
+                role="alert"
+                style={{
+                  padding: "10px 14px",
+                  borderRadius: 10,
+                  background: "var(--wise-danger-bg)",
+                  border: "1px solid var(--wise-danger-border)",
+                  color: "var(--wise-danger-text)",
+                  fontSize: 13,
+                }}
+              >
+                {modalError}
+              </div>
+            )}
+            {!editingDoc && canAddLinks && (
+              <div style={{ display: "flex", gap: 8 }}>
+                <button
+                  type="button"
+                  className={`${styles.filterPill} ${
+                    addMode === "FILE" ? styles.filterPillActive : ""
+                  }`}
+                  onClick={() => {
+                    setModalError("");
+                    setAddMode("FILE");
+                  }}
+                >
+                  <Upload size={13} /> {tr("Upload File", "Загрузить файл")}
+                </button>
+                <button
+                  type="button"
+                  className={`${styles.filterPill} ${
+                    addMode === "LINK" ? styles.filterPillActive : ""
+                  }`}
+                  onClick={() => {
+                    setModalError("");
+                    setAddMode("LINK");
+                  }}
+                >
+                  <Link2 size={13} /> {tr("Add External Link", "Добавить ссылку")}
+                </button>
+              </div>
+            )}
+
             <div className={styles.formGroup}>
               <label>{tr("Document Title *", "Название документа *")}</label>
               <input
                 type="text"
-                required={!pickedFile}
+                required={addMode === "LINK" || Boolean(editingDoc) || !pickedFile}
                 value={title}
                 onChange={(e) => setTitle(e.target.value)}
-                placeholder={tr("e.g., Official Grade 11 Transcript", "Напр., Транскрипт 11 класс")}
+                placeholder={
+                  addMode === "LINK"
+                    ? tr("e.g., Personal Statement — Google Doc", "Напр., Personal Statement — Google Doc")
+                    : tr("e.g., Official Grade 11 Transcript", "Напр., Транскрипт 11 класс")
+                }
               />
             </div>
+
+            {addMode === "LINK" && (
+              <div className={styles.formGroup}>
+                <label>{tr("Document URL (HTTPS) *", "Ссылка на документ (HTTPS) *")}</label>
+                <input
+                  type="url"
+                  required
+                  value={externalUrl}
+                  onChange={(e) => setExternalUrl(e.target.value)}
+                  placeholder="https://docs.google.com/document/d/..."
+                />
+                <small style={{ color: "var(--wise-muted)", fontSize: 11.5 }}>
+                  {tr(
+                    "Supports Google Docs, Google Drive, Google Sheets, Notion, and other valid HTTPS links.",
+                    "Поддерживаются Google Docs, Google Drive, Google Sheets, Notion и другие HTTPS-ссылки.",
+                  )}
+                </small>
+              </div>
+            )}
+
+            {!editingDoc && addMode === "FILE" && (
+              <div className={styles.formGroup}>
+                <label>
+                  {tr(
+                    "Attach File (PDF, DOCX, PNG, JPG, max 25MB) *",
+                    "Прикрепить файл (PDF, DOCX, PNG, JPG, до 25 МБ) *",
+                  )}
+                </label>
+                <input
+                  type="file"
+                  required
+                  accept=".pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.png,.jpg,.jpeg,.webp,.txt,.csv,.zip"
+                  onChange={(e) => {
+                    const file = e.target.files?.[0] || null;
+                    setPickedFile(file);
+                    if (file && !title.trim()) {
+                      setTitle(file.name.replace(/\.[^.]+$/, ""));
+                    }
+                  }}
+                />
+              </div>
+            )}
+
+            <div
+              style={{
+                display: "grid",
+                gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))",
+                gap: 10,
+              }}
+            >
+              <div className={styles.formGroup}>
+                <label>{tr("Document Type", "Тип документа")}</label>
+                <WiseSelect
+                  value={documentType}
+                  onChange={setDocumentType}
+                  options={DOC_TYPES.map((t) => ({
+                    value: t.value,
+                    label: lang === "ru" ? t.labelRu : t.label,
+                  }))}
+                />
+              </div>
+              <div className={styles.formGroup}>
+                <label>{tr("Category (optional)", "Категория (необязательно)")}</label>
+                <input
+                  type="text"
+                  value={category}
+                  onChange={(e) => setCategory(e.target.value)}
+                  placeholder={tr("e.g., Essays, Google Drive", "Напр., Эссе, Google Drive")}
+                />
+              </div>
+            </div>
+
             <div className={styles.formGroup}>
-              <label>{tr("Document Type", "Тип документа")}</label>
-              <WiseSelect
-                value={documentType}
-                onChange={setDocumentType}
-                options={DOC_TYPES.map((t) => ({
-                  value: t.value,
-                  label: lang === "ru" ? t.labelRu : t.label,
-                }))}
+              <label>{tr("Description (optional)", "Описание (необязательно)")}</label>
+              <textarea
+                rows={3}
+                value={description}
+                onChange={(e) => setDescription(e.target.value)}
+                placeholder={tr(
+                  "Optional notes about this document or link...",
+                  "Необязательное описание документа или ссылки...",
+                )}
               />
             </div>
-            <div className={styles.formGroup}>
-              <label>{tr("Attach File (PDF, DOCX, PNG, JPG, max 25MB)", "Прикрепить файл (PDF, DOCX, PNG, JPG, до 25 МБ)")}</label>
-              <input
-                type="file"
-                accept=".pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.png,.jpg,.jpeg,.webp,.txt,.csv,.zip"
-                onChange={(e) => {
-                  const file = e.target.files?.[0] || null;
-                  setPickedFile(file);
-                  if (file && !title.trim()) {
-                    setTitle(file.name.replace(/\.[^.]+$/, ""));
-                  }
-                }}
-              />
-            </div>
+
             <div className={styles.modalActions}>
-              <button type="button" className={styles.secondaryButton} onClick={() => setShowAdd(false)}>
+              <button
+                type="button"
+                className={styles.secondaryButton}
+                onClick={() => {
+                  setShowModal(false);
+                  resetForm();
+                }}
+              >
                 {tr("Cancel", "Отмена")}
               </button>
               <button type="submit" className={styles.primaryButton} disabled={busy}>
-                <Upload size={14} />
-                {busy ? tr("Uploading...", "Загрузка...") : tr("Upload Document", "Загрузить")}
+                {addMode === "LINK" ? <Link2 size={14} /> : <Upload size={14} />}
+                {busy
+                  ? tr("Saving...", "Сохранение...")
+                  : editingDoc
+                    ? tr("Save Changes", "Сохранить изменения")
+                    : addMode === "LINK"
+                      ? tr("Save External Link", "Сохранить ссылку")
+                      : tr("Upload File", "Загрузить файл")}
               </button>
             </div>
           </form>

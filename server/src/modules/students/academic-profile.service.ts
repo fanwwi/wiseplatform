@@ -26,6 +26,8 @@ const TEST_SCORE_INCLUDE = {
     select: {
       id: true,
       title: true,
+      sourceType: true,
+      externalUrl: true,
       originalFileName: true,
       mimeType: true,
       fileSizeBytes: true,

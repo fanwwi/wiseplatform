@@ -1,3 +1,4 @@
+import { createHash } from 'crypto';
 import {
   BadRequestException,
   ConflictException,
@@ -12,6 +13,7 @@ import {
   MeetingStatus,
   NotificationEventType,
   Prisma,
+  PriorityLevel,
   UserRole,
 } from '@prisma/client';
 import { SAFE_USER_SELECT } from '../../common/constants/prisma-selects';
@@ -20,16 +22,22 @@ import { OwnershipService } from '../../common/services/ownership.service';
 import { StudentWorkTrackerService } from '../../common/services/student-work-tracker.service';
 import { buildPaginatedResponse } from '../../common/utils/pagination.util';
 import { PrismaService } from '../../prisma/prisma.service';
+import { AssignmentsService } from '../assignments/assignments.service';
 import { GoogleCalendarService } from '../google-calendar/google-calendar.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { formatUtcSlotInTimezone, normalizeTimezone } from './availability-time.util';
 import { AvailabilityService } from './availability.service';
 import {
   CancelMeetingDto,
+  CreateFollowUpTaskDto,
   CreateMeetingDto,
+  CreateMeetingHomeworkDto,
   GetAvailabilityQueryDto,
   ListMeetingsQueryDto,
+  SaveMeetingNotesDto,
+  UpdateFollowUpTaskDto,
   UpdateMeetingDto,
+  UpdateMeetingHomeworkDto,
 } from './dto/meetings.dto';
 
 const MEETING_INCLUDE = {
@@ -56,6 +64,7 @@ const MEETING_INCLUDE = {
   },
   createdBy: { select: SAFE_USER_SELECT },
   cancelledBy: { select: SAFE_USER_SELECT },
+  notesUpdatedBy: { select: SAFE_USER_SELECT },
   availabilitySlot: {
     select: {
       id: true,
@@ -66,7 +75,45 @@ const MEETING_INCLUDE = {
       status: true,
     },
   },
+  followUpTasks: {
+    where: { archivedAt: null },
+    orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }],
+    include: {
+      createdBy: { select: SAFE_USER_SELECT },
+    },
+  },
+  homeworkAssignments: {
+    where: { archivedAt: null },
+    orderBy: [{ createdAt: 'asc' }],
+    select: {
+      id: true,
+      title: true,
+      description: true,
+      instructions: true,
+      priority: true,
+      status: true,
+      initialDeadlineAt: true,
+      currentDeadlineAt: true,
+      creatorRole: true,
+      createdAt: true,
+      updatedAt: true,
+      assignedBy: { select: SAFE_USER_SELECT },
+    },
+  },
 } satisfies Prisma.MeetingInclude;
+
+function hashNotePayload(input: Record<string, unknown>): string {
+  return createHash('sha256')
+    .update(JSON.stringify(input))
+    .digest('hex')
+    .slice(0, 16);
+}
+
+function normalizeNullableText(value: string | null | undefined): string | null {
+  if (value === undefined || value === null) return null;
+  const trimmed = value.trim();
+  return trimmed.length > 0 ? trimmed : null;
+}
 
 const STUDENT_CANCELLATION_MIN_LEAD_MS = 6 * 60 * 60 * 1000; // 6 hours
 
@@ -107,9 +154,46 @@ export class MeetingsService {
     @Optional() private readonly workTracker?: StudentWorkTrackerService,
     @Optional() private readonly googleCalendar?: GoogleCalendarService,
     @Optional() availabilityService?: AvailabilityService,
+    @Optional() private readonly assignmentsService?: AssignmentsService,
   ) {
     this.availability =
       availabilityService ?? new AvailabilityService(prisma, ownershipService);
+  }
+
+  private sanitizeMeetingForActor<T extends Record<string, any>>(
+    meeting: T,
+    actor: AuthenticatedUser,
+  ): T {
+    if (!meeting || actor.role !== UserRole.STUDENT) {
+      return meeting;
+    }
+
+    const sanitized: Record<string, any> = {
+      ...meeting,
+      // Private internal staff notes must NEVER be exposed to students
+      internalStaffNotes: undefined,
+    };
+
+    // Hide unpublished draft meeting notes and their edit metadata from students
+    if (!meeting.notesPublished) {
+      sanitized.meetingSummary = null;
+      sanitized.topicsDiscussed = null;
+      sanitized.studentProgress = null;
+      sanitized.problemsOrQuestions = null;
+      sanitized.additionalComments = null;
+      sanitized.notesUpdatedAt = null;
+      sanitized.notesUpdatedById = null;
+      sanitized.notesUpdatedBy = null;
+    }
+
+    // Only expose published, non-archived follow-up tasks to students
+    if (Array.isArray(meeting.followUpTasks)) {
+      sanitized.followUpTasks = meeting.followUpTasks.filter(
+        (task: any) => Boolean(task?.isPublished) && !task?.archivedAt,
+      );
+    }
+
+    return sanitized as T;
   }
 
   getAvailability(actor: AuthenticatedUser, query: GetAvailabilityQueryDto) {
@@ -204,7 +288,12 @@ export class MeetingsService {
       }),
     ]);
 
-    return buildPaginatedResponse(items, total, page, limit);
+    return buildPaginatedResponse(
+      items.map((item) => this.sanitizeMeetingForActor(item, actor)),
+      total,
+      page,
+      limit,
+    );
   }
 
   /**
@@ -399,7 +488,7 @@ export class MeetingsService {
       ),
     );
 
-    return meeting;
+    return this.sanitizeMeetingForActor(meeting, actor);
   }
 
   async createMeeting(actor: AuthenticatedUser, dto: CreateMeetingDto) {
@@ -582,7 +671,7 @@ export class MeetingsService {
 
     if (actor.role === UserRole.ADMIN) return meeting;
     if (actor.role === UserRole.CURATOR) {
-      if (meeting.curatorId !== actor.curatorProfileId) {
+      if (!actor.curatorProfileId || meeting.curatorId !== actor.curatorProfileId) {
         throw new ForbiddenException(
           'You do not have permission to access or modify another curator’s meeting.',
         );
@@ -597,7 +686,7 @@ export class MeetingsService {
       return meeting;
     }
     if (actor.role === UserRole.MENTOR) {
-      if (meeting.mentorId !== actor.mentorProfileId) {
+      if (!actor.mentorProfileId || meeting.mentorId !== actor.mentorProfileId) {
         throw new ForbiddenException(
           'You do not have permission to access or modify another mentor’s meeting.',
         );
@@ -612,7 +701,7 @@ export class MeetingsService {
       return meeting;
     }
     if (actor.role === UserRole.STUDENT) {
-      if (meeting.studentId !== actor.studentProfileId) {
+      if (!actor.studentProfileId || meeting.studentId !== actor.studentProfileId) {
         throw new ForbiddenException(
           'You do not have permission to access another student’s meeting.',
         );
@@ -624,7 +713,8 @@ export class MeetingsService {
   }
 
   async findOne(actor: AuthenticatedUser, meetingId: string) {
-    return this.assertCanAccessMeeting(actor, meetingId, false);
+    const meeting = await this.assertCanAccessMeeting(actor, meetingId, false);
+    return this.sanitizeMeetingForActor(meeting, actor);
   }
 
   async updateMeeting(
@@ -648,6 +738,9 @@ export class MeetingsService {
       dto.status === MeetingStatus.COMPLETED
     ) {
       throw new ForbiddenException('Students cannot mark a meeting completed.');
+    }
+    if (actor.role === UserRole.STUDENT && dto.notes !== undefined) {
+      throw new ForbiddenException('Students cannot edit staff meeting notes.');
     }
 
     let requestedStart: Date | undefined;
@@ -802,7 +895,7 @@ export class MeetingsService {
       ),
     );
 
-    return updated;
+    return this.sanitizeMeetingForActor(updated, actor);
   }
 
   async cancelMeeting(
@@ -835,6 +928,14 @@ export class MeetingsService {
       actor.role === UserRole.ADMIN && withinSixHourWindow;
 
     const cancelled = await this.prisma.$transaction(async (tx) => {
+      if (tx.$executeRaw) {
+        if (existing.mentorId) {
+          await tx.$executeRaw`SELECT id FROM mentor_profiles WHERE id = ${existing.mentorId}::uuid FOR UPDATE`;
+        } else if (existing.curatorId) {
+          await tx.$executeRaw`SELECT id FROM curator_profiles WHERE id = ${existing.curatorId}::uuid FOR UPDATE`;
+        }
+      }
+
       const claimed = await tx.meeting.updateMany({
         where: {
           id: existing.id,
@@ -939,6 +1040,688 @@ export class MeetingsService {
       ),
     );
 
-    return cancelled;
+    return this.sanitizeMeetingForActor(cancelled, actor);
+  }
+
+  // -------------------------------------------------------------------------
+  // MEETING NOTES, FOLLOW-UP TASKS & HOMEWORK (REUSING ASSIGNMENTS SYSTEM)
+  // -------------------------------------------------------------------------
+
+  private async assertCanManageMeetingFollowUp(
+    actor: AuthenticatedUser,
+    meetingId: string,
+  ) {
+    if (actor.role === UserRole.STUDENT) {
+      throw new ForbiddenException(
+        'Students cannot create or modify staff meeting notes, tasks, or homework.',
+      );
+    }
+    const meeting = await this.assertCanAccessMeeting(actor, meetingId, true);
+    if (meeting.status === MeetingStatus.CANCELLED) {
+      throw new ConflictException(
+        'Cannot modify notes, tasks, or homework on a cancelled meeting.',
+      );
+    }
+    return meeting;
+  }
+
+  async saveMeetingNotes(
+    actor: AuthenticatedUser,
+    meetingId: string,
+    dto: SaveMeetingNotesDto,
+  ) {
+    const existing = await this.assertCanManageMeetingFollowUp(actor, meetingId);
+    const now = new Date();
+
+    const nextSummary =
+      dto.meetingSummary !== undefined
+        ? normalizeNullableText(dto.meetingSummary)
+        : existing.meetingSummary ?? null;
+    const nextTopics =
+      dto.topicsDiscussed !== undefined
+        ? normalizeNullableText(dto.topicsDiscussed)
+        : existing.topicsDiscussed ?? null;
+    const nextProgress =
+      dto.studentProgress !== undefined
+        ? normalizeNullableText(dto.studentProgress)
+        : existing.studentProgress ?? null;
+    const nextProblems =
+      dto.problemsOrQuestions !== undefined
+        ? normalizeNullableText(dto.problemsOrQuestions)
+        : existing.problemsOrQuestions ?? null;
+    const nextComments =
+      dto.additionalComments !== undefined
+        ? normalizeNullableText(dto.additionalComments)
+        : existing.additionalComments ?? null;
+    const nextInternal =
+      dto.internalStaffNotes !== undefined
+        ? normalizeNullableText(dto.internalStaffNotes)
+        : existing.internalStaffNotes ?? null;
+
+    const prevPublishedContent = {
+      meetingSummary: existing.meetingSummary ?? null,
+      topicsDiscussed: existing.topicsDiscussed ?? null,
+      studentProgress: existing.studentProgress ?? null,
+      problemsOrQuestions: existing.problemsOrQuestions ?? null,
+      additionalComments: existing.additionalComments ?? null,
+    };
+    const nextPublishedContent = {
+      meetingSummary: nextSummary,
+      topicsDiscussed: nextTopics,
+      studentProgress: nextProgress,
+      problemsOrQuestions: nextProblems,
+      additionalComments: nextComments,
+    };
+
+    const prevHash = hashNotePayload(prevPublishedContent);
+    const nextHash = hashNotePayload(nextPublishedContent);
+    const hasAnyStudentVisibleNote = Object.values(nextPublishedContent).some(
+      (v) => Boolean(v),
+    );
+
+    const willBePublished =
+      dto.publish === true
+        ? true
+        : dto.publish === false
+          ? existing.notesPublished
+          : existing.notesPublished;
+
+    if (willBePublished && !hasAnyStudentVisibleNote) {
+      throw new BadRequestException(
+        'Please write at least one meeting note field before publishing to the student.',
+      );
+    }
+
+    const firstTimePublish = !existing.notesPublished && willBePublished;
+    const meaningfulPublishedUpdate =
+      existing.notesPublished && willBePublished && prevHash !== nextHash;
+    const shouldNotify =
+      dto.publish === true && (firstTimePublish || meaningfulPublishedUpdate);
+
+    const updated = await this.prisma.$transaction(async (tx) => {
+      const row = await tx.meeting.update({
+        where: { id: existing.id },
+        data: {
+          meetingSummary: nextSummary,
+          topicsDiscussed: nextTopics,
+          studentProgress: nextProgress,
+          problemsOrQuestions: nextProblems,
+          additionalComments: nextComments,
+          internalStaffNotes: nextInternal,
+          notesPublished: willBePublished,
+          ...(firstTimePublish ? { notesPublishedAt: now } : {}),
+          notesUpdatedAt: now,
+          notesUpdatedById: actor.id,
+        },
+        include: MEETING_INCLUDE,
+      });
+
+      await tx.studentProfile.update({
+        where: { id: existing.studentId },
+        data: { lastCuratorActivityAt: now },
+      });
+
+      await tx.activityLog.create({
+        data: {
+          actorUserId: actor.id,
+          studentId: existing.studentId,
+          curatorId: existing.curatorId,
+          mentorId: existing.mentorId,
+          category: 'meeting',
+          actionType: firstTimePublish
+            ? 'MEETING_NOTES_PUBLISHED'
+            : meaningfulPublishedUpdate
+              ? 'MEETING_NOTES_UPDATED'
+              : 'MEETING_NOTES_DRAFT_SAVED',
+          actionDescription: `${actor.fullName} ${
+            firstTimePublish
+              ? 'published meeting notes'
+              : meaningfulPublishedUpdate
+                ? 'updated published meeting notes'
+                : 'saved meeting notes draft'
+          } for "${existing.title}"`,
+          entityType: 'meeting',
+          entityId: existing.id,
+        },
+      });
+
+      return row;
+    });
+
+    let notifiedStudent = false;
+    if (shouldNotify) {
+      const roleLabel = existing.mentorId
+        ? 'Mentor'
+        : existing.curatorId
+          ? 'Curator'
+          : 'Advisor';
+      const dispatched = await this.notificationsService.dispatch({
+        recipientUserId: updated.student.userId,
+        senderUserId: actor.id,
+        eventType: NotificationEventType.MEETING_NOTES_PUBLISHED,
+        title: firstTimePublish
+          ? `New Meeting Notes Available: ${updated.title}`
+          : `Meeting Notes Updated: ${updated.title}`,
+        message: `${actor.fullName} (${roleLabel}) ${
+          firstTimePublish
+            ? 'published notes and summary'
+            : 'updated the published notes'
+        } for your meeting "${updated.title}".`,
+        relatedEntityType: 'meeting',
+        relatedEntityId: updated.id,
+        targetHref: `/student/meetings?meetingId=${updated.id}&tab=notes`,
+        adminHref: `/admin/meetings?meetingId=${updated.id}`,
+        dedupeKey: `meeting-notes:${updated.id}:${firstTimePublish ? 'pub' : 'upd'}:${nextHash}`,
+        sendEmail: true,
+      });
+      notifiedStudent = Boolean(dispatched);
+    }
+
+    return {
+      meeting: updated,
+      notifiedStudent,
+    };
+  }
+
+  async publishMeetingWorkspace(
+    actor: AuthenticatedUser,
+    meetingId: string,
+  ) {
+    const existing = await this.assertCanManageMeetingFollowUp(actor, meetingId);
+    const now = new Date();
+
+    const txResult = await this.prisma.$transaction(async (tx) => {
+      const fresh = tx.meeting?.findFirst
+        ? await tx.meeting.findFirst({
+            where: { id: existing.id, archivedAt: null },
+            include: MEETING_INCLUDE,
+          })
+        : existing;
+      if (!fresh || fresh.status === MeetingStatus.CANCELLED) {
+        throw new ConflictException(
+          'Cannot publish notes or tasks on a cancelled meeting.',
+        );
+      }
+
+      const hasNotesContent = Boolean(
+        fresh.meetingSummary ||
+          fresh.topicsDiscussed ||
+          fresh.studentProgress ||
+          fresh.problemsOrQuestions ||
+          fresh.additionalComments,
+      );
+      const draftTasks = (fresh.followUpTasks ?? []).filter(
+        (t) => !t.isPublished && !t.archivedAt,
+      );
+      const draftTaskIds = draftTasks.map((t) => t.id);
+
+      const publishingNotes = !fresh.notesPublished && hasNotesContent;
+      const publishingTasksCount = draftTaskIds.length;
+
+      if (!publishingNotes && publishingTasksCount === 0) {
+        return {
+          meeting: fresh,
+          publishingNotes: false,
+          publishingTasksCount: 0,
+          draftTaskIds: [] as string[],
+        };
+      }
+
+      if (publishingNotes) {
+        await tx.meeting.update({
+          where: { id: fresh.id },
+          data: {
+            notesPublished: true,
+            notesPublishedAt: now,
+            notesUpdatedAt: now,
+            notesUpdatedById: actor.id,
+          },
+        });
+      }
+      if (publishingTasksCount > 0) {
+        await tx.meetingFollowUpTask.updateMany({
+          where: {
+            id: { in: draftTaskIds },
+            meetingId: fresh.id,
+            isPublished: false,
+            archivedAt: null,
+          },
+          data: {
+            isPublished: true,
+            publishedAt: now,
+          },
+        });
+      }
+
+      await tx.activityLog.create({
+        data: {
+          actorUserId: actor.id,
+          studentId: fresh.studentId,
+          curatorId: fresh.curatorId,
+          mentorId: fresh.mentorId,
+          category: 'meeting',
+          actionType: 'MEETING_WORKSPACE_PUBLISHED',
+          actionDescription: `${actor.fullName} published meeting follow-up for "${fresh.title}" (notes: ${publishingNotes}, tasks: ${publishingTasksCount})`,
+          entityType: 'meeting',
+          entityId: fresh.id,
+        },
+      });
+
+      const updated = await tx.meeting.findUniqueOrThrow({
+        where: { id: fresh.id },
+        include: MEETING_INCLUDE,
+      });
+
+      return {
+        meeting: updated,
+        publishingNotes,
+        publishingTasksCount,
+        draftTaskIds,
+      };
+    });
+
+    if (!txResult.publishingNotes && txResult.publishingTasksCount === 0) {
+      return {
+        meeting: txResult.meeting,
+        publishedNotes: false,
+        publishedTasksCount: 0,
+        notifiedStudent: false,
+      };
+    }
+
+    // Send a single consolidated, deduplicated notification for this publish operation
+    const batchHash = hashNotePayload({
+      notes: txResult.publishingNotes,
+      taskIds: [...txResult.draftTaskIds].sort(),
+    });
+    const summaryParts: string[] = [];
+    if (txResult.publishingNotes) summaryParts.push('meeting notes');
+    if (txResult.publishingTasksCount > 0) {
+      summaryParts.push(`${txResult.publishingTasksCount} follow-up task(s)`);
+    }
+
+    const dispatched = await this.notificationsService.dispatch({
+      recipientUserId: txResult.meeting.student.userId,
+      senderUserId: actor.id,
+      eventType: txResult.publishingNotes
+        ? NotificationEventType.MEETING_NOTES_PUBLISHED
+        : NotificationEventType.MEETING_FOLLOWUP_CREATED,
+      title: `Meeting Follow-up Ready: ${txResult.meeting.title}`,
+      message: `${actor.fullName} published ${summaryParts.join(' and ')} for your meeting "${txResult.meeting.title}".`,
+      relatedEntityType: 'meeting',
+      relatedEntityId: txResult.meeting.id,
+      targetHref: `/student/meetings?meetingId=${txResult.meeting.id}&tab=${txResult.publishingNotes ? 'notes' : 'tasks'}`,
+      adminHref: `/admin/meetings?meetingId=${txResult.meeting.id}`,
+      dedupeKey: `meeting-publish:${txResult.meeting.id}:${batchHash}`,
+      sendEmail: true,
+    });
+
+    return {
+      meeting: txResult.meeting,
+      publishedNotes: txResult.publishingNotes,
+      publishedTasksCount: txResult.publishingTasksCount,
+      notifiedStudent: Boolean(dispatched),
+    };
+  }
+
+  async createFollowUpTask(
+    actor: AuthenticatedUser,
+    meetingId: string,
+    dto: CreateFollowUpTaskDto,
+  ) {
+    const existing = await this.assertCanManageMeetingFollowUp(actor, meetingId);
+    const now = new Date();
+    const deadlineAt = dto.deadlineAt ? new Date(dto.deadlineAt) : null;
+    if (deadlineAt && Number.isNaN(deadlineAt.getTime())) {
+      throw new BadRequestException('Invalid follow-up task deadline.');
+    }
+    const isPublished = Boolean(dto.isPublished);
+
+    const task = await this.prisma.$transaction(async (tx) => {
+      const existingCount = await tx.meetingFollowUpTask.count({
+        where: { meetingId: existing.id, archivedAt: null },
+      });
+
+      const created = await tx.meetingFollowUpTask.create({
+        data: {
+          meetingId: existing.id,
+          studentId: existing.studentId,
+          createdById: actor.id,
+          title: dto.title.trim(),
+          description: normalizeNullableText(dto.description),
+          additionalInstructions: normalizeNullableText(
+            dto.additionalInstructions,
+          ),
+          deadlineAt,
+          priority: dto.priority ?? PriorityLevel.MEDIUM,
+          isPublished,
+          publishedAt: isPublished ? now : null,
+          sortOrder: existingCount,
+        },
+        include: {
+          createdBy: { select: SAFE_USER_SELECT },
+        },
+      });
+
+      await tx.activityLog.create({
+        data: {
+          actorUserId: actor.id,
+          studentId: existing.studentId,
+          curatorId: existing.curatorId,
+          mentorId: existing.mentorId,
+          category: 'meeting',
+          actionType: 'MEETING_FOLLOWUP_TASK_CREATED',
+          actionDescription: `${actor.fullName} created follow-up task "${created.title}" on meeting "${existing.title}"`,
+          entityType: 'meeting_follow_up_task',
+          entityId: created.id,
+        },
+      });
+
+      return created;
+    });
+
+    let notifiedStudent = false;
+    if (isPublished) {
+      const dispatched = await this.notificationsService.dispatch({
+        recipientUserId: existing.student.userId,
+        senderUserId: actor.id,
+        eventType: NotificationEventType.MEETING_FOLLOWUP_CREATED,
+        title: `New Follow-up Task: ${task.title}`,
+        message: `${actor.fullName} added a follow-up task "${task.title}" from your meeting "${existing.title}".`,
+        relatedEntityType: 'meeting_follow_up_task',
+        relatedEntityId: task.id,
+        targetHref: `/student/meetings?meetingId=${existing.id}&tab=tasks`,
+        adminHref: `/admin/meetings?meetingId=${existing.id}`,
+        dedupeKey: `meeting-task-pub:${task.id}`,
+        sendEmail: true,
+      });
+      notifiedStudent = Boolean(dispatched);
+    }
+
+    return {
+      task,
+      notifiedStudent,
+    };
+  }
+
+  async updateFollowUpTask(
+    actor: AuthenticatedUser,
+    meetingId: string,
+    taskId: string,
+    dto: UpdateFollowUpTaskDto,
+  ) {
+    const meeting = await this.assertCanAccessMeeting(
+      actor,
+      meetingId,
+      actor.role !== UserRole.STUDENT,
+    );
+
+    if (meeting.status === MeetingStatus.CANCELLED) {
+      throw new ConflictException('Cannot update tasks on a cancelled meeting.');
+    }
+
+    const existingTask = await this.prisma.meetingFollowUpTask.findFirst({
+      where: { id: taskId, meetingId: meeting.id, archivedAt: null },
+    });
+    if (!existingTask) {
+      throw new NotFoundException('Follow-up task not found.');
+    }
+
+    // Students may ONLY toggle completion on published tasks
+    if (actor.role === UserRole.STUDENT) {
+      if (!existingTask.isPublished) {
+        throw new NotFoundException('Follow-up task not found.');
+      }
+      if (
+        dto.title !== undefined ||
+        dto.description !== undefined ||
+        dto.additionalInstructions !== undefined ||
+        dto.deadlineAt !== undefined ||
+        dto.priority !== undefined ||
+        dto.isPublished !== undefined
+      ) {
+        throw new ForbiddenException(
+          'Students cannot edit staff-created follow-up tasks.',
+        );
+      }
+      if (dto.isCompleted === undefined) {
+        return { task: existingTask, notifiedStudent: false };
+      }
+      const toggled = await this.prisma.meetingFollowUpTask.update({
+        where: { id: taskId },
+        data: {
+          isCompleted: dto.isCompleted,
+          completedAt: dto.isCompleted ? new Date() : null,
+        },
+        include: {
+          createdBy: { select: SAFE_USER_SELECT },
+        },
+      });
+      return { task: toggled, notifiedStudent: false };
+    }
+
+    const now = new Date();
+    const nextDeadline =
+      dto.deadlineAt === undefined
+        ? existingTask.deadlineAt
+        : dto.deadlineAt === null
+          ? null
+          : new Date(dto.deadlineAt);
+    if (nextDeadline && Number.isNaN(nextDeadline.getTime())) {
+      throw new BadRequestException('Invalid follow-up task deadline.');
+    }
+
+    const nextTitle =
+      dto.title !== undefined ? dto.title.trim() : existingTask.title;
+    const nextDesc =
+      dto.description !== undefined
+        ? normalizeNullableText(dto.description)
+        : existingTask.description;
+    const nextInstr =
+      dto.additionalInstructions !== undefined
+        ? normalizeNullableText(dto.additionalInstructions)
+        : existingTask.additionalInstructions;
+    const nextPriority = dto.priority ?? existingTask.priority;
+    const nextPublished =
+      dto.isPublished !== undefined ? dto.isPublished : existingTask.isPublished;
+
+    const prevContentHash = hashNotePayload({
+      title: existingTask.title,
+      description: existingTask.description,
+      additionalInstructions: existingTask.additionalInstructions,
+      deadlineAt: existingTask.deadlineAt?.toISOString() ?? null,
+      priority: existingTask.priority,
+    });
+    const nextContentHash = hashNotePayload({
+      title: nextTitle,
+      description: nextDesc,
+      additionalInstructions: nextInstr,
+      deadlineAt: nextDeadline?.toISOString() ?? null,
+      priority: nextPriority,
+    });
+
+    const neverPublishedBefore = !existingTask.publishedAt;
+    const firstTimePublish = !existingTask.isPublished && nextPublished && neverPublishedBefore;
+    const meaningfulPublishedUpdate =
+      nextPublished && !firstTimePublish && prevContentHash !== nextContentHash;
+
+    const updatedTask = await this.prisma.meetingFollowUpTask.update({
+      where: { id: taskId },
+      data: {
+        title: nextTitle,
+        description: nextDesc,
+        additionalInstructions: nextInstr,
+        deadlineAt: nextDeadline,
+        priority: nextPriority,
+        isPublished: nextPublished,
+        ...(firstTimePublish ? { publishedAt: now } : {}),
+        ...(dto.isCompleted !== undefined
+          ? {
+              isCompleted: dto.isCompleted,
+              completedAt: dto.isCompleted ? now : null,
+            }
+          : {}),
+      },
+      include: {
+        createdBy: { select: SAFE_USER_SELECT },
+      },
+    });
+
+    let notifiedStudent = false;
+    if (firstTimePublish || meaningfulPublishedUpdate) {
+      const dispatched = await this.notificationsService.dispatch({
+        recipientUserId: meeting.student.userId,
+        senderUserId: actor.id,
+        eventType: NotificationEventType.MEETING_FOLLOWUP_CREATED,
+        title: firstTimePublish
+          ? `New Follow-up Task: ${updatedTask.title}`
+          : `Follow-up Task Updated: ${updatedTask.title}`,
+        message: `${actor.fullName} ${
+          firstTimePublish ? 'published' : 'updated'
+        } follow-up task "${updatedTask.title}" for your meeting "${meeting.title}".`,
+        relatedEntityType: 'meeting_follow_up_task',
+        relatedEntityId: updatedTask.id,
+        targetHref: `/student/meetings?meetingId=${meeting.id}&tab=tasks`,
+        adminHref: `/admin/meetings?meetingId=${meeting.id}`,
+        dedupeKey: firstTimePublish
+          ? `meeting-task-pub:${updatedTask.id}`
+          : `meeting-task-upd:${updatedTask.id}:${nextContentHash}`,
+        sendEmail: true,
+      });
+      notifiedStudent = Boolean(dispatched);
+    }
+
+    return {
+      task: updatedTask,
+      notifiedStudent,
+    };
+  }
+
+  async deleteFollowUpTask(
+    actor: AuthenticatedUser,
+    meetingId: string,
+    taskId: string,
+  ) {
+    const meeting = await this.assertCanManageMeetingFollowUp(actor, meetingId);
+    const existingTask = await this.prisma.meetingFollowUpTask.findFirst({
+      where: { id: taskId, meetingId: meeting.id, archivedAt: null },
+    });
+    if (!existingTask) {
+      throw new NotFoundException('Follow-up task not found.');
+    }
+
+    await this.prisma.$transaction(async (tx) => {
+      await tx.meetingFollowUpTask.update({
+        where: { id: taskId },
+        data: { archivedAt: new Date() },
+      });
+      await tx.activityLog.create({
+        data: {
+          actorUserId: actor.id,
+          studentId: meeting.studentId,
+          curatorId: meeting.curatorId,
+          mentorId: meeting.mentorId,
+          category: 'meeting',
+          actionType: 'MEETING_FOLLOWUP_TASK_DELETED',
+          actionDescription: `${actor.fullName} removed follow-up task "${existingTask.title}" from meeting "${meeting.title}"`,
+          entityType: 'meeting_follow_up_task',
+          entityId: taskId,
+        },
+      });
+    });
+
+    return { deleted: true, id: taskId };
+  }
+
+  async createMeetingHomework(
+    actor: AuthenticatedUser,
+    meetingId: string,
+    dto: CreateMeetingHomeworkDto,
+  ) {
+    const meeting = await this.assertCanManageMeetingFollowUp(actor, meetingId);
+    if (!this.assignmentsService) {
+      throw new BadRequestException(
+        'Assignments integration is unavailable.',
+      );
+    }
+
+    const ownerRole: 'CURATOR' | 'MENTOR' | 'ADMIN' | undefined =
+      actor.role === UserRole.ADMIN
+        ? meeting.mentorId
+          ? 'MENTOR'
+          : meeting.curatorId
+            ? 'CURATOR'
+            : 'ADMIN'
+        : undefined;
+
+    const assignment = await this.assignmentsService.createForStudent(
+      actor,
+      meeting.studentId,
+      {
+        title: dto.title.trim(),
+        description: dto.description?.trim() || undefined,
+        instructions: dto.instructions?.trim() || undefined,
+        deadlineAt: dto.deadlineAt,
+        priority: dto.priority ?? PriorityLevel.MEDIUM,
+        meetingId: meeting.id,
+        ...(ownerRole ? { ownerRole } : {}),
+      },
+    );
+
+    return {
+      homework: assignment,
+      meetingId: meeting.id,
+    };
+  }
+
+  async updateMeetingHomework(
+    actor: AuthenticatedUser,
+    meetingId: string,
+    assignmentId: string,
+    dto: UpdateMeetingHomeworkDto,
+  ) {
+    const meeting = await this.assertCanManageMeetingFollowUp(actor, meetingId);
+    if (!this.assignmentsService) {
+      throw new BadRequestException(
+        'Assignments integration is unavailable.',
+      );
+    }
+
+    const existingAssignment = await this.prisma.studentAssignment.findFirst({
+      where: {
+        id: assignmentId,
+        meetingId: meeting.id,
+        studentId: meeting.studentId,
+        archivedAt: null,
+      },
+      select: { id: true, currentDeadlineAt: true },
+    });
+    if (!existingAssignment) {
+      throw new NotFoundException(
+        'Homework assignment linked to this meeting was not found.',
+      );
+    }
+
+    const updated = await this.assignmentsService.updateAssignment(actor, assignmentId, {
+      ...(dto.title !== undefined ? { title: dto.title.trim() } : {}),
+      ...(dto.description !== undefined
+        ? { description: dto.description ?? '' }
+        : {}),
+      ...(dto.instructions !== undefined
+        ? { instructions: dto.instructions ?? '' }
+        : {}),
+      ...(dto.priority !== undefined ? { priority: dto.priority } : {}),
+      ...(dto.deadlineAt !== undefined
+        ? {
+            currentDeadlineAt: dto.deadlineAt,
+            rescheduleReason: `Updated from meeting "${meeting.title}"`,
+          }
+        : {}),
+    });
+
+    return {
+      homework: updated,
+      meetingId: meeting.id,
+    };
   }
 }

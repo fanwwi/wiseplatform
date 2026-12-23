@@ -1,4 +1,5 @@
 import { Module } from '@nestjs/common';
+import { AssignmentsModule } from '../assignments/assignments.module';
 import { NotificationsModule } from '../notifications/notifications.module';
 import { AvailabilityController } from './availability.controller';
 import { AvailabilityService } from './availability.service';
@@ -6,7 +7,7 @@ import { MeetingsController } from './meetings.controller';
 import { MeetingsService } from './meetings.service';
 
 @Module({
-  imports: [NotificationsModule],
+  imports: [NotificationsModule, AssignmentsModule],
   controllers: [AvailabilityController, MeetingsController],
   providers: [AvailabilityService, MeetingsService],
   exports: [AvailabilityService, MeetingsService],

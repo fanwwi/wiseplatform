@@ -7,6 +7,7 @@ import {
   ServiceUnavailableException,
 } from '@nestjs/common';
 import {
+  DocumentSourceType,
   DocumentType,
   Prisma,
   ResourceVisibility,
@@ -23,11 +24,13 @@ import {
   assertFilenameMatchesMimeType,
   MIME_BY_EXTENSION,
 } from '../../common/utils/file-validation.util';
+import { isSafeHttpsUrl } from '../../common/validators/safe-url.validator';
 import { PrismaService } from '../../prisma/prisma.service';
 import { StorageService } from '../../storage/storage.service';
 import {
   ALLOWED_DOCUMENT_MIME_TYPES,
   CreateDocumentDto,
+  CreateDocumentLinkDto,
   ListDocumentsQueryDto,
   MAX_ASSIGNMENT_SUBMISSION_FILE_SIZE_BYTES,
   MAX_DOCUMENT_SIZE_BYTES,
@@ -106,13 +109,22 @@ export class DocumentsService {
   }
 
   private serialize(doc: DocumentWithRelations) {
-    const isLocalStored = doc.storageProvider === 'local';
+    const isExternalLink =
+      doc.sourceType === DocumentSourceType.LINK ||
+      doc.storageProvider === 'external-link';
+    const isLocalStored = !isExternalLink && doc.storageProvider === 'local';
     const isS3Stored =
+      !isExternalLink &&
       doc.storageProvider !== 'metadata-only' &&
       doc.storageProvider !== 'local' &&
       this.storageService.isConfigured();
     return {
       ...doc,
+      sourceType: doc.sourceType ?? DocumentSourceType.FILE,
+      isExternalLink,
+      externalUrl: isExternalLink ? doc.externalUrl ?? null : null,
+      description: doc.description ?? null,
+      category: doc.category ?? null,
       fileSizeBytes: Number(doc.fileSizeBytes),
       hasBinaryObject: isLocalStored || isS3Stored,
       downloadUrl:
@@ -132,6 +144,7 @@ export class DocumentsService {
     };
 
     if (query.documentType) where.documentType = query.documentType;
+    if (query.sourceType) where.sourceType = query.sourceType;
     if (query.verificationStatus) {
       where.verificationStatus = query.verificationStatus;
     }
@@ -140,6 +153,8 @@ export class DocumentsService {
       where.OR = [
         { title: { contains: query.search, mode: 'insensitive' } },
         { originalFileName: { contains: query.search, mode: 'insensitive' } },
+        { description: { contains: query.search, mode: 'insensitive' } },
+        { category: { contains: query.search, mode: 'insensitive' } },
       ];
     }
 
@@ -425,6 +440,9 @@ export class DocumentsService {
           studentId: resolvedStudentId,
           uploadedById: actor.id,
           title: dto.title,
+          description: dto.description?.trim() || null,
+          category: dto.category?.trim() || null,
+          sourceType: DocumentSourceType.FILE,
           documentType: dto.documentType ?? DocumentType.OTHER,
           verificationStatus:
             actor.role === UserRole.ADMIN
@@ -467,6 +485,88 @@ export class DocumentsService {
     return this.serialize(created);
   }
 
+  async createLink(actor: AuthenticatedUser, dto: CreateDocumentLinkDto) {
+    if (actor.role === UserRole.STUDENT) {
+      throw new ForbiddenException(
+        'Only Administrators, Curators, and Mentors can add external document links.',
+      );
+    }
+
+    const rawUrl = dto.externalUrl.trim();
+    if (!isSafeHttpsUrl(rawUrl)) {
+      throw new BadRequestException(
+        'External document link must be a valid public https:// URL without unsafe schemes or embedded credentials.',
+      );
+    }
+
+    const resolvedStudentId = await this.resolveTargetStudentForUpload(
+      actor,
+      dto.studentId,
+    );
+    if (!resolvedStudentId) {
+      throw new BadRequestException('studentId is required for student document links.');
+    }
+
+    let externalUrl: string;
+    let hostname = 'external-link';
+    try {
+      const parsed = new URL(rawUrl);
+      externalUrl = parsed.toString();
+      hostname = parsed.hostname || 'external-link';
+    } catch {
+      throw new BadRequestException('Invalid external URL.');
+    }
+
+    const storageKey = `link/students/${resolvedStudentId}/${randomUUID()}`;
+    const now = new Date();
+
+    const created = await this.prisma.$transaction(async (tx) => {
+      const doc = await tx.document.create({
+        data: {
+          studentId: resolvedStudentId,
+          uploadedById: actor.id,
+          title: dto.title.trim(),
+          description: dto.description?.trim() || null,
+          category: dto.category?.trim() || null,
+          sourceType: DocumentSourceType.LINK,
+          externalUrl,
+          documentType: dto.documentType ?? DocumentType.OTHER,
+          verificationStatus: VerificationStatus.VERIFIED,
+          verifiedById: actor.id,
+          verifiedAt: now,
+          originalFileName: hostname.slice(0, 200),
+          mimeType: 'text/uri-list',
+          fileSizeBytes: BigInt(0),
+          storageProvider: 'external-link',
+          storageKey,
+        },
+        include: DOCUMENT_INCLUDE,
+      });
+
+      await tx.activityLog.create({
+        data: {
+          actorUserId: actor.id,
+          studentId: resolvedStudentId,
+          category: 'document',
+          actionType: 'DOCUMENT_LINK_CREATED',
+          actionDescription: `External document link "${doc.title}" (${hostname}) added.`,
+          entityType: 'Document',
+          entityId: doc.id,
+          metadata: {
+            sourceType: DocumentSourceType.LINK,
+            documentType: doc.documentType,
+            category: doc.category,
+            hostname,
+          },
+        },
+      });
+
+      return doc;
+    });
+
+    return this.serialize(created);
+  }
+
   async update(
     actor: AuthenticatedUser,
     documentId: string,
@@ -474,6 +574,9 @@ export class DocumentsService {
   ) {
     const existing = await this.prisma.document.findFirst({
       where: { id: documentId, archivedAt: null },
+      include: {
+        uploadedBy: { select: { id: true, role: true } },
+      },
     });
 
     if (!existing) {
@@ -487,6 +590,14 @@ export class DocumentsService {
       ) {
         throw new ForbiddenException(
           'You do not have permission to update this document.',
+        );
+      }
+      if (
+        existing.uploadedById !== actor.id ||
+        existing.sourceType === DocumentSourceType.LINK
+      ) {
+        throw new ForbiddenException(
+          'Students cannot modify staff-managed documents or external links.',
         );
       }
       if (dto.verificationStatus !== undefined) {
@@ -509,6 +620,37 @@ export class DocumentsService {
         actor,
         existing.studentId,
       );
+      const creatorRole = existing.uploadedBy?.role;
+      const isEditingNonVerificationFields =
+        dto.title !== undefined ||
+        dto.description !== undefined ||
+        dto.category !== undefined ||
+        dto.externalUrl !== undefined ||
+        dto.documentType !== undefined;
+      if (
+        isEditingNonVerificationFields &&
+        existing.uploadedById !== actor.id &&
+        creatorRole &&
+        creatorRole !== UserRole.STUDENT &&
+        creatorRole !== actor.role
+      ) {
+        throw new ForbiddenException(
+          `You cannot modify documents or links created by ${creatorRole.toLowerCase()} staff.`,
+        );
+      }
+    }
+
+    if (dto.externalUrl !== undefined) {
+      if (existing.sourceType !== DocumentSourceType.LINK) {
+        throw new BadRequestException(
+          'externalUrl can only be updated on external link documents.',
+        );
+      }
+      if (!isSafeHttpsUrl(dto.externalUrl)) {
+        throw new BadRequestException(
+          'External document link must be a valid public https:// URL.',
+        );
+      }
     }
 
     if (
@@ -520,9 +662,29 @@ export class DocumentsService {
       );
     }
 
+    let canonicalExternalUrl: string | undefined;
+    let nextHostname: string | undefined;
+    if (dto.externalUrl !== undefined) {
+      const parsed = new URL(dto.externalUrl.trim());
+      canonicalExternalUrl = parsed.toString();
+      nextHostname = parsed.hostname.slice(0, 200);
+    }
+
     const now = new Date();
     const atomicVerificationUpdate: Prisma.DocumentUpdateManyMutationInput = {
       ...(dto.title !== undefined ? { title: dto.title } : {}),
+      ...(dto.description !== undefined
+        ? { description: dto.description?.trim() || null }
+        : {}),
+      ...(dto.category !== undefined
+        ? { category: dto.category?.trim() || null }
+        : {}),
+      ...(canonicalExternalUrl !== undefined
+        ? {
+            externalUrl: canonicalExternalUrl,
+            originalFileName: nextHostname,
+          }
+        : {}),
       ...(dto.documentType !== undefined ? { documentType: dto.documentType } : {}),
       ...(dto.verificationStatus !== undefined
         ? {
@@ -564,6 +726,16 @@ export class DocumentsService {
       } else {
         const updateData: Prisma.DocumentUpdateInput = {};
         if (dto.title !== undefined) updateData.title = dto.title;
+        if (dto.description !== undefined) {
+          updateData.description = dto.description?.trim() || null;
+        }
+        if (dto.category !== undefined) {
+          updateData.category = dto.category?.trim() || null;
+        }
+        if (canonicalExternalUrl !== undefined) {
+          updateData.externalUrl = canonicalExternalUrl;
+          if (nextHostname) updateData.originalFileName = nextHostname;
+        }
         if (dto.documentType !== undefined) updateData.documentType = dto.documentType;
         doc = await tx.document.update({
           where: { id: existing.id },
@@ -596,6 +768,9 @@ export class DocumentsService {
   async archive(actor: AuthenticatedUser, documentId: string) {
     const existing = await this.prisma.document.findFirst({
       where: { id: documentId, archivedAt: null },
+      include: {
+        uploadedBy: { select: { id: true, role: true } },
+      },
     });
 
     if (!existing) {
@@ -609,6 +784,14 @@ export class DocumentsService {
       ) {
         throw new ForbiddenException(
           'You do not have permission to archive this document.',
+        );
+      }
+      if (
+        existing.uploadedById !== actor.id ||
+        existing.sourceType === DocumentSourceType.LINK
+      ) {
+        throw new ForbiddenException(
+          'Students cannot delete or archive staff-managed documents or external links.',
         );
       }
       if (existing.verificationStatus === VerificationStatus.VERIFIED) {
@@ -626,6 +809,17 @@ export class DocumentsService {
         actor,
         existing.studentId,
       );
+      const creatorRole = existing.uploadedBy?.role;
+      if (
+        existing.uploadedById !== actor.id &&
+        creatorRole &&
+        creatorRole !== UserRole.STUDENT &&
+        creatorRole !== actor.role
+      ) {
+        throw new ForbiddenException(
+          `You cannot delete or archive documents or links created by ${creatorRole.toLowerCase()} staff.`,
+        );
+      }
     }
 
     await this.prisma.$transaction(async (tx) => {
@@ -661,6 +855,8 @@ export class DocumentsService {
     meta: {
       studentId?: string;
       title?: string;
+      description?: string;
+      category?: string;
       documentType?: DocumentType;
       folder?: 'documents' | 'submissions' | 'requests';
     },
@@ -742,6 +938,9 @@ export class DocumentsService {
             studentId: resolvedStudentId,
             uploadedById: actor.id,
             title: (meta.title || originalName).trim().slice(0, 200),
+            description: meta.description?.trim() || null,
+            category: meta.category?.trim() || null,
+            sourceType: DocumentSourceType.FILE,
             documentType: meta.documentType ?? DocumentType.OTHER,
             verificationStatus:
               actor.role === UserRole.ADMIN
@@ -801,6 +1000,15 @@ export class DocumentsService {
       }
   > {
     const doc = await this.assertAndLoadReadableDocument(actor, documentId);
+
+    if (
+      doc.sourceType === DocumentSourceType.LINK ||
+      doc.storageProvider === 'external-link'
+    ) {
+      throw new BadRequestException(
+        'External document links open directly at their HTTPS URL and do not have a binary file download.',
+      );
+    }
 
     if (doc.storageProvider === 'local') {
       const filePath = this.resolveLocalFilePath(doc.storageKey);
@@ -934,6 +1142,15 @@ export class DocumentsService {
    */
   async getPrivateDownloadUrl(actor: AuthenticatedUser, documentId: string) {
     const doc = await this.assertAndLoadReadableDocument(actor, documentId);
+
+    if (
+      doc.sourceType === DocumentSourceType.LINK ||
+      doc.storageProvider === 'external-link'
+    ) {
+      throw new BadRequestException(
+        'External document links open directly at their HTTPS URL and do not have a binary file download.',
+      );
+    }
 
     if (doc.storageProvider === 'local') {
       return {

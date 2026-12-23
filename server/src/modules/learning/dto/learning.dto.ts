@@ -787,3 +787,188 @@ export class ListModulesQueryDto {
   @IsBoolean()
   archivedOnly?: boolean;
 }
+
+export enum SubtitleSourceFormat {
+  SRT = 'SRT',
+  VTT = 'VTT',
+}
+
+export class ListSubtitlesQueryDto {
+  @ApiPropertyOptional({ description: 'Filter subtitles for a specific LessonVideo ID' })
+  @IsOptional()
+  @IsUUID()
+  videoId?: string;
+
+  @ApiPropertyOptional({
+    default: false,
+    description: 'Include full WebVTT content in list response',
+  })
+  @IsOptional()
+  @Transform(({ value }) => value === true || value === 'true')
+  @IsBoolean()
+  includeContent?: boolean;
+}
+
+export class CreateVideoSubtitleDto {
+  @ApiPropertyOptional({ description: 'Specific LessonVideo ID (defaults to first video part)' })
+  @IsOptional()
+  @IsUUID()
+  videoId?: string;
+
+  @ApiProperty({ example: 'en', description: 'ISO language code (e.g., en, ru, ky)' })
+  @IsString()
+  @MinLength(2)
+  @MaxLength(16)
+  languageCode!: string;
+
+  @ApiPropertyOptional({ example: 'English' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(64)
+  languageLabel?: string;
+
+  @ApiPropertyOptional({ enum: SubtitleSourceFormat })
+  @IsOptional()
+  @IsEnum(SubtitleSourceFormat)
+  sourceFormat?: SubtitleSourceFormat;
+
+  @ApiProperty({ description: 'Raw SRT or WebVTT subtitle content' })
+  @IsString()
+  @MinLength(10)
+  @MaxLength(1048576)
+  content!: string;
+
+  @ApiPropertyOptional({ example: 'lesson-en.vtt' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(255)
+  originalFileName?: string;
+
+  @ApiPropertyOptional({ default: false })
+  @IsOptional()
+  @Transform(({ value }) => value === true || value === 'true')
+  @IsBoolean()
+  isDefault?: boolean;
+
+  @ApiPropertyOptional({
+    default: false,
+    description: 'If true, replaces an existing track with the same languageCode for this video',
+  })
+  @IsOptional()
+  @Transform(({ value }) => value === true || value === 'true')
+  @IsBoolean()
+  replaceExisting?: boolean;
+}
+
+export class UploadVideoSubtitleDto {
+  @ApiPropertyOptional({ description: 'Specific LessonVideo ID (defaults to first video part)' })
+  @IsOptional()
+  @IsUUID()
+  videoId?: string;
+
+  @ApiProperty({ example: 'en' })
+  @IsString()
+  @MinLength(2)
+  @MaxLength(16)
+  languageCode!: string;
+
+  @ApiPropertyOptional({ example: 'English' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(64)
+  languageLabel?: string;
+
+  @ApiPropertyOptional({ default: false })
+  @IsOptional()
+  @Transform(({ value }) => value === true || value === 'true')
+  @IsBoolean()
+  isDefault?: boolean;
+
+  @ApiPropertyOptional({ default: false })
+  @IsOptional()
+  @Transform(({ value }) => value === true || value === 'true')
+  @IsBoolean()
+  replaceExisting?: boolean;
+}
+
+export class UpdateVideoSubtitleDto {
+  @ApiPropertyOptional({ example: 'en' })
+  @IsOptional()
+  @IsString()
+  @MinLength(2)
+  @MaxLength(16)
+  languageCode?: string;
+
+  @ApiPropertyOptional({ example: 'English' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(64)
+  languageLabel?: string;
+
+  @ApiPropertyOptional({ enum: SubtitleSourceFormat })
+  @IsOptional()
+  @IsEnum(SubtitleSourceFormat)
+  sourceFormat?: SubtitleSourceFormat;
+
+  @ApiPropertyOptional({ description: 'Updated SRT or WebVTT subtitle content' })
+  @IsOptional()
+  @IsString()
+  @MinLength(10)
+  @MaxLength(1048576)
+  content?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  @MaxLength(255)
+  originalFileName?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @Transform(({ value }) => value === true || value === 'true')
+  @IsBoolean()
+  isDefault?: boolean;
+}
+
+export class SetStaffMemberModuleAccessDto {
+  @ApiProperty({
+    type: [String],
+    description: 'Complete list of learning module IDs this Curator or Mentor is authorized to access',
+  })
+  @IsArray()
+  @ArrayMaxSize(500)
+  @IsUUID('4', { each: true })
+  moduleIds!: string[];
+}
+
+export enum BulkStaffAccessMode {
+  SET = 'SET',
+  GRANT = 'GRANT',
+  REVOKE = 'REVOKE',
+}
+
+export class BulkStaffModuleAccessDto {
+  @ApiProperty({
+    type: [String],
+    description: 'Curator and/or Mentor user IDs to update',
+  })
+  @IsArray()
+  @ArrayMinSize(1)
+  @ArrayMaxSize(200)
+  @IsUUID('4', { each: true })
+  staffUserIds!: string[];
+
+  @ApiProperty({
+    type: [String],
+    description: 'Learning module IDs to set, grant, or revoke',
+  })
+  @IsArray()
+  @ArrayMaxSize(500)
+  @IsUUID('4', { each: true })
+  moduleIds!: string[];
+
+  @ApiPropertyOptional({ enum: BulkStaffAccessMode, default: BulkStaffAccessMode.SET })
+  @IsOptional()
+  @IsEnum(BulkStaffAccessMode)
+  mode?: BulkStaffAccessMode;
+}

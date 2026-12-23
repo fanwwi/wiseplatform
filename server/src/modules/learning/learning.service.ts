@@ -27,15 +27,20 @@ import {
   LearningAccessCacheService,
 } from '../../redis/learning-access-cache.service';
 import {
+  BulkStaffAccessMode,
+  BulkStaffModuleAccessDto,
   CreateLearningModuleDto,
   CreateLearningStageDto,
   CreateVideoLessonDto,
+  CreateVideoSubtitleDto,
   LearningReportStatusFilter,
   LearningReportsQueryDto,
   LessonVideoInputDto,
   ListModulesQueryDto,
+  ListSubtitlesQueryDto,
   ReorderLearningItemsDto,
   RequestVideoPlaybackDto,
+  SetStaffMemberModuleAccessDto,
   SetStudentLearningAccessDto,
   StudentLearningAccessAction,
   SubmitQuizAttemptDto,
@@ -44,10 +49,17 @@ import {
   UpdateLearningStageDto,
   UpdateStaffLearningAccessDto,
   UpdateVideoLessonDto,
+  UpdateVideoSubtitleDto,
+  UploadVideoSubtitleDto,
   UpsertLessonQuizDto,
   VideoCompletionSource,
   WatchLessonProgressDto,
 } from './dto/learning.dto';
+import {
+  normalizeSubtitleLanguageCode,
+  parseAndNormalizeSubtitles,
+  resolveSubtitleLanguageLabel,
+} from './subtitles.util';
 import {
   LessonAccessRuleSource,
   ModuleAccessRuleSource,
@@ -228,6 +240,7 @@ export class LearningService {
         where: {
           id: { in: merged },
           archivedAt: null,
+          isActive: true,
           role: { in: [UserRole.CURATOR, UserRole.MENTOR] },
         },
         select: { id: true, role: true },
@@ -236,7 +249,7 @@ export class LearningService {
       for (const uid of merged) {
         if (!validIds.has(uid)) {
           throw new BadRequestException(
-            `Staff user "${uid}" not found, archived, or is not a Curator or Mentor.`,
+            `Staff user "${uid}" not found, inactive, archived, or is not a Curator or Mentor.`,
           );
         }
       }
@@ -1041,13 +1054,19 @@ export class LearningService {
             ...v,
             security: this.providers.inspectVideoSecurity(v.externalVideoUrl),
           }));
+          const {
+            studentAccess: _rawStudentAccess,
+            groupAccess: _rawGroupAccess,
+            staffAccess: _rawStaffAccess,
+            ...safeLesson
+          } = l;
           return {
-            ...l,
+            ...safeLesson,
             accessMode: l.accessMode ?? LessonAccessMode.INHERIT_MODULE,
             access: this.formatLessonAccessForStaff(l, curatorAssignedStudentIds),
             ...(includeStaffAccess
-              ? { staffAccess: this.formatStaffAccess(l.staffAccess) }
-              : { staffAccess: undefined }),
+              ? { staffAccess: this.formatStaffAccess(_rawStaffAccess) }
+              : {}),
             videos,
             videoCount: videos.length,
             isLocked: false,
@@ -1378,11 +1397,34 @@ export class LearningService {
         ...v,
         security: this.providers.inspectVideoSecurity(v.externalVideoUrl),
       }));
+      const {
+        studentAccess: _rawLessonStudentAccess,
+        groupAccess: _rawLessonGroupAccess,
+        staffAccess: _rawLessonStaffAccess,
+        stage: rawStage,
+        ...safeLesson
+      } = lesson as any;
+      const {
+        staffAccess: _rawStageStaffAccess,
+        module: rawStageModule,
+        ...safeStage
+      } = rawStage ?? {};
+      const {
+        studentAccess: _rawModStudentAccess,
+        groupAccess: _rawModGroupAccess,
+        staffAccess: _rawModStaffAccess,
+        ...safeMod
+      } = rawStageModule ?? {};
       return {
-        ...lesson,
+        ...safeLesson,
+        stage: rawStage
+          ? {
+              ...safeStage,
+              module: rawStageModule ? safeMod : undefined,
+            }
+          : undefined,
         accessMode: (lesson as any).accessMode ?? LessonAccessMode.INHERIT_MODULE,
         access: this.formatLessonAccessForStaff(lesson, scope.assignedStudentIds),
-        staffAccess: undefined,
         videos,
         videoCount: videos.length,
         isLocked: false,
@@ -1518,13 +1560,21 @@ export class LearningService {
         );
       }
 
-      return this.providers.createPlaybackSession({
+      const playbackSession = this.providers.createPlaybackSession({
         actor,
         lessonId: lesson.id,
         videoId: targetPart.id,
         sourceUrl: targetPart.externalVideoUrl,
         requestOrigin,
       });
+      const subtitles = await this.fetchSubtitlesSummaryForPlayback(
+        lesson.id,
+        targetPart.id,
+      );
+      return {
+        ...playbackSession,
+        subtitles,
+      };
     }
 
     if (this.isRestrictedStaff(actor)) {
@@ -1550,13 +1600,21 @@ export class LearningService {
           );
         }
         if (cached.sourceUrl && cached.videoId) {
-          return this.providers.createPlaybackSession({
+          const playbackSession = this.providers.createPlaybackSession({
             actor,
             lessonId: cached.lessonId,
             videoId: cached.videoId,
             sourceUrl: cached.sourceUrl,
             requestOrigin,
           });
+          const subtitles = await this.fetchSubtitlesSummaryForPlayback(
+            cached.lessonId,
+            cached.videoId,
+          );
+          return {
+            ...playbackSession,
+            subtitles,
+          };
         }
       }
 
@@ -1658,13 +1716,21 @@ export class LearningService {
         );
       }
 
-      return this.providers.createPlaybackSession({
+      const playbackSession = this.providers.createPlaybackSession({
         actor,
         lessonId: lesson!.id,
         videoId: targetPart.id,
         sourceUrl: targetPart.externalVideoUrl,
         requestOrigin,
       });
+      const subtitles = await this.fetchSubtitlesSummaryForPlayback(
+        lesson!.id,
+        targetPart.id,
+      );
+      return {
+        ...playbackSession,
+        subtitles,
+      };
     }
 
     if (actor.role !== UserRole.STUDENT || !actor.studentProfileId) {
@@ -1693,13 +1759,21 @@ export class LearningService {
         );
       }
       if (cached.sourceUrl && cached.videoId) {
-        return this.providers.createPlaybackSession({
+        const playbackSession = this.providers.createPlaybackSession({
           actor,
           lessonId: cached.lessonId,
           videoId: cached.videoId,
           sourceUrl: cached.sourceUrl,
           requestOrigin,
         });
+        const subtitles = await this.fetchSubtitlesSummaryForPlayback(
+          cached.lessonId,
+          cached.videoId,
+        );
+        return {
+          ...playbackSession,
+          subtitles,
+        };
       }
     }
 
@@ -1861,13 +1935,21 @@ export class LearningService {
     }
 
     // 7. Issue short-lived signed playback session (never includes raw permanent URL)
-    return this.providers.createPlaybackSession({
+    const playbackSession = this.providers.createPlaybackSession({
       actor,
       lessonId: lesson!.id,
       videoId: rawPart!.id,
       sourceUrl: rawPart!.externalVideoUrl,
       requestOrigin,
     });
+    const subtitles = await this.fetchSubtitlesSummaryForPlayback(
+      lesson!.id,
+      rawPart!.id,
+    );
+    return {
+      ...playbackSession,
+      subtitles,
+    };
   }
 
   // -------------------------------------------------------------------------
@@ -2264,6 +2346,7 @@ export class LearningService {
     const mod = await this.prisma.learningModule.findUnique({
       where: { id: moduleId },
       include: {
+        ...STAFF_ACCESS_INCLUDE,
         groupAccess: { select: { id: true } },
         studentAccess: { select: { id: true } },
         stages: {
@@ -2281,6 +2364,9 @@ export class LearningService {
       },
     });
     if (!mod) throw new NotFoundException('Learning module not found.');
+    if (this.isRestrictedStaff(actor)) {
+      this.assertStaffCanAccessModule(actor, mod);
+    }
 
     const stages = mod.stages ?? [];
     const lessons = stages.flatMap((st: any) => st.lessons ?? []);
@@ -2375,6 +2461,18 @@ export class LearningService {
 
   async reorderModules(actor: AuthenticatedUser, dto: ReorderLearningItemsDto) {
     await this.assertCanManageCurriculum(actor);
+    if (this.isRestrictedStaff(actor)) {
+      const targetMods = await this.prisma.learningModule.findMany({
+        where: { id: { in: dto.orderedIds } },
+        include: { ...STAFF_ACCESS_INCLUDE },
+      });
+      if (targetMods.length !== new Set(dto.orderedIds).size) {
+        throw new NotFoundException('One or more learning modules were not found.');
+      }
+      for (const mod of targetMods) {
+        this.assertStaffCanAccessModule(actor, mod);
+      }
+    }
     await this.prisma.$transaction(async (tx) => {
       for (let i = 0; i < dto.orderedIds.length; i++) {
         await tx.learningModule.updateMany({
@@ -4736,36 +4834,79 @@ export class LearningService {
     const uniqueLessonIds =
       dto.lessonIds !== undefined ? Array.from(new Set(dto.lessonIds)) : null;
 
+    const restricted = this.isRestrictedStaff(actor);
+    let manageableModuleIds: string[] | null = null;
+    let manageableLessonIds: string[] | null = null;
+
+    if (restricted) {
+      const rawActiveTree = await this.loadFullTree(false, { forStaff: false });
+      const visibleTree = filterCurriculumTreeForStaff(actor.id, rawActiveTree as any);
+      manageableModuleIds = visibleTree
+        .filter((m: any) => evaluateModuleAccessForStaff(actor.id, m).hasAccess)
+        .map((m: any) => m.id);
+      manageableLessonIds = visibleTree.flatMap((m: any) =>
+        (m.stages ?? []).flatMap((st: any) => (st.lessons ?? []).map((l: any) => l.id)),
+      );
+    }
+
     if (uniqueModuleIds && uniqueModuleIds.length > 0) {
       const foundMods = await this.prisma.learningModule.findMany({
         where: { id: { in: uniqueModuleIds }, archivedAt: null },
-        select: { id: true },
+        include: restricted ? STAFF_ACCESS_INCLUDE : undefined,
       });
       if (foundMods.length !== uniqueModuleIds.length) {
         throw new BadRequestException(
           'One or more specified learning modules were not found or are archived.',
         );
       }
+      if (restricted) {
+        for (const mod of foundMods) {
+          this.assertStaffCanAccessModule(actor, mod);
+        }
+      }
     }
 
     if (uniqueLessonIds && uniqueLessonIds.length > 0) {
       const foundLessons = await this.prisma.videoLesson.findMany({
         where: { id: { in: uniqueLessonIds }, archivedAt: null },
-        select: { id: true },
+        include: restricted
+          ? {
+              ...STAFF_ACCESS_INCLUDE,
+              stage: {
+                include: {
+                  ...STAFF_ACCESS_INCLUDE,
+                  module: { include: STAFF_ACCESS_INCLUDE },
+                },
+              },
+            }
+          : undefined,
       });
       if (foundLessons.length !== uniqueLessonIds.length) {
         throw new BadRequestException(
           'One or more specified video lessons were not found or are archived.',
         );
       }
+      if (restricted) {
+        for (const les of foundLessons as any[]) {
+          this.assertStaffCanAccessLesson(actor, les, les.stage, les.stage?.module);
+        }
+      }
     }
 
     await this.prisma.$transaction(async (tx) => {
       if (uniqueModuleIds !== null) {
         if (tx.learningModuleGroupAccess?.deleteMany) {
-          await tx.learningModuleGroupAccess.deleteMany({
-            where: { groupId },
-          });
+          if (restricted) {
+            if (manageableModuleIds && manageableModuleIds.length > 0) {
+              await tx.learningModuleGroupAccess.deleteMany({
+                where: { groupId, moduleId: { in: manageableModuleIds } },
+              });
+            }
+          } else {
+            await tx.learningModuleGroupAccess.deleteMany({
+              where: { groupId },
+            });
+          }
         }
         if (
           uniqueModuleIds.length > 0 &&
@@ -4780,9 +4921,17 @@ export class LearningService {
 
       if (uniqueLessonIds !== null) {
         if (tx.videoLessonGroupAccess?.deleteMany) {
-          await tx.videoLessonGroupAccess.deleteMany({
-            where: { groupId },
-          });
+          if (restricted) {
+            if (manageableLessonIds && manageableLessonIds.length > 0) {
+              await tx.videoLessonGroupAccess.deleteMany({
+                where: { groupId, lessonId: { in: manageableLessonIds } },
+              });
+            }
+          } else {
+            await tx.videoLessonGroupAccess.deleteMany({
+              where: { groupId },
+            });
+          }
         }
         if (
           uniqueLessonIds.length > 0 &&
@@ -4831,7 +4980,8 @@ export class LearningService {
         ? this.prisma.curatorProfile.findMany({
             where: {
               archivedAt: null,
-              user: { archivedAt: null, role: UserRole.CURATOR },
+              status: { not: CuratorStatus.INACTIVE },
+              user: { archivedAt: null, isActive: true, role: UserRole.CURATOR },
             },
             orderBy: [{ user: { fullName: 'asc' } }],
             include: {
@@ -4843,7 +4993,8 @@ export class LearningService {
         ? this.prisma.mentorProfile.findMany({
             where: {
               archivedAt: null,
-              user: { archivedAt: null, role: UserRole.MENTOR },
+              status: { not: MentorStatus.INACTIVE },
+              user: { archivedAt: null, isActive: true, role: UserRole.MENTOR },
             },
             orderBy: [{ user: { fullName: 'asc' } }],
             include: {
@@ -5132,5 +5283,897 @@ export class LearningService {
       lessonId,
       staffUserIds: nextUserIds,
     };
+  }
+
+  // -------------------------------------------------------------------------
+  // STAFF DASHBOARD ACCESS SUMMARY & MULTI-MODULE STAFF ACCESS MANAGEMENT
+  // -------------------------------------------------------------------------
+
+  async getMyStaffLearningAccess(actor: AuthenticatedUser) {
+    if (actor.role === UserRole.STUDENT) {
+      throw new ForbiddenException(
+        'Staff learning access summary is only available to Admin, Curator, and Mentor accounts.',
+      );
+    }
+
+    if (actor.role === UserRole.ADMIN) {
+      const allModules = await this.loadFullTree(false, { forStaff: false });
+      return {
+        role: actor.role,
+        modules: allModules.map((mod: any) => {
+          const stages = mod.stages ?? [];
+          const lessons = stages.flatMap((st: any) => st.lessons ?? []);
+          return {
+            id: mod.id,
+            title: mod.title,
+            description: mod.description ?? null,
+            accessScope: 'ADMIN' as const,
+            stageCount: stages.length,
+            lessonCount: lessons.length,
+            firstLessonId: lessons[0]?.id ?? null,
+          };
+        }),
+      };
+    }
+
+    await this.assertCanManageCurriculum(actor);
+    const rawModules = await this.loadFullTree(false, { forStaff: false });
+    const filtered = filterCurriculumTreeForStaff(actor.id, rawModules as any);
+
+    const modules = filtered.map((mod: any) => {
+      const hasDirectModuleGrant = evaluateModuleAccessForStaff(actor.id, mod).hasAccess;
+      const stages = mod.stages ?? [];
+      const hasDirectStageGrant = stages.some((st: any) => {
+        const evalSt = evaluateStageAccessForStaff(actor.id, st, mod);
+        return evalSt.hasAccess && !evalSt.inheritedFromModule;
+      });
+      const lessons = stages.flatMap((st: any) => st.lessons ?? []);
+      const accessScope: 'MODULE' | 'STAGE' | 'LESSON' = hasDirectModuleGrant
+        ? 'MODULE'
+        : hasDirectStageGrant
+          ? 'STAGE'
+          : 'LESSON';
+
+      return {
+        id: mod.id,
+        title: mod.title,
+        description: mod.description ?? null,
+        accessScope,
+        stageCount: stages.length,
+        lessonCount: lessons.length,
+        firstLessonId: lessons[0]?.id ?? null,
+      };
+    });
+
+    return {
+      role: actor.role,
+      modules,
+    };
+  }
+
+  async setStaffMemberModuleAccess(
+    actor: AuthenticatedUser,
+    userId: string,
+    dto: SetStaffMemberModuleAccessDto,
+  ) {
+    if (actor.role !== UserRole.ADMIN) {
+      throw new ForbiddenException(
+        'Only administrators can manage staff Learning Library access.',
+      );
+    }
+
+    const staffUser = await this.prisma.user.findUnique({
+      where: { id: userId },
+      select: {
+        id: true,
+        fullName: true,
+        email: true,
+        role: true,
+        isActive: true,
+        archivedAt: true,
+      },
+    });
+    if (
+      !staffUser ||
+      staffUser.archivedAt ||
+      staffUser.isActive === false ||
+      (staffUser.role !== UserRole.CURATOR && staffUser.role !== UserRole.MENTOR)
+    ) {
+      throw new NotFoundException('Active Curator or Mentor account not found.');
+    }
+
+    const uniqueModuleIds = Array.from(new Set(dto.moduleIds ?? []));
+    if (uniqueModuleIds.length > 0) {
+      const validModules = await this.prisma.learningModule.findMany({
+        where: { id: { in: uniqueModuleIds }, archivedAt: null },
+        select: { id: true },
+      });
+      if (validModules.length !== uniqueModuleIds.length) {
+        throw new BadRequestException(
+          'One or more selected learning modules do not exist or are archived.',
+        );
+      }
+    }
+
+    let previousModuleIds: string[] = [];
+    let revokedModuleIds: string[] = [];
+
+    await this.prisma.$transaction(async (tx) => {
+      const existingGrants = await tx.learningModuleStaffAccess.findMany({
+        where: { userId },
+        select: { moduleId: true },
+      });
+      previousModuleIds = existingGrants.map((g) => g.moduleId);
+      const nextSet = new Set(uniqueModuleIds);
+      revokedModuleIds = previousModuleIds.filter((id) => !nextSet.has(id));
+
+      await tx.learningModuleStaffAccess.deleteMany({
+        where: { userId },
+      });
+
+      if (uniqueModuleIds.length > 0) {
+        await tx.learningModuleStaffAccess.createMany({
+          data: uniqueModuleIds.map((moduleId) => ({
+            moduleId,
+            userId,
+            grantedById: actor.id,
+          })),
+          skipDuplicates: true,
+        });
+      }
+
+      // Clear any stage/lesson child grants belonging to modules NOT in the new authoritative moduleIds set
+      // so revoked or partial stage/lesson grants cannot bypass module revocation.
+      if (tx.learningStageStaffAccess?.deleteMany) {
+        await tx.learningStageStaffAccess.deleteMany({
+          where:
+            uniqueModuleIds.length > 0
+              ? { userId, stage: { moduleId: { notIn: uniqueModuleIds } } }
+              : { userId },
+        });
+      }
+      if (tx.videoLessonStaffAccess?.deleteMany) {
+        await tx.videoLessonStaffAccess.deleteMany({
+          where:
+            uniqueModuleIds.length > 0
+              ? {
+                  userId,
+                  lesson: { stage: { moduleId: { notIn: uniqueModuleIds } } },
+                }
+              : { userId },
+        });
+      }
+
+      await tx.activityLog.create({
+        data: {
+          actorUserId: actor.id,
+          category: 'learning',
+          actionType: 'STAFF_LEARNING_MODULES_UPDATED',
+          actionDescription: `${actor.fullName} updated Learning Library module access for ${staffUser.fullName} (${uniqueModuleIds.length} module(s))`,
+          entityType: 'user',
+          entityId: userId,
+          metadata: {
+            staffUserId: userId,
+            staffRole: staffUser.role,
+            moduleIds: uniqueModuleIds,
+            previousCount: previousModuleIds.length,
+            nextCount: uniqueModuleIds.length,
+            revokedModuleIds,
+          },
+        },
+      });
+    });
+
+    await this.accessCache?.invalidateGlobalAccess();
+    await this.accessCache?.invalidateStudentsAccess([`staff:${userId}`]);
+
+    return {
+      userId,
+      role: staffUser.role,
+      moduleIds: uniqueModuleIds,
+      revokedModuleIds,
+    };
+  }
+
+  async bulkUpdateStaffModuleAccess(
+    actor: AuthenticatedUser,
+    dto: BulkStaffModuleAccessDto,
+  ) {
+    if (actor.role !== UserRole.ADMIN) {
+      throw new ForbiddenException(
+        'Only administrators can manage staff Learning Library access.',
+      );
+    }
+
+    const mode = dto.mode ?? BulkStaffAccessMode.SET;
+    const staffUserIds = await this.resolveAndValidateStaffUserIds({
+      staffUserIds: dto.staffUserIds,
+    });
+    if (staffUserIds.length === 0) {
+      throw new BadRequestException('Select at least one Curator or Mentor.');
+    }
+
+    const moduleIds = Array.from(new Set(dto.moduleIds ?? []));
+    if (moduleIds.length > 0) {
+      const validModules = await this.prisma.learningModule.findMany({
+        where: { id: { in: moduleIds }, archivedAt: null },
+        select: { id: true },
+      });
+      if (validModules.length !== moduleIds.length) {
+        throw new BadRequestException(
+          'One or more selected learning modules do not exist or are archived.',
+        );
+      }
+    }
+
+    await this.prisma.$transaction(async (tx) => {
+      if (mode === BulkStaffAccessMode.SET) {
+        const existing = await tx.learningModuleStaffAccess.findMany({
+          where: { userId: { in: staffUserIds } },
+          select: { userId: true, moduleId: true },
+        });
+        const nextSet = new Set(moduleIds);
+
+        await tx.learningModuleStaffAccess.deleteMany({
+          where: { userId: { in: staffUserIds } },
+        });
+        if (moduleIds.length > 0) {
+          const rows = staffUserIds.flatMap((userId) =>
+            moduleIds.map((moduleId) => ({
+              moduleId,
+              userId,
+              grantedById: actor.id,
+            })),
+          );
+          await tx.learningModuleStaffAccess.createMany({
+            data: rows,
+            skipDuplicates: true,
+          });
+        }
+
+        // Clear nested stage/lesson grants outside the authoritative moduleIds set
+        if (tx.learningStageStaffAccess?.deleteMany) {
+          await tx.learningStageStaffAccess.deleteMany({
+            where:
+              moduleIds.length > 0
+                ? {
+                    userId: { in: staffUserIds },
+                    stage: { moduleId: { notIn: moduleIds } },
+                  }
+                : { userId: { in: staffUserIds } },
+          });
+        }
+        if (tx.videoLessonStaffAccess?.deleteMany) {
+          await tx.videoLessonStaffAccess.deleteMany({
+            where:
+              moduleIds.length > 0
+                ? {
+                    userId: { in: staffUserIds },
+                    lesson: { stage: { moduleId: { notIn: moduleIds } } },
+                  }
+                : { userId: { in: staffUserIds } },
+          });
+        }
+      } else if (mode === BulkStaffAccessMode.GRANT) {
+        if (moduleIds.length > 0) {
+          const rows = staffUserIds.flatMap((userId) =>
+            moduleIds.map((moduleId) => ({
+              moduleId,
+              userId,
+              grantedById: actor.id,
+            })),
+          );
+          await tx.learningModuleStaffAccess.createMany({
+            data: rows,
+            skipDuplicates: true,
+          });
+        }
+      } else if (mode === BulkStaffAccessMode.REVOKE && moduleIds.length > 0) {
+        await tx.learningModuleStaffAccess.deleteMany({
+          where: {
+            userId: { in: staffUserIds },
+            moduleId: { in: moduleIds },
+          },
+        });
+        if (tx.learningStageStaffAccess?.deleteMany) {
+          await tx.learningStageStaffAccess.deleteMany({
+            where: {
+              userId: { in: staffUserIds },
+              stage: { moduleId: { in: moduleIds } },
+            },
+          });
+        }
+        if (tx.videoLessonStaffAccess?.deleteMany) {
+          await tx.videoLessonStaffAccess.deleteMany({
+            where: {
+              userId: { in: staffUserIds },
+              lesson: { stage: { moduleId: { in: moduleIds } } },
+            },
+          });
+        }
+      }
+
+      await tx.activityLog.create({
+        data: {
+          actorUserId: actor.id,
+          category: 'learning',
+          actionType: 'STAFF_LEARNING_MODULES_BULK_UPDATED',
+          actionDescription: `${actor.fullName} applied bulk ${mode} module access (${moduleIds.length} module(s)) for ${staffUserIds.length} staff member(s)`,
+          entityType: 'learning_module',
+          metadata: {
+            mode,
+            staffUserIds,
+            moduleIds,
+          },
+        },
+      });
+    });
+
+    await this.accessCache?.invalidateGlobalAccess();
+    await this.accessCache?.invalidateStudentsAccess(
+      staffUserIds.map((id) => `staff:${id}`),
+    );
+
+    return {
+      mode,
+      staffUserIds,
+      moduleIds,
+      updatedStaffCount: staffUserIds.length,
+    };
+  }
+
+  // -------------------------------------------------------------------------
+  // VIDEO LESSON SUBTITLES MANAGEMENT & AUTHORIZED STREAMING
+  // -------------------------------------------------------------------------
+
+  private serializeSubtitleSummary(sub: any) {
+    return {
+      id: sub.id,
+      lessonId: sub.lessonId,
+      videoId: sub.videoId ?? null,
+      languageCode: sub.languageCode,
+      languageLabel: sub.languageLabel,
+      sourceFormat: sub.sourceFormat ?? 'VTT',
+      originalFileName: sub.originalFileName ?? null,
+      isDefault: Boolean(sub.isDefault),
+      updatedAt:
+        sub.updatedAt instanceof Date
+          ? sub.updatedAt.toISOString()
+          : String(sub.updatedAt ?? new Date().toISOString()),
+    };
+  }
+
+  private async fetchSubtitlesSummaryForPlayback(
+    lessonId: string,
+    videoId?: string | null,
+  ) {
+    if (!this.prisma.lessonVideoSubtitle?.findMany) {
+      return [];
+    }
+    const where: Prisma.LessonVideoSubtitleWhereInput = videoId
+      ? {
+          lessonId,
+          OR: [{ videoId }, { videoId: null }],
+        }
+      : { lessonId };
+
+    const rows = await this.prisma.lessonVideoSubtitle.findMany({
+      where,
+      orderBy: [{ isDefault: 'desc' }, { languageLabel: 'asc' }, { createdAt: 'asc' }],
+      select: {
+        id: true,
+        lessonId: true,
+        videoId: true,
+        languageCode: true,
+        languageLabel: true,
+        sourceFormat: true,
+        originalFileName: true,
+        isDefault: true,
+        updatedAt: true,
+      },
+    });
+
+    // If a video-specific track and a lesson-level fallback share the same languageCode,
+    // prefer the video-specific track.
+    const byLang = new Map<string, any>();
+    for (const row of rows) {
+      const existing = byLang.get(row.languageCode);
+      if (!existing || (row.videoId && !existing.videoId)) {
+        byLang.set(row.languageCode, row);
+      }
+    }
+    return Array.from(byLang.values()).map((r) => this.serializeSubtitleSummary(r));
+  }
+
+  private async assertCanReadLessonForSubtitles(
+    actor: AuthenticatedUser,
+    lessonId: string,
+  ) {
+    // Reuses exact lesson access & sequential unlock checks from getLessonById
+    return this.getLessonById(actor, lessonId);
+  }
+
+  private async assertCanManageLessonForSubtitles(
+    actor: AuthenticatedUser,
+    lessonId: string,
+  ) {
+    if (actor.role === UserRole.STUDENT) {
+      throw new ForbiddenException(
+        'Students cannot add, edit, replace, or delete video subtitles.',
+      );
+    }
+    await this.assertCanManageCurriculum(actor);
+
+    const lesson = await this.prisma.videoLesson.findUnique({
+      where: { id: lessonId },
+      include: {
+        ...STAFF_ACCESS_INCLUDE,
+        videos: {
+          orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }],
+        },
+        stage: {
+          include: {
+            ...STAFF_ACCESS_INCLUDE,
+            module: {
+              include: {
+                ...STAFF_ACCESS_INCLUDE,
+              },
+            },
+          },
+        },
+      },
+    });
+    if (!lesson || lesson.archivedAt) {
+      throw new NotFoundException('Video lesson not found.');
+    }
+    if (this.isRestrictedStaff(actor)) {
+      if (
+        !lesson.isActive ||
+        lesson.stage.archivedAt ||
+        lesson.stage.module.archivedAt ||
+        !lesson.stage.module.isActive
+      ) {
+        throw new NotFoundException('Video lesson is not available.');
+      }
+      this.assertStaffCanAccessLesson(
+        actor,
+        lesson,
+        lesson.stage,
+        lesson.stage.module,
+      );
+    }
+    return lesson;
+  }
+
+  async listLessonSubtitles(
+    actor: AuthenticatedUser,
+    lessonId: string,
+    query: ListSubtitlesQueryDto = {},
+  ) {
+    const lessonView: any = await this.assertCanReadLessonForSubtitles(
+      actor,
+      lessonId,
+    );
+
+    const lockedVideoIds = new Set<string>();
+    if (actor.role === UserRole.STUDENT && Array.isArray(lessonView?.videos)) {
+      for (const v of lessonView.videos) {
+        if (v?.id && v.isLocked) {
+          lockedVideoIds.add(v.id);
+        }
+      }
+      if (query.videoId && lockedVideoIds.has(query.videoId)) {
+        throw new ForbiddenException(
+          'Finish watching the previous video part to access subtitles for this video.',
+        );
+      }
+    }
+
+    const where: Prisma.LessonVideoSubtitleWhereInput = query.videoId
+      ? {
+          lessonId,
+          OR: [{ videoId: query.videoId }, { videoId: null }],
+        }
+      : { lessonId };
+
+    const rawRows = await this.prisma.lessonVideoSubtitle.findMany({
+      where,
+      orderBy: [{ isDefault: 'desc' }, { languageLabel: 'asc' }, { createdAt: 'asc' }],
+    });
+
+    const filteredRows =
+      actor.role === UserRole.STUDENT && lockedVideoIds.size > 0
+        ? rawRows.filter((row) => !row.videoId || !lockedVideoIds.has(row.videoId))
+        : rawRows;
+
+    // Deduplicate by languageCode when scoped to a specific videoId (prefer exact videoId over lesson-wide null)
+    let finalRows = filteredRows;
+    if (query.videoId) {
+      const byLang = new Map<string, (typeof filteredRows)[number]>();
+      for (const row of filteredRows) {
+        const key = row.languageCode.toLowerCase();
+        const prev = byLang.get(key);
+        if (!prev || (row.videoId === query.videoId && prev.videoId !== query.videoId)) {
+          byLang.set(key, row);
+        }
+      }
+      finalRows = Array.from(byLang.values());
+    }
+
+    return {
+      lessonId,
+      videoId: query.videoId ?? null,
+      subtitles: finalRows.map((row) => ({
+        ...this.serializeSubtitleSummary(row),
+        ...(query.includeContent ? { vttContent: row.vttContent } : {}),
+      })),
+    };
+  }
+
+  async getLessonSubtitleById(
+    actor: AuthenticatedUser,
+    lessonId: string,
+    subtitleId: string,
+  ) {
+    const lessonView: any = await this.assertCanReadLessonForSubtitles(
+      actor,
+      lessonId,
+    );
+
+    const row = await this.prisma.lessonVideoSubtitle.findFirst({
+      where: { id: subtitleId, lessonId },
+    });
+    if (!row) {
+      throw new NotFoundException('Subtitle track not found.');
+    }
+
+    if (
+      actor.role === UserRole.STUDENT &&
+      row.videoId &&
+      Array.isArray(lessonView?.videos) &&
+      lessonView.videos.some((v: any) => v?.id === row.videoId && v.isLocked)
+    ) {
+      throw new ForbiddenException(
+        'Finish watching the previous video part to access subtitles for this video.',
+      );
+    }
+
+    return {
+      ...this.serializeSubtitleSummary(row),
+      vttContent: row.vttContent,
+    };
+  }
+
+  async createLessonSubtitle(
+    actor: AuthenticatedUser,
+    lessonId: string,
+    dto: CreateVideoSubtitleDto,
+  ) {
+    const lesson = await this.assertCanManageLessonForSubtitles(actor, lessonId);
+    const languageCode = normalizeSubtitleLanguageCode(dto.languageCode);
+    const languageLabel = resolveSubtitleLanguageLabel(
+      languageCode,
+      dto.languageLabel,
+    );
+    const parsed = parseAndNormalizeSubtitles(
+      dto.content,
+      dto.sourceFormat ?? null,
+      dto.originalFileName ?? null,
+    );
+
+    const targetVideoId = this.resolveTargetSubtitleVideoId(lesson, dto.videoId);
+
+    const saved = await this.prisma.$transaction(async (tx) => {
+      if (tx.$executeRaw) {
+        await tx.$executeRaw`SELECT id FROM video_lessons WHERE id = ${lessonId}::uuid FOR UPDATE`;
+      }
+
+      const existing = await tx.lessonVideoSubtitle.findFirst({
+        where: {
+          lessonId,
+          videoId: targetVideoId,
+          languageCode,
+        },
+      });
+
+      if (existing && !dto.replaceExisting) {
+        throw new BadRequestException(
+          `Subtitles for language "${languageLabel}" already exist for this video. Use edit or replace instead.`,
+        );
+      }
+
+      if (dto.isDefault) {
+        await tx.lessonVideoSubtitle.updateMany({
+          where: { lessonId, videoId: targetVideoId },
+          data: { isDefault: false },
+        });
+      }
+
+      const result = existing
+        ? await tx.lessonVideoSubtitle.update({
+            where: { id: existing.id },
+            data: {
+              languageLabel,
+              sourceFormat: parsed.sourceFormat,
+              originalFileName:
+                dto.originalFileName?.trim() || existing.originalFileName,
+              vttContent: parsed.vttContent,
+              isDefault:
+                dto.isDefault !== undefined ? dto.isDefault : existing.isDefault,
+              updatedById: actor.id,
+            },
+          })
+        : await tx.lessonVideoSubtitle.create({
+            data: {
+              lessonId,
+              videoId: targetVideoId,
+              languageCode,
+              languageLabel,
+              sourceFormat: parsed.sourceFormat,
+              originalFileName: dto.originalFileName?.trim() || null,
+              vttContent: parsed.vttContent,
+              isDefault: Boolean(dto.isDefault),
+              createdById: actor.id,
+              updatedById: actor.id,
+            },
+          });
+
+      await tx.activityLog.create({
+        data: {
+          actorUserId: actor.id,
+          category: 'learning',
+          actionType: existing
+            ? 'VIDEO_SUBTITLE_REPLACED'
+            : 'VIDEO_SUBTITLE_CREATED',
+          actionDescription: `${actor.fullName} ${existing ? 'replaced' : 'added'} ${languageLabel} subtitles for lesson "${lesson.title}"`,
+          entityType: 'lesson_video_subtitle',
+          entityId: result.id,
+          metadata: {
+            lessonId,
+            videoId: targetVideoId,
+            languageCode,
+            languageLabel,
+            sourceFormat: parsed.sourceFormat,
+            cueCount: parsed.cueCount,
+          },
+        },
+      });
+
+      return result;
+    });
+
+    await this.accessCache?.invalidateGlobalAccess();
+
+    return {
+      ...this.serializeSubtitleSummary(saved),
+      vttContent: saved.vttContent,
+      cueCount: parsed.cueCount,
+    };
+  }
+
+  async uploadLessonSubtitle(
+    actor: AuthenticatedUser,
+    lessonId: string,
+    file: { originalname: string; mimetype: string; size: number; buffer: Buffer },
+    dto: UploadVideoSubtitleDto,
+  ) {
+    const rawText = file.buffer.toString('utf8');
+    return this.createLessonSubtitle(actor, lessonId, {
+      videoId: dto.videoId,
+      languageCode: dto.languageCode,
+      languageLabel: dto.languageLabel,
+      content: rawText,
+      originalFileName: file.originalname,
+      isDefault: dto.isDefault,
+      replaceExisting: dto.replaceExisting,
+    });
+  }
+
+  async updateLessonSubtitle(
+    actor: AuthenticatedUser,
+    lessonId: string,
+    subtitleId: string,
+    dto: UpdateVideoSubtitleDto,
+  ) {
+    const lesson = await this.assertCanManageLessonForSubtitles(actor, lessonId);
+    const existing = await this.prisma.lessonVideoSubtitle.findFirst({
+      where: { id: subtitleId, lessonId },
+    });
+    if (!existing) {
+      throw new NotFoundException('Subtitle track not found.');
+    }
+
+    const nextLanguageCode = dto.languageCode
+      ? normalizeSubtitleLanguageCode(dto.languageCode)
+      : existing.languageCode;
+    const nextLanguageLabel =
+      dto.languageLabel !== undefined || dto.languageCode !== undefined
+        ? resolveSubtitleLanguageLabel(
+            nextLanguageCode,
+            dto.languageLabel ?? (dto.languageCode ? null : existing.languageLabel),
+          )
+        : existing.languageLabel;
+
+    let nextVttContent = existing.vttContent;
+    let nextSourceFormat = existing.sourceFormat;
+    let cueCount: number | undefined;
+
+    if (dto.content !== undefined) {
+      const parsed = parseAndNormalizeSubtitles(
+        dto.content,
+        dto.sourceFormat ?? null,
+        dto.originalFileName ?? null,
+      );
+      nextVttContent = parsed.vttContent;
+      nextSourceFormat = parsed.sourceFormat;
+      cueCount = parsed.cueCount;
+    }
+
+    const updated = await this.prisma.$transaction(async (tx) => {
+      if (tx.$executeRaw) {
+        await tx.$executeRaw`SELECT id FROM video_lessons WHERE id = ${lessonId}::uuid FOR UPDATE`;
+      }
+
+      if (nextLanguageCode !== existing.languageCode) {
+        const collision = await tx.lessonVideoSubtitle.findFirst({
+          where: {
+            lessonId,
+            videoId: existing.videoId,
+            languageCode: nextLanguageCode,
+            id: { not: subtitleId },
+          },
+        });
+        if (collision) {
+          throw new BadRequestException(
+            `Subtitles for language "${nextLanguageLabel}" already exist on this video.`,
+          );
+        }
+      }
+
+      if (dto.isDefault === true) {
+        await tx.lessonVideoSubtitle.updateMany({
+          where: {
+            lessonId,
+            videoId: existing.videoId,
+            id: { not: subtitleId },
+          },
+          data: { isDefault: false },
+        });
+      }
+
+      const row = await tx.lessonVideoSubtitle.update({
+        where: { id: subtitleId },
+        data: {
+          languageCode: nextLanguageCode,
+          languageLabel: nextLanguageLabel,
+          sourceFormat: nextSourceFormat,
+          originalFileName:
+            dto.originalFileName !== undefined
+              ? dto.originalFileName.trim() || null
+              : existing.originalFileName,
+          vttContent: nextVttContent,
+          isDefault:
+            dto.isDefault !== undefined ? dto.isDefault : existing.isDefault,
+          updatedById: actor.id,
+        },
+      });
+
+      await tx.activityLog.create({
+        data: {
+          actorUserId: actor.id,
+          category: 'learning',
+          actionType: 'VIDEO_SUBTITLE_UPDATED',
+          actionDescription: `${actor.fullName} updated ${nextLanguageLabel} subtitles for lesson "${lesson.title}"`,
+          entityType: 'lesson_video_subtitle',
+          entityId: subtitleId,
+          metadata: {
+            lessonId,
+            videoId: existing.videoId,
+            languageCode: nextLanguageCode,
+            languageLabel: nextLanguageLabel,
+          },
+        },
+      });
+
+      return row;
+    });
+
+    await this.accessCache?.invalidateGlobalAccess();
+
+    return {
+      ...this.serializeSubtitleSummary(updated),
+      vttContent: updated.vttContent,
+      ...(cueCount !== undefined ? { cueCount } : {}),
+    };
+  }
+
+  async replaceLessonSubtitle(
+    actor: AuthenticatedUser,
+    lessonId: string,
+    subtitleId: string,
+    file:
+      | { originalname: string; mimetype: string; size: number; buffer: Buffer }
+      | undefined,
+    dto: UpdateVideoSubtitleDto = {},
+  ) {
+    if (!file?.buffer && !dto.content) {
+      throw new BadRequestException(
+        'Provide a replacement .srt/.vtt file or subtitle content.',
+      );
+    }
+
+    const content = file?.buffer ? file.buffer.toString('utf8') : dto.content;
+    const originalFileName = file?.originalname ?? dto.originalFileName;
+
+    return this.updateLessonSubtitle(actor, lessonId, subtitleId, {
+      ...dto,
+      content,
+      originalFileName,
+    });
+  }
+
+  async deleteLessonSubtitle(
+    actor: AuthenticatedUser,
+    lessonId: string,
+    subtitleId: string,
+  ) {
+    const lesson = await this.assertCanManageLessonForSubtitles(actor, lessonId);
+    const existing = await this.prisma.lessonVideoSubtitle.findFirst({
+      where: { id: subtitleId, lessonId },
+    });
+    if (!existing) {
+      throw new NotFoundException('Subtitle track not found.');
+    }
+
+    await this.prisma.$transaction(async (tx) => {
+      await tx.lessonVideoSubtitle.delete({
+        where: { id: subtitleId },
+      });
+
+      await tx.activityLog.create({
+        data: {
+          actorUserId: actor.id,
+          category: 'learning',
+          actionType: 'VIDEO_SUBTITLE_DELETED',
+          actionDescription: `${actor.fullName} removed ${existing.languageLabel} subtitles from lesson "${lesson.title}"`,
+          entityType: 'lesson_video_subtitle',
+          entityId: subtitleId,
+          metadata: {
+            lessonId,
+            videoId: existing.videoId,
+            languageCode: existing.languageCode,
+            languageLabel: existing.languageLabel,
+          },
+        },
+      });
+    });
+
+    await this.accessCache?.invalidateGlobalAccess();
+
+    return {
+      deleted: true,
+      id: subtitleId,
+      lessonId,
+    };
+  }
+
+  private resolveTargetSubtitleVideoId(
+    lesson: { id: string; videos?: Array<{ id: string }> },
+    requestedVideoId?: string | null,
+  ): string | null {
+    const videos = lesson.videos ?? [];
+    if (requestedVideoId) {
+      // Legacy single-video lessons use virtual part id === lesson.id when lesson_videos is empty
+      if (requestedVideoId === lesson.id && videos.length === 0) {
+        return null;
+      }
+      if (!videos.some((v) => v.id === requestedVideoId)) {
+        throw new BadRequestException(
+          'The specified videoId does not belong to this lesson.',
+        );
+      }
+      return requestedVideoId;
+    }
+    return videos[0]?.id ?? null;
   }
 }

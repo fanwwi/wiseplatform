@@ -9,6 +9,7 @@ import {
 import {
   AssignmentStatus,
   CuratorAssignmentRole,
+  MeetingStatus,
   NotificationEventType,
   Prisma,
   PriorityLevel,
@@ -51,6 +52,14 @@ const ASSIGNMENT_LIST_INCLUDE = {
   category: true,
   goal: { select: { id: true, title: true, stage: true, status: true } },
   milestone: { select: { id: true, title: true, goalId: true, status: true, dueAt: true } },
+  meeting: {
+    select: {
+      id: true,
+      title: true,
+      scheduledStartAt: true,
+      status: true,
+    },
+  },
   template: { select: { id: true, title: true, currentVersion: true } },
   checklistItems: {
     orderBy: { sortOrder: 'asc' as const },
@@ -497,6 +506,9 @@ export class AssignmentsService {
     if (query.status && query.status !== AssignmentStatus.OVERDUE) {
       andClauses.push({ status: query.status });
     }
+    if (query.meetingId) {
+      andClauses.push({ meetingId: query.meetingId });
+    }
     if (isOverdueFilter) {
       andClauses.push({
         OR: [
@@ -734,6 +746,9 @@ export class AssignmentsService {
           },
         ],
       });
+    }
+    if (query?.meetingId) {
+      andClauses.push({ meetingId: query.meetingId });
     }
     if (query?.search?.trim()) {
       const term = query.search.trim();
@@ -1025,8 +1040,81 @@ export class AssignmentsService {
       mentorId = actor.mentorProfileId ?? null;
       creatorRole = UserRole.MENTOR;
       responsibleReviewerId = actor.id;
-    } else if (actor.role === UserRole.ADMIN) {
-      if (dto.ownerRole === 'CURATOR') {
+    }
+
+    // Validate dto.meetingId thoroughly if provided (prevents cross-student / cross-role injection)
+    let linkedMeeting: {
+      id: string;
+      studentId: string;
+      curatorId: string | null;
+      mentorId: string | null;
+      status: MeetingStatus;
+      curator: { userId: string } | null;
+      mentor: { userId: string } | null;
+    } | null = null;
+    if (dto.meetingId) {
+      linkedMeeting = this.prisma.meeting?.findFirst
+        ? await this.prisma.meeting.findFirst({
+            where: { id: dto.meetingId, archivedAt: null },
+            select: {
+              id: true,
+              studentId: true,
+              curatorId: true,
+              mentorId: true,
+              status: true,
+              curator: { select: { userId: true } },
+              mentor: { select: { userId: true } },
+            },
+          })
+        : null;
+      if (!linkedMeeting) {
+        throw new NotFoundException(`Meeting "${dto.meetingId}" not found.`);
+      }
+      if (linkedMeeting.studentId !== studentId) {
+        throw new BadRequestException(
+          'The specified meeting does not belong to this student.',
+        );
+      }
+      if (linkedMeeting.status === MeetingStatus.CANCELLED) {
+        throw new ConflictException(
+          'Cannot attach homework to a cancelled meeting.',
+        );
+      }
+      if (
+        actor.role === UserRole.CURATOR &&
+        (!actor.curatorProfileId ||
+          linkedMeeting.curatorId !== actor.curatorProfileId)
+      ) {
+        throw new ForbiddenException(
+          'Curators can only attach homework to their own meetings.',
+        );
+      }
+      if (
+        actor.role === UserRole.MENTOR &&
+        (!actor.mentorProfileId ||
+          linkedMeeting.mentorId !== actor.mentorProfileId)
+      ) {
+        throw new ForbiddenException(
+          'Mentors can only attach homework to their own meetings.',
+        );
+      }
+    }
+
+    if (actor.role === UserRole.ADMIN) {
+      if (linkedMeeting) {
+        if (linkedMeeting.mentorId) {
+          mentorId = linkedMeeting.mentorId;
+          creatorRole = UserRole.MENTOR;
+          responsibleReviewerId = linkedMeeting.mentor?.userId ?? actor.id;
+        } else if (linkedMeeting.curatorId) {
+          curatorId = linkedMeeting.curatorId;
+          creatorRole = UserRole.CURATOR;
+          responsibleReviewerId = linkedMeeting.curator?.userId ?? actor.id;
+        } else {
+          creatorRole = UserRole.ADMIN;
+          responsibleReviewerId = actor.id;
+        }
+      } else if (dto.ownerRole === 'CURATOR') {
         const primaryCurator = student.curatorAssignments[0];
         if (!primaryCurator) {
           throw new BadRequestException(
@@ -1110,6 +1198,7 @@ export class AssignmentsService {
           responsibleReviewerId,
           goalId: resolvedGoalId,
           milestoneId: resolvedMilestoneId,
+          ...(dto.meetingId ? { meetingId: dto.meetingId } : {}),
           categoryId: dto.categoryId ?? templateCategoryId,
           title: resolvedTitle,
           description:

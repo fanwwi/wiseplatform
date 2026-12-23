@@ -19,6 +19,7 @@ import { mentorsApi } from "../../../lib/services/mentorsApi";
 import { goalsApi } from "../../../lib/services/goalsApi";
 import { applicationsApi } from "../../../lib/services/applicationsApi";
 import { RoadmapStatusBadge } from "../../../components/common/RoadmapBadge";
+import MyLearningLibraryAccessCard from "../../../components/learning/components/MyLearningLibraryAccessCard/MyLearningLibraryAccessCard";
 
 export default function MentorDashboardPage() {
   const { user, isLoading: authLoading } = useAuth();
@@ -223,7 +224,15 @@ export default function MentorDashboardPage() {
         </div>
       </section>
 
-      <div style={{ marginTop: 18 }}>
+      <div
+        style={{
+          display: "grid",
+          gridTemplateColumns: "repeat(auto-fit, minmax(360px, 1fr))",
+          gap: 18,
+          marginTop: 18,
+        }}
+      >
+        <MyLearningLibraryAccessCard role="MENTOR" reloadTick={reloadTick} />
         <section className={styles.panel}>
           <div className={styles.panelHeader}>
             <div>

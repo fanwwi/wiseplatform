@@ -31,6 +31,7 @@ import {
   getTodayDateKeyInTimezone,
   getTimezoneOptions,
 } from "../../../../lib/timezoneUtils";
+import MonthlyAvailabilityPanel from "../MonthlyAvailabilityPanel/MonthlyAvailabilityPanel";
 import localStyles from "./AvailabilityManager.module.css";
 
 function getStatusMeta(status, tr) {
@@ -69,7 +70,7 @@ export default function AvailabilityManager({
   onScheduleSaved,
   onOpenMeetingById,
 }) {
-  const { tr, locale } = useLanguage();
+  const { tr, lang } = useLanguage();
 
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
@@ -86,6 +87,9 @@ export default function AvailabilityManager({
     expired: 0,
   });
   const [slots, setSlots] = useState([]);
+
+  // Sub-tab: "monthly" (Monthly Availability calendar & weekly generator) | "list" (Individual slots list)
+  const [availabilityTab, setAvailabilityTab] = useState("monthly");
 
   // Filters
   const [statusFilter, setStatusFilter] = useState("ALL");
@@ -116,9 +120,9 @@ export default function AvailabilityManager({
     () =>
       getTimezoneOptions(
         [viewerTimezone, hostInfo?.timezone, slotForm.timezone],
-        locale,
+        lang,
       ),
-    [viewerTimezone, hostInfo?.timezone, slotForm.timezone, locale],
+    [viewerTimezone, hostInfo?.timezone, slotForm.timezone, lang],
   );
 
   const triggerReload = useCallback(() => {
@@ -472,7 +476,48 @@ export default function AvailabilityManager({
         </div>
       </div>
 
-      {/* Filters & Slots List */}
+      {/* Mode Switcher: Monthly Availability vs Individual Slots List */}
+      <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+        <button
+          type="button"
+          className={`${styles.filterPill} ${
+            availabilityTab === "monthly" ? styles.filterPillActive : ""
+          }`}
+          onClick={() => setAvailabilityTab("monthly")}
+        >
+          <Calendar size={14} /> {tr("Monthly Availability", "Ежемесячная доступность")}
+        </button>
+        <button
+          type="button"
+          className={`${styles.filterPill} ${
+            availabilityTab === "list" ? styles.filterPillActive : ""
+          }`}
+          onClick={() => setAvailabilityTab("list")}
+        >
+          <Clock size={14} /> {tr("Individual Slots List", "Список отдельных слотов")}
+        </button>
+      </div>
+
+      {availabilityTab === "monthly" ? (
+        <MonthlyAvailabilityPanel
+          key={`${hostRole}-${curatorId || ""}-${mentorId || ""}`}
+          hostRole={hostRole}
+          curatorId={curatorId}
+          mentorId={mentorId}
+          isAdmin={isAdmin}
+          hostTimezone={hostInfo?.timezone || viewerTimezone || "UTC"}
+          reloadKey={reloadTick}
+          onAddSlotForDate={(dateKey) => openAddSlotModal(dateKey)}
+          onEditSlot={(slot) => openEditSlotModal(slot)}
+          onDeleteSlot={(slot) => requestDeleteSlot(slot)}
+          onOpenMeetingById={onOpenMeetingById}
+          onMutated={() => {
+            triggerReload();
+            onScheduleSaved?.();
+          }}
+        />
+      ) : (
+      /* Filters & Slots List */
       <section className={localStyles.card}>
         <div className={localStyles.filterBar}>
           <div className={localStyles.statusChips}>
@@ -585,7 +630,7 @@ export default function AvailabilityManager({
                         {badge.label}
                       </span>
                       <strong className={localStyles.slotDateLabel}>
-                        {formatDateKeyFriendly(slot.hostDate || slot.date, locale)}
+                        {formatDateKeyFriendly(slot.hostDate || slot.date, lang)}
                       </strong>
                       <span className={localStyles.slotTimeRange}>
                         <Clock size={12} /> {slot.hostStartTime} – {slot.hostEndTime}
@@ -595,7 +640,7 @@ export default function AvailabilityManager({
                       </span>
                       <span className={localStyles.slotMetaPill}>
                         <Globe size={11} />{" "}
-                        {formatShortTimezoneLabel(slot.hostTimezone, locale)}
+                        {formatShortTimezoneLabel(slot.hostTimezone, lang)}
                       </span>
                     </div>
 
@@ -667,6 +712,7 @@ export default function AvailabilityManager({
           </div>
         )}
       </section>
+      )}
 
       {/* Add / Edit Manual Slot Modal */}
       {showSlotModal && (
@@ -804,8 +850,8 @@ export default function AvailabilityManager({
         <ConfirmDialog
           title={tr("Delete Availability Slot?", "Удалить слот доступности?")}
           message={tr(
-            `Remove the unbooked slot on ${formatDateKeyFriendly(deleteTarget.hostDate || deleteTarget.date, locale)} (${deleteTarget.hostStartTime}–${deleteTarget.hostEndTime})?`,
-            `Удалить свободный слот ${formatDateKeyFriendly(deleteTarget.hostDate || deleteTarget.date, locale)} (${deleteTarget.hostStartTime}–${deleteTarget.hostEndTime})?`,
+            `Remove the unbooked slot on ${formatDateKeyFriendly(deleteTarget.hostDate || deleteTarget.date, lang)} (${deleteTarget.hostStartTime}–${deleteTarget.hostEndTime})?`,
+            `Удалить свободный слот ${formatDateKeyFriendly(deleteTarget.hostDate || deleteTarget.date, lang)} (${deleteTarget.hostStartTime}–${deleteTarget.hostEndTime})?`,
           )}
           confirmLabel={tr("Delete Slot", "Удалить")}
           danger
@@ -844,7 +890,7 @@ export default function AvailabilityManager({
                   {tr("Scheduled:", "Время:")}{" "}
                   {formatDateTime(
                     bookedGuard.meeting.scheduledStartAt,
-                    locale,
+                    lang,
                     viewerTimezone,
                   )}{" "}
                   ({bookedGuard.meeting.durationMinutes} {tr("min", "мин")})

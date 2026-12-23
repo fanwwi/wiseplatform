@@ -617,10 +617,15 @@ export class ResourcesService {
     if (!documentId) return;
     const doc = await this.prisma.document.findFirst({
       where: { id: documentId, archivedAt: null },
-      select: { id: true, studentId: true, uploadedById: true },
+      select: { id: true, studentId: true, uploadedById: true, sourceType: true },
     });
     if (!doc) {
       throw new BadRequestException(`Referenced document "${documentId}" was not found.`);
+    }
+    if (doc.sourceType === 'LINK') {
+      throw new BadRequestException(
+        'External link documents cannot be attached as binary resource files. Use the resource externalUrl field instead.',
+      );
     }
     if (doc.studentId) {
       if (

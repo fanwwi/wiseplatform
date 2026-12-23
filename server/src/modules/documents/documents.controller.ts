@@ -3,6 +3,7 @@ import {
   Controller,
   Delete,
   Get,
+  Header,
   Param,
   ParseUUIDPipe,
   Patch,
@@ -34,6 +35,7 @@ import { AUTH_COOKIE_NAMES } from '../auth/auth.constants';
 import { DocumentsService } from './documents.service';
 import {
   CreateDocumentDto,
+  CreateDocumentLinkDto,
   ListDocumentsQueryDto,
   MAX_DOCUMENT_SIZE_BYTES,
   PresignUploadDto,
@@ -60,6 +62,7 @@ export class DocumentsController {
   }
 
   @Get()
+  @Header('Cache-Control', 'private, no-store')
   @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.MENTOR, UserRole.STUDENT)
   @ApiOperation({
     summary: 'List role-scoped documents with pagination and filters',
@@ -72,6 +75,7 @@ export class DocumentsController {
   }
 
   @Get('students/:studentId')
+  @Header('Cache-Control', 'private, no-store')
   @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.MENTOR, UserRole.STUDENT)
   @StudentScopeParam('studentId', 'read')
   @UseGuards(StudentOwnershipGuard)
@@ -124,6 +128,19 @@ export class DocumentsController {
     return this.documentsService.presignUpload(user, dto);
   }
 
+  @Post('links')
+  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.MENTOR)
+  @ApiOperation({
+    summary:
+      'Add an external HTTPS document link (e.g., Google Docs, Drive, Sheets, Notion) to a student profile',
+  })
+  createLink(
+    @CurrentUser() user: AuthenticatedUser,
+    @Body() dto: CreateDocumentLinkDto,
+  ) {
+    return this.documentsService.createLink(user, dto);
+  }
+
   @Post()
   @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.MENTOR, UserRole.STUDENT)
   @ApiOperation({
@@ -156,6 +173,7 @@ export class DocumentsController {
       return;
     }
     const safeHeaderName = encodeURIComponent(result.fileName);
+    res.setHeader('Cache-Control', 'private, no-store');
     res.setHeader('Content-Type', result.mimeType || 'application/octet-stream');
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader(
@@ -174,6 +192,7 @@ export class DocumentsController {
   }
 
   @Get(':documentId/download-url')
+  @Header('Cache-Control', 'private, no-store')
   @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.MENTOR, UserRole.STUDENT)
   @ApiOperation({
     summary: 'Generate a short-lived private S3 presigned download URL (ownership enforced)',

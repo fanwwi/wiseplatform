@@ -42,6 +42,7 @@ export const documentsApi = {
         search: params.search?.trim() || undefined,
         studentId: params.studentId || undefined,
         documentType: params.documentType || undefined,
+        sourceType: params.sourceType || undefined,
         verificationStatus: params.verificationStatus || undefined,
         includeArchived: params.includeArchived ? true : undefined,
       },
@@ -64,7 +65,15 @@ export const documentsApi = {
     return Array.isArray(list) ? list.map(mapDocument).filter(Boolean) : [];
   },
 
-  async uploadFile({ file, studentId, title, documentType = "OTHER", folder = "documents" }) {
+  async uploadFile({
+    file,
+    studentId,
+    title,
+    description,
+    category,
+    documentType = "OTHER",
+    folder = "documents",
+  }) {
     if (folder === "submissions" && file) {
       const check = validateAssignmentSubmissionFile(file);
       if (!check.valid) {
@@ -81,11 +90,26 @@ export const documentsApi = {
     formData.append("file", file);
     if (studentId) formData.append("studentId", studentId);
     if (title) formData.append("title", title);
+    if (description) formData.append("description", description);
+    if (category) formData.append("category", category);
     if (documentType) formData.append("documentType", documentType);
     if (folder) formData.append("folder", folder);
 
     // Route through apiClient so expired tokens automatically trigger single-flight 401 refresh
     const raw = await apiClient.post("/documents/upload", formData);
+    return mapDocument(raw);
+  },
+
+  async createLink(payload) {
+    const body = cleanPayload({
+      studentId: payload.studentId,
+      title: payload.title?.trim(),
+      externalUrl: payload.externalUrl?.trim(),
+      description: payload.description?.trim() || undefined,
+      category: payload.category?.trim() || undefined,
+      documentType: payload.documentType || "OTHER",
+    });
+    const raw = await apiClient.post("/documents/links", body);
     return mapDocument(raw);
   },
 
@@ -117,6 +141,8 @@ export const documentsApi = {
     const body = cleanPayload({
       studentId: payload.studentId || undefined,
       title: payload.title?.trim(),
+      description: payload.description?.trim() || undefined,
+      category: payload.category?.trim() || undefined,
       documentType: payload.documentType || "OTHER",
       originalFileName: payload.originalFileName?.trim(),
       mimeType: payload.mimeType?.trim() || "application/pdf",
@@ -129,11 +155,15 @@ export const documentsApi = {
   },
 
   async update(documentId, payload) {
-    const body = cleanPayload({
-      title: payload.title?.trim(),
-      documentType: payload.documentType || undefined,
-      verificationStatus: payload.verificationStatus || undefined,
-    });
+    const body = {};
+    if (payload.title !== undefined) body.title = payload.title?.trim();
+    if (payload.description !== undefined) body.description = payload.description;
+    if (payload.category !== undefined) body.category = payload.category;
+    if (payload.externalUrl !== undefined) body.externalUrl = payload.externalUrl?.trim();
+    if (payload.documentType !== undefined) body.documentType = payload.documentType;
+    if (payload.verificationStatus !== undefined) {
+      body.verificationStatus = payload.verificationStatus;
+    }
     const raw = await apiClient.patch(`/documents/${documentId}`, body);
     return mapDocument(raw);
   },

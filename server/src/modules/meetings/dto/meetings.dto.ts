@@ -1,7 +1,8 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { MeetingStatus } from '@prisma/client';
+import { MeetingStatus, PriorityLevel } from '@prisma/client';
 import { Transform, Type } from 'class-transformer';
 import {
+  IsBoolean,
   IsDateString,
   IsEnum,
   IsIn,
@@ -203,12 +204,12 @@ export class UpdateMeetingDto {
   @IsDateString()
   scheduledStartAt?: string;
 
-  @ApiPropertyOptional({ minimum: 15, maximum: 180 })
+  @ApiPropertyOptional({ minimum: 15, maximum: 240 })
   @IsOptional()
   @Type(() => Number)
   @IsInt()
   @Min(15)
-  @Max(180)
+  @Max(240)
   durationMinutes?: number;
 
   @ApiPropertyOptional({ enum: [MeetingStatus.SCHEDULED, MeetingStatus.COMPLETED] })
@@ -224,4 +225,198 @@ export class CancelMeetingDto {
   @IsString()
   @MaxLength(500)
   reason?: string;
+}
+
+export class SaveMeetingNotesDto {
+  @ApiPropertyOptional({ maxLength: 5000 })
+  @IsOptional()
+  @IsString()
+  @MaxLength(5000)
+  meetingSummary?: string | null;
+
+  @ApiPropertyOptional({ maxLength: 5000 })
+  @IsOptional()
+  @IsString()
+  @MaxLength(5000)
+  topicsDiscussed?: string | null;
+
+  @ApiPropertyOptional({ maxLength: 5000 })
+  @IsOptional()
+  @IsString()
+  @MaxLength(5000)
+  studentProgress?: string | null;
+
+  @ApiPropertyOptional({ maxLength: 5000 })
+  @IsOptional()
+  @IsString()
+  @MaxLength(5000)
+  problemsOrQuestions?: string | null;
+
+  @ApiPropertyOptional({ maxLength: 5000 })
+  @IsOptional()
+  @IsString()
+  @MaxLength(5000)
+  additionalComments?: string | null;
+
+  @ApiPropertyOptional({
+    maxLength: 5000,
+    description: 'Private internal staff notes (never exposed to students)',
+  })
+  @IsOptional()
+  @IsString()
+  @MaxLength(5000)
+  internalStaffNotes?: string | null;
+
+  @ApiPropertyOptional({
+    default: false,
+    description:
+      'Set true to publish notes to the student and trigger a deduplicated notification; false saves as draft without notifying',
+  })
+  @IsOptional()
+  @IsBoolean()
+  publish?: boolean;
+}
+
+export class CreateFollowUpTaskDto {
+  @ApiProperty({ example: 'Finalize personal statement outline', maxLength: 200 })
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(200)
+  title!: string;
+
+  @ApiPropertyOptional({ maxLength: 3000 })
+  @IsOptional()
+  @IsString()
+  @MaxLength(3000)
+  description?: string;
+
+  @ApiPropertyOptional({ maxLength: 3000 })
+  @IsOptional()
+  @IsString()
+  @MaxLength(3000)
+  additionalInstructions?: string;
+
+  @ApiPropertyOptional({ format: 'date-time' })
+  @IsOptional()
+  @IsDateString()
+  deadlineAt?: string;
+
+  @ApiPropertyOptional({ enum: PriorityLevel, default: PriorityLevel.MEDIUM })
+  @IsOptional()
+  @IsEnum(PriorityLevel)
+  priority?: PriorityLevel;
+
+  @ApiPropertyOptional({
+    default: false,
+    description: 'Set true to publish immediately to student and notify; false saves as draft',
+  })
+  @IsOptional()
+  @IsBoolean()
+  isPublished?: boolean;
+}
+
+export class UpdateFollowUpTaskDto {
+  @ApiPropertyOptional({ maxLength: 200 })
+  @IsOptional()
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(200)
+  title?: string;
+
+  @ApiPropertyOptional({ maxLength: 3000 })
+  @IsOptional()
+  @IsString()
+  @MaxLength(3000)
+  description?: string | null;
+
+  @ApiPropertyOptional({ maxLength: 3000 })
+  @IsOptional()
+  @IsString()
+  @MaxLength(3000)
+  additionalInstructions?: string | null;
+
+  @ApiPropertyOptional({ format: 'date-time', nullable: true })
+  @IsOptional()
+  @ValidateIf((_, val) => val !== null)
+  @IsDateString()
+  deadlineAt?: string | null;
+
+  @ApiPropertyOptional({ enum: PriorityLevel })
+  @IsOptional()
+  @IsEnum(PriorityLevel)
+  priority?: PriorityLevel;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsBoolean()
+  isPublished?: boolean;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsBoolean()
+  isCompleted?: boolean;
+}
+
+export class CreateMeetingHomeworkDto {
+  @ApiProperty({ example: 'Write Common App Essay Draft 1', maxLength: 200 })
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(200)
+  title!: string;
+
+  @ApiPropertyOptional({ maxLength: 5000 })
+  @IsOptional()
+  @IsString()
+  @MaxLength(5000)
+  instructions?: string;
+
+  @ApiPropertyOptional({ maxLength: 5000 })
+  @IsOptional()
+  @IsString()
+  @MaxLength(5000)
+  description?: string;
+
+  @ApiProperty({ format: 'date-time' })
+  @IsDateString()
+  deadlineAt!: string;
+
+  @ApiPropertyOptional({ enum: PriorityLevel, default: PriorityLevel.MEDIUM })
+  @IsOptional()
+  @IsEnum(PriorityLevel)
+  priority?: PriorityLevel;
+}
+
+export class UpdateMeetingHomeworkDto {
+  @ApiPropertyOptional({ maxLength: 200 })
+  @IsOptional()
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(200)
+  title?: string;
+
+  @ApiPropertyOptional({ maxLength: 5000 })
+  @IsOptional()
+  @IsString()
+  @MaxLength(5000)
+  instructions?: string | null;
+
+  @ApiPropertyOptional({ maxLength: 5000 })
+  @IsOptional()
+  @IsString()
+  @MaxLength(5000)
+  description?: string | null;
+
+  @ApiPropertyOptional({ format: 'date-time' })
+  @IsOptional()
+  @IsDateString()
+  deadlineAt?: string;
+
+  @ApiPropertyOptional({ enum: PriorityLevel })
+  @IsOptional()
+  @IsEnum(PriorityLevel)
+  priority?: PriorityLevel;
 }

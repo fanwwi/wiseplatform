@@ -591,8 +591,15 @@ export default function MilestoneDetailModal({
   const resolvedAttachments = attachedDocIds.map((docId) => {
     const fromMs = (activeMs?.attachments || []).find((a) => a.documentId === docId);
     const fromStudentDocs = studentDocs.find((d) => d.id === docId);
+    const isExternalLink = Boolean(
+      fromMs?.isExternalLink || fromStudentDocs?.isExternalLink,
+    );
+    const externalUrl =
+      fromMs?.externalUrl || fromStudentDocs?.externalUrl || null;
     return {
       documentId: docId,
+      isExternalLink,
+      externalUrl,
       title:
         fromMs?.title ||
         fromStudentDocs?.title ||
@@ -767,18 +774,23 @@ export default function MilestoneDetailModal({
                   <Link2 size={11} /> {lnk.title || lnk.url}
                 </a>
               ))}
-              {resolvedAttachments.map((doc) => (
-                <a
-                  key={`sum-doc-${doc.documentId}`}
-                  href={documentsApi.getDirectDownloadUrl(doc.documentId)}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className={`${adminStyles.badge} ${adminStyles.badgeGray}`}
-                  style={{ textDecoration: "none", display: "inline-flex", alignItems: "center", gap: 5 }}
-                >
-                  <Paperclip size={11} /> {doc.title}
-                </a>
-              ))}
+              {resolvedAttachments.map((doc) => {
+                const href = doc.isExternalLink
+                  ? doc.externalUrl
+                  : documentsApi.getDirectDownloadUrl(doc.documentId);
+                return href ? (
+                  <a
+                    key={`sum-doc-${doc.documentId}`}
+                    href={href}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className={`${adminStyles.badge} ${doc.isExternalLink ? adminStyles.badgeBlue : adminStyles.badgeGray}`}
+                    style={{ textDecoration: "none", display: "inline-flex", alignItems: "center", gap: 5 }}
+                  >
+                    {doc.isExternalLink ? <Link2 size={11} /> : <Paperclip size={11} />} {doc.title}
+                  </a>
+                ) : null;
+              })}
             </div>
           </section>
         )}
@@ -1153,36 +1165,45 @@ export default function MilestoneDetailModal({
                   )}
                 </span>
               ))}
-              {resolvedAttachments.map((doc) => (
-                <span
-                  key={doc.documentId}
-                  className={`${adminStyles.badge} ${adminStyles.badgeGray}`}
-                  style={{ display: "inline-flex", alignItems: "center", gap: 6 }}
-                >
-                  <Paperclip size={11} />
-                  <a
-                    href={documentsApi.getDirectDownloadUrl(doc.documentId)}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    style={{ color: "inherit", textDecoration: "underline" }}
+              {resolvedAttachments.map((doc) => {
+                const href = doc.isExternalLink
+                  ? doc.externalUrl
+                  : documentsApi.getDirectDownloadUrl(doc.documentId);
+                return (
+                  <span
+                    key={doc.documentId}
+                    className={`${adminStyles.badge} ${doc.isExternalLink ? adminStyles.badgeBlue : adminStyles.badgeGray}`}
+                    style={{ display: "inline-flex", alignItems: "center", gap: 6 }}
                   >
-                    {doc.title}
-                  </a>
-                  {canEditResources && (
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setAttachedDocIds((prev) =>
-                          prev.filter((id) => id !== doc.documentId),
-                        )
-                      }
-                      style={{ background: "none", border: 0, cursor: "pointer", color: "inherit", padding: 0 }}
-                    >
+                    {doc.isExternalLink ? <Link2 size={11} /> : <Paperclip size={11} />}
+                    {href ? (
+                      <a
+                        href={href}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        style={{ color: "inherit", textDecoration: "underline" }}
+                      >
+                        {doc.title}
+                      </a>
+                    ) : (
+                      <span>{doc.title}</span>
+                    )}
+                    {canEditResources && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setAttachedDocIds((prev) =>
+                            prev.filter((id) => id !== doc.documentId),
+                          )
+                        }
+                        style={{ background: "none", border: 0, cursor: "pointer", color: "inherit", padding: 0 }}
+                      >
                       <X size={11} />
                     </button>
                   )}
                 </span>
-              ))}
+                );
+              })}
             </div>
           )}
 
