@@ -9,12 +9,12 @@ import {
   ChevronDown,
   ChevronRight,
   ClipboardList,
+  Copy,
   Info,
   Link2,
   Lock,
   Paperclip,
   Plus,
-  Sparkles,
   Trash2,
   Upload,
   X,
@@ -675,7 +675,7 @@ function MilestoneEditorForm({
                   </strong>
                   {item.kind === "template" && (
                     <span className={`${adminStyles.badge} ${adminStyles.badgePurple}`} style={{ fontSize: 10.5 }}>
-                      <Sparkles size={10} /> {tr("Template copy", "Копия шаблона")}
+                      <Copy size={10} /> {tr("Template copy", "Копия шаблона")}
                     </span>
                   )}
                   {item.kind === "existing" && (

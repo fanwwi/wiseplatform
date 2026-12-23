@@ -8,8 +8,8 @@ import {
   ChevronRight,
   Clock,
   ListChecks,
+  Plus,
   Search,
-  Sparkles,
   X,
 } from "lucide-react";
 
@@ -330,7 +330,7 @@ export default function TaskBankPicker({
                     </>
                   ) : (
                     <>
-                      <Sparkles size={13} /> {tr("Use Task", "Выбрать")}
+                      <Plus size={13} /> {tr("Use Task", "Выбрать")}
                     </>
                   )}
                 </button>

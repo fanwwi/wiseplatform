@@ -3,7 +3,9 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   Calendar,
+  CalendarDays,
   CalendarOff,
+  CalendarPlus,
   ChevronLeft,
   ChevronRight,
   Clock,
@@ -11,7 +13,6 @@ import {
   Globe,
   Pencil,
   Plus,
-  Sparkles,
   Trash2,
   X,
 } from "lucide-react";
@@ -471,7 +472,7 @@ export default function MonthlyAvailabilityPanel({
           <div className={styles.cardHeader}>
             <div>
               <h3 className={styles.cardTitle}>
-                <Sparkles size={15} />
+                <CalendarDays size={15} />
                 {tr("Monthly Availability", "Ежемесячная доступность")}
               </h3>
               <p className={styles.cardSub}>
@@ -622,7 +623,7 @@ export default function MonthlyAvailabilityPanel({
                 disabled={busy}
                 onClick={() => void handleGenerate()}
               >
-                <Sparkles size={14} />{" "}
+                <CalendarPlus size={14} />{" "}
                 {busy
                   ? tr("Generating...", "Генерация...")
                   : tr("Generate Availability for This Month", "Сгенерировать на этот месяц")}
