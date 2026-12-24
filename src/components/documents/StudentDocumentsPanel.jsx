@@ -263,6 +263,26 @@ export default function StudentDocumentsPanel({
   };
 
   const [downloadingId, setDownloadingId] = useState(null);
+  const [replacingId, setReplacingId] = useState(null);
+
+  const handleReplaceFile = async (doc, file) => {
+    if (!doc?.id || !file || replacingId) return;
+    setReplacingId(doc.id);
+    setError("");
+    try {
+      await documentsApi.replaceFile(doc.id, file);
+      load();
+      onMutated?.();
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : tr("Failed to re-upload file.", "Не удалось перезагрузить файл."),
+      );
+    } finally {
+      setReplacingId(null);
+    }
+  };
 
   const handleDownload = async (doc) => {
     if (!doc?.id || downloadingId) return;
@@ -496,6 +516,21 @@ export default function StudentDocumentsPanel({
                           ? doc.linkProvider || doc.originalFileName || tr("External Link", "Внешняя ссылка")
                           : `${doc.originalFileName} · ${doc.fileSizeLabel}`}
                       </div>
+                      {doc.fileMissing && !doc.isExternalLink && (
+                        <div
+                          style={{
+                            fontSize: 11.5,
+                            color: "var(--wise-warning-text)",
+                            marginTop: 3,
+                            fontWeight: 600,
+                          }}
+                        >
+                          {tr(
+                            "File binary lost on server — please re-upload once to store permanently.",
+                            "Файл был утерян при перезапуске сервера — загрузите его повторно для постоянного хранения.",
+                          )}
+                        </div>
+                      )}
                     </td>
                     <td>
                       <div style={{ display: "flex", flexDirection: "column", gap: 3 }}>
@@ -561,6 +596,28 @@ export default function StudentDocumentsPanel({
                               ? tr("Downloading...", "Скачивание...")
                               : tr("Download", "Скачать")}
                           </button>
+                        )}
+                        {doc.fileMissing && !doc.isExternalLink && !readOnly && (
+                          <label
+                            className={styles.smallButton}
+                            style={{ cursor: replacingId === doc.id ? "wait" : "pointer" }}
+                            title={tr("Re-upload file", "Загрузить файл заново")}
+                          >
+                            <Upload size={13} />
+                            {replacingId === doc.id
+                              ? tr("Uploading...", "Загрузка...")
+                              : tr("Re-upload", "Загрузить заново")}
+                            <input
+                              type="file"
+                              style={{ display: "none" }}
+                              disabled={replacingId === doc.id}
+                              onChange={(e) => {
+                                const picked = e.target.files?.[0];
+                                e.target.value = "";
+                                if (picked) void handleReplaceFile(doc, picked);
+                              }}
+                            />
+                          </label>
                         )}
                         {canVerify &&
                           !readOnly &&

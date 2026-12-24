@@ -209,6 +209,32 @@ export class DocumentsController {
     return this.documentsService.getPrivateDownloadUrl(user, documentId);
   }
 
+  @Post(':documentId/replace-file')
+  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.MENTOR, UserRole.STUDENT)
+  @UseInterceptors(
+    FileInterceptor('file', {
+      limits: { fileSize: MAX_DOCUMENT_SIZE_BYTES },
+    }),
+  )
+  @ApiConsumes('multipart/form-data')
+  @ApiOperation({
+    summary:
+      'Re-upload/replace the binary file for an existing document record without losing metadata',
+  })
+  replaceFile(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('documentId', ParseUUIDPipe) documentId: string,
+    @UploadedFile()
+    file: {
+      originalname: string;
+      mimetype: string;
+      size: number;
+      buffer: Buffer;
+    },
+  ) {
+    return this.documentsService.replaceBinaryFile(user, documentId, file);
+  }
+
   @Patch(':documentId')
   @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.MENTOR, UserRole.STUDENT)
   @ApiOperation({

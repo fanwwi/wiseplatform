@@ -2049,6 +2049,7 @@ export function mapDocument(raw) {
       : formatFileSize(raw.fileSizeBytes ?? 0),
     storageProvider: raw.storageProvider || "metadata-only",
     hasBinaryObject: !isExternalLink && Boolean(raw.hasBinaryObject),
+    fileMissing: !isExternalLink && Boolean(raw.fileMissing),
     downloadUrl: !isExternalLink ? raw.downloadUrl || null : null,
     uploadedById: raw.uploadedById || raw.uploadedBy?.id || null,
     uploadedByName: raw.uploadedBy?.fullName || "User",

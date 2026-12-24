@@ -191,7 +191,10 @@ export class DocumentsService {
     return normalized;
   }
 
-  private serialize(doc: DocumentWithRelations) {
+  private serialize(
+    doc: DocumentWithRelations,
+    options?: { knownDbBinaryIds?: Set<string> | null },
+  ) {
     const isExternalLink =
       doc.sourceType === DocumentSourceType.LINK ||
       doc.storageProvider === 'external-link';
@@ -201,6 +204,12 @@ export class DocumentsService {
       doc.storageProvider !== 'metadata-only' &&
       doc.storageProvider !== 'local' &&
       this.storageService.isConfigured();
+    let fileMissing = false;
+    if (isLocalStored && options?.knownDbBinaryIds) {
+      const hasOnDisk = Boolean(this.resolveExistingLocalFilePath(doc.storageKey));
+      const hasInDb = options.knownDbBinaryIds.has(doc.id);
+      fileMissing = !hasOnDisk && !hasInDb;
+    }
     return {
       ...doc,
       sourceType: doc.sourceType ?? DocumentSourceType.FILE,
@@ -209,10 +218,33 @@ export class DocumentsService {
       description: doc.description ?? null,
       category: doc.category ?? null,
       fileSizeBytes: Number(doc.fileSizeBytes),
-      hasBinaryObject: isLocalStored || isS3Stored,
+      hasBinaryObject: (isLocalStored && !fileMissing) || isS3Stored,
+      fileMissing,
       downloadUrl:
-        isLocalStored || isS3Stored ? `/documents/${doc.id}/download` : null,
+        (isLocalStored && !fileMissing) || isS3Stored
+          ? `/documents/${doc.id}/download`
+          : null,
     };
+  }
+
+  private async loadDbBinaryIdSet(
+    docs: Array<{ id: string; storageProvider: string }>,
+  ): Promise<Set<string> | null> {
+    const localIds = docs
+      .filter((d) => d.storageProvider === 'local')
+      .map((d) => d.id);
+    if (localIds.length === 0 || !this.prisma.documentBinary?.findMany) {
+      return null;
+    }
+    try {
+      const rows = await this.prisma.documentBinary.findMany({
+        where: { documentId: { in: localIds } },
+        select: { documentId: true },
+      });
+      return new Set(rows.map((r) => r.documentId));
+    } catch {
+      return null;
+    }
   }
 
   async findAll(actor: AuthenticatedUser, query: ListDocumentsQueryDto) {
@@ -302,8 +334,10 @@ export class DocumentsService {
       this.prisma.document.count({ where }),
     ]);
 
+    const knownDbBinaryIds = await this.loadDbBinaryIdSet(items);
+
     return {
-      items: items.map((item) => this.serialize(item)),
+      items: items.map((item) => this.serialize(item, { knownDbBinaryIds })),
       meta: {
         page,
         limit,
@@ -321,7 +355,8 @@ export class DocumentsService {
       include: DOCUMENT_INCLUDE,
       orderBy: { uploadedAt: 'desc' },
     });
-    return docs.map((doc) => this.serialize(doc));
+    const knownDbBinaryIds = await this.loadDbBinaryIdSet(docs);
+    return docs.map((doc) => this.serialize(doc, { knownDbBinaryIds }));
   }
 
   private async resolveTargetStudentForUpload(
@@ -1007,13 +1042,19 @@ export class DocumentsService {
       });
       storageProvider = this.storageService.getProviderName();
     } else {
-      const targetPath = this.resolveLocalFilePath(storageKey);
-      await fs.promises.mkdir(path.dirname(targetPath), { recursive: true });
-      await fs.promises.writeFile(targetPath, file.buffer);
-      writtenLocalPath = targetPath;
+      // Best-effort local disk cache; PostgreSQL document_binaries is the durable store when S3 is not configured
+      try {
+        const targetPath = this.resolveLocalFilePath(storageKey);
+        await fs.promises.mkdir(path.dirname(targetPath), { recursive: true });
+        await fs.promises.writeFile(targetPath, file.buffer);
+        writtenLocalPath = targetPath;
+      } catch {
+        writtenLocalPath = null;
+      }
     }
 
     let created;
+    let savedToDbBinary = false;
     try {
       created = await this.prisma.$transaction(async (tx) => {
         const doc = await tx.document.create({
@@ -1053,6 +1094,13 @@ export class DocumentsService {
               data: binaryData,
             },
           });
+          savedToDbBinary = true;
+        }
+
+        if (storageProvider === 'local' && !writtenLocalPath && !savedToDbBinary) {
+          throw new ServiceUnavailableException(
+            'Unable to persist uploaded file binary to storage.',
+          );
         }
 
         await tx.activityLog.create({
@@ -1116,6 +1164,19 @@ export class DocumentsService {
     if (doc.storageProvider === 'local') {
       const existingPath = this.resolveExistingLocalFilePath(doc.storageKey);
       if (existingPath) {
+        // Best-effort backfill into PostgreSQL document_binaries so existing disk files survive future redeploys
+        if (this.prisma.documentBinary?.upsert) {
+          fs.promises
+            .readFile(existingPath)
+            .then((diskBuf) =>
+              this.prisma.documentBinary.upsert({
+                where: { documentId: doc.id },
+                create: { documentId: doc.id, data: new Uint8Array(diskBuf) },
+                update: {},
+              }),
+            )
+            .catch(() => undefined);
+        }
         return {
           mode: 'local',
           filePath: existingPath,
@@ -1126,25 +1187,29 @@ export class DocumentsService {
 
       // Fallback to PostgreSQL binary backup if disk storage was cleared or moved
       if (this.prisma.documentBinary?.findUnique) {
-        const binaryRow = await this.prisma.documentBinary.findUnique({
-          where: { documentId: doc.id },
-        });
-        if (binaryRow?.data) {
-          const buf = Buffer.from(binaryRow.data);
-          // Best-effort re-hydrate local file on disk for faster subsequent downloads
-          try {
-            const targetPath = this.resolveLocalFilePath(doc.storageKey);
-            await fs.promises.mkdir(path.dirname(targetPath), { recursive: true });
-            await fs.promises.writeFile(targetPath, buf);
-          } catch {
-            // Non-blocking: stream directly from buffer
+        try {
+          const binaryRow = await this.prisma.documentBinary.findUnique({
+            where: { documentId: doc.id },
+          });
+          if (binaryRow?.data) {
+            const buf = Buffer.from(binaryRow.data);
+            // Best-effort re-hydrate local file on disk for faster subsequent downloads
+            try {
+              const targetPath = this.resolveLocalFilePath(doc.storageKey);
+              await fs.promises.mkdir(path.dirname(targetPath), { recursive: true });
+              await fs.promises.writeFile(targetPath, buf);
+            } catch {
+              // Non-blocking: stream directly from buffer
+            }
+            return {
+              mode: 'buffer',
+              buffer: buf,
+              fileName: doc.originalFileName,
+              mimeType: doc.mimeType,
+            };
           }
-          return {
-            mode: 'buffer',
-            buffer: buf,
-            fileName: doc.originalFileName,
-            mimeType: doc.mimeType,
-          };
+        } catch {
+          // Table may not exist yet on an unmigrated DB; continue to next fallback
         }
       }
 
@@ -1304,11 +1369,15 @@ export class DocumentsService {
       const existingPath = this.resolveExistingLocalFilePath(doc.storageKey);
       let hasDbBinary = false;
       if (!existingPath && this.prisma.documentBinary?.findUnique) {
-        const row = await this.prisma.documentBinary.findUnique({
-          where: { documentId: doc.id },
-          select: { documentId: true },
-        });
-        hasDbBinary = Boolean(row);
+        try {
+          const row = await this.prisma.documentBinary.findUnique({
+            where: { documentId: doc.id },
+            select: { documentId: true },
+          });
+          hasDbBinary = Boolean(row);
+        } catch {
+          hasDbBinary = false;
+        }
       }
       if (!existingPath && !hasDbBinary) {
         throw new NotFoundException(
@@ -1347,4 +1416,145 @@ export class DocumentsService {
     };
   }
 
+  async replaceBinaryFile(
+    actor: AuthenticatedUser,
+    documentId: string,
+    file: {
+      originalname: string;
+      mimetype: string;
+      size: number;
+      buffer: Buffer;
+    },
+  ) {
+    if (!file || !file.buffer || file.size <= 0) {
+      throw new BadRequestException('A non-empty file is required.');
+    }
+    if (file.size > MAX_DOCUMENT_SIZE_BYTES) {
+      throw new BadRequestException(
+        `File exceeds maximum allowed size (${Math.round(MAX_DOCUMENT_SIZE_BYTES / (1024 * 1024))} MB).`,
+      );
+    }
+
+    const existing = await this.prisma.document.findFirst({
+      where: { id: documentId, archivedAt: null },
+      include: { uploadedBy: { select: { id: true, role: true } } },
+    });
+    if (!existing) {
+      throw new NotFoundException(`Document "${documentId}" not found.`);
+    }
+    if (
+      existing.sourceType === DocumentSourceType.LINK ||
+      existing.storageProvider === 'external-link'
+    ) {
+      throw new BadRequestException(
+        'Cannot upload a binary file to an external link document.',
+      );
+    }
+
+    if (actor.role === UserRole.STUDENT) {
+      if (!actor.studentProfileId || existing.studentId !== actor.studentProfileId) {
+        throw new ForbiddenException(
+          'You do not have permission to replace this document file.',
+        );
+      }
+      if (existing.uploadedById !== actor.id) {
+        throw new ForbiddenException(
+          'Students can only replace files they uploaded themselves.',
+        );
+      }
+    } else if (actor.role === UserRole.CURATOR || actor.role === UserRole.MENTOR) {
+      if (!existing.studentId) {
+        throw new ForbiddenException(
+          'Only administrators can replace shared resource files.',
+        );
+      }
+      await this.ownershipService.assertCanWriteStudent(actor, existing.studentId);
+    }
+
+    const originalName =
+      Buffer.from(file.originalname || 'attachment', 'latin1')
+        .toString('utf8')
+        .trim() || 'attachment';
+    const rawDeclaredMime = (file.mimetype || '').trim().toLowerCase();
+    const inferredMime =
+      !rawDeclaredMime || rawDeclaredMime === 'application/octet-stream'
+        ? MIME_BY_EXTENSION[path.extname(originalName).toLowerCase()] ||
+          'application/octet-stream'
+        : rawDeclaredMime;
+    const mimeType = this.assertSafeMimeType(inferredMime);
+    assertFilenameMatchesMimeType(originalName, mimeType);
+    assertBufferMatchesMimeType(file.buffer, mimeType);
+
+    const safeFileName = originalName
+      .replace(/[^a-zA-Z0-9._-]/g, '_')
+      .slice(0, 120);
+    const storageKey = existing.studentId
+      ? this.storageService.buildPrivateStudentObjectKey(
+          existing.studentId,
+          'documents',
+          safeFileName,
+        )
+      : `private/resources/${randomUUID()}-${safeFileName}`;
+    const checksumSha256 = createHash('sha256')
+      .update(file.buffer)
+      .digest('hex');
+
+    let storageProvider = 'local';
+    if (this.storageService.isConfigured()) {
+      await this.storageService.uploadPrivateObject({
+        key: storageKey,
+        body: file.buffer,
+        contentType: mimeType,
+      });
+      storageProvider = this.storageService.getProviderName();
+    } else {
+      try {
+        const targetPath = this.resolveLocalFilePath(storageKey);
+        await fs.promises.mkdir(path.dirname(targetPath), { recursive: true });
+        await fs.promises.writeFile(targetPath, file.buffer);
+      } catch {
+        // Non-blocking: PostgreSQL document_binaries persists the file
+      }
+    }
+
+    const updated = await this.prisma.$transaction(async (tx) => {
+      const doc = await tx.document.update({
+        where: { id: existing.id },
+        data: {
+          originalFileName: originalName.slice(0, 200),
+          mimeType,
+          fileSizeBytes: BigInt(file.size),
+          storageProvider,
+          storageKey,
+          checksumSha256,
+        },
+        include: DOCUMENT_INCLUDE,
+      });
+
+      if (storageProvider === 'local' && tx.documentBinary?.upsert) {
+        const binaryData = new Uint8Array(file.buffer);
+        await tx.documentBinary.upsert({
+          where: { documentId: doc.id },
+          create: { documentId: doc.id, data: binaryData },
+          update: { data: binaryData },
+        });
+      }
+
+      await tx.activityLog.create({
+        data: {
+          actorUserId: actor.id,
+          studentId: existing.studentId,
+          category: 'document',
+          actionType: 'DOCUMENT_FILE_REPLACED',
+          actionDescription: `Document "${doc.title}" file re-uploaded (${doc.originalFileName}).`,
+          entityType: 'Document',
+          entityId: doc.id,
+        },
+      });
+
+      return doc;
+    });
+
+    return this.serialize(updated);
+  }
 }

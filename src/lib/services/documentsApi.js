@@ -172,6 +172,13 @@ export const documentsApi = {
     return apiClient.delete(`/documents/${documentId}`);
   },
 
+  async replaceFile(documentId, file) {
+    const formData = new FormData();
+    formData.append("file", file);
+    const raw = await apiClient.post(`/documents/${documentId}/replace-file`, formData);
+    return mapDocument(raw);
+  },
+
   async getDownloadUrl(documentId) {
     return apiClient.get(`/documents/${documentId}/download-url`);
   },
