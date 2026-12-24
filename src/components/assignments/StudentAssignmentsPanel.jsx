@@ -33,8 +33,14 @@ import AssignmentReviewModal from "../assignments/AssignmentReviewModal";
 import AssignmentHistoryModal from "../assignments/AssignmentHistoryModal";
 import TaskBankPicker from "../assignments/TaskBankPicker";
 import GoalMilestoneLinkFields from "../assignments/GoalMilestoneLinkFields";
+import { useAuth } from "../../app/providers/AuthProvider";
 import { useLanguage } from "../../i18n/LanguageContext";
-import { defaultDatePlusDays } from "../../lib/payloadUtils";
+import {
+  dateTimeLocalToIso,
+  defaultDateTimePlusDays,
+  getEffectiveTimezone,
+  isoToDateTimeLocal,
+} from "../../lib/deadlineUtils";
 import {
   ASSIGNMENT_STATUS_OPTIONS,
   PRIORITY_OPTIONS,
@@ -58,7 +64,12 @@ export default function StudentAssignmentsPanel({
   mentorName = "",
   onUpdated,
 }) {
+  const { user } = useAuth();
   const { lang, tr, translateStatus } = useLanguage();
+  const viewerTimezone = useMemo(
+    () => getEffectiveTimezone(user?.timezone),
+    [user?.timezone],
+  );
   const locale = lang;
   const isRu = lang === "ru";
   const isStudentMode = mode === "student";
@@ -110,7 +121,7 @@ export default function StudentAssignmentsPanel({
     goalId: "",
     milestoneId: "",
     priority: "MEDIUM",
-    deadlineAt: defaultDatePlusDays(7),
+    deadlineAt: defaultDateTimePlusDays(7, viewerTimezone),
     allowResubmission: true,
   });
 
@@ -328,7 +339,7 @@ export default function StudentAssignmentsPanel({
       goalId: "",
       milestoneId: "",
       priority: "MEDIUM",
-      deadlineAt: defaultDatePlusDays(7),
+      deadlineAt: defaultDateTimePlusDays(7, viewerTimezone),
       allowResubmission: true,
     });
     setShowCreateModal(true);
@@ -348,7 +359,7 @@ export default function StudentAssignmentsPanel({
         : "",
       categoryId: tpl.categoryId || p.categoryId,
       priority: tpl.rawPriority || "MEDIUM",
-      deadlineAt: defaultDatePlusDays(tpl.defaultDays ?? 7),
+      deadlineAt: defaultDateTimePlusDays(tpl.defaultDays ?? 7, viewerTimezone),
     }));
     setShowTaskBank(false);
   }
@@ -403,7 +414,7 @@ export default function StudentAssignmentsPanel({
         personalInstruction: createForm.personalInstruction,
         categoryId: createForm.categoryId || undefined,
         priority: createForm.priority,
-        deadlineAt: createForm.deadlineAt,
+        deadlineAt: dateTimeLocalToIso(createForm.deadlineAt, viewerTimezone),
         allowResubmission: createForm.allowResubmission,
         ownerRole: mode === "admin" ? createForm.ownerRole : undefined,
         ...linkPayload,
@@ -428,7 +439,10 @@ export default function StudentAssignmentsPanel({
       milestoneId: item.milestoneId || "",
       priority: item.rawPriority || "MEDIUM",
       status: item.rawStatus || "ASSIGNED",
-      currentDeadlineAt: item.deadline || "",
+      currentDeadlineAt: isoToDateTimeLocal(
+        item.currentDeadlineAt || item.deadline,
+        viewerTimezone,
+      ),
       rescheduleReason: "",
       allowResubmission: item.allowResubmission !== false,
     });
@@ -441,7 +455,12 @@ export default function StudentAssignmentsPanel({
     setBusy(true);
     setModalError("");
     try {
-      const updated = await assignmentsApi.update(editTarget.id, editForm);
+      const updated = await assignmentsApi.update(editTarget.id, {
+        ...editForm,
+        currentDeadlineAt: editForm.currentDeadlineAt
+          ? dateTimeLocalToIso(editForm.currentDeadlineAt, viewerTimezone)
+          : undefined,
+      });
       if (updated?.id) {
         setAssignments((prev) =>
           prev.map((a) => (a.id === updated.id ? { ...a, ...updated } : a)),
@@ -1173,13 +1192,16 @@ export default function StudentAssignmentsPanel({
                 />
               </div>
               <div className={styles.formField}>
-                <label>{tr("Due Date *", "Дедлайн *")}</label>
+                <label>{tr("Deadline (Date & Time) *", "Дедлайн (дата и время) *")}</label>
                 <input
-                  type="date"
+                  type="datetime-local"
                   required
                   value={createForm.deadlineAt}
                   onChange={(e) => setCreateForm((p) => ({ ...p, deadlineAt: e.target.value }))}
                 />
+                <span style={{ fontSize: 11, color: "var(--wise-muted)" }}>
+                  {tr("Timezone:", "Часовой пояс:")} {viewerTimezone}
+                </span>
               </div>
             </div>
 
@@ -1298,14 +1320,17 @@ export default function StudentAssignmentsPanel({
             </div>
             <div className={styles.formGrid}>
               <div className={styles.formField}>
-                <label>{tr("Due Date", "Дедлайн")}</label>
+                <label>{tr("Deadline (Date & Time)", "Дедлайн (дата и время)")}</label>
                 <input
-                  type="date"
+                  type="datetime-local"
                   value={editForm.currentDeadlineAt}
                   onChange={(e) =>
                     setEditForm((p) => ({ ...p, currentDeadlineAt: e.target.value }))
                   }
                 />
+                <span style={{ fontSize: 11, color: "var(--wise-muted)" }}>
+                  {tr("Timezone:", "Часовой пояс:")} {viewerTimezone}
+                </span>
               </div>
               <div className={styles.formField}>
                 <label>{tr("Priority", "Приоритет")}</label>

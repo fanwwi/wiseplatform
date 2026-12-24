@@ -322,6 +322,7 @@ export interface MonthlyWeekdayRuleInput {
   endTime?: string;
   breaks?: Array<{ startTime: string; endTime: string }>;
   ranges?: Array<{ startTime: string; endTime: string }>;
+  slots?: Array<{ startTime: string; endTime: string }>;
 }
 
 export class GenerateMonthlyAvailabilityDto {
@@ -370,9 +371,21 @@ export class GenerateMonthlyAvailabilityDto {
   @Max(240)
   slotDurationMinutes?: number;
 
+  @ApiPropertyOptional({
+    enum: ['INTERVALS', 'SUBDIVIDE'],
+    description:
+      'INTERVALS creates one availability slot per configured start/end interval; SUBDIVIDE splits ranges by slotDurationMinutes (legacy)',
+  })
+  @IsOptional()
+  @Transform(({ value }) =>
+    typeof value === 'string' ? value.trim().toUpperCase() : value,
+  )
+  @IsIn(['INTERVALS', 'SUBDIVIDE'])
+  generationMode?: 'INTERVALS' | 'SUBDIVIDE';
+
   @ApiProperty({
     description:
-      'Map of weekday index ("0"=Sunday .. "6"=Saturday) to { enabled, startTime, endTime, breaks?, ranges? }',
+      'Map of weekday index ("0"=Sunday .. "6"=Saturday) to { enabled, ranges?: [{ startTime, endTime }], slots?: [{ startTime, endTime }], startTime?, endTime?, breaks? }',
   })
   @IsObject()
   weeklySchedule!: Record<string, MonthlyWeekdayRuleInput>;

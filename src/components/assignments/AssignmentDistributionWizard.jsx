@@ -20,9 +20,14 @@ import GroupColorBadge from "../common/GroupColorBadge";
 import CategoryQuickCreateRow from "../assignments/CategoryQuickCreateRow";
 import TaskBankPicker from "../assignments/TaskBankPicker";
 import GoalMilestoneLinkFields from "../assignments/GoalMilestoneLinkFields";
+import { useAuth } from "../../app/providers/AuthProvider";
 import { useLanguage } from "../../i18n/LanguageContext";
 import { PRIORITY_OPTIONS } from "../../lib/apiMappers";
-import { defaultDatePlusDays } from "../../lib/payloadUtils";
+import {
+  dateTimeLocalToIso,
+  defaultDateTimePlusDays,
+  getEffectiveTimezone,
+} from "../../lib/deadlineUtils";
 import { assignmentsApi } from "../../lib/services/assignmentsApi";
 import { goalsApi } from "../../lib/services/goalsApi";
 import { studentsApi } from "../../lib/services/studentsApi";
@@ -47,8 +52,13 @@ function DirectAssignModalInner({
   students = [],
   initialTemplate = null,
 }) {
+  const { user } = useAuth();
   const { lang, tr } = useLanguage();
   const isRu = lang === "ru";
+  const viewerTimezone = useMemo(
+    () => getEffectiveTimezone(user?.timezone),
+    [user?.timezone],
+  );
 
   const [groups, setGroups] = useState([]);
   const [busy, setBusy] = useState(false);
@@ -88,8 +98,8 @@ function DirectAssignModalInner({
   const [priority, setPriority] = useState(
     initialTemplate?.rawPriority || "MEDIUM",
   );
-  const [defaultDeadlineAt, setDefaultDeadlineAt] = useState(
-    defaultDatePlusDays(initialTemplate?.defaultDays ?? 7),
+  const [defaultDeadlineAt, setDefaultDeadlineAt] = useState(() =>
+    defaultDateTimePlusDays(initialTemplate?.defaultDays ?? 7, viewerTimezone),
   );
   const [description, setDescription] = useState(
     (isRu && initialTemplate?.descriptionRu) ||
@@ -154,7 +164,9 @@ function DirectAssignModalInner({
     setTitle((isRu && tpl.titleRu) || tpl.title || "");
     if (tpl.categoryId) setCategoryId(tpl.categoryId);
     setPriority(tpl.rawPriority || "MEDIUM");
-    setDefaultDeadlineAt(defaultDatePlusDays(tpl.defaultDays ?? 7));
+    setDefaultDeadlineAt(
+      defaultDateTimePlusDays(tpl.defaultDays ?? 7, viewerTimezone),
+    );
     setDescription((isRu && tpl.descriptionRu) || tpl.description || "");
     setInstructions(tpl.instructions || "");
     setSubmissionRequirements(tpl.submissionFormat || "");
@@ -257,7 +269,7 @@ function DirectAssignModalInner({
         personalInstruction: personalInstruction.trim() || undefined,
         categoryId: categoryId || undefined,
         priority,
-        defaultDeadlineAt,
+        defaultDeadlineAt: dateTimeLocalToIso(defaultDeadlineAt, viewerTimezone),
         allowResubmission,
         skipDuplicates: true,
         groupIds: mode === "GROUPS" ? selectedGroupIds : undefined,
@@ -677,13 +689,16 @@ function DirectAssignModalInner({
 
         <div className={styles.formGrid}>
           <div className={styles.formGroup}>
-            <label>{tr("Due Date *", "Дедлайн *")}</label>
+            <label>{tr("Deadline (Date & Time) *", "Дедлайн (дата и время) *")}</label>
             <input
-              type="date"
+              type="datetime-local"
               required
               value={defaultDeadlineAt}
               onChange={(e) => setDefaultDeadlineAt(e.target.value)}
             />
+            <span style={{ fontSize: 11.5, color: "var(--wise-muted)", marginTop: 3 }}>
+              {tr("Timezone:", "Часовой пояс:")} {viewerTimezone}
+            </span>
           </div>
 
           <div className={styles.formGroup}>

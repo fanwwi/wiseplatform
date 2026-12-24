@@ -1966,17 +1966,36 @@ export class AvailabilityService {
     return keys;
   }
 
-  private validateTimeHHMM(raw: string | undefined, label: string): number {
-    if (!raw || !/^([01]\d|2[0-3]):[0-5]\d$/.test(raw)) {
+  private validateTimeHHMM(
+    raw: string | undefined,
+    label: string,
+    allowEndOfDay = false,
+  ): number {
+    const trimmed = typeof raw === 'string' ? raw.trim() : '';
+    if (allowEndOfDay && trimmed === '24:00') {
+      return 1440;
+    }
+    if (!trimmed || !/^([01]\d|2[0-3]):[0-5]\d$/.test(trimmed)) {
       throw new BadRequestException(
         `${label} must be in valid 24-hour HH:mm format.`,
       );
     }
-    return parseTimeToMinutes(raw);
+    return parseTimeToMinutes(trimmed);
   }
+
+  private static readonly WEEKDAY_NAMES = [
+    'Sunday',
+    'Monday',
+    'Tuesday',
+    'Wednesday',
+    'Thursday',
+    'Friday',
+    'Saturday',
+  ];
 
   private normalizeMonthlyWeeklyRules(
     rawSchedule: Record<string, MonthlyWeekdayRuleInput>,
+    generationMode?: 'INTERVALS' | 'SUBDIVIDE',
   ): Record<
     string,
     {
@@ -1985,6 +2004,7 @@ export class AvailabilityService {
       endTime: string;
       breaks: Array<{ startTime: string; endTime: string }>;
       ranges: Array<{ startTime: string; endTime: string }>;
+      usesExplicitIntervals: boolean;
     }
   > {
     if (!rawSchedule || typeof rawSchedule !== 'object') {
@@ -1999,26 +2019,44 @@ export class AvailabilityService {
         endTime: string;
         breaks: Array<{ startTime: string; endTime: string }>;
         ranges: Array<{ startTime: string; endTime: string }>;
+        usesExplicitIntervals: boolean;
       }
     > = {};
 
     for (let day = 0; day <= 6; day++) {
       const key = String(day);
+      const dayLabel = AvailabilityService.WEEKDAY_NAMES[day] || `Weekday ${day}`;
       const rule = rawSchedule[key];
       if (!rule || !rule.enabled) {
         normalized[key] = {
           enabled: false,
-          startTime: rule?.startTime && /^([01]\d|2[0-3]):[0-5]\d$/.test(rule.startTime) ? rule.startTime : '10:00',
-          endTime: rule?.endTime && /^([01]\d|2[0-3]):[0-5]\d$/.test(rule.endTime) ? rule.endTime : '14:00',
+          startTime:
+            rule?.startTime && /^([01]\d|2[0-3]):[0-5]\d$/.test(rule.startTime)
+              ? rule.startTime
+              : '09:00',
+          endTime:
+            rule?.endTime && /^([01]\d|2[0-3]):[0-5]\d$/.test(rule.endTime)
+              ? rule.endTime
+              : '11:00',
           breaks: [],
           ranges: [],
+          usesExplicitIntervals: generationMode === 'INTERVALS',
         };
         continue;
       }
 
-      const rawRanges =
-        Array.isArray(rule.ranges) && rule.ranges.length > 0
+      const explicitArray = Array.isArray(rule.slots)
+        ? rule.slots
+        : Array.isArray(rule.ranges)
           ? rule.ranges
+          : null;
+      const usesExplicitIntervals =
+        generationMode === 'INTERVALS' ||
+        (generationMode !== 'SUBDIVIDE' && explicitArray !== null);
+
+      const rawRanges =
+        explicitArray !== null
+          ? explicitArray
           : [
               {
                 startTime: rule.startTime ?? '',
@@ -2026,44 +2064,107 @@ export class AvailabilityService {
               },
             ];
 
-      if (rawRanges.length > 20) {
+      if (rawRanges.length === 0) {
         throw new BadRequestException(
-          `Weekday ${day}: maximum of 20 time ranges allowed.`,
+          `${dayLabel}: add at least one time slot or mark the day as unavailable.`,
         );
       }
 
-      const cleanRanges: Array<{ startTime: string; endTime: string }> = [];
-      for (const r of rawRanges) {
-        if (!r || typeof r !== 'object') {
-          throw new BadRequestException(
-            `Weekday ${day}: each time range must be an object with startTime and endTime.`,
-          );
-        }
-        const sMin = this.validateTimeHHMM(r.startTime, `Weekday ${day} startTime`);
-        const eMin = this.validateTimeHHMM(r.endTime, `Weekday ${day} endTime`);
-        if (eMin <= sMin) {
-          throw new BadRequestException(
-            `Weekday ${day}: endTime (${r.endTime}) must be after startTime (${r.startTime}).`,
-          );
-        }
-        cleanRanges.push({ startTime: r.startTime, endTime: r.endTime });
+      if (rawRanges.length > 20) {
+        throw new BadRequestException(
+          `${dayLabel}: maximum of 20 time slots allowed.`,
+        );
       }
 
+      const parsedRanges: Array<{
+        startTime: string;
+        endTime: string;
+        startMin: number;
+        endMin: number;
+      }> = [];
+      for (let i = 0; i < rawRanges.length; i++) {
+        const r = rawRanges[i];
+        if (!r || typeof r !== 'object') {
+          throw new BadRequestException(
+            `${dayLabel} slot #${i + 1}: each time slot must specify startTime and endTime.`,
+          );
+        }
+        const sMin = this.validateTimeHHMM(
+          r.startTime,
+          `${dayLabel} slot #${i + 1} startTime`,
+        );
+        const eMin = this.validateTimeHHMM(
+          r.endTime,
+          `${dayLabel} slot #${i + 1} endTime`,
+          true,
+        );
+        if (eMin <= sMin) {
+          throw new BadRequestException(
+            `${dayLabel} slot #${i + 1}: endTime (${r.endTime}) must be later than startTime (${r.startTime}).`,
+          );
+        }
+        const spanMin = eMin - sMin;
+        if (usesExplicitIntervals) {
+          if (spanMin < MIN_SLOT_MINUTES) {
+            throw new BadRequestException(
+              `${dayLabel} slot #${i + 1} (${r.startTime}–${r.endTime}): duration must be at least ${MIN_SLOT_MINUTES} minutes.`,
+            );
+          }
+          if (spanMin > MAX_SLOT_MINUTES) {
+            throw new BadRequestException(
+              `${dayLabel} slot #${i + 1} (${r.startTime}–${r.endTime}): a single availability slot cannot exceed ${MAX_SLOT_MINUTES / 60} hours.`,
+            );
+          }
+        }
+        parsedRanges.push({
+          startTime: r.startTime.trim(),
+          endTime: r.endTime.trim(),
+          startMin: sMin,
+          endMin: eMin,
+        });
+      }
+
+      // Preserve chronological order of intervals and reject overlapping intervals on the same day
+      // (Adjacent intervals where prev.endMin === curr.startMin are valid and kept separate)
+      parsedRanges.sort((a, b) => a.startMin - b.startMin || a.endMin - b.endMin);
+      if (usesExplicitIntervals) {
+        for (let i = 1; i < parsedRanges.length; i++) {
+          const prev = parsedRanges[i - 1];
+          const curr = parsedRanges[i];
+          if (curr.startMin < prev.endMin) {
+            throw new BadRequestException(
+              `${dayLabel}: intervals ${prev.startTime}–${prev.endTime} and ${curr.startTime}–${curr.endTime} overlap.`,
+            );
+          }
+        }
+      }
+
+      const cleanRanges = parsedRanges.map((r) => ({
+        startTime: r.startTime,
+        endTime: r.endTime,
+      }));
+
       const cleanBreaks: Array<{ startTime: string; endTime: string }> = [];
-      if (Array.isArray(rule.breaks)) {
+      if (!usesExplicitIntervals && Array.isArray(rule.breaks)) {
         if (rule.breaks.length > 20) {
           throw new BadRequestException(
-            `Weekday ${day}: maximum of 20 breaks allowed.`,
+            `${dayLabel}: maximum of 20 breaks allowed.`,
           );
         }
         for (const b of rule.breaks) {
           if (!b || typeof b !== 'object') continue;
           if (!b.startTime && !b.endTime) continue;
-          const bStart = this.validateTimeHHMM(b.startTime, `Weekday ${day} break startTime`);
-          const bEnd = this.validateTimeHHMM(b.endTime, `Weekday ${day} break endTime`);
+          const bStart = this.validateTimeHHMM(
+            b.startTime,
+            `${dayLabel} break startTime`,
+          );
+          const bEnd = this.validateTimeHHMM(
+            b.endTime,
+            `${dayLabel} break endTime`,
+          );
           if (bEnd <= bStart) {
             throw new BadRequestException(
-              `Weekday ${day}: break endTime (${b.endTime}) must be after break startTime (${b.startTime}).`,
+              `${dayLabel}: break endTime (${b.endTime}) must be after break startTime (${b.startTime}).`,
             );
           }
           cleanBreaks.push({ startTime: b.startTime, endTime: b.endTime });
@@ -2076,6 +2177,7 @@ export class AvailabilityService {
         endTime: cleanRanges[cleanRanges.length - 1].endTime,
         breaks: cleanBreaks,
         ranges: cleanRanges,
+        usesExplicitIntervals,
       };
     }
 
@@ -2121,7 +2223,10 @@ export class AvailabilityService {
       );
     }
 
-    const weeklyRules = this.normalizeMonthlyWeeklyRules(dto.weeklySchedule);
+    const weeklyRules = this.normalizeMonthlyWeeklyRules(
+      dto.weeklySchedule,
+      dto.generationMode,
+    );
     const unavailableDates = this.normalizeUnavailableDatesForMonth(
       dto.unavailableDates,
       dto.year,
@@ -2135,8 +2240,12 @@ export class AvailabilityService {
     const isMentor = host.hostRole === AvailabilityHostRole.MENTOR;
 
     // Fetch all slots belonging to this host that could overlap the month (using wide UTC window)
-    const monthStartApprox = new Date(Date.UTC(dto.year, dto.month - 1, 1) - 48 * 3600_000);
-    const monthEndApprox = new Date(Date.UTC(dto.year, dto.month, 1) + 48 * 3600_000);
+    const monthStartApprox = new Date(
+      Date.UTC(dto.year, dto.month - 1, 1) - 48 * 3600_000,
+    );
+    const monthEndApprox = new Date(
+      Date.UTC(dto.year, dto.month, 1) + 48 * 3600_000,
+    );
 
     const [existingSlots, activeMeetings] = await Promise.all([
       db.availabilitySlot.findMany({
@@ -2208,10 +2317,134 @@ export class AvailabilityService {
       timezone: string;
       description: string | null;
     }> = [];
-    const skippedDuplicates: Array<{ date: string; startTime: string; endTime: string }> = [];
-    const skippedBookedConflicts: Array<{ date: string; startTime: string; endTime: string }> = [];
-    const skippedOverlaps: Array<{ date: string; startTime: string; endTime: string }> = [];
+    const skippedDuplicates: Array<{
+      date: string;
+      startTime: string;
+      endTime: string;
+    }> = [];
+    const skippedBookedConflicts: Array<{
+      date: string;
+      startTime: string;
+      endTime: string;
+      reason: string;
+      conflictingMeetingId: string | null;
+      conflictingMeetingTitle: string | null;
+    }> = [];
+    const skippedOverlaps: Array<{
+      date: string;
+      startTime: string;
+      endTime: string;
+    }> = [];
     let skippedPastCount = 0;
+
+    const scheduleCandidateSlot = (
+      dateKey: string,
+      startMin: number,
+      endMin: number,
+      strictExpectedDuration?: number,
+    ) => {
+      const startTime = formatMinuteToHHMM(startMin);
+      const endTime = formatMinuteToHHMM(endMin);
+
+      const startUtc = zonedDateTimeToUtc(dateKey, startMin, timezone, {
+        strict: true,
+      });
+      const endUtc = zonedDateTimeToUtc(dateKey, endMin, timezone, {
+        strict: true,
+      });
+      if (!startUtc || !endUtc || endUtc.getTime() <= startUtc.getTime()) {
+        // Skip non-existent DST spring-forward wall times cleanly
+        return;
+      }
+
+      const actualDurationMinutes = Math.round(
+        (endUtc.getTime() - startUtc.getTime()) / 60_000,
+      );
+      if (
+        strictExpectedDuration !== undefined &&
+        actualDurationMinutes !== strictExpectedDuration
+      ) {
+        // Skip legacy subdivided slots distorted across a DST transition
+        return;
+      }
+      if (
+        actualDurationMinutes < MIN_SLOT_MINUTES ||
+        actualDurationMinutes > MAX_SLOT_MINUTES
+      ) {
+        return;
+      }
+
+      if (startUtc.getTime() <= now.getTime()) {
+        skippedPastCount += 1;
+        return;
+      }
+
+      // Check against active booked meetings & booked slots first (never overwrite or overlap a booking)
+      const conflictingMeeting = activeMeetings.find(
+        (m) =>
+          m.scheduledStartAt.getTime() < endUtc.getTime() &&
+          m.scheduledEndAt.getTime() > startUtc.getTime(),
+      );
+      const conflictingBookedSlot = keptSlots.find(
+        (s) =>
+          s.status === AvailabilitySlotStatus.BOOKED &&
+          s.startAt.getTime() < endUtc.getTime() &&
+          s.endAt.getTime() > startUtc.getTime(),
+      );
+      if (conflictingMeeting || conflictingBookedSlot) {
+        skippedBookedConflicts.push({
+          date: dateKey,
+          startTime,
+          endTime,
+          reason: conflictingMeeting
+            ? `Conflicts with booked meeting "${conflictingMeeting.title}" — existing booking preserved.`
+            : 'Conflicts with an existing booked availability slot — existing booking preserved.',
+          conflictingMeetingId:
+            conflictingMeeting?.id ?? conflictingBookedSlot?.meetingId ?? null,
+          conflictingMeetingTitle: conflictingMeeting?.title ?? null,
+        });
+        return;
+      }
+
+      // Check exact duplicate against kept AVAILABLE slots (idempotent repeated generation)
+      const exactDuplicate = keptSlots.some(
+        (s) =>
+          s.startAt.getTime() === startUtc.getTime() &&
+          s.endAt.getTime() === endUtc.getTime(),
+      );
+      if (exactDuplicate) {
+        skippedDuplicates.push({ date: dateKey, startTime, endTime });
+        return;
+      }
+
+      // Check partial overlap against kept AVAILABLE slots or already-planned slots
+      const overlapsAvailable =
+        keptSlots.some(
+          (s) =>
+            s.startAt.getTime() < endUtc.getTime() &&
+            s.endAt.getTime() > startUtc.getTime(),
+        ) ||
+        toCreate.some(
+          (s) =>
+            s.startAt.getTime() < endUtc.getTime() &&
+            s.endAt.getTime() > startUtc.getTime(),
+        );
+      if (overlapsAvailable) {
+        skippedOverlaps.push({ date: dateKey, startTime, endTime });
+        return;
+      }
+
+      toCreate.push({
+        date: dateKey,
+        startTime,
+        endTime,
+        startAt: startUtc,
+        endAt: endUtc,
+        durationMinutes: actualDurationMinutes,
+        timezone,
+        description: dto.description?.trim() || null,
+      });
+    };
 
     for (const dateKey of dateKeys) {
       if (unavailableSet.has(dateKey)) continue;
@@ -2219,106 +2452,41 @@ export class AvailabilityService {
       const dayRule = weeklyRules[String(dow)];
       if (!dayRule || !dayRule.enabled) continue;
 
-      const baseIntervals = mergeMinuteIntervals(
-        dayRule.ranges.map((r) => ({
-          startMinute: parseTimeToMinutes(r.startTime),
-          endMinute: parseTimeToMinutes(r.endTime),
-        })),
-      );
-      const breakIntervals = dayRule.breaks.map((b) => ({
-        startMinute: parseTimeToMinutes(b.startTime),
-        endMinute: parseTimeToMinutes(b.endTime),
-      }));
-      const effectiveIntervals = subtractMinuteIntervals(
-        baseIntervals,
-        breakIntervals,
-      );
+      if (dayRule.usesExplicitIntervals) {
+        // Multi-slot direct interval mode: generate EVERY configured interval as its own independent slot
+        // in exact chronological order, without merging adjacent intervals or subdividing.
+        for (const range of dayRule.ranges) {
+          const startMin = parseTimeToMinutes(range.startTime);
+          const endMin =
+            range.endTime === '24:00' ? 1440 : parseTimeToMinutes(range.endTime);
+          scheduleCandidateSlot(dateKey, startMin, endMin);
+        }
+      } else {
+        // Legacy single-window + breaks + fixed slotDurationMinutes subdivision mode
+        const baseIntervals = mergeMinuteIntervals(
+          dayRule.ranges.map((r) => ({
+            startMinute: parseTimeToMinutes(r.startTime),
+            endMinute:
+              r.endTime === '24:00' ? 1440 : parseTimeToMinutes(r.endTime),
+          })),
+        );
+        const breakIntervals = dayRule.breaks.map((b) => ({
+          startMinute: parseTimeToMinutes(b.startTime),
+          endMinute: parseTimeToMinutes(b.endTime),
+        }));
+        const effectiveIntervals = subtractMinuteIntervals(
+          baseIntervals,
+          breakIntervals,
+        );
 
-      for (const interval of effectiveIntervals) {
-        for (
-          let cur = interval.startMinute;
-          cur + slotDuration <= interval.endMinute;
-          cur += slotDuration
-        ) {
-          const endMin = cur + slotDuration;
-          const startTime = formatMinuteToHHMM(cur);
-          const endTime = formatMinuteToHHMM(endMin);
-
-          const startUtc = zonedDateTimeToUtc(dateKey, cur, timezone, {
-            strict: true,
-          });
-          const endUtc = zonedDateTimeToUtc(dateKey, endMin, timezone, {
-            strict: true,
-          });
-          if (!startUtc || !endUtc) {
-            // Skip non-existent DST spring-forward wall times cleanly
-            continue;
+        for (const interval of effectiveIntervals) {
+          for (
+            let cur = interval.startMinute;
+            cur + slotDuration <= interval.endMinute;
+            cur += slotDuration
+          ) {
+            scheduleCandidateSlot(dateKey, cur, cur + slotDuration, slotDuration);
           }
-          // Skip slots whose actual UTC duration is distorted across a DST transition
-          if (endUtc.getTime() - startUtc.getTime() !== slotDuration * 60_000) {
-            continue;
-          }
-
-          if (startUtc.getTime() <= now.getTime()) {
-            skippedPastCount += 1;
-            continue;
-          }
-
-          // Check against active booked meetings first (never overlap a booked meeting)
-          const overlapsMeeting = activeMeetings.some(
-            (m) =>
-              m.scheduledStartAt.getTime() < endUtc.getTime() &&
-              m.scheduledEndAt.getTime() > startUtc.getTime(),
-          );
-          const overlapsBookedSlot = keptSlots.some(
-            (s) =>
-              s.status === AvailabilitySlotStatus.BOOKED &&
-              s.startAt.getTime() < endUtc.getTime() &&
-              s.endAt.getTime() > startUtc.getTime(),
-          );
-          if (overlapsMeeting || overlapsBookedSlot) {
-            skippedBookedConflicts.push({ date: dateKey, startTime, endTime });
-            continue;
-          }
-
-          // Check exact duplicate against kept AVAILABLE slots
-          const exactDuplicate = keptSlots.some(
-            (s) =>
-              s.startAt.getTime() === startUtc.getTime() &&
-              s.endAt.getTime() === endUtc.getTime(),
-          );
-          if (exactDuplicate) {
-            skippedDuplicates.push({ date: dateKey, startTime, endTime });
-            continue;
-          }
-
-          // Check partial overlap against kept AVAILABLE slots or already-planned slots
-          const overlapsAvailable =
-            keptSlots.some(
-              (s) =>
-                s.startAt.getTime() < endUtc.getTime() &&
-                s.endAt.getTime() > startUtc.getTime(),
-            ) ||
-            toCreate.some(
-              (s) =>
-                s.startAt.getTime() < endUtc.getTime() &&
-                s.endAt.getTime() > startUtc.getTime(),
-            );
-          if (overlapsAvailable) {
-            skippedOverlaps.push({ date: dateKey, startTime, endTime });
-            continue;
-          }
-
-          toCreate.push({
-            date: dateKey,
-            startTime,
-            endTime,
-            startAt: startUtc,
-            endAt: endUtc,
-            durationMinutes: slotDuration,
-            timezone,
-            description: dto.description?.trim() || null,
-          });
         }
       }
     }
@@ -2672,6 +2840,7 @@ export class AvailabilityService {
         skippedOverlapsCount: result.plan.skippedOverlaps.length,
         skippedPastCount: result.plan.skippedPastCount,
       },
+      skippedBookedConflicts: result.plan.skippedBookedConflicts,
     };
   }
 

@@ -163,6 +163,7 @@ export const meetingsApi = {
       slotDurationMinutes: payload.slotDurationMinutes
         ? Number(payload.slotDurationMinutes)
         : 60,
+      generationMode: payload.generationMode || undefined,
       weeklySchedule: payload.weeklySchedule,
       unavailableDates: Array.isArray(payload.unavailableDates)
         ? payload.unavailableDates
@@ -184,6 +185,7 @@ export const meetingsApi = {
       slotDurationMinutes: payload.slotDurationMinutes
         ? Number(payload.slotDurationMinutes)
         : 60,
+      generationMode: payload.generationMode || undefined,
       weeklySchedule: payload.weeklySchedule,
       unavailableDates: Array.isArray(payload.unavailableDates)
         ? payload.unavailableDates

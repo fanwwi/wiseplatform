@@ -38,6 +38,11 @@ import { useAuth } from "../../providers/AuthProvider";
 import { useLanguage } from "../../../i18n/LanguageContext";
 import { toSafeDownloadUrl, toSafeExternalUrl } from "../../../lib/urlSafety";
 import { ASSIGNMENT_STATUS_OPTIONS } from "../../../lib/apiMappers";
+import {
+  formatDeadlineDateTime,
+  getDeadlineUrgency,
+  getEffectiveTimezone,
+} from "../../../lib/deadlineUtils";
 import { assignmentsApi } from "../../../lib/services/assignmentsApi";
 import {
   documentsApi,
@@ -48,8 +53,9 @@ const PAGE_SIZE = 20;
 
 export default function StudentAssignmentsPage() {
   const { user, isLoading: authLoading } = useAuth();
-  const { tr, translateStatus } = useLanguage();
+  const { locale, tr, translateStatus } = useLanguage();
   const studentId = user?.studentProfileId || null;
+  const viewerTimezone = getEffectiveTimezone(user?.timezone);
 
   const [sidebarOpen, setSidebarOpen] = useState(false);
 
@@ -962,10 +968,29 @@ export default function StudentAssignmentsPage() {
                         </div>
 
                         <div className={styles.assignmentRight}>
-                          <div className={styles.deadline}>
-                            <CalendarDays size={14} />
-                            <span>{task.deadline || "—"}</span>
-                          </div>
+                          {(() => {
+                            const urgency = getDeadlineUrgency(task);
+                            return (
+                              <div
+                                className={styles.deadline}
+                                style={
+                                  urgency.isOverdue
+                                    ? { color: "var(--wise-danger-text)", fontWeight: 700 }
+                                    : urgency.isUpcoming
+                                      ? { color: "var(--wise-warning-text)", fontWeight: 700 }
+                                      : undefined
+                                }
+                              >
+                                <CalendarDays size={14} />
+                                <span>
+                                  {formatDeadlineDateTime(
+                                    task.currentDeadlineAt || task.deadline,
+                                    { locale, timeZone: viewerTimezone },
+                                  )}
+                                </span>
+                              </div>
+                            );
+                          })()}
 
                           <div style={{ display: "flex", gap: 8, flexWrap: "wrap", justifyContent: "flex-end" }}>
                             {task.rawStatus === "ASSIGNED" && (

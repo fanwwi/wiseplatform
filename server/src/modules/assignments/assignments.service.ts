@@ -209,6 +209,12 @@ export class AssignmentsService {
             creatorRole: null,
             assignedBy: { role: UserRole.CURATOR },
           },
+          {
+            creatorRole: null,
+            mentorId: null,
+            curatorId: { not: null },
+            assignedBy: { role: { notIn: [UserRole.MENTOR, UserRole.ADMIN] } },
+          },
         ],
       };
     }
@@ -220,7 +226,11 @@ export class AssignmentsService {
             creatorRole: null,
             assignedBy: { role: UserRole.MENTOR },
           },
-          { mentorId: { not: null } },
+          {
+            creatorRole: null,
+            curatorId: null,
+            mentorId: { not: null },
+          },
         ],
       };
     }
@@ -435,6 +445,9 @@ export class AssignmentsService {
               creatorRole: UserRole.CURATOR,
               assignedBy: { curatorProfile: { id: query.curatorId } },
             },
+            {
+              responsibleReviewer: { curatorProfile: { id: query.curatorId } },
+            },
           ],
         });
       }
@@ -472,6 +485,9 @@ export class AssignmentsService {
               creatorRole: UserRole.MENTOR,
               assignedBy: { mentorProfile: { id: query.mentorId } },
             },
+            {
+              responsibleReviewer: { mentorProfile: { id: query.mentorId } },
+            },
           ],
         });
       }
@@ -508,6 +524,30 @@ export class AssignmentsService {
     }
     if (query.meetingId) {
       andClauses.push({ meetingId: query.meetingId });
+    }
+    if (query.deadlineFrom || query.deadlineTo) {
+      const deadlineRange: Prisma.DateTimeFilter = {};
+      if (query.deadlineFrom) {
+        const rawFrom = query.deadlineFrom.trim();
+        const parsedFrom = /^\d{4}-\d{2}-\d{2}$/.test(rawFrom)
+          ? new Date(`${rawFrom}T00:00:00.000Z`)
+          : new Date(rawFrom);
+        if (!Number.isNaN(parsedFrom.getTime())) {
+          deadlineRange.gte = parsedFrom;
+        }
+      }
+      if (query.deadlineTo) {
+        const rawTo = query.deadlineTo.trim();
+        const parsedTo = /^\d{4}-\d{2}-\d{2}$/.test(rawTo)
+          ? new Date(`${rawTo}T23:59:59.999Z`)
+          : new Date(rawTo);
+        if (!Number.isNaN(parsedTo.getTime())) {
+          deadlineRange.lte = parsedTo;
+        }
+      }
+      if (deadlineRange.gte || deadlineRange.lte) {
+        andClauses.push({ currentDeadlineAt: deadlineRange });
+      }
     }
     if (isOverdueFilter) {
       andClauses.push({
@@ -729,6 +769,30 @@ export class AssignmentsService {
       Boolean(query?.overdueOnly) || query?.status === AssignmentStatus.OVERDUE;
     if (query?.status && query.status !== AssignmentStatus.OVERDUE) {
       andClauses.push({ status: query.status });
+    }
+    if (query?.deadlineFrom || query?.deadlineTo) {
+      const deadlineRange: Prisma.DateTimeFilter = {};
+      if (query.deadlineFrom) {
+        const rawFrom = query.deadlineFrom.trim();
+        const parsedFrom = /^\d{4}-\d{2}-\d{2}$/.test(rawFrom)
+          ? new Date(`${rawFrom}T00:00:00.000Z`)
+          : new Date(rawFrom);
+        if (!Number.isNaN(parsedFrom.getTime())) {
+          deadlineRange.gte = parsedFrom;
+        }
+      }
+      if (query.deadlineTo) {
+        const rawTo = query.deadlineTo.trim();
+        const parsedTo = /^\d{4}-\d{2}-\d{2}$/.test(rawTo)
+          ? new Date(`${rawTo}T23:59:59.999Z`)
+          : new Date(rawTo);
+        if (!Number.isNaN(parsedTo.getTime())) {
+          deadlineRange.lte = parsedTo;
+        }
+      }
+      if (deadlineRange.gte || deadlineRange.lte) {
+        andClauses.push({ currentDeadlineAt: deadlineRange });
+      }
     }
     if (isOverdueFilter) {
       andClauses.push({

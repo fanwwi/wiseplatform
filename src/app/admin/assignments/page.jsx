@@ -35,12 +35,21 @@ import AssignmentReviewModal from "../../../components/assignments/AssignmentRev
 import AssignmentHistoryModal from "../../../components/assignments/AssignmentHistoryModal";
 import AssignmentTemplateGrid from "../../../components/assignments/AssignmentTemplateGrid";
 import CategoryQuickCreateRow from "../../../components/assignments/CategoryQuickCreateRow";
+import { useAuth } from "../../providers/AuthProvider";
 import { useLanguage } from "../../../i18n/LanguageContext";
 import {
   ASSIGNMENT_STATUS_OPTIONS,
   GOAL_STAGE_OPTIONS,
   PRIORITY_OPTIONS,
 } from "../../../lib/apiMappers";
+import {
+  dateTimeLocalToIso,
+  formatDateTimeCompact,
+  formatDeadlineDateTime,
+  getDeadlineUrgency,
+  getEffectiveTimezone,
+  isoToDateTimeLocal,
+} from "../../../lib/deadlineUtils";
 import { assignmentsApi } from "../../../lib/services/assignmentsApi";
 import { curatorsApi } from "../../../lib/services/curatorsApi";
 import { mentorsApi } from "../../../lib/services/mentorsApi";
@@ -59,7 +68,9 @@ export default function AdminAssignmentsPage() {
 
 function AdminAssignmentsContent() {
   const searchParams = useSearchParams();
+  const { user } = useAuth();
   const { locale, tr, translateStatus } = useLanguage();
+  const viewerTimezone = getEffectiveTimezone(user?.timezone);
 
   const initialStatusParam = searchParams.get("status") || "ALL";
   const validStatuses = new Set([
@@ -100,6 +111,12 @@ function AdminAssignmentsContent() {
   const [categoryFilter, setCategoryFilter] = useState("");
   const [curatorFilter, setCuratorFilter] = useState("");
   const [mentorFilter, setMentorFilter] = useState("");
+  const [studentFilter, setStudentFilter] = useState("");
+  const [deadlineFrom, setDeadlineFrom] = useState("");
+  const [deadlineTo, setDeadlineTo] = useState("");
+  const [overdueOnlyFilter, setOverdueOnlyFilter] = useState(
+    initialStatusParam.toUpperCase() === "OVERDUE",
+  );
   const [curatorSearchInput, setCuratorSearchInput] = useState("");
   const [debouncedCuratorSearch, setDebouncedCuratorSearch] = useState("");
   const [searchInput, setSearchInput] = useState("");
@@ -272,10 +289,16 @@ function AdminAssignmentsContent() {
               statusFilter === "ALL" || statusFilter === "OVERDUE"
                 ? undefined
                 : statusFilter,
-            overdueOnly: statusFilter === "OVERDUE" ? true : undefined,
+            overdueOnly:
+              overdueOnlyFilter || statusFilter === "OVERDUE"
+                ? true
+                : undefined,
             categoryId: categoryFilter || undefined,
             curatorId: curatorFilter || undefined,
             mentorId: mentorFilter || undefined,
+            studentId: studentFilter || undefined,
+            deadlineFrom: deadlineFrom || undefined,
+            deadlineTo: deadlineTo || undefined,
             curatorSearch: debouncedCuratorSearch || undefined,
             search: debouncedSearch || undefined,
             sortBy: "currentDeadlineAt",
@@ -309,9 +332,13 @@ function AdminAssignmentsContent() {
     showArchived,
     ownerRoleFilter,
     statusFilter,
+    overdueOnlyFilter,
     categoryFilter,
     curatorFilter,
     mentorFilter,
+    studentFilter,
+    deadlineFrom,
+    deadlineTo,
     debouncedCuratorSearch,
     debouncedSearch,
     reloadTick,
@@ -481,7 +508,10 @@ function AdminAssignmentsContent() {
       categoryId: item.categoryId || "",
       priority: item.rawPriority || "MEDIUM",
       status: item.rawStatus || "ASSIGNED",
-      currentDeadlineAt: item.deadline || "",
+      currentDeadlineAt: isoToDateTimeLocal(
+        item.currentDeadlineAt || item.deadline,
+        viewerTimezone,
+      ),
       rescheduleReason: "",
       allowResubmission: item.allowResubmission !== false,
     });
@@ -494,7 +524,12 @@ function AdminAssignmentsContent() {
     setBusy(true);
     setModalError("");
     try {
-      const updated = await assignmentsApi.update(editTarget.id, editForm);
+      const updated = await assignmentsApi.update(editTarget.id, {
+        ...editForm,
+        currentDeadlineAt: editForm.currentDeadlineAt
+          ? dateTimeLocalToIso(editForm.currentDeadlineAt, viewerTimezone)
+          : undefined,
+      });
       if (updated?.id) {
         setTasks((prev) =>
           prev.map((t) => (t.id === updated.id ? { ...t, ...updated } : t)),
@@ -775,40 +810,66 @@ function AdminAssignmentsContent() {
       {activeTab === "tasks" && (
         <section className={styles.panelFlush}>
           <div className={styles.toolbar}>
-            {/* Owner Role Tabs: All | Curator Assignments | Mentor Assignments */}
-            <div style={{ width: "100%", display: "flex", gap: 8, flexWrap: "wrap", marginBottom: 8 }}>
+            {/* Owner Role Tabs: All | Curators | Mentors + Overdue toggle */}
+            <div style={{ width: "100%", display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", marginBottom: 8 }}>
+              <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                <button
+                  type="button"
+                  className={`${styles.filterPill} ${ownerRoleFilter === "ALL" ? styles.filterPillActive : ""}`}
+                  onClick={() => {
+                    setOwnerRoleFilter("ALL");
+                    setTasksPage(1);
+                  }}
+                >
+                  <ClipboardList size={13} />
+                  {tr("All", "Все")} ({summary.total ?? 0})
+                </button>
+                <button
+                  type="button"
+                  className={`${styles.filterPill} ${ownerRoleFilter === "CURATOR" ? styles.filterPillActive : ""}`}
+                  onClick={() => {
+                    setOwnerRoleFilter("CURATOR");
+                    setMentorFilter("");
+                    setTasksPage(1);
+                  }}
+                >
+                  <UserCheck size={13} />
+                  {tr("Curators", "Кураторы")} ({summary.byRole?.CURATOR?.total ?? 0})
+                </button>
+                <button
+                  type="button"
+                  className={`${styles.filterPill} ${ownerRoleFilter === "MENTOR" ? styles.filterPillActive : ""}`}
+                  onClick={() => {
+                    setOwnerRoleFilter("MENTOR");
+                    setCuratorFilter("");
+                    setTasksPage(1);
+                  }}
+                >
+                  <Compass size={13} />
+                  {tr("Mentors", "Менторы")} ({summary.byRole?.MENTOR?.total ?? 0})
+                </button>
+              </div>
+
               <button
                 type="button"
-                className={`${styles.filterPill} ${ownerRoleFilter === "ALL" ? styles.filterPillActive : ""}`}
+                className={`${styles.filterPill} ${overdueOnlyFilter ? styles.filterPillActive : ""}`}
+                style={
+                  overdueOnlyFilter
+                    ? {
+                        background: "var(--wise-danger-bg)",
+                        color: "var(--wise-danger-text)",
+                        borderColor: "var(--wise-danger-border)",
+                      }
+                    : undefined
+                }
                 onClick={() => {
-                  setOwnerRoleFilter("ALL");
+                  setOverdueOnlyFilter((prev) => !prev);
+                  if (statusFilter === "OVERDUE") setStatusFilter("ALL");
                   setTasksPage(1);
                 }}
               >
-                <ClipboardList size={13} />
-                {tr("All Assignments", "Все задания")} ({summary.total ?? 0})
-              </button>
-              <button
-                type="button"
-                className={`${styles.filterPill} ${ownerRoleFilter === "CURATOR" ? styles.filterPillActive : ""}`}
-                onClick={() => {
-                  setOwnerRoleFilter("CURATOR");
-                  setTasksPage(1);
-                }}
-              >
-                <UserCheck size={13} />
-                {tr("Curator Assignments", "Задания куратора")} ({summary.byRole?.CURATOR?.total ?? 0})
-              </button>
-              <button
-                type="button"
-                className={`${styles.filterPill} ${ownerRoleFilter === "MENTOR" ? styles.filterPillActive : ""}`}
-                onClick={() => {
-                  setOwnerRoleFilter("MENTOR");
-                  setTasksPage(1);
-                }}
-              >
-                <Compass size={13} />
-                {tr("Mentor Assignments", "Задания ментора")} ({summary.byRole?.MENTOR?.total ?? 0})
+                <AlertTriangle size={13} />
+                {tr("Overdue Only", "Только просроченные")} ({summary.overdue ?? 0})
               </button>
             </div>
 
@@ -821,7 +882,7 @@ function AdminAssignmentsContent() {
                   setTasksPage(1);
                 }}
               >
-                {tr("All", "Все")}
+                {tr("All Statuses", "Все статусы")}
               </button>
               {ASSIGNMENT_STATUS_OPTIONS.map((opt) => (
                 <button
@@ -830,6 +891,9 @@ function AdminAssignmentsContent() {
                   className={`${styles.filterPill} ${statusFilter === opt.value ? styles.filterPillActive : ""}`}
                   onClick={() => {
                     setStatusFilter(opt.value);
+                    if (opt.value === "OVERDUE") {
+                      setOverdueOnlyFilter(true);
+                    }
                     setTasksPage(1);
                   }}
                 >
@@ -838,12 +902,15 @@ function AdminAssignmentsContent() {
               ))}
             </div>
 
-            <div className={styles.controlsRight}>
+            <div className={styles.controlsRight} style={{ flexWrap: "wrap", width: "100%", justifyContent: "flex-start" }}>
               <WiseSelect
                 ariaLabel={tr("Filter by curator", "Фильтр по куратору")}
                 value={curatorFilter}
                 onChange={(val) => {
                   setCuratorFilter(val);
+                  if (val && ownerRoleFilter === "MENTOR") {
+                    setOwnerRoleFilter("ALL");
+                  }
                   setTasksPage(1);
                 }}
                 options={[
@@ -857,6 +924,9 @@ function AdminAssignmentsContent() {
                 value={mentorFilter}
                 onChange={(val) => {
                   setMentorFilter(val);
+                  if (val && ownerRoleFilter === "CURATOR") {
+                    setOwnerRoleFilter("ALL");
+                  }
                   setTasksPage(1);
                 }}
                 options={[
@@ -865,30 +935,19 @@ function AdminAssignmentsContent() {
                 ]}
                 style={{ minWidth: 155 }}
               />
-              <div className={styles.searchInputWrap} style={{ maxWidth: 175 }}>
-                <Search size={14} />
-                <input
-                  type="search"
-                  value={curatorSearchInput}
-                  onChange={(e) => setCuratorSearchInput(e.target.value)}
-                  placeholder={tr("Curator name...", "Имя куратора...")}
-                />
-              </div>
-              {(curatorFilter || mentorFilter || curatorSearchInput) && (
-                <button
-                  type="button"
-                  className={styles.smallButton}
-                  onClick={() => {
-                    setCuratorFilter("");
-                    setMentorFilter("");
-                    setCuratorSearchInput("");
-                    setDebouncedCuratorSearch("");
-                    setTasksPage(1);
-                  }}
-                >
-                  <X size={13} /> {tr("Clear", "Сброс")}
-                </button>
-              )}
+              <WiseSelect
+                ariaLabel={tr("Filter by student", "Фильтр по студенту")}
+                value={studentFilter}
+                onChange={(val) => {
+                  setStudentFilter(val);
+                  setTasksPage(1);
+                }}
+                options={[
+                  { value: "", label: tr("All Students", "Все студенты") },
+                  ...activeStudents.map((s) => ({ value: s.id, label: s.name })),
+                ]}
+                style={{ minWidth: 160 }}
+              />
               <WiseSelect
                 ariaLabel={tr("Filter by category", "Фильтр по категории")}
                 value={categoryFilter}
@@ -900,17 +959,91 @@ function AdminAssignmentsContent() {
                   { value: "", label: tr("All Categories", "Все категории") },
                   ...categories.map((c) => ({ value: c.id, label: c.name })),
                 ]}
-                style={{ minWidth: 165 }}
+                style={{ minWidth: 150 }}
               />
+              <label style={{ display: "inline-flex", alignItems: "center", gap: 5, fontSize: 12, color: "var(--wise-muted)" }}>
+                <span>{tr("Deadline from:", "Дедлайн с:")}</span>
+                <input
+                  type="date"
+                  aria-label={tr("Deadline from", "Дедлайн с")}
+                  value={deadlineFrom}
+                  onChange={(e) => {
+                    setDeadlineFrom(e.target.value);
+                    setTasksPage(1);
+                  }}
+                  style={{
+                    border: "1px solid var(--wise-border)",
+                    borderRadius: 8,
+                    padding: "5px 8px",
+                    fontSize: 12.5,
+                    background: "var(--wise-surface)",
+                    color: "var(--wise-text)",
+                  }}
+                />
+              </label>
+              <label style={{ display: "inline-flex", alignItems: "center", gap: 5, fontSize: 12, color: "var(--wise-muted)" }}>
+                <span>{tr("to:", "по:")}</span>
+                <input
+                  type="date"
+                  aria-label={tr("Deadline to", "Дедлайн по")}
+                  value={deadlineTo}
+                  onChange={(e) => {
+                    setDeadlineTo(e.target.value);
+                    setTasksPage(1);
+                  }}
+                  style={{
+                    border: "1px solid var(--wise-border)",
+                    borderRadius: 8,
+                    padding: "5px 8px",
+                    fontSize: 12.5,
+                    background: "var(--wise-surface)",
+                    color: "var(--wise-text)",
+                  }}
+                />
+              </label>
               <div className={styles.searchInputWrap}>
                 <Search size={15} />
                 <input
                   type="search"
                   value={searchInput}
                   onChange={(e) => setSearchInput(e.target.value)}
-                  placeholder={tr("Search tasks or students...", "Поиск заданий или студентов...")}
+                  placeholder={tr("Search tasks, creators or students...", "Поиск заданий, авторов или студентов...")}
                 />
               </div>
+              {(ownerRoleFilter !== "ALL" ||
+                statusFilter !== "ALL" ||
+                overdueOnlyFilter ||
+                curatorFilter ||
+                mentorFilter ||
+                studentFilter ||
+                categoryFilter ||
+                deadlineFrom ||
+                deadlineTo ||
+                curatorSearchInput ||
+                searchInput) && (
+                <button
+                  type="button"
+                  className={styles.smallButton}
+                  onClick={() => {
+                    setOwnerRoleFilter("ALL");
+                    setStatusFilter("ALL");
+                    setOverdueOnlyFilter(false);
+                    setCuratorFilter("");
+                    setMentorFilter("");
+                    setStudentFilter("");
+                    setCategoryFilter("");
+                    setDeadlineFrom("");
+                    setDeadlineTo("");
+                    setCuratorSearchInput("");
+                    setDebouncedCuratorSearch("");
+                    setSearchInput("");
+                    setDebouncedSearch("");
+                    setTasksPage(1);
+                  }}
+                >
+                  <X size={13} /> {tr("Reset Filters", "Сбросить")}
+                </button>
+              )}
               <button type="button" className={styles.smallButton} onClick={reloadAll}>
                 <RefreshCw size={13} />
               </button>
@@ -943,25 +1076,28 @@ function AdminAssignmentsContent() {
                   <thead>
                     <tr>
                       <th>{tr("Task & Instruction", "Задание и инструкция")}</th>
+                      <th>{tr("Creator & Role", "Автор и роль")}</th>
                       <th>{tr("Student", "Студент")}</th>
-                      <th>{tr("Category & Goal", "Категория и цель")}</th>
-                      <th>{tr("Attempts", "Попытки")}</th>
                       <th>{tr("Deadline", "Дедлайн")}</th>
+                      <th>{tr("Created", "Создано")}</th>
                       <th>{tr("Status", "Статус")}</th>
                       <th style={{ textAlign: "right" }}>{tr("Actions", "Действия")}</th>
                     </tr>
                   </thead>
                   <tbody>
-                    {tasks.map((item) => (
+                    {tasks.map((item) => {
+                      const urgency = getDeadlineUrgency(item);
+                      return (
                       <tr key={item.id} style={{ opacity: item.isArchived ? 0.65 : 1 }}>
                         <td>
                           <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
                             <strong>{item.title}</strong>
-                            <CreatorRoleBadge
-                              role={item.creatorRole || item.assignedByRole}
-                              name={item.assignedByName || item.creatorName}
-                              compact
-                            />
+                            <span className={`${styles.badge} ${styles.badgeGray}`} style={{ fontSize: 10.5 }}>
+                              {item.category}
+                            </span>
+                            <span className={`${styles.badge} ${styles.badgeGray}`} style={{ fontSize: 10.5 }}>
+                              {item.submissions.length} {tr("att.", "поп.")}
+                            </span>
                           </div>
                           <div style={{ fontSize: 12, color: "var(--wise-muted)", marginTop: 3, whiteSpace: "pre-wrap" }}>
                             {item.description || item.personalInstruction || "—"}
@@ -971,6 +1107,17 @@ function AdminAssignmentsContent() {
                               {item.personalInstruction}
                             </div>
                           )}
+                          {item.goalTitle && (
+                            <div style={{ fontSize: 11.5, color: "var(--wise-muted)", marginTop: 2 }}>
+                              {tr("Goal:", "Цель:")} {item.goalTitle}
+                            </div>
+                          )}
+                        </td>
+                        <td>
+                          <CreatorRoleBadge
+                            role={item.creatorRole || item.assignedByRole}
+                            name={item.assignedByName || item.creatorName}
+                          />
                         </td>
                         <td>
                           <Link
@@ -986,26 +1133,41 @@ function AdminAssignmentsContent() {
                           </div>
                         </td>
                         <td>
-                          <span>{item.category}</span>
-                          {item.goalTitle && (
-                            <div style={{ fontSize: 12, color: "var(--wise-muted)" }}>{item.goalTitle}</div>
-                          )}
-                        </td>
-                        <td>
-                          <span className={`${styles.badge} ${styles.badgeGray}`}>
-                            {item.submissions.length}
+                          <span
+                            style={{
+                              fontSize: 12.5,
+                              fontWeight: urgency.isOverdue || urgency.isUpcoming ? 650 : 500,
+                              color: urgency.isOverdue
+                                ? "var(--wise-danger-text)"
+                                : urgency.isUpcoming
+                                  ? "var(--wise-warning-text)"
+                                  : undefined,
+                            }}
+                          >
+                            {formatDeadlineDateTime(item.currentDeadlineAt || item.deadline, {
+                              locale,
+                              timeZone: viewerTimezone,
+                            })}
                           </span>
-                        </td>
-                        <td>
-                          <span>{item.deadline || "—"}</span>
                           {item.rescheduleCount > 0 && (
                             <div style={{ fontSize: 11, color: "var(--wise-warning-text)" }}>
                               {tr(`Moved ${item.rescheduleCount}x`, `Перенос: ${item.rescheduleCount}x`)}
                             </div>
                           )}
                         </td>
+                        <td style={{ fontSize: 12, color: "var(--wise-muted)", whiteSpace: "nowrap" }}>
+                          {formatDateTimeCompact(item.createdAt, {
+                            locale,
+                            timeZone: viewerTimezone,
+                          })}
+                        </td>
                         <td>
-                          <StatusBadge value={item.status} />
+                          <div style={{ display: "flex", gap: 4, flexWrap: "wrap" }}>
+                            <StatusBadge value={item.status} />
+                            {urgency.isOverdue && item.rawStatus !== "OVERDUE" && (
+                              <StatusBadge value="Overdue" />
+                            )}
+                          </div>
                         </td>
                         <td>
                           <div className={styles.rowActions} style={{ justifyContent: "flex-end" }}>
@@ -1058,7 +1220,8 @@ function AdminAssignmentsContent() {
                           </div>
                         </td>
                       </tr>
-                    ))}
+                      );
+                    })}
                   </tbody>
                 </table>
               </div>
@@ -1595,14 +1758,17 @@ function AdminAssignmentsContent() {
             </div>
             <div className={styles.formGrid}>
               <div className={styles.formField}>
-                <label>{tr("Deadline", "Дедлайн")}</label>
+                <label>{tr("Deadline (Date & Time)", "Дедлайн (дата и время)")}</label>
                 <input
-                  type="date"
+                  type="datetime-local"
                   value={editForm.currentDeadlineAt}
                   onChange={(e) =>
                     setEditForm((p) => ({ ...p, currentDeadlineAt: e.target.value }))
                   }
                 />
+                <span style={{ fontSize: 11, color: "var(--wise-muted)" }}>
+                  {tr("Timezone:", "Часовой пояс:")} {viewerTimezone}
+                </span>
               </div>
               <div className={styles.formField}>
                 <label>{tr("Priority", "Приоритет")}</label>

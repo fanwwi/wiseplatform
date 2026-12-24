@@ -14,8 +14,27 @@ export function cleanPayload(obj, { preserveEmptyString = false } = {}) {
 
 export function toIsoDate(value, endOfDay = true) {
   if (!value) return undefined;
-  if (typeof value === "string" && value.includes("T")) return value;
-  return `${value}${endOfDay ? "T23:59:59.000Z" : "T00:00:00.000Z"}`;
+  if (typeof value === "string") {
+    const trimmed = value.trim();
+    if (!trimmed) return undefined;
+    if (trimmed.includes("T")) {
+      // Already has explicit timezone offset (Z or +HH:MM / -HH:MM)
+      if (/[zZ]$|[+-]\d{2}:?\d{2}$/.test(trimmed)) {
+        return trimmed;
+      }
+      // datetime-local value without offset -> convert local wall-clock time to UTC ISO
+      const parsed = new Date(trimmed);
+      if (!Number.isNaN(parsed.getTime())) {
+        return parsed.toISOString();
+      }
+      return `${trimmed}:00.000Z`;
+    }
+    return `${trimmed}${endOfDay ? "T23:59:59.000Z" : "T00:00:00.000Z"}`;
+  }
+  if (value instanceof Date && !Number.isNaN(value.getTime())) {
+    return value.toISOString();
+  }
+  return undefined;
 }
 
 export function defaultDatePlusDays(days = 7) {

@@ -20,6 +20,7 @@ import { goalsApi } from "../../../lib/services/goalsApi";
 import { applicationsApi } from "../../../lib/services/applicationsApi";
 import { RoadmapStatusBadge } from "../../../components/common/RoadmapBadge";
 import MyLearningLibraryAccessCard from "../../../components/learning/components/MyLearningLibraryAccessCard/MyLearningLibraryAccessCard";
+import StaffMyAssignmentsSection from "../../../components/assignments/StaffMyAssignmentsSection";
 
 export default function MentorDashboardPage() {
   const { user, isLoading: authLoading } = useAuth();
@@ -284,6 +285,13 @@ export default function MentorDashboardPage() {
           )}
         </section>
       </div>
+
+      <StaffMyAssignmentsSection
+        role="MENTOR"
+        assignedRows={assignedRows}
+        reloadTick={reloadTick}
+        onMutated={reload}
+      />
     </div>
   );
 }

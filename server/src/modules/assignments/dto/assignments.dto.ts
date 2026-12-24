@@ -465,6 +465,20 @@ export class ListAssignmentsQueryDto extends PaginationQueryDto {
   @IsBoolean()
   overdueOnly?: boolean;
 
+  @ApiPropertyOptional({
+    description: 'Filter assignments with deadline on or after this date/datetime (ISO 8601 or YYYY-MM-DD)',
+  })
+  @IsOptional()
+  @IsDateString()
+  deadlineFrom?: string;
+
+  @ApiPropertyOptional({
+    description: 'Filter assignments with deadline on or before this date/datetime (ISO 8601 or YYYY-MM-DD)',
+  })
+  @IsOptional()
+  @IsDateString()
+  deadlineTo?: string;
+
   @ApiPropertyOptional({ enum: ASSIGNMENT_SORT_FIELDS, default: 'currentDeadlineAt' })
   @IsOptional()
   @IsIn(ASSIGNMENT_SORT_FIELDS)

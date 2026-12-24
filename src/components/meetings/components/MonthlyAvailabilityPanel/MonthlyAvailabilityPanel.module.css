@@ -57,14 +57,20 @@
   font-family: inherit;
 }
 
+.timeInputInvalid {
+  border-color: var(--wise-danger-border);
+  background: var(--wise-danger-bg);
+  color: var(--wise-danger-text);
+}
+
 .splitGrid {
   display: grid;
-  grid-template-columns: minmax(320px, 430px) 1fr;
+  grid-template-columns: minmax(340px, 460px) 1fr;
   gap: 16px;
   align-items: start;
 }
 
-@media (max-width: 1020px) {
+@media (max-width: 1080px) {
   .splitGrid {
     grid-template-columns: 1fr;
   }
@@ -107,22 +113,27 @@
 .weekdayList {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 9px;
 }
 
 .weekdayRow {
   border: 1px solid var(--wise-border);
-  border-radius: 9px;
-  padding: 9px 10px;
+  border-radius: 10px;
+  padding: 10px 11px;
   background: var(--wise-surface-alt);
   display: flex;
   flex-direction: column;
-  gap: 7px;
+  gap: 8px;
 }
 
 .weekdayRowEnabled {
   background: var(--wise-surface);
   border-color: var(--wise-info-border);
+}
+
+.weekdayRowInvalid {
+  border-color: var(--wise-danger-border);
+  background: rgba(239, 68, 68, 0.03);
 }
 
 .weekdayTop {
@@ -137,11 +148,63 @@
   display: inline-flex;
   align-items: center;
   gap: 7px;
-  font-size: 13px;
-  font-weight: 650;
+  font-size: 13.5px;
+  font-weight: 700;
   color: var(--wise-navy);
   cursor: pointer;
-  min-width: 108px;
+}
+
+.slotCountTag {
+  font-size: 11px;
+  font-weight: 650;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: var(--wise-info-bg);
+  color: var(--wise-info-text);
+  border: 1px solid var(--wise-info-border);
+}
+
+.unavailableTag {
+  font-size: 12px;
+  color: var(--wise-muted);
+  font-style: italic;
+}
+
+.intervalsStack {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding-left: 4px;
+}
+
+.intervalCard {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 7px 9px;
+  border-radius: 8px;
+  border: 1px solid var(--wise-border);
+  background: var(--wise-surface-alt);
+}
+
+.intervalCardInvalid {
+  border-color: var(--wise-danger-border);
+  background: var(--wise-danger-bg);
+}
+
+.intervalRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.intervalBadge {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--wise-muted);
+  min-width: 72px;
 }
 
 .timePair {
@@ -151,20 +214,53 @@
   flex-wrap: wrap;
 }
 
-.unavailableTag {
-  font-size: 12px;
+.timeFieldLabel {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11.5px;
   color: var(--wise-muted);
-  font-style: italic;
 }
 
-.breakRow {
-  display: flex;
+.intervalError {
+  display: inline-flex;
   align-items: center;
-  gap: 6px;
-  padding-left: 22px;
+  gap: 5px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--wise-danger-text);
+}
+
+.addSlotBtn {
+  align-self: flex-start;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 10px;
+  border-radius: 8px;
+  border: 1px dashed var(--wise-accent);
+  background: transparent;
+  color: var(--wise-accent-text);
   font-size: 12px;
-  color: var(--wise-muted);
-  flex-wrap: wrap;
+  font-weight: 650;
+  cursor: pointer;
+  transition: background 0.14s ease;
+}
+
+.addSlotBtn:hover {
+  background: var(--wise-info-bg);
+}
+
+.validationSummary {
+  padding: 10px 12px;
+  border-radius: 9px;
+  background: var(--wise-danger-bg);
+  border: 1px solid var(--wise-danger-border);
+  color: var(--wise-danger-text);
+  font-size: 12.5px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
 }
 
 .actionStack {
@@ -199,20 +295,21 @@
 }
 
 .dayCellEmpty {
-  min-height: 76px;
+  min-height: 92px;
   border-radius: 8px;
   background: transparent;
 }
 
 .dayCell {
-  min-height: 76px;
+  min-height: 92px;
   border-radius: 9px;
   border: 1px solid var(--wise-border);
   background: var(--wise-surface);
   padding: 6px;
   display: flex;
   flex-direction: column;
-  justify-content: space-between;
+  justify-content: flex-start;
+  gap: 4px;
   text-align: left;
   cursor: pointer;
   transition: border-color 0.14s ease, background 0.14s ease;
@@ -246,13 +343,46 @@
   display: flex;
   flex-direction: column;
   gap: 3px;
+  width: 100%;
+}
+
+.slotChipAvail {
+  font-size: 10px;
+  font-weight: 650;
+  padding: 1px 4px;
+  border-radius: 4px;
+  background: var(--wise-success-bg);
+  color: var(--wise-success-text);
+  border: 1px solid var(--wise-success-border);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.slotChipBooked {
+  font-size: 10px;
+  font-weight: 650;
+  padding: 1px 4px;
+  border-radius: 4px;
+  background: var(--wise-danger-bg);
+  color: var(--wise-danger-text);
+  border: 1px solid var(--wise-danger-border);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.slotChipMore {
+  font-size: 10px;
+  font-weight: 700;
+  color: var(--wise-accent-text);
 }
 
 .pillAvail {
   font-size: 10.5px;
   font-weight: 700;
-  padding: 1px 5px;
-  border-radius: 5px;
+  padding: 1px 6px;
+  border-radius: 999px;
   background: var(--wise-success-bg);
   color: var(--wise-success-text);
   border: 1px solid var(--wise-success-border);
@@ -261,8 +391,8 @@
 .pillBooked {
   font-size: 10.5px;
   font-weight: 700;
-  padding: 1px 5px;
-  border-radius: 5px;
+  padding: 1px 6px;
+  border-radius: 999px;
   background: var(--wise-danger-bg);
   color: var(--wise-danger-text);
   border: 1px solid var(--wise-danger-border);
@@ -319,13 +449,57 @@
   font-weight: 650;
 }
 
-.previewList {
-  max-height: 220px;
+.previewGroupedList {
+  max-height: 290px;
   overflow-y: auto;
   display: flex;
   flex-direction: column;
+  gap: 8px;
+  padding-right: 4px;
+}
+
+.previewDateGroup {
+  background: var(--wise-surface);
+  border: 1px solid var(--wise-border);
+  border-radius: 8px;
+  padding: 8px 10px;
+  display: flex;
+  flex-direction: column;
   gap: 5px;
+}
+
+.previewDateHeader {
   font-size: 12px;
+  font-weight: 700;
+  color: var(--wise-navy);
+}
+
+.previewChipsRow {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.previewIntervalChip {
+  font-size: 11.5px;
+  font-weight: 600;
+  padding: 2px 7px;
+  border-radius: 6px;
+  background: var(--wise-success-bg);
+  color: var(--wise-success-text);
+  border: 1px solid var(--wise-success-border);
+}
+
+.conflictBox {
+  border: 1px solid var(--wise-warning-border);
+  background: var(--wise-warning-bg);
+  color: var(--wise-warning-text);
+  border-radius: 9px;
+  padding: 10px 12px;
+  font-size: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
 }
 
 .noticeOk {

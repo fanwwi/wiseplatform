@@ -39,6 +39,13 @@ import {
   GOAL_STAGE_OPTIONS,
   PRIORITY_OPTIONS,
 } from "../../../lib/apiMappers";
+import {
+  dateTimeLocalToIso,
+  formatDeadlineDateTime,
+  getDeadlineUrgency,
+  getEffectiveTimezone,
+  isoToDateTimeLocal,
+} from "../../../lib/deadlineUtils";
 import { assignmentsApi } from "../../../lib/services/assignmentsApi";
 import { curatorsApi } from "../../../lib/services/curatorsApi";
 import AssignmentDistributionWizard from "../../../components/assignments/AssignmentDistributionWizard";
@@ -52,6 +59,10 @@ const PAGE_SIZE = 20;
 export default function CuratorAssignmentsPage() {
   const { user } = useAuth();
   const { locale, tr, translateStatus } = useLanguage();
+  const viewerTimezone = useMemo(
+    () => getEffectiveTimezone(user?.timezone),
+    [user?.timezone],
+  );
 
   const [activeTab, setActiveTab] = useState("tasks"); // "tasks" | "templates"
   const [assignedRows, setAssignedRows] = useState([]);
@@ -324,7 +335,10 @@ export default function CuratorAssignmentsPage() {
       personalInstruction: item.personalInstruction || "",
       priority: item.rawPriority || "MEDIUM",
       status: item.rawStatus || "ASSIGNED",
-      currentDeadlineAt: item.deadline || "",
+      currentDeadlineAt: isoToDateTimeLocal(
+        item.currentDeadlineAt || item.deadline,
+        viewerTimezone,
+      ),
       rescheduleReason: "",
       allowResubmission: item.allowResubmission !== false,
     });
@@ -337,7 +351,12 @@ export default function CuratorAssignmentsPage() {
     setBusy(true);
     setModalError("");
     try {
-      const updated = await assignmentsApi.update(editTarget.id, editForm);
+      const updated = await assignmentsApi.update(editTarget.id, {
+        ...editForm,
+        currentDeadlineAt: editForm.currentDeadlineAt
+          ? dateTimeLocalToIso(editForm.currentDeadlineAt, viewerTimezone)
+          : undefined,
+      });
       if (updated?.id) {
         setTasks((prev) =>
           prev.map((t) => (t.id === updated.id ? { ...t, ...updated } : t)),
@@ -789,7 +808,45 @@ export default function CuratorAssignmentsPage() {
                               {item.submissions.length}
                             </span>
                           </td>
-                          <td>{item.deadline || "—"}</td>
+                          <td>
+                            {(() => {
+                              const urgency = getDeadlineUrgency(item);
+                              return (
+                                <div style={{ display: "flex", flexDirection: "column", gap: 3 }}>
+                                  <span
+                                    style={{
+                                      fontSize: 12.5,
+                                      fontWeight: urgency.isOverdue || urgency.isUpcoming ? 650 : 500,
+                                      color: urgency.isOverdue
+                                        ? "var(--wise-danger-text)"
+                                        : urgency.isUpcoming
+                                          ? "var(--wise-warning-text)"
+                                          : undefined,
+                                    }}
+                                  >
+                                    {formatDeadlineDateTime(item.currentDeadlineAt || item.deadline, {
+                                      locale,
+                                      timeZone: viewerTimezone,
+                                    })}
+                                  </span>
+                                  {urgency.isUpcoming && (
+                                    <span
+                                      className={`${styles.badge}`}
+                                      style={{
+                                        alignSelf: "flex-start",
+                                        fontSize: 10.5,
+                                        background: "var(--wise-warning-bg)",
+                                        color: "var(--wise-warning-text)",
+                                        border: "1px solid var(--wise-warning-border)",
+                                      }}
+                                    >
+                                      {tr("Due Soon", "Скоро срок")}
+                                    </span>
+                                  )}
+                                </div>
+                              );
+                            })()}
+                          </td>
                           <td>
                             <div style={{ display: "flex", gap: 4, flexWrap: "wrap" }}>
                               <StatusBadge value={item.status} />
@@ -1091,14 +1148,17 @@ export default function CuratorAssignmentsPage() {
             </div>
             <div className={styles.formGrid}>
               <div className={styles.formField}>
-                <label>{tr("Deadline", "Дедлайн")}</label>
+                <label>{tr("Deadline (Date & Time)", "Дедлайн (дата и время)")}</label>
                 <input
-                  type="date"
+                  type="datetime-local"
                   value={editForm.currentDeadlineAt}
                   onChange={(e) =>
                     setEditForm((p) => ({ ...p, currentDeadlineAt: e.target.value }))
                   }
                 />
+                <span style={{ fontSize: 11, color: "var(--wise-muted)" }}>
+                  {tr("Timezone:", "Часовой пояс:")} {viewerTimezone}
+                </span>
               </div>
               <div className={styles.formField}>
                 <label>{tr("Priority", "Приоритет")}</label>

@@ -53,6 +53,8 @@ export const assignmentsApi = {
           params.overdueOnly !== undefined
             ? Boolean(params.overdueOnly)
             : undefined,
+        deadlineFrom: params.deadlineFrom || undefined,
+        deadlineTo: params.deadlineTo || undefined,
         sortBy: params.sortBy || undefined,
         sortOrder: params.sortOrder || undefined,
       },
