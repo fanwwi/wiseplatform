@@ -71,17 +71,42 @@ export class MeetingsController {
     return this.meetingsService.createMeeting(user, dto);
   }
 
+  @Get('staff-tasks/workspace')
+  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.MENTOR)
+  @ApiOperation({
+    summary:
+      'Unified personal "My Tasks" workspace combining the authenticated employee’s assigned Student Requests, post-meeting follow-ups, and standalone personal tasks',
+  })
+  getPersonalTasksWorkspace(
+    @CurrentUser() user: AuthenticatedUser,
+    @Query() query: ListStaffTasksQueryDto,
+  ) {
+    return this.meetingsService.getPersonalTasksWorkspace(user, query);
+  }
+
   @Get('staff-tasks')
   @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.MENTOR)
   @ApiOperation({
     summary:
-      'List private post-meeting Advisor (Curator/Mentor/Admin) tasks and notes owned by the current staff user',
+      'List private Advisor (Curator/Mentor/Admin) tasks and notes owned strictly by the current staff user',
   })
   listStaffTasks(
     @CurrentUser() user: AuthenticatedUser,
     @Query() query: ListStaffTasksQueryDto,
   ) {
     return this.meetingsService.listStaffTasks(user, query);
+  }
+
+  @Get('staff-tasks/:taskId')
+  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.MENTOR)
+  @ApiOperation({
+    summary: 'Get a single private personal staff task (owner only)',
+  })
+  getStaffTaskById(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('taskId', ParseUUIDPipe) taskId: string,
+  ) {
+    return this.meetingsService.getStaffTaskById(user, taskId);
   }
 
   @Post('staff-tasks')

@@ -93,7 +93,7 @@ test("Deadline timezone utilities round-trip accurately across timezones and nev
   assert.equal(submittedLate.isOverdue, false);
 });
 
-test("Curator and Mentor dashboards include dedicated My Assignments section with full management", () => {
+test("Curator, Mentor, and Admin dashboards include personal My Tasks workspace (not student homework) and Meeting Details separates Student Homework vs My Personal Follow-up Tasks", () => {
   const curatorDash = fs.readFileSync(
     path.join(repoRoot, "src/app/curator/dashboard/page.jsx"),
     "utf8",
@@ -102,21 +102,40 @@ test("Curator and Mentor dashboards include dedicated My Assignments section wit
     path.join(repoRoot, "src/app/mentor/dashboard/page.jsx"),
     "utf8",
   );
-  assert.match(curatorDash, /StaffMyAssignmentsSection/);
-  assert.match(curatorDash, /role="CURATOR"/);
-  assert.match(mentorDash, /StaffMyAssignmentsSection/);
-  assert.match(mentorDash, /role="MENTOR"/);
-
-  const sectionSrc = fs.readFileSync(
-    path.join(repoRoot, "src/components/assignments/StaffMyAssignmentsSection.jsx"),
+  const adminDash = fs.readFileSync(
+    path.join(repoRoot, "src/app/admin/dashboard/page.jsx"),
     "utf8",
   );
-  assert.match(sectionSrc, /My Assignments/);
-  assert.match(sectionSrc, /scope:\s*"MINE"/);
-  assert.match(sectionSrc, /type="datetime-local"/);
-  assert.match(sectionSrc, /Last Updated/);
-  assert.match(sectionSrc, /AssignmentDistributionWizard/);
-  assert.match(sectionSrc, /AssignmentReviewModal/);
+  assert.match(curatorDash, /MyStaffTasksWorkspace/);
+  assert.match(curatorDash, /role="CURATOR"/);
+  assert.match(mentorDash, /MyStaffTasksWorkspace/);
+  assert.match(mentorDash, /role="MENTOR"/);
+  assert.match(adminDash, /MyStaffTasksWorkspace/);
+  assert.match(adminDash, /role="ADMIN"/);
+
+  const workspaceSrc = fs.readFileSync(
+    path.join(repoRoot, "src/components/tasks/MyStaffTasksWorkspace.jsx"),
+    "utf8",
+  );
+  assert.match(workspaceSrc, /My Tasks/);
+  assert.match(workspaceSrc, /All My Tasks/);
+  assert.match(workspaceSrc, /Student Requests/);
+  assert.match(workspaceSrc, /Meeting Follow-ups/);
+  assert.match(workspaceSrc, /Personal Tasks/);
+  assert.match(workspaceSrc, /getPersonalTasksWorkspace/);
+  assert.match(workspaceSrc, /type="datetime-local"/);
+  assert.match(workspaceSrc, /requestsApi\.review/);
+
+  const meetingModalSrc = fs.readFileSync(
+    path.join(
+      repoRoot,
+      "src/components/meetings/components/MeetingDetailsModal/MeetingDetailsModal.jsx",
+    ),
+    "utf8",
+  );
+  assert.match(meetingModalSrc, /Student Follow-up \/ Homework/);
+  assert.match(meetingModalSrc, /My Personal Follow-up Tasks/);
+  assert.match(meetingModalSrc, /type="datetime-local"/);
 });
 
 test("Admin Panel Assignments page supports All/Curators/Mentors, individual Curator/Mentor/Student, deadline range, overdue filter, and displays creator role & creation date", () => {

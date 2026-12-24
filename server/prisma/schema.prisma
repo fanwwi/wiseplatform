@@ -359,6 +359,12 @@ enum AvailabilitySlotStatus {
   EXPIRED
 }
 
+enum StaffTaskStatus {
+  PENDING
+  IN_PROGRESS
+  COMPLETED
+}
+
 // =============================================================================
 // 1. USERS & AUTHENTICATION
 // =============================================================================
@@ -2142,25 +2148,28 @@ model MeetingFollowUpTask {
 }
 
 model MeetingStaffTask {
-  id          String        @id @default(uuid()) @db.Uuid
-  meetingId   String?       @map("meeting_id") @db.Uuid
-  ownerUserId String        @map("owner_user_id") @db.Uuid
-  studentId   String?       @map("student_id") @db.Uuid
+  id          String          @id @default(uuid()) @db.Uuid
+  meetingId   String?         @map("meeting_id") @db.Uuid
+  ownerUserId String          @map("owner_user_id") @db.Uuid
+  studentId   String?         @map("student_id") @db.Uuid
   title       String
+  description String?
   notes       String?
-  dueAt       DateTime?     @map("due_at") @db.Timestamptz(3)
-  priority    PriorityLevel @default(MEDIUM)
-  isCompleted Boolean       @default(false) @map("is_completed")
-  completedAt DateTime?     @map("completed_at") @db.Timestamptz(3)
-  archivedAt  DateTime?     @map("archived_at") @db.Timestamptz(3)
-  createdAt   DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt   DateTime      @updatedAt @map("updated_at") @db.Timestamptz(3)
+  dueAt       DateTime?       @map("due_at") @db.Timestamptz(3)
+  priority    PriorityLevel   @default(MEDIUM)
+  status      StaffTaskStatus @default(PENDING)
+  isCompleted Boolean         @default(false) @map("is_completed")
+  completedAt DateTime?       @map("completed_at") @db.Timestamptz(3)
+  archivedAt  DateTime?       @map("archived_at") @db.Timestamptz(3)
+  createdAt   DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt   DateTime        @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   meeting   Meeting?        @relation(fields: [meetingId], references: [id], onDelete: SetNull)
   ownerUser User            @relation("MeetingStaffTaskOwner", fields: [ownerUserId], references: [id], onDelete: Cascade)
   student   StudentProfile? @relation(fields: [studentId], references: [id], onDelete: SetNull)
 
   @@index([ownerUserId, isCompleted, archivedAt])
+  @@index([ownerUserId, status, archivedAt])
   @@index([meetingId, archivedAt])
   @@map("meeting_staff_tasks")
 }

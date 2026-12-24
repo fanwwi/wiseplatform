@@ -25,6 +25,12 @@ import {
 import adminStyles from "../../../../app/admin/Admin.module.css";
 import { Modal, StatusBadge } from "../../../../app/admin/components/AdminUI";
 import { useLanguage } from "../../../../i18n/LanguageContext";
+import {
+  dateTimeLocalToIso,
+  formatDeadlineDateTime,
+  getEffectiveTimezone,
+  isoToDateTimeLocal,
+} from "../../../../lib/deadlineUtils";
 import { formatDateTime, formatShortDate } from "../../../../lib/formatters";
 import { meetingsApi } from "../../../../lib/services/meetingsApi";
 import { toSafeExternalUrl } from "../../../../lib/urlSafety";
@@ -360,17 +366,25 @@ export default function MeetingDetailsModal({
     setLocalError("");
     setLocalNotice("");
     try {
+      const effectiveTz = getEffectiveTimezone(userTz);
       const payload = {
         title: staffTaskForm.title,
+        description: staffTaskForm.description,
         notes: staffTaskForm.notes,
-        dueAt: staffTaskForm.dueDate
-          ? new Date(`${staffTaskForm.dueDate}T23:59:00.000Z`).toISOString()
+        dueAt: staffTaskForm.dueAtLocal
+          ? dateTimeLocalToIso(staffTaskForm.dueAtLocal, effectiveTz)
           : null,
         priority: staffTaskForm.priority || "MEDIUM",
+        status: staffTaskForm.status || "PENDING",
       };
       if (staffTaskForm.id) {
         await meetingsApi.updateStaffTask(staffTaskForm.id, payload);
-        setLocalNotice(tr("Advisor task updated.", "Личная задача обновлена."));
+        setLocalNotice(
+          tr(
+            "Personal follow-up task updated in My Tasks.",
+            "Личная задача обновлена в разделе «Мои задачи».",
+          ),
+        );
       } else {
         await meetingsApi.createStaffTask({
           ...payload,
@@ -378,8 +392,8 @@ export default function MeetingDetailsModal({
         });
         setLocalNotice(
           tr(
-            "Private advisor task saved (hidden from student).",
-            "Личная задача сохранена (скрыта от студента).",
+            "Personal follow-up task saved to your My Tasks workspace (hidden from student; no student notification sent).",
+            "Личная задача сохранена в «Мои задачи» (скрыта от студента, уведомление студенту не отправляется).",
           ),
         );
       }
@@ -388,7 +402,7 @@ export default function MeetingDetailsModal({
     } catch (err) {
       setLocalError(
         err?.message ||
-          tr("Failed to save advisor task.", "Не удалось сохранить личную задачу."),
+          tr("Failed to save personal follow-up task.", "Не удалось сохранить личную задачу."),
       );
     } finally {
       setLocalBusy(false);
@@ -571,7 +585,8 @@ export default function MeetingDetailsModal({
             className={`${styles.tabBtn} ${activeTab === "homework" ? styles.tabBtnActive : ""}`}
             onClick={() => setActiveTab("homework")}
           >
-            <BookOpen size={14} /> {tr("Homework", "Домашнее задание")}
+            <BookOpen size={14} />{" "}
+            {tr("Student Follow-up / Homework", "Домашнее задание студента")}
             {homeworkList.length > 0 && (
               <span className={styles.tabBadge}>{homeworkList.length}</span>
             )}
@@ -583,9 +598,10 @@ export default function MeetingDetailsModal({
               aria-selected={activeTab === "staff-tasks"}
               className={`${styles.tabBtn} ${activeTab === "staff-tasks" ? styles.tabBtnActive : ""}`}
               onClick={() => setActiveTab("staff-tasks")}
+              title={tr("Advisor Tasks & Notes", "Задачи и заметки наставника")}
             >
               <StickyNote size={14} />{" "}
-              {tr("Advisor Tasks & Notes", "Задачи наставника")}
+              {tr("My Personal Follow-up Tasks", "Мои личные задачи")}
               {openStaffTasksCount > 0 && (
                 <span className={styles.tabBadge}>{openStaffTasksCount}</span>
               )}
@@ -1436,7 +1452,7 @@ export default function MeetingDetailsModal({
           </>
         )}
 
-        {/* TAB 5: PRIVATE ADVISOR (CURATOR / MENTOR) POST-MEETING TASKS & NOTES */}
+        {/* TAB 5: MY PERSONAL FOLLOW-UP TASKS (PRIVATE TO STAFF MEMBER, SYNCED TO MY TASKS) */}
         {!isStudent && activeTab === "staff-tasks" && (
           <>
             <div
@@ -1448,21 +1464,27 @@ export default function MeetingDetailsModal({
                 flexWrap: "wrap",
               }}
             >
-              <span
-                style={{
-                  display: "inline-flex",
-                  alignItems: "center",
-                  gap: 6,
-                  fontSize: 12.5,
-                  color: "var(--wise-muted)",
-                }}
-              >
-                <Lock size={13} />
-                {tr(
-                  "Private tasks & notes for yourself after this meeting (never visible to students).",
-                  "Личные задачи и заметки для себя после этой встречи (никогда не видны студенту).",
-                )}
-              </span>
+              <div>
+                <strong style={{ fontSize: 14, color: "var(--wise-navy)", display: "block" }}>
+                  {tr("My Personal Follow-up Tasks", "Мои личные задачи после встречи")}
+                </strong>
+                <span
+                  style={{
+                    display: "inline-flex",
+                    alignItems: "center",
+                    gap: 6,
+                    fontSize: 12,
+                    color: "var(--wise-muted)",
+                    marginTop: 2,
+                  }}
+                >
+                  <Lock size={12} />
+                  {tr(
+                    "Private tasks for yourself — appear automatically in your My Tasks workspace. Never shown as student homework and never notify the student.",
+                    "Личные задачи для вас — автоматически появляются в «Моих задачах». Не отображаются как домашнее задание и не уведомляют студента.",
+                  )}
+                </span>
+              </div>
               {!staffTaskForm && (
                 <button
                   type="button"
@@ -1470,13 +1492,15 @@ export default function MeetingDetailsModal({
                   onClick={() =>
                     setStaffTaskForm({
                       title: "",
+                      description: "",
                       notes: "",
-                      dueDate: "",
+                      dueAtLocal: "",
                       priority: "MEDIUM",
+                      status: "PENDING",
                     })
                   }
                 >
-                  <Plus size={14} /> {tr("Add Task / Note", "Добавить задачу / заметку")}
+                  <Plus size={14} /> {tr("Add Personal Task", "Добавить личную задачу")}
                 </button>
               )}
             </div>
@@ -1485,7 +1509,7 @@ export default function MeetingDetailsModal({
               <form onSubmit={handleSaveStaffTask} className={styles.itemCard}>
                 <div className={styles.field}>
                   <label className={styles.fieldLabel}>
-                    {tr("Task or Note Title *", "Заголовок задачи или заметки *")}
+                    {tr("Task Title *", "Название задачи *")}
                   </label>
                   <input
                     required
@@ -1495,25 +1519,43 @@ export default function MeetingDetailsModal({
                       setStaffTaskForm({ ...staffTaskForm, title: e.target.value })
                     }
                     placeholder={tr(
-                      "e.g. Send university shortlist PDF / Check IELTS registration",
-                      "Например: Отправить список вузов / Проверить регистрацию на IELTS",
+                      "e.g. Review student's motivation letter / Prepare list of suitable universities",
+                      "Например: Проверить мотивационное письмо / Подготовить список вузов",
                     )}
                   />
                 </div>
 
                 <div className={styles.field}>
                   <label className={styles.fieldLabel}>
-                    {tr("Notes & Details (optional)", "Заметки и детали (необязательно)")}
+                    {tr("Description (optional)", "Описание (необязательно)")}
                   </label>
                   <textarea
                     className={styles.textarea}
+                    value={staffTaskForm.description}
+                    onChange={(e) =>
+                      setStaffTaskForm({ ...staffTaskForm, description: e.target.value })
+                    }
+                    placeholder={tr(
+                      "Details of what you need to prepare, review, or research...",
+                      "Подробности: что нужно проверить, подготовить или изучить...",
+                    )}
+                  />
+                </div>
+
+                <div className={styles.field}>
+                  <label className={styles.fieldLabel}>
+                    {tr("Personal Notes (optional)", "Личные заметки (необязательно)")}
+                  </label>
+                  <textarea
+                    className={styles.textarea}
+                    style={{ minHeight: 52 }}
                     value={staffTaskForm.notes}
                     onChange={(e) =>
                       setStaffTaskForm({ ...staffTaskForm, notes: e.target.value })
                     }
                     placeholder={tr(
-                      "Personal reminders, links, or follow-up points for yourself...",
-                      "Личные заметки, ссылки или пункты к следующей встрече...",
+                      "Private links or reminders for yourself...",
+                      "Личные ссылки или напоминания...",
                     )}
                   />
                 </div>
@@ -1521,16 +1563,22 @@ export default function MeetingDetailsModal({
                 <div className={styles.row2}>
                   <div className={styles.field}>
                     <label className={styles.fieldLabel}>
-                      {tr("Due Date (optional)", "Срок (необязательно)")}
+                      {tr("Deadline (Date & Time, optional)", "Дедлайн (дата и время)")}
                     </label>
                     <input
-                      type="date"
+                      type="datetime-local"
                       className={styles.input}
-                      value={staffTaskForm.dueDate}
+                      value={staffTaskForm.dueAtLocal}
                       onChange={(e) =>
-                        setStaffTaskForm({ ...staffTaskForm, dueDate: e.target.value })
+                        setStaffTaskForm({
+                          ...staffTaskForm,
+                          dueAtLocal: e.target.value,
+                        })
                       }
                     />
+                    <span style={{ fontSize: 11, color: "var(--wise-muted)" }}>
+                      {tr("Timezone:", "Часовой пояс:")} {getEffectiveTimezone(userTz)}
+                    </span>
                   </div>
                   <div className={styles.field}>
                     <label className={styles.fieldLabel}>
@@ -1553,6 +1601,26 @@ export default function MeetingDetailsModal({
                   </div>
                 </div>
 
+                <div className={styles.field}>
+                  <label className={styles.fieldLabel}>
+                    {tr("Status", "Статус")}
+                  </label>
+                  <select
+                    className={styles.select}
+                    value={staffTaskForm.status}
+                    onChange={(e) =>
+                      setStaffTaskForm({
+                        ...staffTaskForm,
+                        status: e.target.value,
+                      })
+                    }
+                  >
+                    <option value="PENDING">{tr("Pending", "Ожидает")}</option>
+                    <option value="IN_PROGRESS">{tr("In Progress", "В работе")}</option>
+                    <option value="COMPLETED">{tr("Completed", "Выполнено")}</option>
+                  </select>
+                </div>
+
                 <div className={styles.actions}>
                   <button
                     type="button"
@@ -1566,7 +1634,10 @@ export default function MeetingDetailsModal({
                     className={adminStyles.primaryButton}
                     disabled={localBusy}
                   >
-                    <Save size={14} /> {tr("Save Task / Note", "Сохранить")}
+                    <Save size={14} />{" "}
+                    {staffTaskForm.id
+                      ? tr("Save Changes", "Сохранить изменения")
+                      : tr("Save Personal Task", "Сохранить личную задачу")}
                   </button>
                 </div>
               </form>
@@ -1575,13 +1646,15 @@ export default function MeetingDetailsModal({
             {staffTasks.length === 0 ? (
               <div className={styles.emptyCard}>
                 {tr(
-                  "No personal advisor tasks or notes for this meeting yet.",
-                  "Личных задач и заметок по этой встрече пока нет.",
+                  "No personal follow-up tasks for this meeting yet. Tasks you add here appear automatically in your My Tasks dashboard.",
+                  "Личных задач после этой встречи пока нет. Добавленные здесь задачи автоматически появляются в «Моих задачах».",
                 )}
               </div>
             ) : (
               <div className={styles.cardList}>
-                {staffTasks.map((task) => (
+                {staffTasks.map((task) => {
+                  const effectiveTz = getEffectiveTimezone(userTz);
+                  return (
                   <div key={task.id} className={styles.itemCard}>
                     <div className={styles.itemCardHeader}>
                       <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
@@ -1619,6 +1692,7 @@ export default function MeetingDetailsModal({
                       </div>
 
                       <div className={styles.itemMeta}>
+                        <StatusBadge value={task.status || (task.isCompleted ? "Completed" : "Pending")} />
                         <StatusBadge value={task.priority} />
                         <span className={styles.draftPill}>
                           <Lock size={10} style={{ marginRight: 3, verticalAlign: "-1px" }} />
@@ -1627,13 +1701,18 @@ export default function MeetingDetailsModal({
                       </div>
                     </div>
 
-                    {task.notes && <p className={styles.blockText}>{task.notes}</p>}
+                    {task.description && <p className={styles.blockText}>{task.description}</p>}
+                    {task.notes && task.notes !== task.description && (
+                      <p className={styles.blockText} style={{ opacity: 0.85 }}>
+                        <strong>{tr("Notes:", "Заметки:")}</strong> {task.notes}
+                      </p>
+                    )}
 
                     <div className={styles.itemMeta} style={{ justifyContent: "space-between" }}>
                       <span>
                         {task.dueAt
-                          ? `${tr("Due:", "Срок:")} ${formatShortDate(task.dueAt, lang)}`
-                          : tr("No due date", "Без срока")}
+                          ? `${tr("Deadline:", "Дедлайн:")} ${formatDeadlineDateTime(task.dueAt, { locale: lang, timeZone: effectiveTz })}`
+                          : tr("No deadline", "Без срока")}
                       </span>
                       <div style={{ display: "flex", gap: 6 }}>
                         <button
@@ -1644,9 +1723,11 @@ export default function MeetingDetailsModal({
                             setStaffTaskForm({
                               id: task.id,
                               title: task.title,
+                              description: task.description || "",
                               notes: task.notes || "",
-                              dueDate: toDateInputValue(task.dueAt),
+                              dueAtLocal: isoToDateTimeLocal(task.dueAt, effectiveTz),
                               priority: task.rawPriority || "MEDIUM",
+                              status: task.rawStatus || (task.isCompleted ? "COMPLETED" : "PENDING"),
                             })
                           }
                         >
@@ -1664,7 +1745,8 @@ export default function MeetingDetailsModal({
                       </div>
                     </div>
                   </div>
-                ))}
+                  );
+                })}
               </div>
             )}
           </>

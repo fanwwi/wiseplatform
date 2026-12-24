@@ -20,7 +20,7 @@ import { goalsApi } from "../../../lib/services/goalsApi";
 import { applicationsApi } from "../../../lib/services/applicationsApi";
 import { RoadmapStatusBadge } from "../../../components/common/RoadmapBadge";
 import MyLearningLibraryAccessCard from "../../../components/learning/components/MyLearningLibraryAccessCard/MyLearningLibraryAccessCard";
-import StaffMyAssignmentsSection from "../../../components/assignments/StaffMyAssignmentsSection";
+import MyStaffTasksWorkspace from "../../../components/tasks/MyStaffTasksWorkspace";
 
 export default function MentorDashboardPage() {
   const { user, isLoading: authLoading } = useAuth();
@@ -286,9 +286,9 @@ export default function MentorDashboardPage() {
         </section>
       </div>
 
-      <StaffMyAssignmentsSection
+      <MyStaffTasksWorkspace
         role="MENTOR"
-        assignedRows={assignedRows}
+        students={assignedRows.map((r) => r.student).filter(Boolean)}
         reloadTick={reloadTick}
         onMutated={reload}
       />

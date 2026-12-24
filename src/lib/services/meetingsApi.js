@@ -335,6 +335,30 @@ export const meetingsApi = {
     return apiClient.patch(`/meetings/${meetingId}/homework/${assignmentId}`, body);
   },
 
+  async getPersonalTasksWorkspace(params = {}, options = {}) {
+    const res = await apiClient.get("/meetings/staff-tasks/workspace", {
+      signal: options.signal,
+      query: {
+        source:
+          params.source && params.source !== "ALL" ? params.source : undefined,
+        status:
+          params.status && params.status !== "ALL" ? params.status : undefined,
+        search: params.search?.trim() || undefined,
+        sortBy: params.sortBy || undefined,
+        meetingId: params.meetingId || undefined,
+      },
+    });
+    return {
+      items: Array.isArray(res?.items) ? res.items : [],
+      summary: res?.summary || {
+        total: 0,
+        bySource: { STUDENT_REQUEST: 0, MEETING_FOLLOW_UP: 0, PERSONAL: 0 },
+        byStatus: { PENDING: 0, IN_PROGRESS: 0, COMPLETED: 0, OVERDUE: 0 },
+        upcoming: 0,
+      },
+    };
+  },
+
   async listStaffTasks(params = {}, options = {}) {
     const res = await apiClient.get("/meetings/staff-tasks", {
       signal: options.signal,
@@ -352,9 +376,11 @@ export const meetingsApi = {
       meetingId: payload.meetingId || undefined,
       studentId: payload.studentId || undefined,
       title: payload.title?.trim(),
+      description: payload.description?.trim() || undefined,
       notes: payload.notes?.trim() || undefined,
       dueAt: payload.dueAt ? toIsoDate(payload.dueAt) : undefined,
       priority: payload.priority || "MEDIUM",
+      status: payload.status || undefined,
     });
     const res = await apiClient.post("/meetings/staff-tasks", body);
     return res?.task ? mapMeetingStaffTask(res.task) : null;
@@ -363,11 +389,16 @@ export const meetingsApi = {
   async updateStaffTask(taskId, payload) {
     const body = {};
     if (payload.title !== undefined) body.title = payload.title?.trim();
+    if (payload.description !== undefined) body.description = payload.description;
     if (payload.notes !== undefined) body.notes = payload.notes;
     if (payload.dueAt !== undefined) {
       body.dueAt = payload.dueAt ? toIsoDate(payload.dueAt) : null;
     }
+    if (payload.studentId !== undefined) {
+      body.studentId = payload.studentId || null;
+    }
     if (payload.priority !== undefined) body.priority = payload.priority;
+    if (payload.status !== undefined) body.status = payload.status;
     if (payload.isCompleted !== undefined) {
       body.isCompleted = Boolean(payload.isCompleted);
     }

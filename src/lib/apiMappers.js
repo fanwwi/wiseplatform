@@ -2270,6 +2270,13 @@ export const MEETING_STATUS_TO_UI = {
 
 export function mapMeetingStaffTask(t) {
   if (!t) return null;
+  const rawStatus =
+    t.status || (t.isCompleted ? "COMPLETED" : "PENDING");
+  const statusLabelMap = {
+    PENDING: "Pending",
+    IN_PROGRESS: "In Progress",
+    COMPLETED: "Completed",
+  };
   return {
     id: t.id,
     meetingId: t.meetingId || null,
@@ -2281,12 +2288,15 @@ export function mapMeetingStaffTask(t) {
     meetingTitle: t.meeting?.title || "",
     meetingStartAt: t.meeting?.scheduledStartAt || null,
     title: t.title || "",
+    description: t.description || "",
     notes: t.notes || "",
     dueAt: t.dueAt || null,
     dueDate: formatIsoDate(t.dueAt),
     rawPriority: t.priority || "MEDIUM",
     priority: PRIORITY_TO_UI[t.priority] || t.priority || "Medium",
-    isCompleted: Boolean(t.isCompleted),
+    rawStatus,
+    status: statusLabelMap[rawStatus] || rawStatus,
+    isCompleted: rawStatus === "COMPLETED" || Boolean(t.isCompleted),
     completedAt: t.completedAt || null,
     createdAt: t.createdAt || null,
     updatedAt: t.updatedAt || null,

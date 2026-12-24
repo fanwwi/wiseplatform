@@ -19,16 +19,15 @@ import {
 import adminStyles from "../../../../app/admin/Admin.module.css";
 import { StatusBadge } from "../../../../app/admin/components/AdminUI";
 import { useLanguage } from "../../../../i18n/LanguageContext";
-import { formatDateTime, formatShortDate } from "../../../../lib/formatters";
+import {
+  dateTimeLocalToIso,
+  formatDeadlineDateTime,
+  getEffectiveTimezone,
+  isoToDateTimeLocal,
+} from "../../../../lib/deadlineUtils";
+import { formatDateTime } from "../../../../lib/formatters";
 import { meetingsApi } from "../../../../lib/services/meetingsApi";
 import modalStyles from "../MeetingDetailsModal/MeetingDetailsModal.module.css";
-
-function toDateInputValue(iso) {
-  if (!iso) return "";
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return "";
-  return d.toISOString().slice(0, 10);
-}
 
 /**
  * Private Advisor (Curator / Mentor / Admin) Post-Meeting Tasks & Notes Panel.
@@ -120,21 +119,24 @@ export default function AdvisorTasksPanel({
     setError("");
     setNotice("");
     try {
+      const effectiveTz = getEffectiveTimezone(viewerTimezone);
       const payload = {
         title: form.title.trim(),
+        description: form.description,
         notes: form.notes,
-        dueAt: form.dueDate
-          ? new Date(`${form.dueDate}T23:59:00.000Z`).toISOString()
+        dueAt: form.dueAtLocal
+          ? dateTimeLocalToIso(form.dueAtLocal, effectiveTz)
           : null,
         priority: form.priority || "MEDIUM",
+        status: form.status || "PENDING",
         ...(form.id ? {} : { meetingId: form.meetingId || undefined }),
       };
       if (form.id) {
         await meetingsApi.updateStaffTask(form.id, payload);
-        setNotice(tr("Advisor task updated.", "Задача наставника обновлена."));
+        setNotice(tr("Advisor task updated.", "Личная задача обновлена."));
       } else {
         await meetingsApi.createStaffTask(payload);
-        setNotice(tr("Advisor task saved.", "Задача наставника сохранена."));
+        setNotice(tr("Advisor task saved.", "Личная задача сохранена."));
       }
       setForm(null);
       refresh();
@@ -219,10 +221,12 @@ export default function AdvisorTasksPanel({
               onClick={() =>
                 setForm({
                   title: "",
+                  description: "",
                   notes: "",
                   meetingId: "",
-                  dueDate: "",
+                  dueAtLocal: "",
                   priority: "MEDIUM",
+                  status: "PENDING",
                 })
               }
             >
@@ -291,10 +295,26 @@ export default function AdvisorTasksPanel({
 
           <div className={modalStyles.field}>
             <label className={modalStyles.fieldLabel}>
-              {tr("Notes & Details (optional)", "Заметки и детали (необязательно)")}
+              {tr("Description (optional)", "Описание (необязательно)")}
             </label>
             <textarea
               className={modalStyles.textarea}
+              value={form.description}
+              onChange={(e) => setForm({ ...form, description: e.target.value })}
+              placeholder={tr(
+                "Describe what you need to prepare, review, or follow up on...",
+                "Опишите, что нужно подготовить или проверить...",
+              )}
+            />
+          </div>
+
+          <div className={modalStyles.field}>
+            <label className={modalStyles.fieldLabel}>
+              {tr("Personal Notes (optional)", "Личные заметки (необязательно)")}
+            </label>
+            <textarea
+              className={modalStyles.textarea}
+              style={{ minHeight: 52 }}
               value={form.notes}
               onChange={(e) => setForm({ ...form, notes: e.target.value })}
               placeholder={tr(
@@ -307,13 +327,13 @@ export default function AdvisorTasksPanel({
           <div className={modalStyles.row2}>
             <div className={modalStyles.field}>
               <label className={modalStyles.fieldLabel}>
-                {tr("Due Date (optional)", "Срок (необязательно)")}
+                {tr("Deadline (Date & Time, optional)", "Дедлайн (дата и время)")}
               </label>
               <input
-                type="date"
+                type="datetime-local"
                 className={modalStyles.input}
-                value={form.dueDate}
-                onChange={(e) => setForm({ ...form, dueDate: e.target.value })}
+                value={form.dueAtLocal}
+                onChange={(e) => setForm({ ...form, dueAtLocal: e.target.value })}
               />
             </div>
 
@@ -446,16 +466,21 @@ export default function AdvisorTasksPanel({
                 </div>
               </div>
 
-              {task.notes && (
-                <p className={modalStyles.blockText}>{task.notes}</p>
+              {task.description && (
+                <p className={modalStyles.blockText}>{task.description}</p>
+              )}
+              {task.notes && task.notes !== task.description && (
+                <p className={modalStyles.blockText} style={{ opacity: 0.85 }}>
+                  <strong>{tr("Notes:", "Заметки:")}</strong> {task.notes}
+                </p>
               )}
 
               <div className={modalStyles.itemMeta} style={{ justifyContent: "space-between" }}>
                 <div style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "center" }}>
                   <span>
                     {task.dueAt
-                      ? `${tr("Due:", "Срок:")} ${formatShortDate(task.dueAt, lang)}`
-                      : tr("No due date", "Без срока")}
+                      ? `${tr("Deadline:", "Дедлайн:")} ${formatDeadlineDateTime(task.dueAt, { locale: lang, timeZone: getEffectiveTimezone(viewerTimezone) })}`
+                      : tr("No deadline", "Без срока")}
                   </span>
                   {task.studentName && (
                     <span>
@@ -484,10 +509,15 @@ export default function AdvisorTasksPanel({
                       setForm({
                         id: task.id,
                         title: task.title,
+                        description: task.description || "",
                         notes: task.notes || "",
                         meetingId: task.meetingId || "",
-                        dueDate: toDateInputValue(task.dueAt),
+                        dueAtLocal: isoToDateTimeLocal(
+                          task.dueAt,
+                          getEffectiveTimezone(viewerTimezone),
+                        ),
                         priority: task.rawPriority || "MEDIUM",
+                        status: task.rawStatus || (task.isCompleted ? "COMPLETED" : "PENDING"),
                       })
                     }
                   >

@@ -20,6 +20,7 @@ import {
 import styles from "../Admin.module.css";
 import { Modal, StatusBadge } from "../components/AdminUI";
 import WiseSelect from "../../../components/common/WiseSelect";
+import MyStaffTasksWorkspace from "../../../components/tasks/MyStaffTasksWorkspace";
 import { useLanguage } from "../../../i18n/LanguageContext";
 import { reportsApi } from "../../../lib/services/reportsApi";
 import { studentsApi } from "../../../lib/services/studentsApi";
@@ -510,6 +511,13 @@ export default function AdminDashboardPage() {
           )}
         </section>
       </div>
+
+      <MyStaffTasksWorkspace
+        role="ADMIN"
+        students={activeStudents}
+        reloadTick={reloadTick}
+        onMutated={reload}
+      />
 
       {assignModalStudent && (
         <Modal

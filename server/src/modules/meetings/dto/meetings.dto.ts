@@ -1,5 +1,9 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { MeetingStatus, PriorityLevel } from '@prisma/client';
+import {
+  MeetingStatus,
+  PriorityLevel,
+  StaffTaskStatus,
+} from '@prisma/client';
 import { Transform, Type } from 'class-transformer';
 import {
   IsBoolean,
@@ -427,13 +431,42 @@ export class ListStaffTasksQueryDto {
   @IsUUID('4')
   meetingId?: string;
 
-  @ApiPropertyOptional({ enum: ['OPEN', 'COMPLETED', 'ALL'], default: 'ALL' })
+  @ApiPropertyOptional({
+    enum: ['OPEN', 'PENDING', 'IN_PROGRESS', 'COMPLETED', 'OVERDUE', 'ALL'],
+    default: 'ALL',
+  })
   @IsOptional()
   @Transform(({ value }) =>
     typeof value === 'string' ? value.trim().toUpperCase() : value,
   )
-  @IsIn(['OPEN', 'COMPLETED', 'ALL'])
-  status?: 'OPEN' | 'COMPLETED' | 'ALL';
+  @IsIn(['OPEN', 'PENDING', 'IN_PROGRESS', 'COMPLETED', 'OVERDUE', 'ALL'])
+  status?: 'OPEN' | 'PENDING' | 'IN_PROGRESS' | 'COMPLETED' | 'OVERDUE' | 'ALL';
+
+  @ApiPropertyOptional({
+    enum: ['ALL', 'STUDENT_REQUEST', 'MEETING_FOLLOW_UP', 'PERSONAL'],
+    default: 'ALL',
+  })
+  @IsOptional()
+  @Transform(({ value }) =>
+    typeof value === 'string' ? value.trim().toUpperCase() : value,
+  )
+  @IsIn(['ALL', 'STUDENT_REQUEST', 'MEETING_FOLLOW_UP', 'PERSONAL'])
+  source?: 'ALL' | 'STUDENT_REQUEST' | 'MEETING_FOLLOW_UP' | 'PERSONAL';
+
+  @ApiPropertyOptional({ maxLength: 150 })
+  @IsOptional()
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
+  @IsString()
+  @MaxLength(150)
+  search?: string;
+
+  @ApiPropertyOptional({
+    enum: ['deadline', 'createdAt', 'priority'],
+    default: 'deadline',
+  })
+  @IsOptional()
+  @IsIn(['deadline', 'createdAt', 'priority'])
+  sortBy?: 'deadline' | 'createdAt' | 'priority';
 }
 
 export class CreateMeetingStaffTaskDto {
@@ -464,6 +497,12 @@ export class CreateMeetingStaffTaskDto {
   @IsOptional()
   @IsString()
   @MaxLength(5000)
+  description?: string;
+
+  @ApiPropertyOptional({ maxLength: 5000 })
+  @IsOptional()
+  @IsString()
+  @MaxLength(5000)
   notes?: string;
 
   @ApiPropertyOptional({ format: 'date-time' })
@@ -475,6 +514,11 @@ export class CreateMeetingStaffTaskDto {
   @IsOptional()
   @IsEnum(PriorityLevel)
   priority?: PriorityLevel;
+
+  @ApiPropertyOptional({ enum: StaffTaskStatus, default: StaffTaskStatus.PENDING })
+  @IsOptional()
+  @IsEnum(StaffTaskStatus)
+  status?: StaffTaskStatus;
 }
 
 export class UpdateMeetingStaffTaskDto {
@@ -491,6 +535,13 @@ export class UpdateMeetingStaffTaskDto {
   @ValidateIf((_, val) => val !== null)
   @IsString()
   @MaxLength(5000)
+  description?: string | null;
+
+  @ApiPropertyOptional({ maxLength: 5000, nullable: true })
+  @IsOptional()
+  @ValidateIf((_, val) => val !== null)
+  @IsString()
+  @MaxLength(5000)
   notes?: string | null;
 
   @ApiPropertyOptional({ format: 'date-time', nullable: true })
@@ -499,10 +550,21 @@ export class UpdateMeetingStaffTaskDto {
   @IsDateString()
   dueAt?: string | null;
 
+  @ApiPropertyOptional({ format: 'uuid', nullable: true })
+  @IsOptional()
+  @ValidateIf((_, val) => val !== null)
+  @IsUUID('4')
+  studentId?: string | null;
+
   @ApiPropertyOptional({ enum: PriorityLevel })
   @IsOptional()
   @IsEnum(PriorityLevel)
   priority?: PriorityLevel;
+
+  @ApiPropertyOptional({ enum: StaffTaskStatus })
+  @IsOptional()
+  @IsEnum(StaffTaskStatus)
+  status?: StaffTaskStatus;
 
   @ApiPropertyOptional()
   @IsOptional()
