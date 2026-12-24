@@ -100,6 +100,7 @@ export function parseVideoUrl(rawUrl, clientOrigin = null) {
           fs: "0",
           disablekb: "1",
           playsinline: "1",
+          cc_load_policy: "0",
         });
         if (clientOrigin && /^https?:\/\//i.test(clientOrigin)) {
           params.set("origin", clientOrigin);
@@ -129,6 +130,7 @@ export function parseVideoUrl(rawUrl, clientOrigin = null) {
           fs: "0",
           disablekb: "1",
           playsinline: "1",
+          cc_load_policy: "0",
         });
         if (clientOrigin && /^https?:\/\//i.test(clientOrigin)) {
           params.set("origin", clientOrigin);
@@ -236,6 +238,9 @@ export function parseVideoPlayerMessage(origin, rawData) {
   if (origin.includes("youtube")) {
     if (payload.event === "onReady") {
       return { type: "READY" };
+    }
+    if (payload.event === "onApiChange") {
+      return { type: "API_CHANGE" };
     }
     if (payload.event === "onStateChange" && typeof payload.info === "number") {
       if (payload.info === 0) return { type: "ENDED", playerState: 0 };

@@ -35,6 +35,7 @@ import { mapUiStatusToCuratorEnum } from "../../../lib/apiMappers";
 import CredentialsRevealModal from "../../../components/common/CredentialsRevealModal";
 import PresenceBadge from "../../../components/common/PresenceBadge";
 import WiseSelect from "../../../components/common/WiseSelect";
+import StaffMemberLearningAccessEditor from "../../../components/learning/components/StaffMemberLearningAccessEditor/StaffMemberLearningAccessEditor";
 
 const PAGE_LIMIT = 15;
 
@@ -1051,6 +1052,7 @@ export default function AdminCuratorsPage() {
           title={viewTarget.name}
           subtitle={`${viewTarget.specialization || tr("Mentorship", "Менторство")} · ${viewTarget.region || "—"}`}
           onClose={() => setViewTarget(null)}
+          maxWidth={680}
         >
           {viewLoading ? (
             <p style={{ fontSize: 13.5, color: "var(--wise-muted)" }}>
@@ -1158,6 +1160,15 @@ export default function AdminCuratorsPage() {
                   )}
                 </div>
               </div>
+
+              {(viewDetail?.userId || viewTarget.userId) && !viewTarget.isArchived && (
+                <div style={{ paddingTop: 12, borderTop: "1px solid var(--wise-border)" }}>
+                  <StaffMemberLearningAccessEditor
+                    staffUserId={viewDetail?.userId || viewTarget.userId}
+                    compact
+                  />
+                </div>
+              )}
             </div>
           )}
         </Modal>

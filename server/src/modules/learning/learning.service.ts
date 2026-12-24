@@ -32,12 +32,10 @@ import {
   CreateLearningModuleDto,
   CreateLearningStageDto,
   CreateVideoLessonDto,
-  CreateVideoSubtitleDto,
   LearningReportStatusFilter,
   LearningReportsQueryDto,
   LessonVideoInputDto,
   ListModulesQueryDto,
-  ListSubtitlesQueryDto,
   ReorderLearningItemsDto,
   RequestVideoPlaybackDto,
   SetStaffMemberModuleAccessDto,
@@ -49,17 +47,10 @@ import {
   UpdateLearningStageDto,
   UpdateStaffLearningAccessDto,
   UpdateVideoLessonDto,
-  UpdateVideoSubtitleDto,
-  UploadVideoSubtitleDto,
   UpsertLessonQuizDto,
   VideoCompletionSource,
   WatchLessonProgressDto,
 } from './dto/learning.dto';
-import {
-  normalizeSubtitleLanguageCode,
-  parseAndNormalizeSubtitles,
-  resolveSubtitleLanguageLabel,
-} from './subtitles.util';
 import {
   LessonAccessRuleSource,
   ModuleAccessRuleSource,
@@ -189,35 +180,201 @@ export class LearningService {
 
   private formatStaffAccess(staffAccessRows: any[] | undefined | null) {
     const rows = Array.isArray(staffAccessRows) ? staffAccessRows : [];
-    const curators: Array<{ userId: string; fullName: string; email: string }> =
-      [];
-    const mentors: Array<{ userId: string; fullName: string; email: string }> =
-      [];
+    const curators: Array<{
+      userId: string;
+      fullName: string;
+      email: string;
+      grantedAt: string | null;
+    }> = [];
+    const mentors: Array<{
+      userId: string;
+      fullName: string;
+      email: string;
+      grantedAt: string | null;
+    }> = [];
     const userIds: string[] = [];
+    const grantedAtByUserId: Record<string, string | null> = {};
 
     for (const row of rows) {
       if (!row?.userId) continue;
       if (row.user?.archivedAt) continue;
+      const grantedAt =
+        row.createdAt instanceof Date
+          ? row.createdAt.toISOString()
+          : typeof row.createdAt === 'string' && row.createdAt
+            ? row.createdAt
+            : null;
       userIds.push(row.userId);
+      if (!(row.userId in grantedAtByUserId) || (grantedAt && !grantedAtByUserId[row.userId])) {
+        grantedAtByUserId[row.userId] = grantedAt;
+      }
       if (row.user?.role === UserRole.CURATOR) {
         curators.push({
           userId: row.userId,
           fullName: row.user.fullName ?? '',
           email: row.user.email ?? '',
+          grantedAt,
         });
       } else if (row.user?.role === UserRole.MENTOR) {
         mentors.push({
           userId: row.userId,
           fullName: row.user.fullName ?? '',
           email: row.user.email ?? '',
+          grantedAt,
         });
       }
     }
 
     return {
       userIds: Array.from(new Set(userIds)),
+      grantedAtByUserId,
       curators,
       mentors,
+    };
+  }
+
+  private buildStaffMemberAccessSummary(
+    userId: string,
+    formattedModules: Array<{
+      id: string;
+      title: string;
+      description: string | null;
+      isActive: boolean;
+      staffUserIds: string[];
+      staffAccess: { grantedAtByUserId?: Record<string, string | null> };
+      stages: Array<{
+        id: string;
+        title: string;
+        staffUserIds: string[];
+        staffAccess: { grantedAtByUserId?: Record<string, string | null> };
+        lessons: Array<{
+          id: string;
+          title: string;
+          staffUserIds: string[];
+          staffAccess: { grantedAtByUserId?: Record<string, string | null> };
+        }>;
+      }>;
+    }>,
+  ) {
+    let availableModulesCount = 0;
+    let fullModulesCount = 0;
+    let partialModulesCount = 0;
+
+    const moduleEntries = formattedModules.map((mod) => {
+      const stages = mod.stages ?? [];
+      const totalStageCount = stages.length;
+      const totalLessonCount = stages.reduce(
+        (acc, st) => acc + (st.lessons?.length ?? 0),
+        0,
+      );
+      const hasDirectModuleGrant = (mod.staffUserIds ?? []).includes(userId);
+      const moduleGrantedAt =
+        mod.staffAccess?.grantedAtByUserId?.[userId] ?? null;
+
+      const grantedStages: Array<{
+        id: string;
+        title: string;
+        grantedAt: string | null;
+      }> = [];
+      const grantedLessons: Array<{
+        id: string;
+        stageId: string;
+        stageTitle: string;
+        title: string;
+        grantedAt: string | null;
+      }> = [];
+
+      let accessibleStageCount = 0;
+      let accessibleLessonCount = 0;
+
+      for (const st of stages) {
+        const lessons = st.lessons ?? [];
+        const hasDirectStageGrant = (st.staffUserIds ?? []).includes(userId);
+        if (hasDirectStageGrant) {
+          grantedStages.push({
+            id: st.id,
+            title: st.title,
+            grantedAt: st.staffAccess?.grantedAtByUserId?.[userId] ?? null,
+          });
+        }
+
+        let stageHasAnyLessonGrant = false;
+        for (const les of lessons) {
+          const hasDirectLessonGrant = (les.staffUserIds ?? []).includes(userId);
+          if (hasDirectLessonGrant) {
+            stageHasAnyLessonGrant = true;
+            grantedLessons.push({
+              id: les.id,
+              stageId: st.id,
+              stageTitle: st.title,
+              title: les.title,
+              grantedAt: les.staffAccess?.grantedAtByUserId?.[userId] ?? null,
+            });
+          }
+          if (hasDirectModuleGrant || hasDirectStageGrant || hasDirectLessonGrant) {
+            accessibleLessonCount += 1;
+          }
+        }
+
+        if (hasDirectModuleGrant || hasDirectStageGrant || stageHasAnyLessonGrant) {
+          accessibleStageCount += 1;
+        }
+      }
+
+      const hasPartialGrant =
+        !hasDirectModuleGrant &&
+        (grantedStages.length > 0 || grantedLessons.length > 0);
+      const hasAccess = hasDirectModuleGrant || hasPartialGrant;
+
+      let accessStatus: 'GRANTED' | 'PARTIAL' | 'NO_ACCESS' = 'NO_ACCESS';
+      let accessScope: 'MODULE' | 'STAGE' | 'LESSON' | 'NONE' = 'NONE';
+      let grantedAt: string | null = null;
+
+      if (hasDirectModuleGrant) {
+        accessStatus = 'GRANTED';
+        accessScope = 'MODULE';
+        grantedAt = moduleGrantedAt;
+        availableModulesCount += 1;
+        fullModulesCount += 1;
+      } else if (hasPartialGrant) {
+        accessStatus = 'PARTIAL';
+        accessScope = grantedStages.length > 0 ? 'STAGE' : 'LESSON';
+        const candidateDates = [
+          ...grantedStages.map((s) => s.grantedAt),
+          ...grantedLessons.map((l) => l.grantedAt),
+        ]
+          .filter((d): d is string => Boolean(d))
+          .sort();
+        grantedAt = candidateDates[0] ?? null;
+        availableModulesCount += 1;
+        partialModulesCount += 1;
+      }
+
+      return {
+        moduleId: mod.id,
+        moduleTitle: mod.title,
+        description: mod.description ?? null,
+        isActive: mod.isActive !== false,
+        hasAccess,
+        accessStatus,
+        accessScope,
+        grantedAt,
+        stageCount: totalStageCount,
+        lessonCount: totalLessonCount,
+        accessibleStageCount,
+        accessibleLessonCount,
+        inheritedFromModule: hasDirectModuleGrant,
+        grantedStages,
+        grantedLessons,
+      };
+    });
+
+    return {
+      totalModules: formattedModules.length,
+      availableModulesCount,
+      fullModulesCount,
+      partialModulesCount,
+      modules: moduleEntries,
     };
   }
 
@@ -1560,21 +1717,13 @@ export class LearningService {
         );
       }
 
-      const playbackSession = this.providers.createPlaybackSession({
+      return this.providers.createPlaybackSession({
         actor,
         lessonId: lesson.id,
         videoId: targetPart.id,
         sourceUrl: targetPart.externalVideoUrl,
         requestOrigin,
       });
-      const subtitles = await this.fetchSubtitlesSummaryForPlayback(
-        lesson.id,
-        targetPart.id,
-      );
-      return {
-        ...playbackSession,
-        subtitles,
-      };
     }
 
     if (this.isRestrictedStaff(actor)) {
@@ -1600,21 +1749,13 @@ export class LearningService {
           );
         }
         if (cached.sourceUrl && cached.videoId) {
-          const playbackSession = this.providers.createPlaybackSession({
+          return this.providers.createPlaybackSession({
             actor,
             lessonId: cached.lessonId,
             videoId: cached.videoId,
             sourceUrl: cached.sourceUrl,
             requestOrigin,
           });
-          const subtitles = await this.fetchSubtitlesSummaryForPlayback(
-            cached.lessonId,
-            cached.videoId,
-          );
-          return {
-            ...playbackSession,
-            subtitles,
-          };
         }
       }
 
@@ -1716,21 +1857,13 @@ export class LearningService {
         );
       }
 
-      const playbackSession = this.providers.createPlaybackSession({
+      return this.providers.createPlaybackSession({
         actor,
         lessonId: lesson!.id,
         videoId: targetPart.id,
         sourceUrl: targetPart.externalVideoUrl,
         requestOrigin,
       });
-      const subtitles = await this.fetchSubtitlesSummaryForPlayback(
-        lesson!.id,
-        targetPart.id,
-      );
-      return {
-        ...playbackSession,
-        subtitles,
-      };
     }
 
     if (actor.role !== UserRole.STUDENT || !actor.studentProfileId) {
@@ -1759,21 +1892,13 @@ export class LearningService {
         );
       }
       if (cached.sourceUrl && cached.videoId) {
-        const playbackSession = this.providers.createPlaybackSession({
+        return this.providers.createPlaybackSession({
           actor,
           lessonId: cached.lessonId,
           videoId: cached.videoId,
           sourceUrl: cached.sourceUrl,
           requestOrigin,
         });
-        const subtitles = await this.fetchSubtitlesSummaryForPlayback(
-          cached.lessonId,
-          cached.videoId,
-        );
-        return {
-          ...playbackSession,
-          subtitles,
-        };
       }
     }
 
@@ -1935,21 +2060,13 @@ export class LearningService {
     }
 
     // 7. Issue short-lived signed playback session (never includes raw permanent URL)
-    const playbackSession = this.providers.createPlaybackSession({
+    return this.providers.createPlaybackSession({
       actor,
       lessonId: lesson!.id,
       videoId: rawPart!.id,
       sourceUrl: rawPart!.externalVideoUrl,
       requestOrigin,
     });
-    const subtitles = await this.fetchSubtitlesSummaryForPlayback(
-      lesson!.id,
-      rawPart!.id,
-    );
-    return {
-      ...playbackSession,
-      subtitles,
-    };
   }
 
   // -------------------------------------------------------------------------
@@ -5005,6 +5122,44 @@ export class LearningService {
       this.loadFullTree(false, { forStaff: true }),
     ]);
 
+    const modules = rawModules.map((mod: any) => {
+      const modStaff = this.formatStaffAccess(mod.staffAccess);
+      return {
+        id: mod.id,
+        title: mod.title,
+        description: mod.description ?? null,
+        isActive: mod.isActive,
+        accessMode: mod.accessMode,
+        staffUserIds: modStaff.userIds,
+        grantedAtByUserId: modStaff.grantedAtByUserId,
+        staffAccess: modStaff,
+        stages: (mod.stages ?? []).map((st: any) => {
+          const stStaff = this.formatStaffAccess(st.staffAccess);
+          return {
+            id: st.id,
+            moduleId: mod.id,
+            title: st.title,
+            staffUserIds: stStaff.userIds,
+            grantedAtByUserId: stStaff.grantedAtByUserId,
+            staffAccess: stStaff,
+            lessons: (st.lessons ?? []).map((l: any) => {
+              const lStaff = this.formatStaffAccess(l.staffAccess);
+              return {
+                id: l.id,
+                stageId: st.id,
+                moduleId: mod.id,
+                title: l.title,
+                isActive: l.isActive,
+                staffUserIds: lStaff.userIds,
+                grantedAtByUserId: lStaff.grantedAtByUserId,
+                staffAccess: lStaff,
+              };
+            }),
+          };
+        }),
+      };
+    });
+
     const curators = curatorProfiles.map((cp: any) => ({
       userId: cp.userId,
       profileId: cp.id,
@@ -5014,6 +5169,7 @@ export class LearningService {
       status: cp.status,
       specialization: cp.specialization ?? null,
       region: cp.region ?? null,
+      accessSummary: this.buildStaffMemberAccessSummary(cp.userId, modules),
     }));
 
     const mentors = mentorProfiles.map((mp: any) => ({
@@ -5025,42 +5181,8 @@ export class LearningService {
       status: mp.status,
       specialization: mp.specialization ?? null,
       region: mp.region ?? null,
+      accessSummary: this.buildStaffMemberAccessSummary(mp.userId, modules),
     }));
-
-    const modules = rawModules.map((mod: any) => {
-      const modStaff = this.formatStaffAccess(mod.staffAccess);
-      return {
-        id: mod.id,
-        title: mod.title,
-        description: mod.description,
-        isActive: mod.isActive,
-        accessMode: mod.accessMode,
-        staffUserIds: modStaff.userIds,
-        staffAccess: modStaff,
-        stages: (mod.stages ?? []).map((st: any) => {
-          const stStaff = this.formatStaffAccess(st.staffAccess);
-          return {
-            id: st.id,
-            moduleId: mod.id,
-            title: st.title,
-            staffUserIds: stStaff.userIds,
-            staffAccess: stStaff,
-            lessons: (st.lessons ?? []).map((l: any) => {
-              const lStaff = this.formatStaffAccess(l.staffAccess);
-              return {
-                id: l.id,
-                stageId: st.id,
-                moduleId: mod.id,
-                title: l.title,
-                isActive: l.isActive,
-                staffUserIds: lStaff.userIds,
-                staffAccess: lStaff,
-              };
-            }),
-          };
-        }),
-      };
-    });
 
     return {
       curators,
@@ -5093,8 +5215,15 @@ export class LearningService {
       (s: any) => s.userId,
     );
 
+    const nextSet = new Set(nextUserIds);
+    const removedUserIds = previousUserIds.filter((id: string) => !nextSet.has(id));
+
     await this.prisma.$transaction(async (tx) => {
-      if (tx.learningModuleStaffAccess?.deleteMany) {
+      if (removedUserIds.length > 0 && tx.learningModuleStaffAccess?.deleteMany) {
+        await tx.learningModuleStaffAccess.deleteMany({
+          where: { moduleId, userId: { in: removedUserIds } },
+        });
+      } else if (nextUserIds.length === 0 && tx.learningModuleStaffAccess?.deleteMany) {
         await tx.learningModuleStaffAccess.deleteMany({
           where: { moduleId },
         });
@@ -5165,8 +5294,15 @@ export class LearningService {
       (s: any) => s.userId,
     );
 
+    const nextSet = new Set(nextUserIds);
+    const removedUserIds = previousUserIds.filter((id: string) => !nextSet.has(id));
+
     await this.prisma.$transaction(async (tx) => {
-      if (tx.learningStageStaffAccess?.deleteMany) {
+      if (removedUserIds.length > 0 && tx.learningStageStaffAccess?.deleteMany) {
+        await tx.learningStageStaffAccess.deleteMany({
+          where: { stageId, userId: { in: removedUserIds } },
+        });
+      } else if (nextUserIds.length === 0 && tx.learningStageStaffAccess?.deleteMany) {
         await tx.learningStageStaffAccess.deleteMany({
           where: { stageId },
         });
@@ -5237,8 +5373,15 @@ export class LearningService {
       (s: any) => s.userId,
     );
 
+    const nextSet = new Set(nextUserIds);
+    const removedUserIds = previousUserIds.filter((id: string) => !nextSet.has(id));
+
     await this.prisma.$transaction(async (tx) => {
-      if (tx.videoLessonStaffAccess?.deleteMany) {
+      if (removedUserIds.length > 0 && tx.videoLessonStaffAccess?.deleteMany) {
+        await tx.videoLessonStaffAccess.deleteMany({
+          where: { lessonId, userId: { in: removedUserIds } },
+        });
+      } else if (nextUserIds.length === 0 && tx.videoLessonStaffAccess?.deleteMany) {
         await tx.videoLessonStaffAccess.deleteMany({
           where: { lessonId },
         });
@@ -5334,11 +5477,36 @@ export class LearningService {
           ? 'STAGE'
           : 'LESSON';
 
+      const toIso = (val: unknown) =>
+        val instanceof Date
+          ? val.toISOString()
+          : typeof val === 'string' && val
+            ? val
+            : null;
+      let grantedAt: string | null = null;
+      if (hasDirectModuleGrant) {
+        const row = (mod.staffAccess ?? []).find((r: any) => r.userId === actor.id);
+        grantedAt = toIso(row?.createdAt);
+      } else {
+        const childDates = [
+          ...stages.map((st: any) =>
+            toIso((st.staffAccess ?? []).find((r: any) => r.userId === actor.id)?.createdAt),
+          ),
+          ...lessons.map((l: any) =>
+            toIso((l.staffAccess ?? []).find((r: any) => r.userId === actor.id)?.createdAt),
+          ),
+        ]
+          .filter((d): d is string => Boolean(d))
+          .sort();
+        grantedAt = childDates[0] ?? null;
+      }
+
       return {
         id: mod.id,
         title: mod.title,
         description: mod.description ?? null,
         accessScope,
+        grantedAt,
         stageCount: stages.length,
         lessonCount: lessons.length,
         firstLessonId: lessons[0]?.id ?? null,
@@ -5407,9 +5575,11 @@ export class LearningService {
       const nextSet = new Set(uniqueModuleIds);
       revokedModuleIds = previousModuleIds.filter((id) => !nextSet.has(id));
 
-      await tx.learningModuleStaffAccess.deleteMany({
-        where: { userId },
-      });
+      if (revokedModuleIds.length > 0) {
+        await tx.learningModuleStaffAccess.deleteMany({
+          where: { userId, moduleId: { in: revokedModuleIds } },
+        });
+      }
 
       if (uniqueModuleIds.length > 0) {
         await tx.learningModuleStaffAccess.createMany({
@@ -5620,560 +5790,5 @@ export class LearningService {
       moduleIds,
       updatedStaffCount: staffUserIds.length,
     };
-  }
-
-  // -------------------------------------------------------------------------
-  // VIDEO LESSON SUBTITLES MANAGEMENT & AUTHORIZED STREAMING
-  // -------------------------------------------------------------------------
-
-  private serializeSubtitleSummary(sub: any) {
-    return {
-      id: sub.id,
-      lessonId: sub.lessonId,
-      videoId: sub.videoId ?? null,
-      languageCode: sub.languageCode,
-      languageLabel: sub.languageLabel,
-      sourceFormat: sub.sourceFormat ?? 'VTT',
-      originalFileName: sub.originalFileName ?? null,
-      isDefault: Boolean(sub.isDefault),
-      updatedAt:
-        sub.updatedAt instanceof Date
-          ? sub.updatedAt.toISOString()
-          : String(sub.updatedAt ?? new Date().toISOString()),
-    };
-  }
-
-  private async fetchSubtitlesSummaryForPlayback(
-    lessonId: string,
-    videoId?: string | null,
-  ) {
-    if (!this.prisma.lessonVideoSubtitle?.findMany) {
-      return [];
-    }
-    const where: Prisma.LessonVideoSubtitleWhereInput = videoId
-      ? {
-          lessonId,
-          OR: [{ videoId }, { videoId: null }],
-        }
-      : { lessonId };
-
-    const rows = await this.prisma.lessonVideoSubtitle.findMany({
-      where,
-      orderBy: [{ isDefault: 'desc' }, { languageLabel: 'asc' }, { createdAt: 'asc' }],
-      select: {
-        id: true,
-        lessonId: true,
-        videoId: true,
-        languageCode: true,
-        languageLabel: true,
-        sourceFormat: true,
-        originalFileName: true,
-        isDefault: true,
-        updatedAt: true,
-      },
-    });
-
-    // If a video-specific track and a lesson-level fallback share the same languageCode,
-    // prefer the video-specific track.
-    const byLang = new Map<string, any>();
-    for (const row of rows) {
-      const existing = byLang.get(row.languageCode);
-      if (!existing || (row.videoId && !existing.videoId)) {
-        byLang.set(row.languageCode, row);
-      }
-    }
-    return Array.from(byLang.values()).map((r) => this.serializeSubtitleSummary(r));
-  }
-
-  private async assertCanReadLessonForSubtitles(
-    actor: AuthenticatedUser,
-    lessonId: string,
-  ) {
-    // Reuses exact lesson access & sequential unlock checks from getLessonById
-    return this.getLessonById(actor, lessonId);
-  }
-
-  private async assertCanManageLessonForSubtitles(
-    actor: AuthenticatedUser,
-    lessonId: string,
-  ) {
-    if (actor.role === UserRole.STUDENT) {
-      throw new ForbiddenException(
-        'Students cannot add, edit, replace, or delete video subtitles.',
-      );
-    }
-    await this.assertCanManageCurriculum(actor);
-
-    const lesson = await this.prisma.videoLesson.findUnique({
-      where: { id: lessonId },
-      include: {
-        ...STAFF_ACCESS_INCLUDE,
-        videos: {
-          orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }],
-        },
-        stage: {
-          include: {
-            ...STAFF_ACCESS_INCLUDE,
-            module: {
-              include: {
-                ...STAFF_ACCESS_INCLUDE,
-              },
-            },
-          },
-        },
-      },
-    });
-    if (!lesson || lesson.archivedAt) {
-      throw new NotFoundException('Video lesson not found.');
-    }
-    if (this.isRestrictedStaff(actor)) {
-      if (
-        !lesson.isActive ||
-        lesson.stage.archivedAt ||
-        lesson.stage.module.archivedAt ||
-        !lesson.stage.module.isActive
-      ) {
-        throw new NotFoundException('Video lesson is not available.');
-      }
-      this.assertStaffCanAccessLesson(
-        actor,
-        lesson,
-        lesson.stage,
-        lesson.stage.module,
-      );
-    }
-    return lesson;
-  }
-
-  async listLessonSubtitles(
-    actor: AuthenticatedUser,
-    lessonId: string,
-    query: ListSubtitlesQueryDto = {},
-  ) {
-    const lessonView: any = await this.assertCanReadLessonForSubtitles(
-      actor,
-      lessonId,
-    );
-
-    const lockedVideoIds = new Set<string>();
-    if (actor.role === UserRole.STUDENT && Array.isArray(lessonView?.videos)) {
-      for (const v of lessonView.videos) {
-        if (v?.id && v.isLocked) {
-          lockedVideoIds.add(v.id);
-        }
-      }
-      if (query.videoId && lockedVideoIds.has(query.videoId)) {
-        throw new ForbiddenException(
-          'Finish watching the previous video part to access subtitles for this video.',
-        );
-      }
-    }
-
-    const where: Prisma.LessonVideoSubtitleWhereInput = query.videoId
-      ? {
-          lessonId,
-          OR: [{ videoId: query.videoId }, { videoId: null }],
-        }
-      : { lessonId };
-
-    const rawRows = await this.prisma.lessonVideoSubtitle.findMany({
-      where,
-      orderBy: [{ isDefault: 'desc' }, { languageLabel: 'asc' }, { createdAt: 'asc' }],
-    });
-
-    const filteredRows =
-      actor.role === UserRole.STUDENT && lockedVideoIds.size > 0
-        ? rawRows.filter((row) => !row.videoId || !lockedVideoIds.has(row.videoId))
-        : rawRows;
-
-    // Deduplicate by languageCode when scoped to a specific videoId (prefer exact videoId over lesson-wide null)
-    let finalRows = filteredRows;
-    if (query.videoId) {
-      const byLang = new Map<string, (typeof filteredRows)[number]>();
-      for (const row of filteredRows) {
-        const key = row.languageCode.toLowerCase();
-        const prev = byLang.get(key);
-        if (!prev || (row.videoId === query.videoId && prev.videoId !== query.videoId)) {
-          byLang.set(key, row);
-        }
-      }
-      finalRows = Array.from(byLang.values());
-    }
-
-    return {
-      lessonId,
-      videoId: query.videoId ?? null,
-      subtitles: finalRows.map((row) => ({
-        ...this.serializeSubtitleSummary(row),
-        ...(query.includeContent ? { vttContent: row.vttContent } : {}),
-      })),
-    };
-  }
-
-  async getLessonSubtitleById(
-    actor: AuthenticatedUser,
-    lessonId: string,
-    subtitleId: string,
-  ) {
-    const lessonView: any = await this.assertCanReadLessonForSubtitles(
-      actor,
-      lessonId,
-    );
-
-    const row = await this.prisma.lessonVideoSubtitle.findFirst({
-      where: { id: subtitleId, lessonId },
-    });
-    if (!row) {
-      throw new NotFoundException('Subtitle track not found.');
-    }
-
-    if (
-      actor.role === UserRole.STUDENT &&
-      row.videoId &&
-      Array.isArray(lessonView?.videos) &&
-      lessonView.videos.some((v: any) => v?.id === row.videoId && v.isLocked)
-    ) {
-      throw new ForbiddenException(
-        'Finish watching the previous video part to access subtitles for this video.',
-      );
-    }
-
-    return {
-      ...this.serializeSubtitleSummary(row),
-      vttContent: row.vttContent,
-    };
-  }
-
-  async createLessonSubtitle(
-    actor: AuthenticatedUser,
-    lessonId: string,
-    dto: CreateVideoSubtitleDto,
-  ) {
-    const lesson = await this.assertCanManageLessonForSubtitles(actor, lessonId);
-    const languageCode = normalizeSubtitleLanguageCode(dto.languageCode);
-    const languageLabel = resolveSubtitleLanguageLabel(
-      languageCode,
-      dto.languageLabel,
-    );
-    const parsed = parseAndNormalizeSubtitles(
-      dto.content,
-      dto.sourceFormat ?? null,
-      dto.originalFileName ?? null,
-    );
-
-    const targetVideoId = this.resolveTargetSubtitleVideoId(lesson, dto.videoId);
-
-    const saved = await this.prisma.$transaction(async (tx) => {
-      if (tx.$executeRaw) {
-        await tx.$executeRaw`SELECT id FROM video_lessons WHERE id = ${lessonId}::uuid FOR UPDATE`;
-      }
-
-      const existing = await tx.lessonVideoSubtitle.findFirst({
-        where: {
-          lessonId,
-          videoId: targetVideoId,
-          languageCode,
-        },
-      });
-
-      if (existing && !dto.replaceExisting) {
-        throw new BadRequestException(
-          `Subtitles for language "${languageLabel}" already exist for this video. Use edit or replace instead.`,
-        );
-      }
-
-      if (dto.isDefault) {
-        await tx.lessonVideoSubtitle.updateMany({
-          where: { lessonId, videoId: targetVideoId },
-          data: { isDefault: false },
-        });
-      }
-
-      const result = existing
-        ? await tx.lessonVideoSubtitle.update({
-            where: { id: existing.id },
-            data: {
-              languageLabel,
-              sourceFormat: parsed.sourceFormat,
-              originalFileName:
-                dto.originalFileName?.trim() || existing.originalFileName,
-              vttContent: parsed.vttContent,
-              isDefault:
-                dto.isDefault !== undefined ? dto.isDefault : existing.isDefault,
-              updatedById: actor.id,
-            },
-          })
-        : await tx.lessonVideoSubtitle.create({
-            data: {
-              lessonId,
-              videoId: targetVideoId,
-              languageCode,
-              languageLabel,
-              sourceFormat: parsed.sourceFormat,
-              originalFileName: dto.originalFileName?.trim() || null,
-              vttContent: parsed.vttContent,
-              isDefault: Boolean(dto.isDefault),
-              createdById: actor.id,
-              updatedById: actor.id,
-            },
-          });
-
-      await tx.activityLog.create({
-        data: {
-          actorUserId: actor.id,
-          category: 'learning',
-          actionType: existing
-            ? 'VIDEO_SUBTITLE_REPLACED'
-            : 'VIDEO_SUBTITLE_CREATED',
-          actionDescription: `${actor.fullName} ${existing ? 'replaced' : 'added'} ${languageLabel} subtitles for lesson "${lesson.title}"`,
-          entityType: 'lesson_video_subtitle',
-          entityId: result.id,
-          metadata: {
-            lessonId,
-            videoId: targetVideoId,
-            languageCode,
-            languageLabel,
-            sourceFormat: parsed.sourceFormat,
-            cueCount: parsed.cueCount,
-          },
-        },
-      });
-
-      return result;
-    });
-
-    await this.accessCache?.invalidateGlobalAccess();
-
-    return {
-      ...this.serializeSubtitleSummary(saved),
-      vttContent: saved.vttContent,
-      cueCount: parsed.cueCount,
-    };
-  }
-
-  async uploadLessonSubtitle(
-    actor: AuthenticatedUser,
-    lessonId: string,
-    file: { originalname: string; mimetype: string; size: number; buffer: Buffer },
-    dto: UploadVideoSubtitleDto,
-  ) {
-    const rawText = file.buffer.toString('utf8');
-    return this.createLessonSubtitle(actor, lessonId, {
-      videoId: dto.videoId,
-      languageCode: dto.languageCode,
-      languageLabel: dto.languageLabel,
-      content: rawText,
-      originalFileName: file.originalname,
-      isDefault: dto.isDefault,
-      replaceExisting: dto.replaceExisting,
-    });
-  }
-
-  async updateLessonSubtitle(
-    actor: AuthenticatedUser,
-    lessonId: string,
-    subtitleId: string,
-    dto: UpdateVideoSubtitleDto,
-  ) {
-    const lesson = await this.assertCanManageLessonForSubtitles(actor, lessonId);
-    const existing = await this.prisma.lessonVideoSubtitle.findFirst({
-      where: { id: subtitleId, lessonId },
-    });
-    if (!existing) {
-      throw new NotFoundException('Subtitle track not found.');
-    }
-
-    const nextLanguageCode = dto.languageCode
-      ? normalizeSubtitleLanguageCode(dto.languageCode)
-      : existing.languageCode;
-    const nextLanguageLabel =
-      dto.languageLabel !== undefined || dto.languageCode !== undefined
-        ? resolveSubtitleLanguageLabel(
-            nextLanguageCode,
-            dto.languageLabel ?? (dto.languageCode ? null : existing.languageLabel),
-          )
-        : existing.languageLabel;
-
-    let nextVttContent = existing.vttContent;
-    let nextSourceFormat = existing.sourceFormat;
-    let cueCount: number | undefined;
-
-    if (dto.content !== undefined) {
-      const parsed = parseAndNormalizeSubtitles(
-        dto.content,
-        dto.sourceFormat ?? null,
-        dto.originalFileName ?? null,
-      );
-      nextVttContent = parsed.vttContent;
-      nextSourceFormat = parsed.sourceFormat;
-      cueCount = parsed.cueCount;
-    }
-
-    const updated = await this.prisma.$transaction(async (tx) => {
-      if (tx.$executeRaw) {
-        await tx.$executeRaw`SELECT id FROM video_lessons WHERE id = ${lessonId}::uuid FOR UPDATE`;
-      }
-
-      if (nextLanguageCode !== existing.languageCode) {
-        const collision = await tx.lessonVideoSubtitle.findFirst({
-          where: {
-            lessonId,
-            videoId: existing.videoId,
-            languageCode: nextLanguageCode,
-            id: { not: subtitleId },
-          },
-        });
-        if (collision) {
-          throw new BadRequestException(
-            `Subtitles for language "${nextLanguageLabel}" already exist on this video.`,
-          );
-        }
-      }
-
-      if (dto.isDefault === true) {
-        await tx.lessonVideoSubtitle.updateMany({
-          where: {
-            lessonId,
-            videoId: existing.videoId,
-            id: { not: subtitleId },
-          },
-          data: { isDefault: false },
-        });
-      }
-
-      const row = await tx.lessonVideoSubtitle.update({
-        where: { id: subtitleId },
-        data: {
-          languageCode: nextLanguageCode,
-          languageLabel: nextLanguageLabel,
-          sourceFormat: nextSourceFormat,
-          originalFileName:
-            dto.originalFileName !== undefined
-              ? dto.originalFileName.trim() || null
-              : existing.originalFileName,
-          vttContent: nextVttContent,
-          isDefault:
-            dto.isDefault !== undefined ? dto.isDefault : existing.isDefault,
-          updatedById: actor.id,
-        },
-      });
-
-      await tx.activityLog.create({
-        data: {
-          actorUserId: actor.id,
-          category: 'learning',
-          actionType: 'VIDEO_SUBTITLE_UPDATED',
-          actionDescription: `${actor.fullName} updated ${nextLanguageLabel} subtitles for lesson "${lesson.title}"`,
-          entityType: 'lesson_video_subtitle',
-          entityId: subtitleId,
-          metadata: {
-            lessonId,
-            videoId: existing.videoId,
-            languageCode: nextLanguageCode,
-            languageLabel: nextLanguageLabel,
-          },
-        },
-      });
-
-      return row;
-    });
-
-    await this.accessCache?.invalidateGlobalAccess();
-
-    return {
-      ...this.serializeSubtitleSummary(updated),
-      vttContent: updated.vttContent,
-      ...(cueCount !== undefined ? { cueCount } : {}),
-    };
-  }
-
-  async replaceLessonSubtitle(
-    actor: AuthenticatedUser,
-    lessonId: string,
-    subtitleId: string,
-    file:
-      | { originalname: string; mimetype: string; size: number; buffer: Buffer }
-      | undefined,
-    dto: UpdateVideoSubtitleDto = {},
-  ) {
-    if (!file?.buffer && !dto.content) {
-      throw new BadRequestException(
-        'Provide a replacement .srt/.vtt file or subtitle content.',
-      );
-    }
-
-    const content = file?.buffer ? file.buffer.toString('utf8') : dto.content;
-    const originalFileName = file?.originalname ?? dto.originalFileName;
-
-    return this.updateLessonSubtitle(actor, lessonId, subtitleId, {
-      ...dto,
-      content,
-      originalFileName,
-    });
-  }
-
-  async deleteLessonSubtitle(
-    actor: AuthenticatedUser,
-    lessonId: string,
-    subtitleId: string,
-  ) {
-    const lesson = await this.assertCanManageLessonForSubtitles(actor, lessonId);
-    const existing = await this.prisma.lessonVideoSubtitle.findFirst({
-      where: { id: subtitleId, lessonId },
-    });
-    if (!existing) {
-      throw new NotFoundException('Subtitle track not found.');
-    }
-
-    await this.prisma.$transaction(async (tx) => {
-      await tx.lessonVideoSubtitle.delete({
-        where: { id: subtitleId },
-      });
-
-      await tx.activityLog.create({
-        data: {
-          actorUserId: actor.id,
-          category: 'learning',
-          actionType: 'VIDEO_SUBTITLE_DELETED',
-          actionDescription: `${actor.fullName} removed ${existing.languageLabel} subtitles from lesson "${lesson.title}"`,
-          entityType: 'lesson_video_subtitle',
-          entityId: subtitleId,
-          metadata: {
-            lessonId,
-            videoId: existing.videoId,
-            languageCode: existing.languageCode,
-            languageLabel: existing.languageLabel,
-          },
-        },
-      });
-    });
-
-    await this.accessCache?.invalidateGlobalAccess();
-
-    return {
-      deleted: true,
-      id: subtitleId,
-      lessonId,
-    };
-  }
-
-  private resolveTargetSubtitleVideoId(
-    lesson: { id: string; videos?: Array<{ id: string }> },
-    requestedVideoId?: string | null,
-  ): string | null {
-    const videos = lesson.videos ?? [];
-    if (requestedVideoId) {
-      // Legacy single-video lessons use virtual part id === lesson.id when lesson_videos is empty
-      if (requestedVideoId === lesson.id && videos.length === 0) {
-        return null;
-      }
-      if (!videos.some((v) => v.id === requestedVideoId)) {
-        throw new BadRequestException(
-          'The specified videoId does not belong to this lesson.',
-        );
-      }
-      return requestedVideoId;
-    }
-    return videos[0]?.id ?? null;
   }
 }

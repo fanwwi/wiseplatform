@@ -26,6 +26,7 @@ import {
   ClipboardList,
   CalendarClock,
   BarChart3,
+  BookOpen,
 } from "lucide-react";
 
 import styles from "../../Admin.module.css";
@@ -41,6 +42,7 @@ import PresenceBadge from "../../../../components/common/PresenceBadge";
 import { RoadmapStatusBadge } from "../../../../components/common/RoadmapBadge";
 import CredentialsRevealModal from "../../../../components/common/CredentialsRevealModal";
 import WiseSelect from "../../../../components/common/WiseSelect";
+import StaffMemberLearningAccessEditor from "../../../../components/learning/components/StaffMemberLearningAccessEditor/StaffMemberLearningAccessEditor";
 
 export default function AdminMentorProfilePage() {
   const params = useParams();
@@ -571,6 +573,12 @@ export default function AdminMentorProfilePage() {
             label: tr("Mentor Deadlines", "Дедлайны ментора"),
             count: mentorDeadlines.length,
           },
+          {
+            id: "learning-access",
+            icon: BookOpen,
+            label: tr("Learning Library Access", "Доступ к библиотеке"),
+            count: null,
+          },
         ].map((tab) => {
           const Icon = tab.icon;
           return (
@@ -582,7 +590,9 @@ export default function AdminMentorProfilePage() {
             >
               <Icon size={14} />
               {tab.label}
-              <span className={styles.filterCount}>{tab.count}</span>
+              {tab.count !== null && (
+                <span className={styles.filterCount}>{tab.count}</span>
+              )}
             </button>
           );
         })}
@@ -851,6 +861,12 @@ export default function AdminMentorProfilePage() {
               </table>
             </div>
           )}
+        </section>
+      )}
+
+      {activeTab === "learning-access" && (
+        <section className={styles.panel}>
+          <StaffMemberLearningAccessEditor staffUserId={mentor.userId} />
         </section>
       )}
 

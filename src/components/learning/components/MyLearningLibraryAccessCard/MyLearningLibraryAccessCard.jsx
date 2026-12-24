@@ -2,10 +2,11 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { ArrowUpRight, BookOpen, Lock } from "lucide-react";
+import { ArrowUpRight, BookOpen, Calendar, Lock } from "lucide-react";
 import adminStyles from "../../../../app/admin/Admin.module.css";
 import { useLanguage } from "../../../../i18n/LanguageContext";
 import { learningApi } from "../../../../lib/services/learningApi";
+import { formatGrantDate } from "../StaffMemberLearningAccessEditor/StaffMemberLearningAccessEditor";
 import styles from "./MyLearningLibraryAccessCard.module.css";
 
 /**
@@ -16,7 +17,8 @@ export default function MyLearningLibraryAccessCard({
   role = "CURATOR",
   reloadTick = 0,
 }) {
-  const { tr } = useLanguage();
+  const { tr, language } = useLanguage();
+  const locale = language === "RU" ? "ru" : "en";
   const [modules, setModules] = useState([]);
   const [loadedTick, setLoadedTick] = useState(-1);
   const [error, setError] = useState("");
@@ -115,6 +117,12 @@ export default function MyLearningLibraryAccessCard({
                       {mod.stageCount} {tr("stage(s)", "раздел(ов)")} · {mod.lessonCount}{" "}
                       {tr("lesson(s)", "урок(ов)")}
                     </span>
+                    {mod.grantedAt && (
+                      <span style={{ display: "inline-flex", alignItems: "center", gap: 3 }}>
+                        <Calendar size={11} />
+                        {formatGrantDate(mod.grantedAt, locale)}
+                      </span>
+                    )}
                   </div>
                 </div>
                 <ArrowUpRight size={16} />

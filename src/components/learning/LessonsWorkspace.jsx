@@ -71,7 +71,6 @@ export default function LessonsWorkspace({ role = "STUDENT" }) {
   const [stageModal, setStageModal] = useState(null);
   const [lessonModal, setLessonModal] = useState(null);
   const [quizModal, setQuizModal] = useState(null);
-  const [subtitleRefreshNonce, setSubtitleRefreshNonce] = useState(0);
 
   useEffect(() => {
     if (!notice) return;
@@ -1016,8 +1015,6 @@ export default function LessonsWorkspace({ role = "STUDENT" }) {
             }}
             onToggleArchiveLesson={handleToggleArchiveLesson}
             onOpenQuizBuilder={openQuizBuilder}
-            subtitleRefreshNonce={subtitleRefreshNonce}
-            onSubtitlesChanged={() => setSubtitleRefreshNonce((n) => n + 1)}
           />
         </div>
         )
@@ -1081,7 +1078,6 @@ export default function LessonsWorkspace({ role = "STUDENT" }) {
         quizModal={quizModal}
         setQuizModal={setQuizModal}
         onSaveQuiz={handleSaveQuiz}
-        onSubtitlesChanged={() => setSubtitleRefreshNonce((n) => n + 1)}
         busy={busy}
       />
     </div>

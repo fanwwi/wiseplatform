@@ -442,8 +442,6 @@ model User {
   updatedMonthlySchedules       MonthlyAvailabilitySchedule[] @relation("MonthlyAvailabilityScheduleUpdatedBy")
   createdLearningModules      LearningModule[]              @relation("LearningModuleCreatedBy")
   createdVideoLessons         VideoLesson[]                 @relation("VideoLessonCreatedBy")
-  createdVideoSubtitles       LessonVideoSubtitle[]         @relation("VideoSubtitleCreatedBy")
-  updatedVideoSubtitles       LessonVideoSubtitle[]         @relation("VideoSubtitleUpdatedBy")
   learningModuleStaffAccess   LearningModuleStaffAccess[]   @relation("LearningModuleStaffAccessUser")
   grantedModuleStaffAccess    LearningModuleStaffAccess[]   @relation("LearningModuleStaffAccessGrantedBy")
   learningStageStaffAccess    LearningStageStaffAccess[]    @relation("LearningStageStaffAccessUser")
@@ -2253,7 +2251,6 @@ model VideoLesson {
   stage          LearningStage              @relation(fields: [stageId], references: [id], onDelete: Cascade)
   createdBy      User?                      @relation("VideoLessonCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
   videos         LessonVideo[]
-  subtitles      LessonVideoSubtitle[]
   quiz           LessonQuiz?
   progresses     VideoLessonProgress[]
   videoProgress  LessonVideoProgress[]
@@ -2325,36 +2322,9 @@ model LessonVideo {
 
   lesson     VideoLesson           @relation(fields: [lessonId], references: [id], onDelete: Cascade)
   progresses LessonVideoProgress[]
-  subtitles  LessonVideoSubtitle[]
 
   @@index([lessonId, sortOrder])
   @@map("lesson_videos")
-}
-
-model LessonVideoSubtitle {
-  id               String   @id @default(uuid()) @db.Uuid
-  lessonId         String   @map("lesson_id") @db.Uuid
-  videoId          String?  @map("video_id") @db.Uuid
-  languageCode     String   @map("language_code") @db.VarChar(16)
-  languageLabel    String   @map("language_label") @db.VarChar(64)
-  sourceFormat     String   @default("VTT") @map("source_format") @db.VarChar(16)
-  originalFileName String?  @map("original_file_name")
-  vttContent       String   @map("vtt_content")
-  isDefault        Boolean  @default(false) @map("is_default")
-  createdById      String?  @map("created_by_id") @db.Uuid
-  updatedById      String?  @map("updated_by_id") @db.Uuid
-  createdAt        DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt        DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
-
-  lesson    VideoLesson  @relation(fields: [lessonId], references: [id], onDelete: Cascade)
-  video     LessonVideo? @relation(fields: [videoId], references: [id], onDelete: Cascade)
-  createdBy User?        @relation("VideoSubtitleCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
-  updatedBy User?        @relation("VideoSubtitleUpdatedBy", fields: [updatedById], references: [id], onDelete: SetNull)
-
-  @@index([lessonId, videoId])
-  @@index([videoId, languageCode])
-  @@index([lessonId, languageCode])
-  @@map("lesson_video_subtitles")
 }
 
 model LessonVideoProgress {

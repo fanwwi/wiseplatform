@@ -38,7 +38,7 @@ It replaces scattered spreadsheets and chat threads with real-time PostgreSQL pe
 - **Academic Profile & Flexible Examinations**: GPA, schools, academic records, extracurriculars, and an extensible **Academic Headlines** exam system supporting predefined exams (`IELTS`, `SAT`, `TOEFL`, `CSCA`, `ACT`, `Duolingo English Test`, `PTE Academic`, `Cambridge English`, `GRE`, `GMAT`) plus arbitrary **Other / Custom Exams** with custom scoring scales.
 - **University Applications**: Shared university catalog, admission cycles, per-student applications, checklist requirements, and readiness reviews.
 - **Documents & External Links**: Student document repository supporting both private binary file uploads (S3/R2 or local private disk) and staff-added public HTTPS external links (Google Docs, Drive, Sheets, Slides, Notion, etc.) with strict URL validation and role-isolated edit/delete ownership.
-- **Learning Library, Video Subtitles & Staff Access**: Structured video modules, protected playback sessions (Cloudflare Stream / YouTube / Vimeo embeds), multi-language `.srt`/`.vtt` video subtitle management with in-player CC switching, quizzes, student/group access controls, multi-module Curator/Mentor access assignment with dashboard access cards, and study guides.
+- **Learning Library & Staff Access**: Structured video modules, protected playback sessions (Cloudflare Stream / YouTube / Vimeo embeds), quizzes, student/group access controls, multi-module Curator/Mentor access assignment with dashboard access cards, and study guides.
 - **Notifications, Reports & Statistics**: In-app notification center with sender role attribution, email delivery abstraction, idempotent deadline/meeting reminders, role-separated statistics, and CSV/PDF reporting.
 - **Bilingual UI & Theme Support**: Full English and Russian localization (`EN` / `RU`) and Light/Dark theme support.
 
@@ -275,14 +275,13 @@ npm run dev
 ## 12. API Documentation
 
 - **API Documentation & Key Feature Endpoints** (all under `/api/v1`):
-  - **Video Subtitles**: `GET /learning/lessons/:lessonId/subtitles`, `GET /learning/lessons/:lessonId/subtitles/:subtitleId`, `POST /learning/lessons/:lessonId/subtitles`, `POST /learning/lessons/:lessonId/subtitles/upload`, `PATCH /learning/lessons/:lessonId/subtitles/:subtitleId`, `PUT /learning/lessons/:lessonId/subtitles/:subtitleId/replace`, `DELETE /learning/lessons/:lessonId/subtitles/:subtitleId`.
   - **Staff Learning Access**: `GET /learning/my-staff-access`, `GET /learning/staff-access`, `PUT /learning/staff/:userId/modules`, `PUT /learning/staff-access/bulk`.
   - **Meeting Notes, Follow-up Tasks & Homework**: `PATCH /meetings/:id/notes`, `POST /meetings/:id/publish-workspace`, `POST /meetings/:id/follow-up-tasks`, `PATCH /meetings/:id/follow-up-tasks/:taskId`, `DELETE /meetings/:id/follow-up-tasks/:taskId`, `POST /meetings/:id/homework`, `PATCH /meetings/:id/homework/:assignmentId`.
   - **External Document Links**: `POST /documents/links` (plus existing `GET /documents/students/:studentId`, `PATCH /documents/:documentId`, `DELETE /documents/:documentId`).
   - **Monthly Availability**: `GET /meetings/availability/monthly`, `POST /meetings/availability/monthly/preview`, `POST /meetings/availability/monthly/generate`, `POST /meetings/availability/monthly/unavailable-date`.
 
 ### Known Limitations
-- **Video Subtitle Synchronization**: Synchronized caption overlays rely on player time events (supported for YouTube, Vimeo, Cloudflare Stream, and direct HTML5 playback). Embed providers that do not emit playback time postMessages (such as Loom) cannot advance synchronized caption overlays.
+- **YouTube Embedded Captions**: Privacy-enhanced YouTube embeds (`youtube-nocookie.com`) pass `cc_load_policy=0` and issue IFrame Player API commands (`setOption("captions", "track", {})` and `unloadModule("captions")`) on player ready/start to prevent automatic captions where supported. Because YouTube controls caption behavior internally (including viewer-level accessibility/caption preferences and auto-generated captions), YouTube does not strictly guarantee complete caption suppression in every browser or account configuration.
 - **External Document Links**: Only public `https://` URLs without embedded credentials or local/private network hosts are accepted; external links cannot be attached as binary assignment submission files or binary resource files (use the dedicated external link field instead).
 
 When `SWAGGER_ENABLED=true` (enabled by default in local development, disabled in production unless explicitly opted in), interactive OpenAPI 3.0 documentation is served at:

@@ -14,8 +14,15 @@ const SAFE_IFRAME_SANDBOX =
  *
  * Uses YouTube's official privacy-enhanced domain (`youtube-nocookie.com`) and
  * IFrame Player API controls (`controls=0`, `rel=0`, `iv_load_policy=3`, `fs=0`,
- * `disablekb=1`, `enablejsapi=1`) paired with WISE custom player controls and
- * a navigation-locked iframe sandbox (no `allow-popups` / `allow-top-navigation`).
+ * `disablekb=1`, `enablejsapi=1`, `cc_load_policy=0`) paired with WISE custom
+ * player controls and a navigation-locked iframe sandbox (no `allow-popups` /
+ * `allow-top-navigation`).
+ *
+ * Caption limitation: `cc_load_policy=0` instructs YouTube not to force captions on
+ * by default, and `SecureVideoPlayer` additionally sends IFrame Player API commands
+ * (`setOption("captions", "track", {})` and `unloadModule("captions")`) when ready.
+ * However, YouTube controls caption behavior internally and does not strictly guarantee
+ * that captions are disabled under every viewer account or browser preference.
  *
  * Security transparency: YouTube embeds cannot completely prevent a technical user
  * from inspecting iframe network traffic to discover the underlying YouTube video ID.

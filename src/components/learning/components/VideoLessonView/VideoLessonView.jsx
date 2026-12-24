@@ -19,7 +19,6 @@ import adminStyles from "../../../../app/admin/Admin.module.css";
 import { StatusBadge } from "../../../../app/admin/components/AdminUI";
 import { useLanguage } from "../../../../i18n/LanguageContext";
 import SecureVideoPlayer from "../SecureVideoPlayer/SecureVideoPlayer";
-import SubtitleManager from "../SubtitleManager/SubtitleManager";
 import styles from "./VideoLessonView.module.css";
 
 export default function VideoLessonView({
@@ -36,8 +35,6 @@ export default function VideoLessonView({
   onEditLesson,
   onToggleArchiveLesson,
   onOpenQuizBuilder,
-  subtitleRefreshNonce = 0,
-  onSubtitlesChanged,
 }) {
   const { tr } = useLanguage();
   const startedPartsRef = useRef(new Set());
@@ -74,8 +71,6 @@ export default function VideoLessonView({
       : 0;
 
   const [partSelection, setPartSelection] = useState({ lessonId: null, idx: 0 });
-  const [localSubtitleNonce, setLocalSubtitleNonce] = useState(0);
-  const effectiveSubtitleNonce = subtitleRefreshNonce + localSubtitleNonce;
   const rawSelectedIdx =
     partSelection.lessonId === lessonId ? partSelection.idx : defaultPartIdx;
   const selectedPartIdx =
@@ -294,7 +289,6 @@ export default function VideoLessonView({
           title={`${lesson.title} — ${activePartLabel}`}
           isStudent={isStudent}
           isStaff={isStaff}
-          subtitleRefreshNonce={effectiveSubtitleNonce}
           onPlaybackStarted={handlePlaybackStarted}
           onPlaybackEnded={handlePlaybackEnded}
         />
@@ -302,22 +296,6 @@ export default function VideoLessonView({
 
       {activePart?.description && (
         <p className={styles.partDescription}>{activePart.description}</p>
-      )}
-
-      {/* Staff-only inline subtitle management panel for the active video */}
-      {isStaff && activePart && (
-        <div style={{ marginTop: 12, marginBottom: 12 }}>
-          <SubtitleManager
-            lessonId={lesson.id}
-            videoId={activePart.id !== lesson.id ? activePart.id : null}
-            videos={videos}
-            refreshNonce={effectiveSubtitleNonce}
-            onChanged={() => {
-              setLocalSubtitleNonce((n) => n + 1);
-              onSubtitlesChanged?.();
-            }}
-          />
-        </div>
       )}
 
       {/* Playback metadata + Part completion + Prev/Next controls (zero external URLs exposed to students) */}

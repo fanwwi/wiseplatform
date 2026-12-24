@@ -27,49 +27,6 @@ export const learningApi = {
   getMyStaffAccess() {
     return apiClient.get('/learning/my-staff-access');
   },
-  listSubtitles(lessonId, params = {}) {
-    return apiClient.get(`/learning/lessons/${lessonId}/subtitles`, {
-      query: params,
-    });
-  },
-  getSubtitle(lessonId, subtitleId) {
-    return apiClient.get(`/learning/lessons/${lessonId}/subtitles/${subtitleId}`);
-  },
-  createSubtitle(lessonId, payload) {
-    return apiClient.post(`/learning/lessons/${lessonId}/subtitles`, payload);
-  },
-  uploadSubtitle(lessonId, { file, videoId, languageCode, languageLabel, isDefault, replaceExisting }) {
-    const formData = new FormData();
-    formData.append('file', file);
-    if (videoId) formData.append('videoId', videoId);
-    formData.append('languageCode', languageCode);
-    if (languageLabel) formData.append('languageLabel', languageLabel);
-    if (isDefault !== undefined) formData.append('isDefault', String(Boolean(isDefault)));
-    if (replaceExisting !== undefined) formData.append('replaceExisting', String(Boolean(replaceExisting)));
-    return apiClient.post(`/learning/lessons/${lessonId}/subtitles/upload`, formData);
-  },
-  updateSubtitle(lessonId, subtitleId, payload) {
-    return apiClient.patch(`/learning/lessons/${lessonId}/subtitles/${subtitleId}`, payload);
-  },
-  replaceSubtitle(lessonId, subtitleId, { file, languageCode, languageLabel, isDefault, content }) {
-    if (file) {
-      const formData = new FormData();
-      formData.append('file', file);
-      if (languageCode) formData.append('languageCode', languageCode);
-      if (languageLabel) formData.append('languageLabel', languageLabel);
-      if (isDefault !== undefined) formData.append('isDefault', String(Boolean(isDefault)));
-      return apiClient.put(`/learning/lessons/${lessonId}/subtitles/${subtitleId}/replace`, formData);
-    }
-    return apiClient.put(`/learning/lessons/${lessonId}/subtitles/${subtitleId}/replace`, {
-      ...(languageCode ? { languageCode } : {}),
-      ...(languageLabel ? { languageLabel } : {}),
-      ...(isDefault !== undefined ? { isDefault } : {}),
-      ...(content !== undefined ? { content } : {}),
-    });
-  },
-  deleteSubtitle(lessonId, subtitleId) {
-    return apiClient.delete(`/learning/lessons/${lessonId}/subtitles/${subtitleId}`);
-  },
   getReports(params = {}) {
     return apiClient.get('/learning/reports', { query: params });
   },

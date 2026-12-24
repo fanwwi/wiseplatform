@@ -1,9 +1,8 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   AlertCircle,
-  Check,
   Loader2,
   Lock,
   Maximize2,
@@ -15,17 +14,12 @@ import {
   RotateCw,
   ShieldCheck,
   ShieldAlert,
-  Subtitles,
   Volume2,
   VolumeX,
 } from "lucide-react";
 import adminStyles from "../../../../app/admin/Admin.module.css";
 import { useLanguage } from "../../../../i18n/LanguageContext";
 import { learningApi } from "../../../../lib/services/learningApi";
-import {
-  findActiveSubtitleText,
-  parseSubtitleCues,
-} from "../../../../lib/subtitles";
 import {
   parseVideoPlayerMessage,
   SAFE_VIDEO_IFRAME_SANDBOX,
@@ -58,7 +52,6 @@ export default function SecureVideoPlayer({
   title,
   isStudent,
   isStaff,
-  subtitleRefreshNonce = 0,
   onPlaybackStarted,
   onPlaybackEnded,
 }) {
@@ -68,6 +61,7 @@ export default function SecureVideoPlayer({
   const hideControlsTimerRef = useRef(null);
   const startedRef = useRef(false);
   const endedRef = useRef(false);
+  const captionsClearedOnPlayRef = useRef(false);
 
   const [playbackState, setPlaybackState] = useState({
     key: "",
@@ -87,14 +81,6 @@ export default function SecureVideoPlayer({
   const [controlsVisible, setControlsVisible] = useState(true);
   const [watermarkSlot, setWatermarkSlot] = useState(0);
 
-  // Subtitle state (switching languages never reloads the video iframe)
-  const [availableSubtitles, setAvailableSubtitles] = useState([]);
-  const [subtitlesEnabled, setSubtitlesEnabled] = useState(false);
-  const [selectedSubtitleId, setSelectedSubtitleId] = useState(null);
-  const [ccMenuOpen, setCcMenuOpen] = useState(false);
-  const [subtitleCuesById, setSubtitleCuesById] = useState({});
-  const subtitleCacheRef = useRef({});
-
   const requestKey = lessonId
     ? `${lessonId}:${videoId || "default"}:${reloadNonce}`
     : "";
@@ -112,6 +98,7 @@ export default function SecureVideoPlayer({
     let active = true;
     startedRef.current = false;
     endedRef.current = false;
+    captionsClearedOnPlayRef.current = false;
 
     async function authorize() {
       try {
@@ -123,12 +110,6 @@ export default function SecureVideoPlayer({
         setDuration(0);
         setPlaybackRate(1);
         setControlsVisible(true);
-        setCcMenuOpen(false);
-        const tracks = Array.isArray(data?.subtitles) ? data.subtitles : [];
-        setAvailableSubtitles(tracks);
-        const defaultTrack = tracks.find((t) => t.isDefault) || tracks[0] || null;
-        setSelectedSubtitleId(defaultTrack?.id || null);
-        setSubtitlesEnabled(Boolean(tracks.find((t) => t.isDefault)));
         setPlaybackState({ key: requestKey, session: data, error: null });
       } catch (err) {
         if (!active) return;
@@ -153,94 +134,6 @@ export default function SecureVideoPlayer({
       active = false;
     };
   }, [lessonId, requestKey, tr, videoId]);
-
-  // Refresh subtitle track metadata when staff edits subtitles without restarting video
-  useEffect(() => {
-    if (!lessonId || subtitleRefreshNonce === 0) return undefined;
-    let active = true;
-    learningApi
-      .listSubtitles(lessonId, { ...(videoId ? { videoId } : {}) })
-      .then((res) => {
-        if (!active) return;
-        const tracks = Array.isArray(res?.subtitles) ? res.subtitles : [];
-        // Clear cached cues so updated subtitle text loads fresh
-        subtitleCacheRef.current = {};
-        setSubtitleCuesById({});
-        setAvailableSubtitles(tracks);
-        setSelectedSubtitleId((prevId) => {
-          if (prevId && tracks.some((t) => t.id === prevId)) return prevId;
-          const fallback = tracks.find((t) => t.isDefault) || tracks[0] || null;
-          return fallback?.id || null;
-        });
-        if (tracks.length === 0) {
-          setSubtitlesEnabled(false);
-          setCcMenuOpen(false);
-        }
-      })
-      .catch(() => {
-        // Ignore transient subtitle refresh failures
-      });
-    return () => {
-      active = false;
-    };
-  }, [lessonId, subtitleRefreshNonce, videoId]);
-
-  // Fetch cues for the selected subtitle track on demand (without touching the iframe)
-  useEffect(() => {
-    if (!lessonId || !subtitlesEnabled || !selectedSubtitleId) return undefined;
-    if (subtitleCacheRef.current[selectedSubtitleId]) return undefined;
-    let active = true;
-    learningApi
-      .getSubtitle(lessonId, selectedSubtitleId)
-      .then((track) => {
-        if (!active) return;
-        const parsed = parseSubtitleCues(track?.vttContent || "");
-        subtitleCacheRef.current[selectedSubtitleId] = parsed;
-        setSubtitleCuesById((prev) => ({
-          ...prev,
-          [selectedSubtitleId]: parsed,
-        }));
-      })
-      .catch(() => {
-        // Ignore transient subtitle fetch errors
-      });
-    return () => {
-      active = false;
-    };
-  }, [lessonId, selectedSubtitleId, subtitleRefreshNonce, subtitlesEnabled]);
-
-  // Smooth local clock progression while playing so subtitles stay tightly synchronized
-  // between iframe postMessage time updates
-  useEffect(() => {
-    if (playerState !== 1) return undefined;
-    const intervalMs = 150;
-    const timer = window.setInterval(() => {
-      setCurrentTime((prev) => prev + (intervalMs / 1000) * playbackRate);
-    }, intervalMs);
-    return () => window.clearInterval(timer);
-  }, [playbackRate, playerState]);
-
-  const activeSubtitleText = useMemo(() => {
-    if (!subtitlesEnabled || !selectedSubtitleId) return "";
-    const cues = subtitleCuesById[selectedSubtitleId] || [];
-    return findActiveSubtitleText(cues, currentTime);
-  }, [currentTime, selectedSubtitleId, subtitleCuesById, subtitlesEnabled]);
-
-  const selectedSubtitleTrack = useMemo(
-    () => availableSubtitles.find((t) => t.id === selectedSubtitleId) || null,
-    [availableSubtitles, selectedSubtitleId],
-  );
-
-  const handleSelectSubtitleTrack = useCallback((trackId) => {
-    if (!trackId) {
-      setSubtitlesEnabled(false);
-      setCcMenuOpen(false);
-      return;
-    }
-    setSelectedSubtitleId(trackId);
-    setSubtitlesEnabled(true);
-    setCcMenuOpen(false);
-  }, []);
 
   // Gently reposition the student watermark every 18s (pure client UI, zero network calls)
   useEffect(() => {
@@ -273,6 +166,15 @@ export default function SecureVideoPlayer({
       // Ignore cross-origin postMessage errors
     }
   }, []);
+
+  // Best-effort YouTube IFrame Player API commands to clear any active caption track
+  // (including auto-generated captions) when supported by the YouTube player.
+  // Note: YouTube controls caption behavior internally and does not strictly guarantee
+  // complete caption suppression across every viewer account or browser configuration.
+  const disableYouTubeCaptions = useCallback(() => {
+    sendYouTubeCommand("setOption", ["captions", "track", {}]);
+    sendYouTubeCommand("unloadModule", ["captions"]);
+  }, [sendYouTubeCommand]);
 
   const bumpControlsVisibility = useCallback(() => {
     setControlsVisible(true);
@@ -332,8 +234,16 @@ export default function SecureVideoPlayer({
         setPlaybackRate(msg.playbackRate);
       }
 
-      if (msg.type === "PLAYING") {
+      if (msg.type === "READY" || msg.type === "API_CHANGE") {
+        if (session.provider === "youtube") {
+          disableYouTubeCaptions();
+        }
+      } else if (msg.type === "PLAYING") {
         setPlayerState(1);
+        if (session.provider === "youtube" && !captionsClearedOnPlayRef.current) {
+          captionsClearedOnPlayRef.current = true;
+          disableYouTubeCaptions();
+        }
         if (isStudent && !startedRef.current) {
           startedRef.current = true;
           onPlaybackStarted?.({ currentTime: msg.currentTime ?? 1 });
@@ -353,7 +263,14 @@ export default function SecureVideoPlayer({
 
     window.addEventListener("message", handleMessage);
     return () => window.removeEventListener("message", handleMessage);
-  }, [isStudent, onPlaybackEnded, onPlaybackStarted, session?.embedUrl]);
+  }, [
+    disableYouTubeCaptions,
+    isStudent,
+    onPlaybackEnded,
+    onPlaybackStarted,
+    session?.embedUrl,
+    session?.provider,
+  ]);
 
   const handleTogglePlay = useCallback(() => {
     bumpControlsVisibility();
@@ -485,10 +402,27 @@ export default function SecureVideoPlayer({
           JSON.stringify({
             event: "command",
             func: "addEventListener",
+            args: ["onReady"],
+          }),
+          "https://www.youtube-nocookie.com",
+        );
+        win.postMessage(
+          JSON.stringify({
+            event: "command",
+            func: "addEventListener",
             args: ["onStateChange"],
           }),
           "https://www.youtube-nocookie.com",
         );
+        win.postMessage(
+          JSON.stringify({
+            event: "command",
+            func: "addEventListener",
+            args: ["onApiChange"],
+          }),
+          "https://www.youtube-nocookie.com",
+        );
+        disableYouTubeCaptions();
       } else if (session.provider === "vimeo") {
         win.postMessage(
           JSON.stringify({ method: "addEventListener", value: "finish" }),
@@ -510,7 +444,7 @@ export default function SecureVideoPlayer({
     } catch {
       // Ignore cross-origin messaging errors
     }
-  }, [session]);
+  }, [disableYouTubeCaptions, session]);
 
   if (loading) {
     return (
@@ -654,20 +588,6 @@ export default function SecureVideoPlayer({
           </div>
         )}
 
-        {/* Synchronized subtitle caption overlay (works in normal & fullscreen without reloading video) */}
-        {availableSubtitles.length > 0 && subtitlesEnabled && activeSubtitleText && (
-          <div
-            className={`${styles.subtitleOverlay} ${
-              !useCustomControls ? styles.subtitleOverlayNative : ""
-            }`}
-            role="region"
-            aria-live="polite"
-            aria-label={tr("Video subtitles", "Субтитры видео")}
-          >
-            {activeSubtitleText}
-          </div>
-        )}
-
         {/* Custom WISE Control Bar for YouTube privacy-hardened playback */}
         {useCustomControls && (
           <div
@@ -750,62 +670,6 @@ export default function SecureVideoPlayer({
                   className={styles.volumeSlider}
                   aria-label={tr("Volume", "Громкость")}
                 />
-                {availableSubtitles.length > 0 && (
-                  <div className={styles.ccWrapper}>
-                    <button
-                      type="button"
-                      className={`${styles.ccBtn} ${
-                        subtitlesEnabled ? styles.ccBtnActive : ""
-                      }`}
-                      onClick={() => setCcMenuOpen((open) => !open)}
-                      title={tr("Subtitles / CC", "Субтитры / CC")}
-                      aria-label={tr("Subtitles / CC", "Субтитры / CC")}
-                      aria-expanded={ccMenuOpen}
-                    >
-                      <Subtitles size={13} />
-                      <span>
-                        {subtitlesEnabled && selectedSubtitleTrack
-                          ? selectedSubtitleTrack.languageCode.toUpperCase()
-                          : "CC"}
-                      </span>
-                    </button>
-                    {ccMenuOpen && (
-                      <div className={styles.ccMenu} role="menu">
-                        <button
-                          type="button"
-                          role="menuitemradio"
-                          aria-checked={!subtitlesEnabled}
-                          className={`${styles.ccMenuItem} ${
-                            !subtitlesEnabled ? styles.ccMenuItemActive : ""
-                          }`}
-                          onClick={() => handleSelectSubtitleTrack(null)}
-                        >
-                          <span>{tr("Off", "Выкл")}</span>
-                          {!subtitlesEnabled && <Check size={13} />}
-                        </button>
-                        {availableSubtitles.map((track) => {
-                          const isCurrent =
-                            subtitlesEnabled && selectedSubtitleId === track.id;
-                          return (
-                            <button
-                              key={track.id}
-                              type="button"
-                              role="menuitemradio"
-                              aria-checked={isCurrent}
-                              className={`${styles.ccMenuItem} ${
-                                isCurrent ? styles.ccMenuItemActive : ""
-                              }`}
-                              onClick={() => handleSelectSubtitleTrack(track.id)}
-                            >
-                              <span>{track.languageLabel}</span>
-                              {isCurrent && <Check size={13} />}
-                            </button>
-                          );
-                        })}
-                      </div>
-                    )}
-                  </div>
-                )}
                 <button
                   type="button"
                   className={styles.rateBtn}
@@ -836,58 +700,6 @@ export default function SecureVideoPlayer({
           </div>
         )}
       </div>
-
-      {/* Subtitle / CC selector bar for providers with native iframe controls (Cloudflare Stream / Vimeo / Loom).
-          Hidden completely when no subtitles exist. */}
-      {!useCustomControls && availableSubtitles.length > 0 && (
-        <div className={styles.externalSubtitleBar}>
-          <span className={styles.externalSubtitleLabel}>
-            <Subtitles size={15} />
-            {tr("Subtitles (CC)", "Субтитры (CC)")}
-          </span>
-          <div className={styles.externalSubtitleControls}>
-            <button
-              type="button"
-              className={
-                subtitlesEnabled ? adminStyles.primaryButton : adminStyles.secondaryButton
-              }
-              style={{ padding: "4px 10px", fontSize: 12 }}
-              onClick={() => {
-                if (subtitlesEnabled) {
-                  setSubtitlesEnabled(false);
-                } else {
-                  const nextId =
-                    selectedSubtitleId ||
-                    availableSubtitles.find((t) => t.isDefault)?.id ||
-                    availableSubtitles[0]?.id;
-                  if (nextId) {
-                    setSelectedSubtitleId(nextId);
-                    setSubtitlesEnabled(true);
-                  }
-                }
-              }}
-            >
-              {subtitlesEnabled ? tr("CC On", "Субтитры вкл.") : tr("CC Off", "Субтитры выкл.")}
-            </button>
-            <select
-              className={styles.externalSubtitleSelect}
-              value={subtitlesEnabled ? selectedSubtitleId || "" : ""}
-              onChange={(e) => {
-                const val = e.target.value;
-                handleSelectSubtitleTrack(val || null);
-              }}
-              aria-label={tr("Subtitle language", "Язык субтитров")}
-            >
-              <option value="">{tr("Off", "Выкл")}</option>
-              {availableSubtitles.map((track) => (
-                <option key={track.id} value={track.id}>
-                  {track.languageLabel}
-                </option>
-              ))}
-            </select>
-          </div>
-        </div>
-      )}
 
       {/* Staff-only protection status bar (never exposes raw URLs to students) */}
       {isStaff && (

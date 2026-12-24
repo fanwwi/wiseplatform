@@ -7,7 +7,6 @@ import { Modal } from "../../../../app/admin/components/AdminUI";
 import { useLanguage } from "../../../../i18n/LanguageContext";
 import { parseVideoUrl } from "../../../../lib/videoEmbed";
 import ModuleAccessSelector from "../ModuleAccessSelector/ModuleAccessSelector";
-import SubtitleManager from "../SubtitleManager/SubtitleManager";
 import styles from "./AuthoringModals.module.css";
 
 function createEmptyVideoItem() {
@@ -34,7 +33,6 @@ export default function AuthoringModals({
   quizModal,
   setQuizModal,
   onSaveQuiz,
-  onSubtitlesChanged,
   busy,
 }) {
   const { tr } = useLanguage();
@@ -524,17 +522,6 @@ export default function AuthoringModals({
                   disabled={busy}
                 />
               )}
-            </div>
-
-            {/* Subtitle management inside Lesson Editor */}
-            <div className={styles.field}>
-              <SubtitleManager
-                lessonId={lessonModal.id || null}
-                videos={(lessonModal.videos || []).filter(
-                  (v) => v?.id && v.id !== lessonModal.id && !v.isVirtual,
-                )}
-                onChanged={onSubtitlesChanged}
-              />
             </div>
 
             <div className={styles.actions}>

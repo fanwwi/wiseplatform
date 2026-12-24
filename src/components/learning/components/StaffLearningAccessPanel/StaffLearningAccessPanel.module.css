@@ -393,6 +393,342 @@
   color: var(--wise-muted);
 }
 
+.topModeRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.filterPanel {
+  background: var(--wise-surface);
+  border: 1px solid var(--wise-border);
+  border-radius: 14px;
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.filterRow {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: center;
+}
+
+.filterGroup {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.filterLabel {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--wise-muted);
+}
+
+.filterSelect {
+  height: 36px;
+  padding: 0 10px;
+  border-radius: 9px;
+  border: 1px solid var(--wise-border);
+  background: var(--wise-surface-alt);
+  color: var(--wise-text);
+  font-size: 12.5px;
+  max-width: 260px;
+}
+
+.filterMetaRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding-top: 8px;
+  border-top: 1px solid var(--wise-border);
+}
+
+.summaryBadges {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.overviewSectionsStack {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.overviewSection {
+  background: var(--wise-surface);
+  border: 1px solid var(--wise-border);
+  border-radius: 14px;
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.overviewSectionHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--wise-border);
+}
+
+.overviewSectionTitleGroup {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.overviewSectionTitle {
+  font-size: 16px;
+  font-weight: 750;
+  color: var(--wise-navy);
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.overviewSectionMeta {
+  font-size: 12.5px;
+  color: var(--wise-muted);
+}
+
+.emptyCard {
+  padding: 20px;
+  border-radius: 10px;
+  border: 1px dashed var(--wise-border);
+  background: var(--wise-surface-alt);
+  color: var(--wise-muted);
+  font-size: 13px;
+  text-align: center;
+}
+
+.staffCardsList {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.staffCard {
+  border: 1px solid var(--wise-border);
+  border-radius: 12px;
+  background: var(--wise-surface-alt);
+  overflow: hidden;
+  transition: border-color 0.14s ease;
+}
+
+.staffCardExpanded {
+  border-color: var(--wise-accent-border);
+  background: var(--wise-surface);
+}
+
+.staffCardHead {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 14px;
+  cursor: pointer;
+  flex-wrap: wrap;
+}
+
+.staffCardHead:hover {
+  background: var(--wise-surface);
+}
+
+.expandChevron {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
+  color: var(--wise-muted);
+  flex-shrink: 0;
+}
+
+.staffCardIdentity {
+  flex: 1 1 260px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.staffCardNameLine {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.staffCardName {
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--wise-navy);
+}
+
+.staffCardEmail {
+  font-size: 12px;
+  color: var(--wise-muted);
+}
+
+.previewPillsRow {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.moduleChipGranted {
+  font-size: 11.5px;
+  font-weight: 600;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--wise-success-bg);
+  color: var(--wise-success-text);
+  border: 1px solid var(--wise-success-border);
+}
+
+.moduleChipPartial {
+  font-size: 11.5px;
+  font-weight: 600;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--wise-info-bg);
+  color: var(--wise-info-text);
+  border: 1px solid var(--wise-info-border);
+}
+
+.previewMuted {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+  color: var(--wise-muted);
+}
+
+.staffCardRight {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-left: auto;
+}
+
+.availabilityBadge {
+  font-size: 12px;
+  font-weight: 650;
+  padding: 4px 10px;
+  border-radius: 999px;
+  white-space: nowrap;
+}
+
+.availabilityBadgeActive {
+  background: var(--wise-info-bg);
+  color: var(--wise-info-text);
+  border: 1px solid var(--wise-info-border);
+}
+
+.availabilityBadgeEmpty {
+  background: var(--wise-surface);
+  color: var(--wise-muted);
+  border: 1px solid var(--wise-border);
+}
+
+.staffCardBody {
+  border-top: 1px solid var(--wise-border);
+  padding: 12px 14px 14px;
+  background: var(--wise-surface);
+}
+
+.moduleBreakdownList {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.moduleBreakdownRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--wise-border);
+  background: var(--wise-surface-alt);
+}
+
+.moduleBreakdownGranted {
+  border-color: var(--wise-success-border);
+  background: var(--wise-success-bg);
+}
+
+.moduleBreakdownPartial {
+  border-color: var(--wise-info-border);
+  background: var(--wise-info-bg);
+}
+
+.moduleBreakdownNone {
+  opacity: 0.85;
+}
+
+.moduleBreakdownMain {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  flex: 1 1 260px;
+  min-width: 0;
+}
+
+.moduleBreakdownTitleRow {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--wise-navy);
+}
+
+.moduleBreakdownTitle {
+  font-size: 13.5px;
+  font-weight: 650;
+}
+
+.moduleBreakdownScope {
+  font-size: 12px;
+  color: var(--wise-text-secondary);
+  line-height: 1.4;
+}
+
+.moduleBreakdownRight {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.grantDateMeta {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11.5px;
+  color: var(--wise-muted);
+}
+
 @media (max-width: 960px) {
   .layoutGrid {
     grid-template-columns: 1fr;

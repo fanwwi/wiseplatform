@@ -18,10 +18,6 @@ import {
 import { AuthenticatedUser } from '../common/interfaces/authenticated-user.interface';
 import { DocumentsService } from './documents/documents.service';
 import { LearningService } from './learning/learning.service';
-import {
-  normalizeSubtitleLanguageCode,
-  parseAndNormalizeSubtitles,
-} from './learning/subtitles.util';
 import { VideoProviderRegistry } from './learning/video-providers/video-provider.registry';
 import { AvailabilityService } from './meetings/availability.service';
 import { MeetingsService } from './meetings/meetings.service';
@@ -81,48 +77,46 @@ const otherStudentActor: AuthenticatedUser = {
 
 describe('WISE Platform 2026 Improvements — Comprehensive Service & Security Tests', () => {
   // =========================================================================
-  // 1. VIDEO SUBTITLES — PARSING, CRUD, REPLACE, DELETE & PERMISSIONS
+  // 1. YOUTUBE DEFAULT CAPTIONS SUPPRESSION & ROLE PLAYBACK PARITY
   // =========================================================================
-  describe('1. Video Subtitles Management', () => {
-    it('normalizes SRT to WebVTT and strips XSS HTML tags safely', () => {
-      const srt = `1
-00:00:01,000 --> 00:00:04,500
-Hello <script>alert(1)</script><b>WISE</b> students!
-
-2
-00:00:05,000 --> 00:00:08,250
-Second caption line.
-`;
-      const parsed = parseAndNormalizeSubtitles(srt, 'SRT', 'intro-en.srt');
-      expect(parsed.sourceFormat).toBe('SRT');
-      expect(parsed.cueCount).toBe(2);
-      expect(parsed.vttContent).toContain('WEBVTT');
-      expect(parsed.vttContent).toContain('00:00:01.000 --> 00:00:04.500');
-      expect(parsed.vttContent).toContain('Hello WISE students!');
-      expect(parsed.vttContent).not.toContain('<script>');
-      expect(normalizeSubtitleLanguageCode('EN_US')).toBe('en-us');
-    });
-
-    it('rejects unsupported file extensions and empty/invalid subtitle text', () => {
-      expect(() =>
-        parseAndNormalizeSubtitles('WEBVTT\n\n00:00:01.000 --> 00:00:02.000\nHi', null, 'bad.exe'),
-      ).toThrow(BadRequestException);
-      expect(() =>
-        parseAndNormalizeSubtitles('just plain text without timestamps', 'VTT', 'bad.vtt'),
-      ).toThrow(BadRequestException);
-    });
-
-    it('allows Admin/Curator/Mentor to add, edit, replace, delete subtitles and blocks Student writes', async () => {
-      const subtitlesStore: any[] = [];
+  describe('1. YouTube Default Captions Suppression & Role Playback Parity', () => {
+    it('configures cc_load_policy=0 without cc_lang_pref or custom subtitle payload for Admin, Curator, Mentor, and Student playback', async () => {
       const lessonId = '30000000-0000-4000-8000-000000000001';
-      const videoId = '30000000-0000-4000-8000-000000000002';
+      const videoId1 = '30000000-0000-4000-8000-000000000002';
+      const videoId2 = '30000000-0000-4000-8000-000000000003';
+      const videoId3 = '30000000-0000-4000-8000-000000000004';
       const lessonRecord = {
         id: lessonId,
-        title: 'Lesson 1',
+        title: 'YouTube Multi-Part Lesson',
         archivedAt: null,
         isActive: true,
-        externalVideoUrl: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ',
-        videos: [{ id: videoId, lessonId, externalVideoUrl: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ', sortOrder: 0 }],
+        accessMode: 'INHERIT_MODULE',
+        externalVideoUrl: 'https://www.youtube.com/watch?v=M7lc1UVf-VE',
+        videos: [
+          {
+            id: videoId1,
+            lessonId,
+            title: 'Manual captions video',
+            externalVideoUrl: 'https://www.youtube.com/watch?v=M7lc1UVf-VE',
+            sortOrder: 0,
+          },
+          {
+            id: videoId2,
+            lessonId,
+            title: 'Auto-generated captions video',
+            externalVideoUrl: 'https://youtu.be/dQw4w9WgXcQ',
+            sortOrder: 1,
+          },
+          {
+            id: videoId3,
+            lessonId,
+            title: 'No captions video',
+            externalVideoUrl: 'https://www.youtube-nocookie.com/embed/aqz-KE-bpKQ',
+            sortOrder: 2,
+          },
+        ],
+        groupAccess: [],
+        studentAccess: [],
         staffAccess: [{ userId: curatorActor.id }, { userId: mentorActor.id }],
         stage: {
           id: 'stage-1',
@@ -132,139 +126,90 @@ Second caption line.
             id: 'mod-1',
             archivedAt: null,
             isActive: true,
-            staffAccess: [{ userId: curatorActor.id }],
+            accessMode: 'ALL_STUDENTS',
+            groupAccess: [],
+            studentAccess: [],
+            staffAccess: [{ userId: curatorActor.id }, { userId: mentorActor.id }],
           },
         },
       };
 
       const prismaMock: any = {
-        $transaction: jest.fn(async (fn: any) => fn(prismaMock)),
         videoLesson: {
           findUnique: jest.fn(async () => lessonRecord),
         },
+        learningModule: {
+          findMany: jest.fn(async () => [
+            {
+              ...lessonRecord.stage.module,
+              stages: [{ ...lessonRecord.stage, lessons: [lessonRecord] }],
+            },
+          ]),
+        },
         curatorProfile: {
-          findUnique: jest.fn(async () => ({ id: curatorActor.curatorProfileId, status: CuratorStatus.ACTIVE, archivedAt: null })),
+          findUnique: jest.fn(async () => ({
+            id: curatorActor.curatorProfileId,
+            status: CuratorStatus.ACTIVE,
+            archivedAt: null,
+          })),
         },
         mentorProfile: {
-          findUnique: jest.fn(async () => ({ id: mentorActor.mentorProfileId, status: MentorStatus.ACTIVE, archivedAt: null })),
+          findUnique: jest.fn(async () => ({
+            id: mentorActor.mentorProfileId,
+            status: MentorStatus.ACTIVE,
+            archivedAt: null,
+          })),
         },
-        lessonVideoSubtitle: {
-          findFirst: jest.fn(async ({ where }: any) =>
-            subtitlesStore.find((s) => {
-              if (where.id && typeof where.id === 'string' && s.id !== where.id) return false;
-              if (where.id?.not && s.id === where.id.not) return false;
-              if (where.lessonId && s.lessonId !== where.lessonId) return false;
-              if (where.videoId !== undefined && s.videoId !== where.videoId) return false;
-              if (where.languageCode && s.languageCode !== where.languageCode) return false;
-              return true;
-            }) ?? null,
-          ),
-          findMany: jest.fn(async () => [...subtitlesStore]),
-          updateMany: jest.fn(async ({ data }: any) => {
-            for (const s of subtitlesStore) Object.assign(s, data);
-            return { count: subtitlesStore.length };
-          }),
-          create: jest.fn(async ({ data }: any) => {
-            const row = {
-              id: `sub-${subtitlesStore.length + 1}`,
-              ...data,
-              createdAt: new Date(),
-              updatedAt: new Date(),
-            };
-            subtitlesStore.push(row);
-            return row;
-          }),
-          update: jest.fn(async ({ where, data }: any) => {
-            const target = subtitlesStore.find((s) => s.id === where.id);
-            Object.assign(target, data, { updatedAt: new Date() });
-            return target;
-          }),
-          delete: jest.fn(async ({ where }: any) => {
-            const idx = subtitlesStore.findIndex((s) => s.id === where.id);
-            const [removed] = subtitlesStore.splice(idx, 1);
-            return removed;
-          }),
+        studentProfile: {
+          findUnique: jest.fn(async () => ({
+            id: studentActor.studentProfileId,
+            status: 'ACTIVE',
+            archivedAt: null,
+          })),
         },
-        activityLog: { create: jest.fn(async () => ({})) },
-      };
-
-      const accessCacheMock: any = {
-        invalidateGlobalAccess: jest.fn(async () => undefined),
-        invalidateStudentsAccess: jest.fn(async () => undefined),
+        studentGroupMembership: {
+          findMany: jest.fn(async () => []),
+        },
+        videoLessonProgress: {
+          findMany: jest.fn(async () => []),
+        },
+        lessonVideoProgress: {
+          findMany: jest.fn(async () => []),
+        },
+        quizAttempt: {
+          findMany: jest.fn(async () => []),
+        },
       };
 
       const service = new LearningService(
         prismaMock,
         {} as any,
         new VideoProviderRegistry({ get: () => undefined } as any),
-        accessCacheMock,
+        undefined,
       );
 
-      // Student cannot create subtitles
-      await expect(
-        service.createLessonSubtitle(studentActor, lessonId, {
-          languageCode: 'en',
-          content: 'WEBVTT\n\n00:00:01.000 --> 00:00:03.000\nStudent hack',
-        }),
-      ).rejects.toThrow(ForbiddenException);
+      for (const actor of [adminActor, curatorActor, mentorActor, studentActor]) {
+        const playback = await service.requestVideoPlayback(actor, lessonId, {
+          videoId: videoId1,
+        });
+        expect(playback.provider).toBe('youtube');
+        const embed = new URL(playback.embedUrl!);
+        expect(embed.origin).toBe('https://www.youtube-nocookie.com');
+        expect(embed.searchParams.get('cc_load_policy')).toBe('0');
+        expect(embed.searchParams.get('cc_lang_pref')).toBeNull();
+        expect(embed.searchParams.get('enablejsapi')).toBe('1');
+        expect('subtitles' in playback).toBe(false);
+      }
 
-      // Curator uploads English SRT subtitle file
-      const createdEn = await service.uploadLessonSubtitle(
-        curatorActor,
-        lessonId,
-        {
-          originalname: 'lesson1-en.srt',
-          mimetype: 'text/plain',
-          size: 80,
-          buffer: Buffer.from('1\n00:00:01,000 --> 00:00:04,000\nWelcome English\n'),
-        },
-        { languageCode: 'en', isDefault: true },
-      );
-      expect(createdEn.languageCode).toBe('en');
-      expect(createdEn.languageLabel).toBe('English');
-      expect(createdEn.vttContent).toContain('Welcome English');
-
-      // Mentor adds Russian subtitle
-      const createdRu = await service.createLessonSubtitle(mentorActor, lessonId, {
-        languageCode: 'ru',
-        content: 'WEBVTT\n\n00:00:01.000 --> 00:00:04.000\nДобро пожаловать',
-      });
-      expect(createdRu.languageLabel).toBe('Russian');
-
-      // Edit Russian subtitle content
-      const editedRu = await service.updateLessonSubtitle(
-        mentorActor,
-        lessonId,
-        createdRu.id,
-        { content: 'WEBVTT\n\n00:00:01.000 --> 00:00:05.000\nОбновлённые субтитры' },
-      );
-      expect(editedRu.vttContent).toContain('Обновлённые субтитры');
-
-      // Replace English subtitle file
-      const replacedEn = await service.replaceLessonSubtitle(
-        adminActor,
-        lessonId,
-        createdEn.id,
-        {
-          originalname: 'lesson1-en-v2.vtt',
-          mimetype: 'text/vtt',
-          size: 90,
-          buffer: Buffer.from('WEBVTT\n\n00:00:02.000 --> 00:00:06.000\nReplaced English v2\n'),
-        },
-        {},
-      );
-      expect(replacedEn.vttContent).toContain('Replaced English v2');
-      expect(replacedEn.originalFileName).toBe('lesson1-en-v2.vtt');
-
-      // Playback session includes both subtitle tracks
-      const playback = await service.requestVideoPlayback(adminActor, lessonId, {});
-      expect(playback.subtitles?.length).toBe(2);
-
-      // Delete Russian subtitle
-      const deleted = await service.deleteLessonSubtitle(adminActor, lessonId, createdRu.id);
-      expect(deleted.deleted).toBe(true);
-      expect(subtitlesStore.length).toBe(1);
-      expect(accessCacheMock.invalidateGlobalAccess).toHaveBeenCalled();
+      // Also verify all 3 YouTube URL styles (manual captions / auto-captions / no captions)
+      for (const vid of [videoId1, videoId2, videoId3]) {
+        const playback = await service.requestVideoPlayback(adminActor, lessonId, {
+          videoId: vid,
+        });
+        const embed = new URL(playback.embedUrl!);
+        expect(embed.searchParams.get('cc_load_policy')).toBe('0');
+        expect(embed.searchParams.get('cc_lang_pref')).toBeNull();
+      }
     });
   });
 
@@ -400,6 +345,310 @@ Second caption line.
       await expect(
         service.setStaffMemberModuleAccess(curatorActor, mentorActor.id, { moduleIds: [modA] }),
       ).rejects.toThrow(ForbiddenException);
+    });
+
+    it('synchronizes Admin overview, staff dashboards, and Learning Library across multiple Curators and Mentors (3 grant -> verify -> 1 revoke -> isolation -> partial scope -> grant dates)', async () => {
+      const curatorTwoActor: AuthenticatedUser = {
+        ...curatorActor,
+        id: '00000000-0000-4000-8000-000000000012',
+        email: 'curator2@wise.test',
+        fullName: 'Curator Two',
+        curatorProfileId: '10000000-0000-4000-8000-000000000012',
+      };
+      const mentorTwoActor: AuthenticatedUser = {
+        ...mentorActor,
+        id: '00000000-0000-4000-8000-000000000013',
+        email: 'mentor2@wise.test',
+        fullName: 'Mentor Two',
+        mentorProfileId: '10000000-0000-4000-8000-000000000013',
+      };
+
+      const modFe = '41000000-0000-4000-8000-000000000001';
+      const modBe = '41000000-0000-4000-8000-000000000002';
+      const modAi = '41000000-0000-4000-8000-000000000003';
+      const modOps = '41000000-0000-4000-8000-000000000004';
+
+      const usersById: Record<string, any> = {
+        [curatorActor.id]: { id: curatorActor.id, fullName: curatorActor.fullName, email: curatorActor.email, role: UserRole.CURATOR, isActive: true, archivedAt: null },
+        [curatorTwoActor.id]: { id: curatorTwoActor.id, fullName: curatorTwoActor.fullName, email: curatorTwoActor.email, role: UserRole.CURATOR, isActive: true, archivedAt: null },
+        [mentorActor.id]: { id: mentorActor.id, fullName: mentorActor.fullName, email: mentorActor.email, role: UserRole.MENTOR, isActive: true, archivedAt: null },
+        [mentorTwoActor.id]: { id: mentorTwoActor.id, fullName: mentorTwoActor.fullName, email: mentorTwoActor.email, role: UserRole.MENTOR, isActive: true, archivedAt: null },
+      };
+
+      const moduleStaffGrants: Array<{ moduleId: string; userId: string; createdAt: Date }> = [];
+      const stageStaffGrants: Array<{ stageId: string; moduleId: string; userId: string; createdAt: Date }> = [
+        { stageId: 'st-ops-1', moduleId: modOps, userId: curatorTwoActor.id, createdAt: new Date('2026-12-20T09:00:00.000Z') },
+      ];
+
+      const rawModules = [
+        {
+          id: modFe,
+          title: 'Frontend Development',
+          description: 'FE',
+          isActive: true,
+          archivedAt: null,
+          accessMode: 'RESTRICTED',
+          groupAccess: [],
+          studentAccess: [],
+          stages: [{ id: 'st-fe-1', moduleId: modFe, title: 'React Basics', archivedAt: null, lessons: [{ id: 'les-fe-1', stageId: 'st-fe-1', title: 'Components', isActive: true, archivedAt: null, staffAccess: [], videos: [], groupAccess: [], studentAccess: [] }] }],
+        },
+        {
+          id: modBe,
+          title: 'Backend Development',
+          description: 'BE',
+          isActive: true,
+          archivedAt: null,
+          accessMode: 'RESTRICTED',
+          groupAccess: [],
+          studentAccess: [],
+          stages: [{ id: 'st-be-1', moduleId: modBe, title: 'NestJS API', archivedAt: null, lessons: [{ id: 'les-be-1', stageId: 'st-be-1', title: 'Controllers', isActive: true, archivedAt: null, staffAccess: [], videos: [], groupAccess: [], studentAccess: [] }] }],
+        },
+        {
+          id: modAi,
+          title: 'AI & Machine Learning',
+          description: 'AI',
+          isActive: true,
+          archivedAt: null,
+          accessMode: 'RESTRICTED',
+          groupAccess: [],
+          studentAccess: [],
+          stages: [{ id: 'st-ai-1', moduleId: modAi, title: 'Intro to ML', archivedAt: null, lessons: [{ id: 'les-ai-1', stageId: 'st-ai-1', title: 'Models', isActive: true, archivedAt: null, staffAccess: [], videos: [], groupAccess: [], studentAccess: [] }] }],
+        },
+        {
+          id: modOps,
+          title: 'DevOps',
+          description: 'Ops',
+          isActive: true,
+          archivedAt: null,
+          accessMode: 'RESTRICTED',
+          groupAccess: [],
+          studentAccess: [],
+          stages: [{ id: 'st-ops-1', moduleId: modOps, title: 'CI/CD', archivedAt: null, lessons: [{ id: 'les-ops-1', stageId: 'st-ops-1', title: 'Pipelines', isActive: true, archivedAt: null, staffAccess: [], videos: [], groupAccess: [], studentAccess: [] }] }],
+        },
+      ];
+
+      const hydrateTree = () =>
+        rawModules.map((m) => ({
+          ...m,
+          staffAccess: moduleStaffGrants
+            .filter((g) => g.moduleId === m.id)
+            .map((g) => ({ userId: g.userId, createdAt: g.createdAt, user: usersById[g.userId] })),
+          stages: m.stages.map((st) => ({
+            ...st,
+            staffAccess: stageStaffGrants
+              .filter((g) => g.stageId === st.id)
+              .map((g) => ({ userId: g.userId, createdAt: g.createdAt, user: usersById[g.userId] })),
+          })),
+        }));
+
+      let clockTick = 0;
+      const nextDate = () => new Date(Date.parse('2026-12-24T08:00:00.000Z') + ++clockTick * 60_000);
+
+      const prismaMock: any = {
+        $transaction: jest.fn(async (fn: any) => fn(prismaMock)),
+        user: {
+          findUnique: jest.fn(async ({ where }: any) => usersById[where.id] ?? null),
+        },
+        curatorProfile: {
+          findUnique: jest.fn(async ({ where }: any) => ({
+            id: where.id,
+            status: CuratorStatus.ACTIVE,
+            archivedAt: null,
+          })),
+          findMany: jest.fn(async () => [
+            { id: curatorActor.curatorProfileId, userId: curatorActor.id, status: CuratorStatus.ACTIVE, user: usersById[curatorActor.id] },
+            { id: curatorTwoActor.curatorProfileId, userId: curatorTwoActor.id, status: CuratorStatus.ACTIVE, user: usersById[curatorTwoActor.id] },
+          ]),
+        },
+        mentorProfile: {
+          findUnique: jest.fn(async ({ where }: any) => ({
+            id: where.id,
+            status: MentorStatus.ACTIVE,
+            archivedAt: null,
+          })),
+          findMany: jest.fn(async () => [
+            { id: mentorActor.mentorProfileId, userId: mentorActor.id, status: MentorStatus.ACTIVE, user: usersById[mentorActor.id] },
+            { id: mentorTwoActor.mentorProfileId, userId: mentorTwoActor.id, status: MentorStatus.ACTIVE, user: usersById[mentorTwoActor.id] },
+          ]),
+        },
+        learningModule: {
+          findMany: jest.fn(async ({ where }: any) => {
+            const hydrated = hydrateTree();
+            if (where?.id?.in) return hydrated.filter((m) => where.id.in.includes(m.id));
+            return hydrated;
+          }),
+          count: jest.fn(async () => 0),
+        },
+        learningModuleStaffAccess: {
+          findMany: jest.fn(async ({ where }: any) =>
+            moduleStaffGrants.filter((g) => g.userId === where.userId),
+          ),
+          deleteMany: jest.fn(async ({ where }: any) => {
+            for (let i = moduleStaffGrants.length - 1; i >= 0; i--) {
+              const g = moduleStaffGrants[i];
+              const matchUser = !where.userId || g.userId === where.userId;
+              const matchMod = !where.moduleId?.in || where.moduleId.in.includes(g.moduleId);
+              if (matchUser && matchMod) {
+                moduleStaffGrants.splice(i, 1);
+              }
+            }
+            return { count: 1 };
+          }),
+          createMany: jest.fn(async ({ data }: any) => {
+            for (const row of data) {
+              if (!moduleStaffGrants.some((g) => g.moduleId === row.moduleId && g.userId === row.userId)) {
+                moduleStaffGrants.push({ moduleId: row.moduleId, userId: row.userId, createdAt: nextDate() });
+              }
+            }
+            return { count: data.length };
+          }),
+        },
+        learningStageStaffAccess: {
+          deleteMany: jest.fn(async ({ where }: any) => {
+            for (let i = stageStaffGrants.length - 1; i >= 0; i--) {
+              const g = stageStaffGrants[i];
+              const matchUser = !where.userId || g.userId === where.userId;
+              const matchNotIn = !where.stage?.moduleId?.notIn || !where.stage.moduleId.notIn.includes(g.moduleId);
+              if (matchUser && matchNotIn) {
+                stageStaffGrants.splice(i, 1);
+              }
+            }
+            return { count: 0 };
+          }),
+        },
+        videoLessonStaffAccess: { deleteMany: jest.fn(async () => ({ count: 0 })) },
+        activityLog: { create: jest.fn(async () => ({})) },
+      };
+
+      const ownershipMock: any = {
+        getAssignedStudentIds: jest.fn(async () => []),
+      };
+      const accessCacheMock: any = {
+        invalidateGlobalAccess: jest.fn(async () => undefined),
+        invalidateStudentsAccess: jest.fn(async () => undefined),
+      };
+
+      const service = new LearningService(
+        prismaMock,
+        ownershipMock,
+        new VideoProviderRegistry({ get: () => undefined } as any),
+        accessCacheMock,
+      );
+
+      // 1. Grant 3 modules to Curator 1, and 1 module (+ existing partial stage on DevOps) to Curator 2
+      await service.setStaffMemberModuleAccess(adminActor, curatorActor.id, {
+        moduleIds: [modFe, modBe, modAi],
+      });
+      await service.setStaffMemberModuleAccess(adminActor, curatorTwoActor.id, {
+        moduleIds: [modFe],
+      });
+      // Re-attach Curator 2's partial stage grant on DevOps to verify PARTIAL scope reporting
+      stageStaffGrants.push({
+        stageId: 'st-ops-1',
+        moduleId: modOps,
+        userId: curatorTwoActor.id,
+        createdAt: new Date('2026-12-20T09:00:00.000Z'),
+      });
+
+      // 2. Verify Admin overview sees exact 3 granted modules for Curator 1, with original grant dates
+      const adminOverview1 = await service.getStaffLearningAccessOverview(adminActor);
+      const cur1Overview = adminOverview1.curators.find((c: any) => c.userId === curatorActor.id)!;
+      const cur2Overview = adminOverview1.curators.find((c: any) => c.userId === curatorTwoActor.id)!;
+      expect(cur1Overview.accessSummary.totalModules).toBe(4);
+      expect(cur1Overview.accessSummary.availableModulesCount).toBe(3);
+      expect(
+        cur1Overview.accessSummary.modules
+          .filter((m: any) => m.accessStatus === 'GRANTED')
+          .map((m: any) => m.moduleId),
+      ).toEqual([modFe, modBe, modAi]);
+      expect(
+        cur1Overview.accessSummary.modules.find((m: any) => m.moduleId === modOps)?.accessStatus,
+      ).toBe('NO_ACCESS');
+      const originalFeGrantedAt = cur1Overview.accessSummary.modules.find(
+        (m: any) => m.moduleId === modFe,
+      )?.grantedAt;
+      expect(originalFeGrantedAt).toBeTruthy();
+
+      // Verify Curator 2's partial stage grant on DevOps is clearly distinguished from full module grant
+      const cur2Ops = cur2Overview.accessSummary.modules.find((m: any) => m.moduleId === modOps)!;
+      expect(cur2Ops.accessStatus).toBe('PARTIAL');
+      expect(cur2Ops.accessScope).toBe('STAGE');
+      expect(cur2Ops.inheritedFromModule).toBe(false);
+      expect(cur2Ops.grantedStages.map((s: any) => s.title)).toEqual(['CI/CD']);
+
+      // 3. Verify Curator 1 dashboard & Learning Library return those exact 3 modules
+      const cur1Dash1 = await service.getMyStaffLearningAccess(curatorActor);
+      expect(cur1Dash1.modules.map((m: any) => m.id)).toEqual([modFe, modBe, modAi]);
+      const cur1Lib1 = await service.getCurriculum(curatorActor, {});
+      expect(cur1Lib1.modules.map((m: any) => m.id)).toEqual([modFe, modBe, modAi]);
+
+      // 4. Revoke 1 module (modAi) from Curator 1
+      await service.setStaffMemberModuleAccess(adminActor, curatorActor.id, {
+        moduleIds: [modFe, modBe],
+      });
+
+      // 5. Verify modAi disappears from Admin overview, Curator 1 dashboard, and Curator 1 library,
+      //    while kept Frontend module preserves its original grantedAt timestamp!
+      const adminOverview2 = await service.getStaffLearningAccessOverview(adminActor);
+      const cur1After = adminOverview2.curators.find((c: any) => c.userId === curatorActor.id)!;
+      expect(cur1After.accessSummary.availableModulesCount).toBe(2);
+      expect(
+        cur1After.accessSummary.modules.find((m: any) => m.moduleId === modAi)?.accessStatus,
+      ).toBe('NO_ACCESS');
+      expect(
+        cur1After.accessSummary.modules.find((m: any) => m.moduleId === modFe)?.grantedAt,
+      ).toBe(originalFeGrantedAt);
+
+      const cur1Dash2 = await service.getMyStaffLearningAccess(curatorActor);
+      expect(cur1Dash2.modules.map((m: any) => m.id)).toEqual([modFe, modBe]);
+      const cur1Lib2 = await service.getCurriculum(curatorActor, {});
+      expect(cur1Lib2.modules.map((m: any) => m.id)).toEqual([modFe, modBe]);
+
+      // 6. Verify Curator 2's access remained completely untouched
+      const cur2Dash = await service.getMyStaffLearningAccess(curatorTwoActor);
+      expect(cur2Dash.modules.map((m: any) => m.id)).toEqual([modFe, modOps]);
+
+      // 7. Repeat the exact same 3-grant -> verify -> 1-revoke -> isolation checks for Mentors
+      await service.setStaffMemberModuleAccess(adminActor, mentorActor.id, {
+        moduleIds: [modBe, modAi, modOps],
+      });
+      await service.setStaffMemberModuleAccess(adminActor, mentorTwoActor.id, {
+        moduleIds: [modOps],
+      });
+
+      const overviewAfterMentorGrant = await service.getStaffLearningAccessOverview(adminActor);
+      const m1Before = overviewAfterMentorGrant.mentors.find((m: any) => m.userId === mentorActor.id)!;
+      expect(m1Before.accessSummary.availableModulesCount).toBe(3);
+      expect(
+        m1Before.accessSummary.modules
+          .filter((m: any) => m.accessStatus === 'GRANTED')
+          .map((m: any) => m.moduleId),
+      ).toEqual([modBe, modAi, modOps]);
+
+      const m1DashBefore = await service.getMyStaffLearningAccess(mentorActor);
+      expect(m1DashBefore.modules.map((m: any) => m.id)).toEqual([modBe, modAi, modOps]);
+
+      // Revoke modBe from Mentor 1
+      await service.setStaffMemberModuleAccess(adminActor, mentorActor.id, {
+        moduleIds: [modAi, modOps],
+      });
+
+      const overviewAfterMentorRevoke = await service.getStaffLearningAccessOverview(adminActor);
+      const m1After = overviewAfterMentorRevoke.mentors.find((m: any) => m.userId === mentorActor.id)!;
+      const m2After = overviewAfterMentorRevoke.mentors.find((m: any) => m.userId === mentorTwoActor.id)!;
+      expect(m1After.accessSummary.availableModulesCount).toBe(2);
+      expect(
+        m1After.accessSummary.modules.find((m: any) => m.moduleId === modBe)?.accessStatus,
+      ).toBe('NO_ACCESS');
+      expect(m2After.accessSummary.availableModulesCount).toBe(1);
+
+      const m1DashAfter = await service.getMyStaffLearningAccess(mentorActor);
+      expect(m1DashAfter.modules.map((m: any) => m.id)).toEqual([modAi, modOps]);
+      const m2DashAfter = await service.getMyStaffLearningAccess(mentorTwoActor);
+      expect(m2DashAfter.modules.map((m: any) => m.id)).toEqual([modOps]);
+      // Curators remained unaffected by Mentor changes
+      const cur1Final = await service.getMyStaffLearningAccess(curatorActor);
+      expect(cur1Final.modules.map((m: any) => m.id)).toEqual([modFe, modBe]);
     });
   });
 
@@ -944,27 +1193,6 @@ Second caption line.
   // 6. PHASE 1 CODE-REVIEW SECURITY & EDGE-CASE REGRESSION TESTS
   // =========================================================================
   describe('6. Security & Edge-Case Hardening Regressions', () => {
-    it('strips multi-line <script> tags and rejects malformed ":" subtitle timestamps', () => {
-      const malicious = `WEBVTT
-
-00:00:01.000 --> 00:00:04.000
-Safe text
-<script>
-alert("xss");
-</script>
-More text
-
-: --> 00:00:06.000
-Bad timestamp cue
-`;
-      const parsed = parseAndNormalizeSubtitles(malicious, 'VTT', 'test.vtt');
-      expect(parsed.cueCount).toBe(1);
-      expect(parsed.vttContent).not.toContain('alert(');
-      expect(parsed.vttContent).not.toContain('<script>');
-      expect(parsed.vttContent).toContain('Safe text');
-      expect(parsed.vttContent).toContain('More text');
-    });
-
     it('blocks null-profile Curator from reading Mentor meetings via assertCanAccessMeeting', async () => {
       const nullProfileCurator: AuthenticatedUser = {
         ...curatorActor,

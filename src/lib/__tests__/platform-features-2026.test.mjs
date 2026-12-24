@@ -3,33 +3,12 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 
-import {
-  findActiveSubtitleText,
-  parseSubtitleCues,
-} from "../subtitles.js";
 import { mapAssignment, mapDocument, mapMeeting } from "../apiMappers.js";
 import { learningApi } from "../services/learningApi.js";
 import { meetingsApi } from "../services/meetingsApi.js";
 import { documentsApi } from "../services/documentsApi.js";
 
 const repoRoot = path.resolve(process.cwd());
-
-test("Subtitles parser parses WebVTT & SRT timestamps, strips HTML tags, and finds active cue", () => {
-  const vtt = `WEBVTT
-
-00:00:01.000 --> 00:00:04.000
-<b>Welcome</b> to WISE!
-
-00:00:05.500 --> 00:00:09.000
-Second cue line
-`;
-  const cues = parseSubtitleCues(vtt);
-  assert.equal(cues.length, 2);
-  assert.equal(cues[0].text, "Welcome to WISE!");
-  assert.equal(findActiveSubtitleText(cues, 2.5), "Welcome to WISE!");
-  assert.equal(findActiveSubtitleText(cues, 4.5), "");
-  assert.equal(findActiveSubtitleText(cues, 6.0), "Second cue line");
-});
 
 test("mapDocument maps external links safely, detects providers, and rejects javascript: URLs", () => {
   const googleDoc = mapDocument({
@@ -113,11 +92,11 @@ test("mapMeeting and mapAssignment preserve meeting notes, follow-up tasks, and 
   assert.equal(hw.meetingTitle, "Strategy Call");
 });
 
-test("Frontend API services expose all new subtitle, multi-module staff access, meeting notes, document link, and monthly availability endpoints", () => {
-  assert.equal(typeof learningApi.listSubtitles, "function");
-  assert.equal(typeof learningApi.uploadSubtitle, "function");
-  assert.equal(typeof learningApi.replaceSubtitle, "function");
-  assert.equal(typeof learningApi.deleteSubtitle, "function");
+test("Frontend API services expose multi-module staff access, meeting notes, document link, and monthly availability endpoints without custom subtitle endpoints", () => {
+  assert.equal(learningApi.listSubtitles, undefined);
+  assert.equal(learningApi.uploadSubtitle, undefined);
+  assert.equal(learningApi.replaceSubtitle, undefined);
+  assert.equal(learningApi.deleteSubtitle, undefined);
   assert.equal(typeof learningApi.setStaffMemberModules, "function");
   assert.equal(typeof learningApi.getMyStaffAccess, "function");
 
@@ -133,13 +112,13 @@ test("Frontend API services expose all new subtitle, multi-module staff access, 
   assert.equal(typeof documentsApi.createLink, "function");
 });
 
-test("UI components wire subtitles CC, multi-module staff dashboard, 4-tab meeting details, external document links, and monthly availability", () => {
+test("UI components wire YouTube caption suppression, multi-module staff dashboard, 4-tab meeting details, external document links, and monthly availability", () => {
   const playerSrc = fs.readFileSync(
     path.join(repoRoot, "src/components/learning/components/SecureVideoPlayer/SecureVideoPlayer.jsx"),
     "utf8",
   );
-  assert.match(playerSrc, /availableSubtitles\.length > 0/);
-  assert.match(playerSrc, /Subtitles \/ CC/);
+  assert.doesNotMatch(playerSrc, /availableSubtitles|Subtitles \/ CC/);
+  assert.match(playerSrc, /disableYouTubeCaptions/);
 
   const curatorDash = fs.readFileSync(
     path.join(repoRoot, "src/app/curator/dashboard/page.jsx"),
@@ -156,9 +135,42 @@ test("UI components wire subtitles CC, multi-module staff dashboard, 4-tab meeti
     path.join(repoRoot, "src/components/learning/components/StaffLearningAccessPanel/StaffLearningAccessPanel.jsx"),
     "utf8",
   );
-  assert.match(staffAccessPanel, /Select learning modules/);
-  assert.match(staffAccessPanel, /Select All/);
-  assert.match(staffAccessPanel, /Clear Selection/);
+  assert.match(staffAccessPanel, /Staff Access Overview/);
+  assert.match(staffAccessPanel, /No assigned modules/);
+  assert.match(staffAccessPanel, /Manage Access/);
+  assert.match(staffAccessPanel, /Inherited from parent module/);
+  assert.match(staffAccessPanel, /modules available/);
+
+  const staffAccessEditor = fs.readFileSync(
+    path.join(repoRoot, "src/components/learning/components/StaffMemberLearningAccessEditor/StaffMemberLearningAccessEditor.jsx"),
+    "utf8",
+  );
+  assert.match(staffAccessEditor, /Learning Library Access/);
+  assert.match(staffAccessEditor, /Select learning modules/);
+  assert.match(staffAccessEditor, /Select All/);
+  assert.match(staffAccessEditor, /Clear Selection/);
+  assert.match(staffAccessEditor, /modules available/);
+
+  const adminDashboard = fs.readFileSync(
+    path.join(repoRoot, "src/app/admin/dashboard/page.jsx"),
+    "utf8",
+  );
+  assert.match(adminDashboard, /Curator Workload/);
+  assert.match(adminDashboard, /Mentor Workload/);
+  assert.match(adminDashboard, /mentorsApi\.list/);
+
+  const adminMentorDetail = fs.readFileSync(
+    path.join(repoRoot, "src/app/admin/mentors/[id]/page.jsx"),
+    "utf8",
+  );
+  assert.match(adminMentorDetail, /StaffMemberLearningAccessEditor/);
+  assert.match(adminMentorDetail, /Learning Library Access/);
+
+  const adminCuratorsPage = fs.readFileSync(
+    path.join(repoRoot, "src/app/admin/curators/page.jsx"),
+    "utf8",
+  );
+  assert.match(adminCuratorsPage, /StaffMemberLearningAccessEditor/);
 
   const meetingModal = fs.readFileSync(
     path.join(repoRoot, "src/components/meetings/components/MeetingDetailsModal/MeetingDetailsModal.jsx"),

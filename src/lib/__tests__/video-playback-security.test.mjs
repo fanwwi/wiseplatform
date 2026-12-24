@@ -29,7 +29,14 @@ test("YouTube embeds use privacy-enhanced domain with controls=0, rel=0, fs=0, d
   assert.equal(embed.searchParams.get("fs"), "0");
   assert.equal(embed.searchParams.get("disablekb"), "1");
   assert.equal(embed.searchParams.get("enablejsapi"), "1");
+  assert.equal(embed.searchParams.get("cc_load_policy"), "0");
+  assert.equal(embed.searchParams.get("cc_lang_pref"), null);
   assert.equal(embed.searchParams.get("origin"), "https://wise.edu");
+
+  const shortYt = parseVideoUrl("https://youtu.be/dQw4w9WgXcQ", "https://wise.edu");
+  const shortEmbed = new URL(shortYt.embedUrl);
+  assert.equal(shortEmbed.searchParams.get("cc_load_policy"), "0");
+  assert.equal(shortEmbed.searchParams.get("cc_lang_pref"), null);
 
   // Sandbox must block popups and top-level navigation
   assert.equal(SAFE_VIDEO_IFRAME_SANDBOX.includes("allow-popups"), false);
@@ -71,6 +78,14 @@ test("parseVideoPlayerMessage supports verified Cloudflare Stream, YouTube, and 
       { eventName: "ended", currentTime: 342.9 },
     ),
     { type: "ENDED", currentTime: 342 },
+  );
+
+  assert.deepEqual(
+    parseVideoPlayerMessage(
+      "https://www.youtube-nocookie.com",
+      { event: "onApiChange" },
+    ),
+    { type: "API_CHANGE" },
   );
 
   assert.equal(
@@ -135,7 +150,13 @@ test("VideoLessonView and SecureVideoPlayer never expose external links, Watch o
     assert.equal(/allow-popups|allow-top-navigation/.test(src), false, `${name} must not allow iframe popups or top-navigation`);
   }
 
-  // Verify SecureVideoPlayer disables right-click context menu and renders dynamic student watermark
+  // Verify SecureVideoPlayer disables right-click context menu, renders dynamic student watermark,
+  // disables YouTube captions via IFrame API commands, and does not render custom CC controls
   assert.equal(/onContextMenu/.test(securePlayer), true);
   assert.equal(/session\.watermark/.test(securePlayer), true);
+  assert.equal(/setOption",\s*\["captions",\s*"track",\s*\{\}\]/.test(securePlayer), true);
+  assert.equal(/unloadModule",\s*\["captions"\]/.test(securePlayer), true);
+  assert.equal(/onApiChange/.test(securePlayer), true);
+  assert.equal(/Subtitles \/ CC|SubtitleManager|availableSubtitles/.test(securePlayer), false);
+  assert.equal(/SubtitleManager/.test(lessonView), false);
 });

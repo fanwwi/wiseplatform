@@ -627,8 +627,11 @@ describe('WISE Secure Video Player & Playback Authorization Suite', () => {
       expect(session.embedUrl).toContain('fs=0');
       expect(session.embedUrl).toContain('disablekb=1');
       expect(session.embedUrl).toContain('enablejsapi=1');
+      expect(session.embedUrl).toContain('cc_load_policy=0');
+      expect(session.embedUrl).not.toContain('cc_lang_pref=');
       expect(session.embedUrl).toContain('origin=https%3A%2F%2Fwise.edu');
       expect(session.embedUrl).not.toContain('watch?v=');
+      expect('subtitles' in session).toBe(false);
 
       // Browser-enforced navigation sandbox must never allow popups or top-navigation
       expect(session.controls.customControlsRequired).toBe(true);

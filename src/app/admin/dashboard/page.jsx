@@ -24,6 +24,7 @@ import { useLanguage } from "../../../i18n/LanguageContext";
 import { reportsApi } from "../../../lib/services/reportsApi";
 import { studentsApi } from "../../../lib/services/studentsApi";
 import { curatorsApi } from "../../../lib/services/curatorsApi";
+import { mentorsApi } from "../../../lib/services/mentorsApi";
 import { universitiesApi } from "../../../lib/services/universitiesApi";
 import { goalsApi } from "../../../lib/services/goalsApi";
 import { applicationsApi } from "../../../lib/services/applicationsApi";
@@ -47,6 +48,7 @@ export default function AdminDashboardPage() {
   });
   const [activeStudents, setActiveStudents] = useState([]);
   const [curators, setCurators] = useState([]);
+  const [mentors, setMentors] = useState([]);
   const [catalogStats, setCatalogStats] = useState({ universities: 0, cycles: 0 });
   const [domainMetrics, setDomainMetrics] = useState({
     totalGoals: 0,
@@ -86,6 +88,7 @@ export default function AdminDashboardPage() {
           unassignedStuRes,
           activeStuRes,
           curatorsRes,
+          mentorsRes,
           unisRes,
           cyclesRes,
         ] = await Promise.all([
@@ -95,6 +98,7 @@ export default function AdminDashboardPage() {
           studentsApi.list({ page: 1, limit: 1, status: "ACTIVE", unassignedOnly: true }),
           studentsApi.list({ page: 1, limit: 50, status: "ACTIVE" }),
           curatorsApi.list({ page: 1, limit: 50, includeArchived: false }),
+          mentorsApi.list({ page: 1, limit: 50, includeArchived: false }),
           universitiesApi.list({ page: 1, limit: 1 }),
           universitiesApi.listCycles(),
         ]);
@@ -110,6 +114,7 @@ export default function AdminDashboardPage() {
         const stuList = activeStuRes.data || [];
         setActiveStudents(stuList);
         setCurators(curatorsRes.data || []);
+        setMentors(mentorsRes.data || []);
         setCatalogStats({
           universities: unisRes.meta.total,
           cycles: (cyclesRes || []).length,
@@ -408,6 +413,45 @@ export default function AdminDashboardPage() {
                     </div>
                   </div>
                   <StatusBadge value={c.status} />
+                </div>
+              ))}
+            </div>
+          )}
+        </section>
+
+        {/* Mentor Workload */}
+        <section className={styles.panel}>
+          <div className={styles.panelHeader}>
+            <div>
+              <h2>{tr("Mentor Workload", "Загрузка менторов")}</h2>
+              <p>{tr("Live capacity utilization and average student progress.", "Использование квот и средний прогресс.")}</p>
+            </div>
+            <Link href="/admin/mentors" className={styles.smallButton}>
+              {tr("All mentors", "Все менторы")}
+            </Link>
+          </div>
+
+          {mentors.length === 0 ? (
+            <p style={{ color: "var(--wise-muted)", fontSize: 13.5 }}>
+              {tr("No active mentors yet.", "Активных менторов пока нет.")}
+            </p>
+          ) : (
+            <div className={styles.listStack}>
+              {mentors.map((m) => (
+                <div key={m.id} className={styles.listRow}>
+                  <div>
+                    <Link
+                      href={`/admin/mentors/${m.id}`}
+                      style={{ fontWeight: 600, color: "var(--wise-accent-text)" }}
+                    >
+                      {m.name}
+                    </Link>
+                    <div style={{ fontSize: 12, color: "var(--wise-muted)" }}>
+                      {m.workload.activeStudentCount}/{m.capacity} {tr("students", "студ.")} ·{" "}
+                      {tr("Avg progress", "Ср. прогресс")}: {m.workload.averageStudentProgressPercent}%
+                    </div>
+                  </div>
+                  <StatusBadge value={m.status} />
                 </div>
               ))}
             </div>
