@@ -2267,6 +2267,31 @@ export const MEETING_STATUS_TO_UI = {
   CANCELLED: "Cancelled",
 };
 
+export function mapMeetingStaffTask(t) {
+  if (!t) return null;
+  return {
+    id: t.id,
+    meetingId: t.meetingId || null,
+    ownerUserId: t.ownerUserId || null,
+    ownerName: t.ownerUser?.fullName || "",
+    studentId: t.studentId || t.student?.id || t.meeting?.student?.id || null,
+    studentName:
+      t.student?.user?.fullName || t.meeting?.student?.user?.fullName || "",
+    meetingTitle: t.meeting?.title || "",
+    meetingStartAt: t.meeting?.scheduledStartAt || null,
+    title: t.title || "",
+    notes: t.notes || "",
+    dueAt: t.dueAt || null,
+    dueDate: formatIsoDate(t.dueAt),
+    rawPriority: t.priority || "MEDIUM",
+    priority: PRIORITY_TO_UI[t.priority] || t.priority || "Medium",
+    isCompleted: Boolean(t.isCompleted),
+    completedAt: t.completedAt || null,
+    createdAt: t.createdAt || null,
+    updatedAt: t.updatedAt || null,
+  };
+}
+
 export function mapMeeting(raw) {
   if (!raw) return null;
   const startAt = raw.scheduledStartAt || raw.startAt || null;
@@ -2337,6 +2362,9 @@ export function mapMeeting(raw) {
           createdAt: t.createdAt || null,
           updatedAt: t.updatedAt || null,
         }))
+      : [],
+    staffTasks: Array.isArray(raw.staffTasks)
+      ? raw.staffTasks.map(mapMeetingStaffTask).filter(Boolean)
       : [],
     homeworkAssignments: Array.isArray(raw.homeworkAssignments)
       ? raw.homeworkAssignments.map((hw) => ({

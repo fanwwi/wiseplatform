@@ -262,6 +262,66 @@ export default function StudentDocumentsPanel({
     }
   };
 
+  const [downloadingId, setDownloadingId] = useState(null);
+
+  const handleDownload = async (doc) => {
+    if (!doc?.id || downloadingId) return;
+    setDownloadingId(doc.id);
+    setError("");
+    try {
+      const info = await documentsApi.getDownloadUrl(doc.id);
+      if (info?.provider === "local") {
+        const directUrl = toSafeDownloadUrl(documentsApi.getDirectDownloadUrl(doc.id));
+        if (!directUrl) {
+          throw new Error(tr("Invalid download URL.", "Некорректная ссылка для скачивания."));
+        }
+        const res = await fetch(directUrl, { credentials: "include" });
+        if (!res.ok) {
+          let message = tr(
+            "Unable to download document file. Please re-upload it.",
+            "Не удалось скачать файл документа. Попробуйте загрузить его повторно.",
+          );
+          try {
+            const payload = await res.json();
+            if (payload?.message) {
+              message = Array.isArray(payload.message)
+                ? payload.message.join("; ")
+                : String(payload.message);
+            }
+          } catch {
+            // Keep fallback error message
+          }
+          throw new Error(message);
+        }
+        const blob = await res.blob();
+        const objectUrl = window.URL.createObjectURL(blob);
+        const link = document.createElement("a");
+        link.href = objectUrl;
+        link.download = info.fileName || doc.originalFileName || doc.title || "document";
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
+        window.setTimeout(() => window.URL.revokeObjectURL(objectUrl), 1000);
+      } else if (info?.url) {
+        const safeUrl = toSafeDownloadUrl(info.url);
+        if (safeUrl) {
+          window.open(safeUrl, "_blank", "noopener,noreferrer");
+        }
+      }
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : tr(
+              "Failed to download document file.",
+              "Не удалось скачать файл документа.",
+            ),
+      );
+    } finally {
+      setDownloadingId(null);
+    }
+  };
+
   const handleArchive = async (doc) => {
     setBusy(true);
     setError("");
@@ -489,16 +549,18 @@ export default function StudentDocumentsPanel({
                           </a>
                         )}
                         {safeDownload && (
-                          <a
-                            href={safeDownload}
-                            target="_blank"
-                            rel="noopener noreferrer"
+                          <button
+                            type="button"
                             className={styles.smallButton}
+                            disabled={downloadingId === doc.id}
+                            onClick={() => void handleDownload(doc)}
                             title={tr("Download file", "Скачать файл")}
                           >
                             <Download size={13} />
-                            {tr("Download", "Скачать")}
-                          </a>
+                            {downloadingId === doc.id
+                              ? tr("Downloading...", "Скачивание...")
+                              : tr("Download", "Скачать")}
+                          </button>
                         )}
                         {canVerify &&
                           !readOnly &&

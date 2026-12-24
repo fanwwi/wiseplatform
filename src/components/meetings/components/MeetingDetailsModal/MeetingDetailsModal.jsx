@@ -16,6 +16,8 @@ import {
   Plus,
   Save,
   Send,
+  Square,
+  StickyNote,
   Trash2,
   Video,
   XCircle,
@@ -67,8 +69,11 @@ export default function MeetingDetailsModal({
     internalStaffNotes: initialMeeting?.internalStaffNotes || "",
   }));
 
-  // Follow-up task form
+  // Follow-up task form (student-facing)
   const [taskForm, setTaskForm] = useState(null); // null or { id?, title, description, additionalInstructions, deadlineDate, priority, isPublished }
+
+  // Advisor personal task/note form (private to staff — never visible to student)
+  const [staffTaskForm, setStaffTaskForm] = useState(null); // null or { id?, title, notes, dueDate, priority }
 
   // Homework form
   const [homeworkForm, setHomeworkForm] = useState(null); // null or { id?, title, description, instructions, deadlineDate, priority }
@@ -114,6 +119,10 @@ export default function MeetingDetailsModal({
   const followUpTasks = Array.isArray(meeting.followUpTasks)
     ? meeting.followUpTasks
     : [];
+  const staffTasks = Array.isArray(meeting.staffTasks)
+    ? meeting.staffTasks
+    : [];
+  const openStaffTasksCount = staffTasks.filter((t) => !t.isCompleted).length;
   const homeworkList = Array.isArray(meeting.homeworkAssignments)
     ? meeting.homeworkAssignments
     : [];
@@ -344,6 +353,86 @@ export default function MeetingDetailsModal({
     }
   };
 
+  const handleSaveStaffTask = async (e) => {
+    e.preventDefault();
+    if (!staffTaskForm || isStudent || localBusy) return;
+    setLocalBusy(true);
+    setLocalError("");
+    setLocalNotice("");
+    try {
+      const payload = {
+        title: staffTaskForm.title,
+        notes: staffTaskForm.notes,
+        dueAt: staffTaskForm.dueDate
+          ? new Date(`${staffTaskForm.dueDate}T23:59:00.000Z`).toISOString()
+          : null,
+        priority: staffTaskForm.priority || "MEDIUM",
+      };
+      if (staffTaskForm.id) {
+        await meetingsApi.updateStaffTask(staffTaskForm.id, payload);
+        setLocalNotice(tr("Advisor task updated.", "Личная задача обновлена."));
+      } else {
+        await meetingsApi.createStaffTask({
+          ...payload,
+          meetingId: meeting.id,
+        });
+        setLocalNotice(
+          tr(
+            "Private advisor task saved (hidden from student).",
+            "Личная задача сохранена (скрыта от студента).",
+          ),
+        );
+      }
+      setStaffTaskForm(null);
+      await refreshMeeting();
+    } catch (err) {
+      setLocalError(
+        err?.message ||
+          tr("Failed to save advisor task.", "Не удалось сохранить личную задачу."),
+      );
+    } finally {
+      setLocalBusy(false);
+    }
+  };
+
+  const handleToggleStaffTaskComplete = async (task) => {
+    if (isStudent || localBusy) return;
+    setLocalBusy(true);
+    setLocalError("");
+    try {
+      await meetingsApi.updateStaffTask(task.id, {
+        isCompleted: !task.isCompleted,
+      });
+      await refreshMeeting();
+    } catch (err) {
+      setLocalError(
+        err?.message ||
+          tr("Failed to update advisor task.", "Не удалось обновить задачу."),
+      );
+    } finally {
+      setLocalBusy(false);
+    }
+  };
+
+  const handleDeleteStaffTask = async (task) => {
+    if (isStudent || localBusy) return;
+    setLocalBusy(true);
+    setLocalError("");
+    setLocalNotice("");
+    try {
+      await meetingsApi.deleteStaffTask(task.id);
+      await refreshMeeting();
+      setLocalNotice(tr("Advisor task removed.", "Личная задача удалена."));
+    } catch (err) {
+      setLocalError(
+        err?.message ||
+          tr("Failed to delete advisor task.", "Не удалось удалить задачу."),
+      );
+    } finally {
+      setLocalBusy(false);
+    }
+  };
+
   const handleSaveHomework = async (e) => {
     e.preventDefault();
     if (!homeworkForm || !canManageFollowUp || localBusy) return;
@@ -487,6 +576,21 @@ export default function MeetingDetailsModal({
               <span className={styles.tabBadge}>{homeworkList.length}</span>
             )}
           </button>
+          {!isStudent && (
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === "staff-tasks"}
+              className={`${styles.tabBtn} ${activeTab === "staff-tasks" ? styles.tabBtnActive : ""}`}
+              onClick={() => setActiveTab("staff-tasks")}
+            >
+              <StickyNote size={14} />{" "}
+              {tr("Advisor Tasks & Notes", "Задачи наставника")}
+              {openStaffTasksCount > 0 && (
+                <span className={styles.tabBadge}>{openStaffTasksCount}</span>
+              )}
+            </button>
+          )}
         </div>
 
         {canManageFollowUp && hasAnyUnpublishedDraft && (
@@ -1323,6 +1427,240 @@ export default function MeetingDetailsModal({
                             <Pencil size={12} /> {tr("Edit", "Изменить")}
                           </button>
                         )}
+                      </div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </>
+        )}
+
+        {/* TAB 5: PRIVATE ADVISOR (CURATOR / MENTOR) POST-MEETING TASKS & NOTES */}
+        {!isStudent && activeTab === "staff-tasks" && (
+          <>
+            <div
+              style={{
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "space-between",
+                gap: 10,
+                flexWrap: "wrap",
+              }}
+            >
+              <span
+                style={{
+                  display: "inline-flex",
+                  alignItems: "center",
+                  gap: 6,
+                  fontSize: 12.5,
+                  color: "var(--wise-muted)",
+                }}
+              >
+                <Lock size={13} />
+                {tr(
+                  "Private tasks & notes for yourself after this meeting (never visible to students).",
+                  "Личные задачи и заметки для себя после этой встречи (никогда не видны студенту).",
+                )}
+              </span>
+              {!staffTaskForm && (
+                <button
+                  type="button"
+                  className={adminStyles.primaryButton}
+                  onClick={() =>
+                    setStaffTaskForm({
+                      title: "",
+                      notes: "",
+                      dueDate: "",
+                      priority: "MEDIUM",
+                    })
+                  }
+                >
+                  <Plus size={14} /> {tr("Add Task / Note", "Добавить задачу / заметку")}
+                </button>
+              )}
+            </div>
+
+            {staffTaskForm && (
+              <form onSubmit={handleSaveStaffTask} className={styles.itemCard}>
+                <div className={styles.field}>
+                  <label className={styles.fieldLabel}>
+                    {tr("Task or Note Title *", "Заголовок задачи или заметки *")}
+                  </label>
+                  <input
+                    required
+                    className={styles.input}
+                    value={staffTaskForm.title}
+                    onChange={(e) =>
+                      setStaffTaskForm({ ...staffTaskForm, title: e.target.value })
+                    }
+                    placeholder={tr(
+                      "e.g. Send university shortlist PDF / Check IELTS registration",
+                      "Например: Отправить список вузов / Проверить регистрацию на IELTS",
+                    )}
+                  />
+                </div>
+
+                <div className={styles.field}>
+                  <label className={styles.fieldLabel}>
+                    {tr("Notes & Details (optional)", "Заметки и детали (необязательно)")}
+                  </label>
+                  <textarea
+                    className={styles.textarea}
+                    value={staffTaskForm.notes}
+                    onChange={(e) =>
+                      setStaffTaskForm({ ...staffTaskForm, notes: e.target.value })
+                    }
+                    placeholder={tr(
+                      "Personal reminders, links, or follow-up points for yourself...",
+                      "Личные заметки, ссылки или пункты к следующей встрече...",
+                    )}
+                  />
+                </div>
+
+                <div className={styles.row2}>
+                  <div className={styles.field}>
+                    <label className={styles.fieldLabel}>
+                      {tr("Due Date (optional)", "Срок (необязательно)")}
+                    </label>
+                    <input
+                      type="date"
+                      className={styles.input}
+                      value={staffTaskForm.dueDate}
+                      onChange={(e) =>
+                        setStaffTaskForm({ ...staffTaskForm, dueDate: e.target.value })
+                      }
+                    />
+                  </div>
+                  <div className={styles.field}>
+                    <label className={styles.fieldLabel}>
+                      {tr("Priority", "Приоритет")}
+                    </label>
+                    <select
+                      className={styles.select}
+                      value={staffTaskForm.priority}
+                      onChange={(e) =>
+                        setStaffTaskForm({
+                          ...staffTaskForm,
+                          priority: e.target.value,
+                        })
+                      }
+                    >
+                      <option value="LOW">{tr("Low", "Низкий")}</option>
+                      <option value="MEDIUM">{tr("Medium", "Средний")}</option>
+                      <option value="HIGH">{tr("High", "Высокий")}</option>
+                    </select>
+                  </div>
+                </div>
+
+                <div className={styles.actions}>
+                  <button
+                    type="button"
+                    className={adminStyles.secondaryButton}
+                    onClick={() => setStaffTaskForm(null)}
+                  >
+                    {tr("Cancel", "Отмена")}
+                  </button>
+                  <button
+                    type="submit"
+                    className={adminStyles.primaryButton}
+                    disabled={localBusy}
+                  >
+                    <Save size={14} /> {tr("Save Task / Note", "Сохранить")}
+                  </button>
+                </div>
+              </form>
+            )}
+
+            {staffTasks.length === 0 ? (
+              <div className={styles.emptyCard}>
+                {tr(
+                  "No personal advisor tasks or notes for this meeting yet.",
+                  "Личных задач и заметок по этой встрече пока нет.",
+                )}
+              </div>
+            ) : (
+              <div className={styles.cardList}>
+                {staffTasks.map((task) => (
+                  <div key={task.id} className={styles.itemCard}>
+                    <div className={styles.itemCardHeader}>
+                      <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                        <button
+                          type="button"
+                          onClick={() => void handleToggleStaffTaskComplete(task)}
+                          disabled={localBusy}
+                          style={{
+                            border: 0,
+                            background: "transparent",
+                            cursor: "pointer",
+                            padding: 0,
+                            color: task.isCompleted
+                              ? "var(--wise-success-text)"
+                              : "var(--wise-muted)",
+                          }}
+                          title={
+                            task.isCompleted
+                              ? tr("Mark incomplete", "Вернуть в активные")
+                              : tr("Mark complete", "Отметить выполненной")
+                          }
+                        >
+                          {task.isCompleted ? <CheckSquare size={17} /> : <Square size={17} />}
+                        </button>
+                        <span
+                          className={styles.itemTitle}
+                          style={
+                            task.isCompleted
+                              ? { textDecoration: "line-through", opacity: 0.7 }
+                              : undefined
+                          }
+                        >
+                          {task.title}
+                        </span>
+                      </div>
+
+                      <div className={styles.itemMeta}>
+                        <StatusBadge value={task.priority} />
+                        <span className={styles.draftPill}>
+                          <Lock size={10} style={{ marginRight: 3, verticalAlign: "-1px" }} />
+                          {tr("Private", "Личное")}
+                        </span>
+                      </div>
+                    </div>
+
+                    {task.notes && <p className={styles.blockText}>{task.notes}</p>}
+
+                    <div className={styles.itemMeta} style={{ justifyContent: "space-between" }}>
+                      <span>
+                        {task.dueAt
+                          ? `${tr("Due:", "Срок:")} ${formatShortDate(task.dueAt, lang)}`
+                          : tr("No due date", "Без срока")}
+                      </span>
+                      <div style={{ display: "flex", gap: 6 }}>
+                        <button
+                          type="button"
+                          className={adminStyles.smallButton}
+                          disabled={localBusy}
+                          onClick={() =>
+                            setStaffTaskForm({
+                              id: task.id,
+                              title: task.title,
+                              notes: task.notes || "",
+                              dueDate: toDateInputValue(task.dueAt),
+                              priority: task.rawPriority || "MEDIUM",
+                            })
+                          }
+                        >
+                          <Pencil size={12} /> {tr("Edit", "Изменить")}
+                        </button>
+                        <button
+                          type="button"
+                          className={adminStyles.smallButton}
+                          disabled={localBusy}
+                          onClick={() => void handleDeleteStaffTask(task)}
+                          style={{ color: "var(--wise-danger-text)" }}
+                        >
+                          <Trash2 size={12} /> {tr("Delete", "Удалить")}
+                        </button>
                       </div>
                     </div>
                   </div>

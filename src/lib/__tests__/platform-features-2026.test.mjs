@@ -108,6 +108,10 @@ test("Frontend API services expose multi-module staff access, meeting notes, doc
   assert.equal(typeof meetingsApi.previewMonthlyAvailability, "function");
   assert.equal(typeof meetingsApi.generateMonthlyAvailability, "function");
   assert.equal(typeof meetingsApi.toggleMonthlyUnavailableDate, "function");
+  assert.equal(typeof meetingsApi.listStaffTasks, "function");
+  assert.equal(typeof meetingsApi.createStaffTask, "function");
+  assert.equal(typeof meetingsApi.updateStaffTask, "function");
+  assert.equal(typeof meetingsApi.deleteStaffTask, "function");
 
   assert.equal(typeof documentsApi.createLink, "function");
 });
@@ -180,6 +184,14 @@ test("UI components wire YouTube caption suppression, multi-module staff dashboa
   assert.match(meetingModal, /Meeting Notes/);
   assert.match(meetingModal, /Follow-up Tasks/);
   assert.match(meetingModal, /Homework/);
+  assert.match(meetingModal, /Advisor Tasks & Notes/);
+
+  const meetingsWorkspace = fs.readFileSync(
+    path.join(repoRoot, "src/components/meetings/MeetingsWorkspace.jsx"),
+    "utf8",
+  );
+  assert.match(meetingsWorkspace, /AdvisorTasksPanel/);
+  assert.match(meetingsWorkspace, /Advisor Tasks/);
 
   const docsPanel = fs.readFileSync(
     path.join(repoRoot, "src/components/documents/StudentDocumentsPanel.jsx"),
@@ -187,6 +199,8 @@ test("UI components wire YouTube caption suppression, multi-module staff dashboa
   );
   assert.match(docsPanel, /Add External Link/);
   assert.match(docsPanel, /Upload File/);
+  assert.match(docsPanel, /handleDownload/);
+  assert.match(docsPanel, /documentsApi\.getDownloadUrl/);
 
   const monthlyPanel = fs.readFileSync(
     path.join(repoRoot, "src/components/meetings/components/MonthlyAvailabilityPanel/MonthlyAvailabilityPanel.jsx"),

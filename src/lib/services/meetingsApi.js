@@ -1,6 +1,10 @@
 import { apiClient } from "../apiClient.js";
 import { cleanPayload, toIsoDate } from "../payloadUtils.js";
-import { mapMeeting, normalizePaginatedResponse } from "../apiMappers.js";
+import {
+  mapMeeting,
+  mapMeetingStaffTask,
+  normalizePaginatedResponse,
+} from "../apiMappers.js";
 
 export const meetingsApi = {
   async list(params = {}, options = {}) {
@@ -327,5 +331,49 @@ export const meetingsApi = {
     if (payload.deadlineAt) body.deadlineAt = toIsoDate(payload.deadlineAt);
     if (payload.priority) body.priority = payload.priority;
     return apiClient.patch(`/meetings/${meetingId}/homework/${assignmentId}`, body);
+  },
+
+  async listStaffTasks(params = {}, options = {}) {
+    const res = await apiClient.get("/meetings/staff-tasks", {
+      signal: options.signal,
+      query: {
+        meetingId: params.meetingId || undefined,
+        status: params.status && params.status !== "ALL" ? params.status : undefined,
+      },
+    });
+    const rawItems = Array.isArray(res?.items) ? res.items : [];
+    return rawItems.map(mapMeetingStaffTask).filter(Boolean);
+  },
+
+  async createStaffTask(payload) {
+    const body = cleanPayload({
+      meetingId: payload.meetingId || undefined,
+      studentId: payload.studentId || undefined,
+      title: payload.title?.trim(),
+      notes: payload.notes?.trim() || undefined,
+      dueAt: payload.dueAt ? toIsoDate(payload.dueAt) : undefined,
+      priority: payload.priority || "MEDIUM",
+    });
+    const res = await apiClient.post("/meetings/staff-tasks", body);
+    return res?.task ? mapMeetingStaffTask(res.task) : null;
+  },
+
+  async updateStaffTask(taskId, payload) {
+    const body = {};
+    if (payload.title !== undefined) body.title = payload.title?.trim();
+    if (payload.notes !== undefined) body.notes = payload.notes;
+    if (payload.dueAt !== undefined) {
+      body.dueAt = payload.dueAt ? toIsoDate(payload.dueAt) : null;
+    }
+    if (payload.priority !== undefined) body.priority = payload.priority;
+    if (payload.isCompleted !== undefined) {
+      body.isCompleted = Boolean(payload.isCompleted);
+    }
+    const res = await apiClient.patch(`/meetings/staff-tasks/${taskId}`, body);
+    return res?.task ? mapMeetingStaffTask(res.task) : null;
+  },
+
+  async deleteStaffTask(taskId) {
+    return apiClient.delete(`/meetings/staff-tasks/${taskId}`);
   },
 };

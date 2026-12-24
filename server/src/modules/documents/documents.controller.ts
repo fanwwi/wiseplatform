@@ -180,6 +180,11 @@ export class DocumentsController {
       'Content-Disposition',
       `attachment; filename*=UTF-8''${safeHeaderName}`,
     );
+    if (result.mode === 'buffer') {
+      res.setHeader('Content-Length', String(result.buffer.length));
+      res.send(result.buffer);
+      return;
+    }
     const stream = fs.createReadStream(result.filePath);
     stream.on('error', () => {
       if (!res.headersSent) {

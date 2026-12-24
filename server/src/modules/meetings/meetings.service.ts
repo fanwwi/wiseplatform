@@ -32,12 +32,15 @@ import {
   CreateFollowUpTaskDto,
   CreateMeetingDto,
   CreateMeetingHomeworkDto,
+  CreateMeetingStaffTaskDto,
   GetAvailabilityQueryDto,
   ListMeetingsQueryDto,
+  ListStaffTasksQueryDto,
   SaveMeetingNotesDto,
   UpdateFollowUpTaskDto,
   UpdateMeetingDto,
   UpdateMeetingHomeworkDto,
+  UpdateMeetingStaffTaskDto,
 } from './dto/meetings.dto';
 
 const MEETING_INCLUDE = {
@@ -80,6 +83,13 @@ const MEETING_INCLUDE = {
     orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }],
     include: {
       createdBy: { select: SAFE_USER_SELECT },
+    },
+  },
+  staffTasks: {
+    where: { archivedAt: null },
+    orderBy: [{ isCompleted: 'asc' }, { dueAt: 'asc' }, { createdAt: 'desc' }],
+    include: {
+      ownerUser: { select: SAFE_USER_SELECT },
     },
   },
   homeworkAssignments: {
@@ -164,14 +174,27 @@ export class MeetingsService {
     meeting: T,
     actor: AuthenticatedUser,
   ): T {
-    if (!meeting || actor.role !== UserRole.STUDENT) {
+    if (!meeting) {
+      return meeting;
+    }
+
+    if (actor.role !== UserRole.STUDENT) {
+      if (actor.role !== UserRole.ADMIN && Array.isArray(meeting.staffTasks)) {
+        return {
+          ...meeting,
+          staffTasks: meeting.staffTasks.filter(
+            (task: any) => !task?.archivedAt && task?.ownerUserId === actor.id,
+          ),
+        };
+      }
       return meeting;
     }
 
     const sanitized: Record<string, any> = {
       ...meeting,
-      // Private internal staff notes must NEVER be exposed to students
+      // Private internal staff notes & advisor tasks must NEVER be exposed to students
       internalStaffNotes: undefined,
+      staffTasks: undefined,
     };
 
     // Hide unpublished draft meeting notes and their edit metadata from students
@@ -1723,5 +1746,244 @@ export class MeetingsService {
       homework: updated,
       meetingId: meeting.id,
     };
+  }
+
+  // -------------------------------------------------------------------------
+  // PRIVATE ADVISOR (CURATOR / MENTOR / ADMIN) POST-MEETING TASKS & NOTES
+  // -------------------------------------------------------------------------
+
+  async listStaffTasks(
+    actor: AuthenticatedUser,
+    query: ListStaffTasksQueryDto = {},
+  ) {
+    if (actor.role === UserRole.STUDENT) {
+      throw new ForbiddenException(
+        'Advisor tasks and notes are private to staff accounts.',
+      );
+    }
+
+    if (query.meetingId) {
+      await this.assertCanAccessMeeting(actor, query.meetingId, false);
+    }
+
+    const where: Prisma.MeetingStaffTaskWhereInput = {
+      archivedAt: null,
+      ownerUserId: actor.id,
+      ...(query.meetingId ? { meetingId: query.meetingId } : {}),
+      ...(query.status === 'OPEN'
+        ? { isCompleted: false }
+        : query.status === 'COMPLETED'
+          ? { isCompleted: true }
+          : {}),
+    };
+
+    const items = await this.prisma.meetingStaffTask.findMany({
+      where,
+      orderBy: [{ isCompleted: 'asc' }, { dueAt: 'asc' }, { createdAt: 'desc' }],
+      include: {
+        ownerUser: { select: SAFE_USER_SELECT },
+        meeting: {
+          select: {
+            id: true,
+            title: true,
+            scheduledStartAt: true,
+            status: true,
+            student: {
+              select: {
+                id: true,
+                user: { select: SAFE_USER_SELECT },
+              },
+            },
+          },
+        },
+        student: {
+          select: {
+            id: true,
+            user: { select: SAFE_USER_SELECT },
+          },
+        },
+      },
+    });
+
+    return { items };
+  }
+
+  async createStaffTask(
+    actor: AuthenticatedUser,
+    dto: CreateMeetingStaffTaskDto,
+  ) {
+    if (actor.role === UserRole.STUDENT) {
+      throw new ForbiddenException(
+        'Advisor tasks and notes are private to staff accounts.',
+      );
+    }
+
+    let resolvedStudentId: string | null = dto.studentId ?? null;
+    let resolvedMeetingId: string | null = null;
+    let meetingCuratorId: string | null = null;
+    let meetingMentorId: string | null = null;
+
+    if (dto.meetingId) {
+      const meeting = await this.assertCanAccessMeeting(actor, dto.meetingId, false);
+      resolvedMeetingId = meeting.id;
+      resolvedStudentId = meeting.studentId;
+      meetingCuratorId = meeting.curatorId ?? null;
+      meetingMentorId = meeting.mentorId ?? null;
+    } else if (resolvedStudentId) {
+      await this.ownershipService.assertCanReadStudent(actor, resolvedStudentId);
+    }
+
+    const dueAt = dto.dueAt ? new Date(dto.dueAt) : null;
+    if (dueAt && Number.isNaN(dueAt.getTime())) {
+      throw new BadRequestException('Invalid due date for advisor task.');
+    }
+
+    const created = await this.prisma.$transaction(async (tx) => {
+      const task = await tx.meetingStaffTask.create({
+        data: {
+          meetingId: resolvedMeetingId,
+          ownerUserId: actor.id,
+          studentId: resolvedStudentId,
+          title: dto.title.trim(),
+          notes: normalizeNullableText(dto.notes),
+          dueAt,
+          priority: dto.priority ?? PriorityLevel.MEDIUM,
+        },
+        include: {
+          ownerUser: { select: SAFE_USER_SELECT },
+          meeting: {
+            select: {
+              id: true,
+              title: true,
+              scheduledStartAt: true,
+              status: true,
+            },
+          },
+          student: {
+            select: {
+              id: true,
+              user: { select: SAFE_USER_SELECT },
+            },
+          },
+        },
+      });
+
+      await tx.activityLog.create({
+        data: {
+          actorUserId: actor.id,
+          studentId: resolvedStudentId,
+          curatorId: meetingCuratorId,
+          mentorId: meetingMentorId,
+          category: 'meeting',
+          actionType: 'MEETING_STAFF_TASK_CREATED',
+          actionDescription: `${actor.fullName} added a personal advisor task "${task.title}"`,
+          entityType: 'meeting_staff_task',
+          entityId: task.id,
+        },
+      });
+
+      return task;
+    });
+
+    return { task: created };
+  }
+
+  async updateStaffTask(
+    actor: AuthenticatedUser,
+    taskId: string,
+    dto: UpdateMeetingStaffTaskDto,
+  ) {
+    if (actor.role === UserRole.STUDENT) {
+      throw new ForbiddenException(
+        'Advisor tasks and notes are private to staff accounts.',
+      );
+    }
+
+    const existing = await this.prisma.meetingStaffTask.findFirst({
+      where: { id: taskId, archivedAt: null },
+    });
+    if (!existing) {
+      throw new NotFoundException('Advisor task not found.');
+    }
+    if (actor.role !== UserRole.ADMIN && existing.ownerUserId !== actor.id) {
+      throw new ForbiddenException(
+        'You can only edit your own personal advisor tasks and notes.',
+      );
+    }
+
+    const nextDueAt =
+      dto.dueAt === undefined
+        ? existing.dueAt
+        : dto.dueAt === null
+          ? null
+          : new Date(dto.dueAt);
+    if (nextDueAt && Number.isNaN(nextDueAt.getTime())) {
+      throw new BadRequestException('Invalid due date for advisor task.');
+    }
+
+    const now = new Date();
+    const updated = await this.prisma.meetingStaffTask.update({
+      where: { id: taskId },
+      data: {
+        ...(dto.title !== undefined ? { title: dto.title.trim() } : {}),
+        ...(dto.notes !== undefined
+          ? { notes: normalizeNullableText(dto.notes) }
+          : {}),
+        ...(dto.dueAt !== undefined ? { dueAt: nextDueAt } : {}),
+        ...(dto.priority !== undefined ? { priority: dto.priority } : {}),
+        ...(dto.isCompleted !== undefined
+          ? {
+              isCompleted: dto.isCompleted,
+              completedAt: dto.isCompleted ? now : null,
+            }
+          : {}),
+      },
+      include: {
+        ownerUser: { select: SAFE_USER_SELECT },
+        meeting: {
+          select: {
+            id: true,
+            title: true,
+            scheduledStartAt: true,
+            status: true,
+          },
+        },
+        student: {
+          select: {
+            id: true,
+            user: { select: SAFE_USER_SELECT },
+          },
+        },
+      },
+    });
+
+    return { task: updated };
+  }
+
+  async deleteStaffTask(actor: AuthenticatedUser, taskId: string) {
+    if (actor.role === UserRole.STUDENT) {
+      throw new ForbiddenException(
+        'Advisor tasks and notes are private to staff accounts.',
+      );
+    }
+
+    const existing = await this.prisma.meetingStaffTask.findFirst({
+      where: { id: taskId, archivedAt: null },
+    });
+    if (!existing) {
+      throw new NotFoundException('Advisor task not found.');
+    }
+    if (actor.role !== UserRole.ADMIN && existing.ownerUserId !== actor.id) {
+      throw new ForbiddenException(
+        'You can only delete your own personal advisor tasks and notes.',
+      );
+    }
+
+    await this.prisma.meetingStaffTask.update({
+      where: { id: taskId },
+      data: { archivedAt: new Date() },
+    });
+
+    return { deleted: true, id: taskId };
   }
 }

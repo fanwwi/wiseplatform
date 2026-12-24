@@ -420,3 +420,92 @@ export class UpdateMeetingHomeworkDto {
   @IsEnum(PriorityLevel)
   priority?: PriorityLevel;
 }
+
+export class ListStaffTasksQueryDto {
+  @ApiPropertyOptional({ format: 'uuid' })
+  @IsOptional()
+  @IsUUID('4')
+  meetingId?: string;
+
+  @ApiPropertyOptional({ enum: ['OPEN', 'COMPLETED', 'ALL'], default: 'ALL' })
+  @IsOptional()
+  @Transform(({ value }) =>
+    typeof value === 'string' ? value.trim().toUpperCase() : value,
+  )
+  @IsIn(['OPEN', 'COMPLETED', 'ALL'])
+  status?: 'OPEN' | 'COMPLETED' | 'ALL';
+}
+
+export class CreateMeetingStaffTaskDto {
+  @ApiPropertyOptional({
+    format: 'uuid',
+    description: 'Optional meeting ID this personal advisor task/note belongs to',
+  })
+  @IsOptional()
+  @IsUUID('4')
+  meetingId?: string;
+
+  @ApiPropertyOptional({
+    format: 'uuid',
+    description: 'Optional student profile ID associated with this task/note',
+  })
+  @IsOptional()
+  @IsUUID('4')
+  studentId?: string;
+
+  @ApiProperty({ example: 'Send scholarship checklist after our call', maxLength: 200 })
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(200)
+  title!: string;
+
+  @ApiPropertyOptional({ maxLength: 5000 })
+  @IsOptional()
+  @IsString()
+  @MaxLength(5000)
+  notes?: string;
+
+  @ApiPropertyOptional({ format: 'date-time' })
+  @IsOptional()
+  @IsDateString()
+  dueAt?: string;
+
+  @ApiPropertyOptional({ enum: PriorityLevel, default: PriorityLevel.MEDIUM })
+  @IsOptional()
+  @IsEnum(PriorityLevel)
+  priority?: PriorityLevel;
+}
+
+export class UpdateMeetingStaffTaskDto {
+  @ApiPropertyOptional({ maxLength: 200 })
+  @IsOptional()
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(200)
+  title?: string;
+
+  @ApiPropertyOptional({ maxLength: 5000, nullable: true })
+  @IsOptional()
+  @ValidateIf((_, val) => val !== null)
+  @IsString()
+  @MaxLength(5000)
+  notes?: string | null;
+
+  @ApiPropertyOptional({ format: 'date-time', nullable: true })
+  @IsOptional()
+  @ValidateIf((_, val) => val !== null)
+  @IsDateString()
+  dueAt?: string | null;
+
+  @ApiPropertyOptional({ enum: PriorityLevel })
+  @IsOptional()
+  @IsEnum(PriorityLevel)
+  priority?: PriorityLevel;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsBoolean()
+  isCompleted?: boolean;
+}

@@ -65,22 +65,105 @@ export class DocumentsService {
     private readonly storageService: StorageService,
   ) {}
 
-  private readonly localUploadsRoot = path.resolve(
-    process.cwd(),
-    'uploads',
-    'private',
-  );
+  private static resolveServerPackageRoot(): string {
+    let cursor = __dirname;
+    for (let i = 0; i < 8; i++) {
+      if (fs.existsSync(path.join(cursor, 'package.json'))) {
+        return cursor;
+      }
+      const parent = path.dirname(cursor);
+      if (parent === cursor) break;
+      cursor = parent;
+    }
+    return process.cwd();
+  }
 
-  private resolveLocalFilePath(storageKey: string): string {
-    const normalized = storageKey.replace(/^\/+/, '').replace(/\.\./g, '_');
-    const fullPath = path.resolve(this.localUploadsRoot, normalized);
-    const rootWithSep = this.localUploadsRoot.endsWith(path.sep)
-      ? this.localUploadsRoot
-      : `${this.localUploadsRoot}${path.sep}`;
+  private readonly serverRoot = DocumentsService.resolveServerPackageRoot();
+
+  private readonly localUploadsRoot = process.env.LOCAL_STORAGE_PATH
+    ? path.resolve(process.env.LOCAL_STORAGE_PATH)
+    : path.resolve(this.serverRoot, 'uploads', 'private');
+
+  private resolveSafePathUnder(rootDir: string, relativeKey: string): string {
+    const normalized = relativeKey
+      .replace(/\\/g, '/')
+      .replace(/^\/+/, '')
+      .replace(/\.\./g, '_');
+    const resolvedRoot = path.resolve(rootDir);
+    const fullPath = path.resolve(resolvedRoot, normalized);
+    const rootWithSep = resolvedRoot.endsWith(path.sep)
+      ? resolvedRoot
+      : `${resolvedRoot}${path.sep}`;
     if (!fullPath.startsWith(rootWithSep)) {
       throw new ForbiddenException('Invalid storage key path.');
     }
     return fullPath;
+  }
+
+  private resolveLocalFilePath(storageKey: string): string {
+    return this.resolveSafePathUnder(this.localUploadsRoot, storageKey);
+  }
+
+  /**
+   * Resolves an existing local binary file across canonical and legacy upload roots
+   * so downloads work regardless of whether the server was started from `server/` or repo root,
+   * and whether the key was written with a single or nested `private/` prefix.
+   */
+  private resolveExistingLocalFilePath(storageKey: string): string | null {
+    const normalized = storageKey
+      .replace(/\\/g, '/')
+      .replace(/^\/+/, '')
+      .replace(/\.\./g, '_');
+
+    const candidateRoots = Array.from(
+      new Set([
+        this.localUploadsRoot,
+        path.resolve(this.serverRoot, 'uploads', 'private'),
+        path.resolve(process.cwd(), 'uploads', 'private'),
+        path.resolve(process.cwd(), 'server', 'uploads', 'private'),
+      ]),
+    );
+
+    const keyVariants = [normalized];
+    if (normalized.startsWith('private/')) {
+      keyVariants.push(normalized.slice('private/'.length));
+    } else {
+      keyVariants.push(`private/${normalized}`);
+    }
+
+    for (const root of candidateRoots) {
+      for (const variant of keyVariants) {
+        try {
+          const candidate = this.resolveSafePathUnder(root, variant);
+          if (fs.existsSync(candidate) && fs.statSync(candidate).isFile()) {
+            return candidate;
+          }
+        } catch {
+          // Ignore invalid candidate paths
+        }
+      }
+    }
+
+    // Also check `<uploadsDir>/<normalized>` (single `private/` when key starts with `private/`)
+    const parentUploadsRoots = Array.from(
+      new Set([
+        path.resolve(this.serverRoot, 'uploads'),
+        path.resolve(process.cwd(), 'uploads'),
+        path.resolve(process.cwd(), 'server', 'uploads'),
+      ]),
+    );
+    for (const uploadsDir of parentUploadsRoots) {
+      try {
+        const candidate = this.resolveSafePathUnder(uploadsDir, normalized);
+        if (fs.existsSync(candidate) && fs.statSync(candidate).isFile()) {
+          return candidate;
+        }
+      } catch {
+        // Ignore invalid candidate paths
+      }
+    }
+
+    return null;
   }
 
   getStorageStatus() {
@@ -958,6 +1041,20 @@ export class DocumentsService {
           include: DOCUMENT_INCLUDE,
         });
 
+        if (storageProvider === 'local' && tx.documentBinary?.upsert) {
+          const binaryData = new Uint8Array(file.buffer);
+          await tx.documentBinary.upsert({
+            where: { documentId: doc.id },
+            create: {
+              documentId: doc.id,
+              data: binaryData,
+            },
+            update: {
+              data: binaryData,
+            },
+          });
+        }
+
         await tx.activityLog.create({
           data: {
             actorUserId: actor.id,
@@ -993,6 +1090,12 @@ export class DocumentsService {
         mimeType: string;
       }
     | {
+        mode: 'buffer';
+        buffer: Buffer;
+        fileName: string;
+        mimeType: string;
+      }
+    | {
         mode: 'redirect';
         url: string;
         fileName: string;
@@ -1011,18 +1114,63 @@ export class DocumentsService {
     }
 
     if (doc.storageProvider === 'local') {
-      const filePath = this.resolveLocalFilePath(doc.storageKey);
-      if (!fs.existsSync(filePath)) {
-        throw new NotFoundException(
-          'Stored file binary was not found on disk.',
-        );
+      const existingPath = this.resolveExistingLocalFilePath(doc.storageKey);
+      if (existingPath) {
+        return {
+          mode: 'local',
+          filePath: existingPath,
+          fileName: doc.originalFileName,
+          mimeType: doc.mimeType,
+        };
       }
-      return {
-        mode: 'local',
-        filePath,
-        fileName: doc.originalFileName,
-        mimeType: doc.mimeType,
-      };
+
+      // Fallback to PostgreSQL binary backup if disk storage was cleared or moved
+      if (this.prisma.documentBinary?.findUnique) {
+        const binaryRow = await this.prisma.documentBinary.findUnique({
+          where: { documentId: doc.id },
+        });
+        if (binaryRow?.data) {
+          const buf = Buffer.from(binaryRow.data);
+          // Best-effort re-hydrate local file on disk for faster subsequent downloads
+          try {
+            const targetPath = this.resolveLocalFilePath(doc.storageKey);
+            await fs.promises.mkdir(path.dirname(targetPath), { recursive: true });
+            await fs.promises.writeFile(targetPath, buf);
+          } catch {
+            // Non-blocking: stream directly from buffer
+          }
+          return {
+            mode: 'buffer',
+            buffer: buf,
+            fileName: doc.originalFileName,
+            mimeType: doc.mimeType,
+          };
+        }
+      }
+
+      // Secondary fallback: if S3/R2 is configured and the object exists there
+      if (this.storageService.isConfigured()) {
+        const head = await this.storageService
+          .headObject(doc.storageKey)
+          .catch(() => ({ exists: false }));
+        if (head.exists) {
+          const presigned = await this.storageService.getPresignedDownloadUrl(
+            doc.storageKey,
+            undefined,
+            doc.originalFileName,
+          );
+          return {
+            mode: 'redirect',
+            url: presigned.url,
+            fileName: doc.originalFileName,
+            mimeType: doc.mimeType,
+          };
+        }
+      }
+
+      throw new NotFoundException(
+        'Stored file binary was not found on disk. Please re-upload this document.',
+      );
     }
 
     if (
@@ -1153,6 +1301,20 @@ export class DocumentsService {
     }
 
     if (doc.storageProvider === 'local') {
+      const existingPath = this.resolveExistingLocalFilePath(doc.storageKey);
+      let hasDbBinary = false;
+      if (!existingPath && this.prisma.documentBinary?.findUnique) {
+        const row = await this.prisma.documentBinary.findUnique({
+          where: { documentId: doc.id },
+          select: { documentId: true },
+        });
+        hasDbBinary = Boolean(row);
+      }
+      if (!existingPath && !hasDbBinary) {
+        throw new NotFoundException(
+          'Stored file binary was not found on disk. Please re-upload this document.',
+        );
+      }
       return {
         documentId: doc.id,
         fileName: doc.originalFileName,

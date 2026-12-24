@@ -8,6 +8,7 @@ import {
   Plus,
   RefreshCw,
   Settings2,
+  StickyNote,
 } from "lucide-react";
 
 import styles from "../../app/admin/Admin.module.css";
@@ -25,6 +26,7 @@ import AddTimeSlotModal from "./components/AddTimeSlotModal/AddTimeSlotModal";
 import HostSlotsPanel from "./components/HostSlotsPanel/HostSlotsPanel";
 import AvailabilityManager from "./components/AvailabilityManager/AvailabilityManager";
 import AdminAvailabilityOverview from "./components/AdminAvailabilityOverview/AdminAvailabilityOverview";
+import AdvisorTasksPanel from "./components/AdvisorTasksPanel/AdvisorTasksPanel";
 import { useAuth } from "../../app/providers/AuthProvider";
 import { useLanguage } from "../../i18n/LanguageContext";
 import { formatDateTime } from "../../lib/formatters";
@@ -59,10 +61,12 @@ export default function MeetingsWorkspace({ role = "STUDENT" }) {
     if (typeof window !== "undefined") {
       const tab = new URLSearchParams(window.location.search).get("tab");
       if (tab === "availability" && !isStudent) return "availability";
+      if (tab === "advisor-tasks" && !isStudent) return "advisor-tasks";
       if (tab === "list") return "list";
     }
     return "calendar";
-  }); // "calendar" | "list" | "availability"
+  }); // "calendar" | "list" | "availability" | "advisor-tasks"
+  const [openAdvisorTasksCount, setOpenAdvisorTasksCount] = useState(0);
 
   const [meetings, setMeetings] = useState([]);
   const [statusFilter, setStatusFilter] = useState("ALL");
@@ -117,7 +121,8 @@ export default function MeetingsWorkspace({ role = "STUDENT" }) {
     const requestedTab = params.get("tab");
     if (!requestedMeetingId) return;
     const validTab =
-      requestedTab && ["info", "notes", "tasks", "homework"].includes(requestedTab)
+      requestedTab &&
+      ["info", "notes", "tasks", "homework", "staff-tasks"].includes(requestedTab)
         ? requestedTab
         : "info";
     let active = true;
@@ -304,8 +309,25 @@ export default function MeetingsWorkspace({ role = "STUDENT" }) {
     setShowBookModal(true);
   };
 
+  useEffect(() => {
+    if (!authReady || isStudent) return undefined;
+    let active = true;
+    meetingsApi
+      .listStaffTasks({ status: "OPEN" })
+      .then((list) => {
+        if (active) setOpenAdvisorTasksCount(list.length);
+      })
+      .catch(() => {
+        // non-blocking badge load
+      });
+    return () => {
+      active = false;
+    };
+  }, [authReady, isStudent, reloadTick]);
+
   const handleOpenMeetingById = useCallback(
-    async (meetingId) => {
+    async (meetingId, initialTab = "info") => {
+      setDetailInitialTab(initialTab);
       const local = meetings.find((m) => m.id === meetingId);
       if (local) {
         setDetailMeeting(local);
@@ -435,6 +457,23 @@ export default function MeetingsWorkspace({ role = "STUDENT" }) {
                   : tr("Availability", "Доступность")}
               </button>
             )}
+            {!isStudent && (
+              <button
+                type="button"
+                onClick={() => setViewMode("advisor-tasks")}
+                className={`${localStyles.viewSwitchBtn} ${
+                  viewMode === "advisor-tasks" ? localStyles.viewSwitchBtnActive : ""
+                }`}
+              >
+                <StickyNote size={14} />{" "}
+                {tr("Advisor Tasks", "Задачи наставника")}
+                {openAdvisorTasksCount > 0 && (
+                  <span className={styles.filterCount} style={{ marginLeft: 4 }}>
+                    {openAdvisorTasksCount}
+                  </span>
+                )}
+              </button>
+            )}
           </div>
 
           <button type="button" className={styles.secondaryButton} onClick={reload}>
@@ -494,7 +533,7 @@ export default function MeetingsWorkspace({ role = "STUDENT" }) {
       )}
 
       {/* Curator & Mentor published time slots right below header actions (no separate page needed) */}
-      {isHostStaff && viewMode !== "availability" && (
+      {isHostStaff && viewMode !== "availability" && viewMode !== "advisor-tasks" && (
         <HostSlotsPanel
           authReady={authReady}
           role={isMentor ? "MENTOR" : "CURATOR"}
@@ -516,8 +555,16 @@ export default function MeetingsWorkspace({ role = "STUDENT" }) {
         />
       )}
 
-      {/* Dedicated Availability / Schedule Management View for Curators, Mentors, and Admin */}
-      {viewMode === "availability" && isHostStaff ? (
+      {/* Dedicated Availability / Schedule Management View & Advisor Tasks View */}
+      {viewMode === "advisor-tasks" && !isStudent ? (
+        <AdvisorTasksPanel
+          meetings={meetings}
+          viewerTimezone={viewerTimezone}
+          reloadKey={reloadTick}
+          onOpenMeetingById={handleOpenMeetingById}
+          onTasksCountChange={setOpenAdvisorTasksCount}
+        />
+      ) : viewMode === "availability" && isHostStaff ? (
         <AvailabilityManager
           hostRole={isMentor ? "MENTOR" : "CURATOR"}
           isAdmin={false}

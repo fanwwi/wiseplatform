@@ -28,11 +28,14 @@ import {
   CreateFollowUpTaskDto,
   CreateMeetingDto,
   CreateMeetingHomeworkDto,
+  CreateMeetingStaffTaskDto,
   ListMeetingsQueryDto,
+  ListStaffTasksQueryDto,
   SaveMeetingNotesDto,
   UpdateFollowUpTaskDto,
   UpdateMeetingDto,
   UpdateMeetingHomeworkDto,
+  UpdateMeetingStaffTaskDto,
 } from './dto/meetings.dto';
 import { MeetingsService } from './meetings.service';
 
@@ -66,6 +69,57 @@ export class MeetingsController {
     @Body() dto: CreateMeetingDto,
   ) {
     return this.meetingsService.createMeeting(user, dto);
+  }
+
+  @Get('staff-tasks')
+  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.MENTOR)
+  @ApiOperation({
+    summary:
+      'List private post-meeting Advisor (Curator/Mentor/Admin) tasks and notes owned by the current staff user',
+  })
+  listStaffTasks(
+    @CurrentUser() user: AuthenticatedUser,
+    @Query() query: ListStaffTasksQueryDto,
+  ) {
+    return this.meetingsService.listStaffTasks(user, query);
+  }
+
+  @Post('staff-tasks')
+  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.MENTOR)
+  @ApiOperation({
+    summary:
+      'Create a private post-meeting Advisor task or note for yourself (never visible to students)',
+  })
+  createStaffTask(
+    @CurrentUser() user: AuthenticatedUser,
+    @Body() dto: CreateMeetingStaffTaskDto,
+  ) {
+    return this.meetingsService.createStaffTask(user, dto);
+  }
+
+  @Patch('staff-tasks/:taskId')
+  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.MENTOR)
+  @ApiOperation({
+    summary: 'Update or complete your private post-meeting Advisor task/note',
+  })
+  updateStaffTask(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('taskId', ParseUUIDPipe) taskId: string,
+    @Body() dto: UpdateMeetingStaffTaskDto,
+  ) {
+    return this.meetingsService.updateStaffTask(user, taskId, dto);
+  }
+
+  @Delete('staff-tasks/:taskId')
+  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.MENTOR)
+  @ApiOperation({
+    summary: 'Archive/remove your private post-meeting Advisor task/note',
+  })
+  deleteStaffTask(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('taskId', ParseUUIDPipe) taskId: string,
+  ) {
+    return this.meetingsService.deleteStaffTask(user, taskId);
   }
 
   @Get(':id')

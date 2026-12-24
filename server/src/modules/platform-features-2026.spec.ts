@@ -1313,5 +1313,173 @@ describe('WISE Platform 2026 Improvements — Comprehensive Service & Security T
         ForbiddenException,
       );
     });
+
+    it('streams local document from PostgreSQL document_binaries fallback when disk file is absent and throws clear 404 if missing everywhere', async () => {
+      const pdfBytes = Buffer.from('%PDF-1.4\n1 0 obj\n<<>>\nendobj\ntrailer\n<<>>\n%%EOF\n');
+      const docRecord = {
+        id: '70000000-0000-4000-8000-000000000001',
+        studentId: studentActor.studentProfileId,
+        uploadedById: studentActor.id,
+        sourceType: DocumentSourceType.FILE,
+        storageProvider: 'local',
+        storageKey: 'private/students/missing-dir/nonexistent-file-test.pdf',
+        originalFileName: 'transcript.pdf',
+        mimeType: 'application/pdf',
+        archivedAt: null,
+        resources: [],
+      };
+      let storedBinary: Buffer | null = pdfBytes;
+
+      const prismaMock: any = {
+        document: {
+          findFirst: jest.fn(async () => docRecord),
+        },
+        documentBinary: {
+          findUnique: jest.fn(async () =>
+            storedBinary ? { documentId: docRecord.id, data: storedBinary } : null,
+          ),
+        },
+      };
+      const service = new DocumentsService(
+        prismaMock,
+        { assertCanReadStudent: jest.fn(async () => undefined) } as any,
+        { isConfigured: () => false, getProviderName: () => 'local' } as any,
+      );
+
+      // Avoid writing a real file to server/uploads during test; force disk miss cleanly
+      jest.spyOn(service as any, 'resolveExistingLocalFilePath').mockReturnValue(null);
+      const urlInfo = await service.getPrivateDownloadUrl(studentActor, docRecord.id);
+      expect(urlInfo.provider).toBe('local');
+      expect(urlInfo.url).toBe(`/api/v1/documents/${docRecord.id}/download`);
+
+      jest.spyOn(service as any, 'resolveLocalFilePath').mockImplementation(() => {
+        throw new Error('skip-disk-write-in-unit-test');
+      });
+      const streamRes = await service.getDownloadStreamOrRedirect(studentActor, docRecord.id);
+      expect(streamRes.mode).toBe('buffer');
+      if (streamRes.mode === 'buffer') {
+        expect(streamRes.buffer.equals(pdfBytes)).toBe(true);
+        expect(streamRes.fileName).toBe('transcript.pdf');
+      }
+
+      // If missing both on disk and in document_binaries -> clean NotFoundException
+      storedBinary = null;
+      await expect(
+        service.getPrivateDownloadUrl(studentActor, docRecord.id),
+      ).rejects.toThrow(/Stored file binary was not found on disk/);
+      await expect(
+        service.getDownloadStreamOrRedirect(studentActor, docRecord.id),
+      ).rejects.toThrow(/Stored file binary was not found on disk/);
+    });
+
+    it('lets Curators and Mentors create, update, complete, and delete private post-meeting Advisor Tasks & Notes while hiding them from Students and other staff', async () => {
+      const meetingId = '80000000-0000-4000-8000-000000000001';
+      const staffTasksStore: any[] = [];
+      const meetingObj = {
+        id: meetingId,
+        title: 'Strategy Review',
+        curatorId: curatorActor.curatorProfileId,
+        mentorId: null,
+        studentId: studentActor.studentProfileId,
+        status: MeetingStatus.COMPLETED,
+        archivedAt: null,
+        notesPublished: true,
+        followUpTasks: [],
+        get staffTasks() {
+          return staffTasksStore.filter((t) => !t.archivedAt);
+        },
+      };
+
+      const prismaMock: any = {
+        $transaction: jest.fn(async (fn: any) => fn(prismaMock)),
+        meeting: {
+          findFirst: jest.fn(async () => ({
+            ...meetingObj,
+            staffTasks: staffTasksStore.filter((t) => !t.archivedAt),
+          })),
+        },
+        meetingStaffTask: {
+          findMany: jest.fn(async ({ where }: any) =>
+            staffTasksStore.filter(
+              (t) =>
+                !t.archivedAt &&
+                t.ownerUserId === where.ownerUserId &&
+                (!where.meetingId || t.meetingId === where.meetingId) &&
+                (where.isCompleted === undefined || t.isCompleted === where.isCompleted),
+            ),
+          ),
+          findFirst: jest.fn(async ({ where }: any) =>
+            staffTasksStore.find((t) => t.id === where.id && !t.archivedAt) ?? null,
+          ),
+          create: jest.fn(async ({ data }: any) => {
+            const row = {
+              id: `stask-${staffTasksStore.length + 1}`,
+              isCompleted: false,
+              completedAt: null,
+              archivedAt: null,
+              createdAt: new Date(),
+              updatedAt: new Date(),
+              ...data,
+            };
+            staffTasksStore.push(row);
+            return row;
+          }),
+          update: jest.fn(async ({ where, data }: any) => {
+            const target = staffTasksStore.find((t) => t.id === where.id);
+            Object.assign(target, data, { updatedAt: new Date() });
+            return target;
+          }),
+        },
+        activityLog: { create: jest.fn(async () => ({})) },
+      };
+
+      const service = new MeetingsService(prismaMock, {} as any, {} as any);
+
+      // Student is blocked from all advisor task endpoints
+      await expect(service.listStaffTasks(studentActor, {})).rejects.toThrow(
+        ForbiddenException,
+      );
+      await expect(
+        service.createStaffTask(studentActor, { title: 'Student attempt' }),
+      ).rejects.toThrow(ForbiddenException);
+
+      // Curator leaves a private post-meeting task/note for themselves
+      const created = await service.createStaffTask(curatorActor, {
+        meetingId,
+        title: 'Send scholarship checklist',
+        notes: 'Include MIT and Stanford links',
+        priority: PriorityLevel.HIGH,
+      });
+      expect(created.task.ownerUserId).toBe(curatorActor.id);
+      expect(created.task.meetingId).toBe(meetingId);
+
+      // Curator sees it in their list; Mentor does NOT see Curator's private task
+      const curatorList = await service.listStaffTasks(curatorActor, {});
+      expect(curatorList.items.length).toBe(1);
+      const mentorList = await service.listStaffTasks(mentorActor, {});
+      expect(mentorList.items.length).toBe(0);
+
+      // Mentor cannot modify or delete Curator's personal task
+      await expect(
+        service.updateStaffTask(mentorActor, created.task.id, { isCompleted: true }),
+      ).rejects.toThrow(ForbiddenException);
+      await expect(
+        service.deleteStaffTask(mentorActor, created.task.id),
+      ).rejects.toThrow(ForbiddenException);
+
+      // Student viewing meeting details never receives staffTasks
+      const studentMeeting = await service.findOne(studentActor, meetingId);
+      expect((studentMeeting as any).staffTasks).toBeUndefined();
+
+      // Curator marks complete and then deletes
+      const completed = await service.updateStaffTask(curatorActor, created.task.id, {
+        isCompleted: true,
+      });
+      expect(completed.task.isCompleted).toBe(true);
+      const deleted = await service.deleteStaffTask(curatorActor, created.task.id);
+      expect(deleted.deleted).toBe(true);
+      const afterDelete = await service.listStaffTasks(curatorActor, {});
+      expect(afterDelete.items.length).toBe(0);
+    });
   });
 });
