@@ -15,7 +15,7 @@ import { BackgroundEventService } from '../../redis/background-event.service';
 import { collectAllCalendarCandidates } from './adapters/calendar-source.adapters';
 import {
   resolveAllAuthorizedStudentsForStaff,
-  resolveConnectedStaffRecipientsForStudent,
+  resolveCalendarEventRecipients,
   resolveEffectiveStudentIdsForStaffCalendar,
 } from './calendar-recipient.resolver';
 import {
@@ -1341,17 +1341,30 @@ export class GoogleCalendarService implements OnModuleInit, OnModuleDestroy {
     }
 
     // Reconcile orphaned / deleted / deadline-removed / reassigned / category-disabled events:
-    // Any previously SYNCED mapping that is no longer returned by active adapters must be removed from Google Calendar.
+    // Any previously SYNCED or FAILED mapping no longer returned by active adapters must be cleaned up.
     if (!authRevoked) {
       for (const existing of existingSyncs) {
         if (authRevoked) break;
-        if (existing.status !== CalendarSyncStatus.SYNCED) continue;
+        if (existing.status === CalendarSyncStatus.CANCELLED) continue;
         const key = makeKey(
           existing.entityType,
           existing.entityId,
           existing.eventPurpose,
         );
         if (seenCandidateKeys.has(key)) continue;
+
+        if (!existing.googleEventId) {
+          await this.prisma.calendarEventSync.update({
+            where: { id: existing.id },
+            data: {
+              status: CalendarSyncStatus.CANCELLED,
+              lastSyncedAt: new Date(),
+              lastError: null,
+            },
+          });
+          cancelled += 1;
+          continue;
+        }
 
         const del = await this.client.deleteEvent(
           accessToken,
@@ -1483,8 +1496,9 @@ export class GoogleCalendarService implements OnModuleInit, OnModuleDestroy {
   }
 
   /**
-   * Non-blocking helper that resolves a StudentProfile ID to BOTH the Student's User ID
-   * AND all authorized connected staff recipients (active Curators, Mentors, and opted-in Admins).
+   * Non-blocking helper that resolves a StudentProfile ID to ALL authorized recipients
+   * via the centralized recipient resolver: the Student, active Curators, active Mentors,
+   * and connected Admins with global/matching visibility.
    * Never throws or blocks primary WISE transactions.
    */
   triggerNonBlockingSyncForStudent(
@@ -1493,24 +1507,11 @@ export class GoogleCalendarService implements OnModuleInit, OnModuleDestroy {
   ) {
     if (!studentProfileId) return;
 
-    const studentLookup =
-      typeof this.prisma.studentProfile?.findUnique === 'function'
-        ? this.prisma.studentProfile
-            .findUnique({
-              where: { id: studentProfileId },
-              select: { userId: true },
-            })
-            .catch(() => null)
-        : Promise.resolve(null);
-
-    const staffLookup = resolveConnectedStaffRecipientsForStudent(
-      this.prisma,
+    void resolveCalendarEventRecipients(this.prisma, {
+      kind: 'STUDENT_ACADEMIC',
       studentProfileId,
-    ).catch(() => []);
-
-    void Promise.all([studentLookup, staffLookup])
-      .then(([student, staffUserIds]) => {
-        const recipients = [student?.userId, ...staffUserIds];
+    })
+      .then((recipients) => {
         if (recipients.length > 0) {
           this.triggerNonBlockingSyncForUsers(recipients, eventKey);
         }
@@ -1519,23 +1520,99 @@ export class GoogleCalendarService implements OnModuleInit, OnModuleDestroy {
   }
 
   /**
-   * Non-blocking helper that resolves Curator/Mentor profile IDs to their User IDs and triggers sync.
-   * Used when Student Requests are created, updated, or reassigned between staff members.
+   * Non-blocking helper for Meeting mutations: resolves Student, host(s), all active Curators
+   * & Mentors assigned to that student, and all connected Admins.
+   */
+  triggerNonBlockingSyncForMeeting(
+    params: {
+      studentProfileId: string | null | undefined;
+      hostUserIds?: Array<string | null | undefined>;
+      curatorId?: string | null;
+      mentorId?: string | null;
+    },
+    eventKey?: string,
+  ) {
+    if (!params.studentProfileId) {
+      this.triggerNonBlockingSyncForUsers(params.hostUserIds || [], eventKey);
+      return;
+    }
+
+    void resolveCalendarEventRecipients(this.prisma, {
+      kind: 'MEETING',
+      studentProfileId: params.studentProfileId,
+      hostUserIds: params.hostUserIds,
+      curatorId: params.curatorId,
+      mentorId: params.mentorId,
+    })
+      .then((recipients) => {
+        if (recipients.length > 0) {
+          this.triggerNonBlockingSyncForUsers(recipients, eventKey);
+        }
+      })
+      .catch(() => {});
+  }
+
+  /**
+   * Non-blocking helper for Staff Personal Tasks & Private Meeting Follow-ups:
+   * triggers sync exclusively for the task owner AND connected Admins (never other staff or students).
+   */
+  triggerNonBlockingSyncForStaffTask(
+    ownerUserId: string | null | undefined,
+    kind: 'STAFF_PERSONAL_TASK' | 'STAFF_MEETING_FOLLOW_UP' = 'STAFF_PERSONAL_TASK',
+    eventKey?: string,
+  ) {
+    if (!ownerUserId) return;
+
+    void resolveCalendarEventRecipients(this.prisma, {
+      kind,
+      ownerUserId,
+    })
+      .then((recipients) => {
+        if (recipients.length > 0) {
+          this.triggerNonBlockingSyncForUsers(recipients, eventKey);
+        }
+      })
+      .catch(() => {});
+  }
+
+  /**
+   * Non-blocking helper that resolves Curator/Mentor profile IDs (and connected Admins when
+   * `includeAdmins !== false`) and triggers sync. Used when Student Requests mutate/reassign
+   * or when a student's Curator/Mentor assignment changes.
    */
   triggerNonBlockingSyncForStaffProfiles(
     params: {
       curatorIds?: Array<string | null | undefined>;
       mentorIds?: Array<string | null | undefined>;
+      includeAdmins?: boolean;
     },
     eventKey?: string,
   ) {
+    const includeAdmins = params.includeAdmins !== false;
     const curatorIds = Array.from(
       new Set((params.curatorIds || []).filter((x): x is string => Boolean(x))),
     );
     const mentorIds = Array.from(
       new Set((params.mentorIds || []).filter((x): x is string => Boolean(x))),
     );
-    if (curatorIds.length === 0 && mentorIds.length === 0) return;
+    if (curatorIds.length === 0 && mentorIds.length === 0 && !includeAdmins) {
+      return;
+    }
+
+    if (includeAdmins) {
+      void resolveCalendarEventRecipients(this.prisma, {
+        kind: 'STUDENT_REQUEST',
+        curatorIds,
+        mentorIds,
+      })
+        .then((recipients) => {
+          if (recipients.length > 0) {
+            this.triggerNonBlockingSyncForUsers(recipients, eventKey);
+          }
+        })
+        .catch(() => {});
+      return;
+    }
 
     void Promise.all([
       curatorIds.length > 0 &&

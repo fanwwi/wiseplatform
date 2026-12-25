@@ -14,7 +14,10 @@ import {
   UserRole,
 } from '@prisma/client';
 import { AuthenticatedUser } from '../../common/interfaces/authenticated-user.interface';
-import { resolveConnectedStaffRecipientsForStudent } from './calendar-recipient.resolver';
+import {
+  resolveCalendarEventRecipients,
+  resolveConnectedStaffRecipientsForStudent,
+} from './calendar-recipient.resolver';
 import { DEFAULT_REMINDER_PREFERENCES } from './calendar-sync.types';
 import {
   addDaysToDateOnly,
@@ -215,6 +218,12 @@ function createMockPrisma(initial?: Partial<MockDbState>) {
       ),
     },
     curatorProfile: {
+      findUnique: jest.fn(async ({ where }: any) => {
+        const usr = Object.values(state.users).find(
+          (u: any) => u.curatorProfile?.id === where?.id,
+        );
+        return usr ? { userId: usr.id } : null;
+      }),
       findMany: jest.fn(async ({ where }: any) => {
         const ids = where?.id?.in ?? [];
         return Object.values(state.users)
@@ -223,6 +232,12 @@ function createMockPrisma(initial?: Partial<MockDbState>) {
       }),
     },
     mentorProfile: {
+      findUnique: jest.fn(async ({ where }: any) => {
+        const usr = Object.values(state.users).find(
+          (u: any) => u.mentorProfile?.id === where?.id,
+        );
+        return usr ? { userId: usr.id } : null;
+      }),
       findMany: jest.fn(async ({ where }: any) => {
         const ids = where?.id?.in ?? [];
         return Object.values(state.users)
@@ -380,10 +395,17 @@ function createMockPrisma(initial?: Partial<MockDbState>) {
       findMany: jest.fn(async ({ where }: any) =>
         state.meetings.filter((m) => {
           if (where?.archivedAt === null && m.archivedAt) return false;
-          if (where?.studentId && m.studentId !== where.studentId) return false;
+          if (where?.studentId && !matchesIdFilter(m.studentId, where.studentId)) {
+            return false;
+          }
+          if (where?.curatorId && m.curatorId !== where.curatorId) return false;
+          if (where?.mentorId && m.mentorId !== where.mentorId) return false;
+          if (where?.createdById && m.createdById !== where.createdById) return false;
           if (where?.OR) {
             return where.OR.some((clause: any) => {
-              if (clause.studentId && m.studentId === clause.studentId) return true;
+              if (clause.studentId && matchesIdFilter(m.studentId, clause.studentId)) {
+                return true;
+              }
               if (clause.curatorId && m.curatorId === clause.curatorId) return true;
               if (clause.mentorId && m.mentorId === clause.mentorId) return true;
               if (clause.createdById && m.createdById === clause.createdById) return true;
@@ -426,8 +448,9 @@ function createMockPrisma(initial?: Partial<MockDbState>) {
     meetingFollowUpTask: {
       findMany: jest.fn(async ({ where }: any) =>
         state.followUpTasks.filter((t) => {
-          if (where?.studentId && t.studentId !== where.studentId) return false;
+          if (!matchesIdFilter(t.studentId, where?.studentId)) return false;
           if (where?.archivedAt === null && t.archivedAt) return false;
+          if (where?.isPublished === true && !t.isPublished) return false;
           if (where?.dueAt?.not === null && !t.dueAt) return false;
           if (where?.isStudentVisible === true && !t.isStudentVisible) return false;
           if (where?.meeting?.workspacePublished === true && !t.meeting?.workspacePublished) {
@@ -893,10 +916,11 @@ describe('WISE Full Automatic Google Calendar Synchronization & Native Reminders
       const stuRes = await service.syncUserEventsByUserId('stu-1', mockFetch, fastRetry);
       expect(stuRes.created).toBe(3);
 
-      // Curator, Mentor, and Admin receive ZERO of those student homework events!
+      // Unassigned Curator and Mentor receive ZERO of this student's homework events;
+      // Admin has global visibility and receives all 3 student assignments via independent STUDENT_ACADEMIC mappings!
       expect((await service.syncUserEventsByUserId('cur-1', mockFetch, fastRetry)).created).toBe(0);
       expect((await service.syncUserEventsByUserId('men-1', mockFetch, fastRetry)).created).toBe(0);
-      expect((await service.syncUserEventsByUserId('adm-1', mockFetch, fastRetry)).created).toBe(0);
+      expect((await service.syncUserEventsByUserId('adm-1', mockFetch, fastRetry)).created).toBe(3);
 
       // Duplicate sync without changes sends ZERO Google API updates (hash idempotency)
       const beforeCalls = eventsByToken['Bearer access-stu-1'].length;
@@ -1046,8 +1070,9 @@ describe('WISE Full Automatic Google Calendar Synchronization & Native Reminders
       // Mentor 1 gets ZERO before reassignment
       expect((await service.syncUserEventsByUserId('men-1', mockFetch, fastRetry)).created).toBe(0);
 
-      // Admin gets ONLY their own 1 personal task (never Curator 1's tasks or Student's tasks)
-      expect((await service.syncUserEventsByUserId('adm-1', mockFetch, fastRetry)).created).toBe(1);
+      // Admin has global visibility: Admin's own personal task (1) + Curator 1 personal task (1)
+      // + Curator 1 private follow-up (1) + Student Request with deadline (1) + Student published follow-up (1) = 5
+      expect((await service.syncUserEventsByUserId('adm-1', mockFetch, fastRetry)).created).toBe(5);
 
       // Student gets ONLY the published student-facing follow-up (1), NEVER private staff tasks or staff requests
       const stuRes = await service.syncUserEventsByUserId('stu-1', mockFetch, fastRetry);
@@ -1637,20 +1662,39 @@ describe('WISE Full Automatic Google Calendar Synchronization & Native Reminders
       // Curator 2 (no assigned students) receives ZERO
       expect((await service.syncUserEventsByUserId('cur-2', mockFetch, fastRetry)).created).toBe(0);
 
-      // Admin defaults to scope=NONE (0 student events until explicitly opted in!)
-      expect((await service.syncUserEventsByUserId('adm-1', mockFetch, fastRetry)).created).toBe(0);
+      // Admin has global platform visibility by default (sees ALL 4 student academic events across Amina & Student 2!)
+      const admGlobalRes = await service.syncUserEventsByUserId('adm-1', mockFetch, fastRetry);
+      expect(admGlobalRes.created).toBe(4);
+      expect(
+        createdByToken['Bearer access-adm-1'].some((e) =>
+          e.summary.includes('University Essay'),
+        ),
+      ).toBe(true);
+      expect(
+        createdByToken['Bearer access-adm-1'].some((e) =>
+          e.summary.includes('Secret Other Homework'),
+        ),
+      ).toBe(true);
 
-      // Admin opts into SELECTED student [sp-stu-1] + studentAssignments
+      // Admin can optionally narrow to SELECTED student [sp-stu-1] + studentAssignments
       const admActor = makeActor({ id: 'adm-1', role: UserRole.ADMIN });
+      const bgSpy = jest
+        .spyOn(service, 'triggerNonBlockingSyncForUsers')
+        .mockImplementation(() => {});
       await service.updateSettings(admActor, {
-        enabledCategories: { studentAssignments: true } as any,
+        enabledCategories: {
+          studentAssignments: true,
+          studentDeadlines: false,
+          studentExams: false,
+          studentApplications: false,
+          studentGoalsMilestones: false,
+        } as any,
         studentSyncConfig: { scope: 'SELECTED', selectedStudentIds: ['sp-stu-1'] },
       });
+      bgSpy.mockRestore();
       const admRes = await service.syncUserEventsByUserId('adm-1', mockFetch, fastRetry);
-      expect(admRes.created).toBe(1);
-      expect(createdByToken['Bearer access-adm-1'][0].summary).toBe(
-        '[Student Deadline] Amina K. — University Essay',
-      );
+      expect(admRes.cancelled).toBe(3);
+      expect(admRes.unchanged).toBe(1);
 
       // Verify recipient resolver includes Curator 1, Mentor 1, and opted-in Admin 1
       const staffRecipients = await resolveConnectedStaffRecipientsForStudent(
@@ -1963,6 +2007,388 @@ describe('WISE Full Automatic Google Calendar Synchronization & Native Reminders
       expect(res2.created).toBe(0);
       expect(res2.unchanged).toBe(2);
       expect(res2.syncStatus).toBe('SYNC_COMPLETED');
+    });
+  });
+
+  // =========================================================================
+  // 9. COMPLETE 4-ROLE SYNCHRONIZATION MATRIX (ADMIN / CURATOR / MENTOR / STUDENT)
+  // =========================================================================
+  describe('Exact 4-Role Synchronization Matrix & Centralized Recipient Resolver', () => {
+    it('enforces exact global Admin, assigned-student Curator/Mentor, and self-only Student rules across all event types, plus Mentor reassignment', async () => {
+      const prisma = createMockPrisma();
+      seedConnectedUser(prisma, { id: 'adm-1', role: UserRole.ADMIN, email: 'adm@gmail.com' });
+      seedConnectedUser(prisma, { id: 'cur-1', role: UserRole.CURATOR, email: 'cur1@gmail.com' });
+      seedConnectedUser(prisma, { id: 'cur-2', role: UserRole.CURATOR, email: 'cur2@gmail.com' });
+      seedConnectedUser(prisma, { id: 'men-1', role: UserRole.MENTOR, email: 'men1@gmail.com' });
+      seedConnectedUser(prisma, { id: 'men-2', role: UserRole.MENTOR, email: 'men2@gmail.com' });
+      seedConnectedUser(prisma, { id: 'stu-1', role: UserRole.STUDENT, email: 'stu1@gmail.com' });
+      seedConnectedUser(prisma, { id: 'stu-2', role: UserRole.STUDENT, email: 'stu2@gmail.com' });
+
+      prisma._state.users['stu-1'].fullName = 'Student One';
+      prisma._state.users['stu-2'].fullName = 'Student Two';
+      prisma._state.users['cur-1'].fullName = 'Curator One';
+      prisma._state.users['men-1'].fullName = 'Mentor One';
+
+      // Student 1 -> Curator 1 & Mentor 1; Student 2 -> Curator 2 & Mentor 2
+      prisma._state.curatorAssignments.push(
+        { curatorId: 'cp-cur-1', studentId: 'sp-stu-1', isActive: true },
+        { curatorId: 'cp-cur-2', studentId: 'sp-stu-2', isActive: true },
+      );
+      prisma._state.mentorAssignments.push(
+        { mentorId: 'mp-men-1', studentId: 'sp-stu-1', isActive: true },
+        { mentorId: 'mp-men-2', studentId: 'sp-stu-2', isActive: true },
+      );
+
+      const future = new Date(Date.now() + 5 * 86_400_000);
+      const futureEnd = new Date(future.getTime() + 30 * 60_000);
+
+      // 1) Student Assignments (Stu 1 + Stu 2)
+      prisma._state.assignments.push(
+        {
+          id: 'asg-s1',
+          studentId: 'sp-stu-1',
+          title: 'Stu1 Essay',
+          status: AssignmentStatus.IN_PROGRESS,
+          currentDeadlineAt: future,
+          archivedAt: null,
+          student: { id: 'sp-stu-1', user: { fullName: 'Student One' } },
+        },
+        {
+          id: 'asg-s2',
+          studentId: 'sp-stu-2',
+          title: 'Stu2 Math',
+          status: AssignmentStatus.IN_PROGRESS,
+          currentDeadlineAt: future,
+          archivedAt: null,
+          student: { id: 'sp-stu-2', user: { fullName: 'Student Two' } },
+        },
+      );
+
+      // 2) Deadlines section standalone deadlines (Stu 1 + Stu 2)
+      prisma._state.deadlines.push(
+        {
+          id: 'dl-s1',
+          studentId: 'sp-stu-1',
+          assignmentId: null,
+          title: 'Stu1 Transcript Upload',
+          category: 'Documents',
+          currentDueAt: future,
+          isCompleted: false,
+          archivedAt: null,
+          student: { id: 'sp-stu-1', user: { fullName: 'Student One' } },
+        },
+        {
+          id: 'dl-s2',
+          studentId: 'sp-stu-2',
+          assignmentId: null,
+          title: 'Stu2 Passport Upload',
+          category: 'Documents',
+          currentDueAt: future,
+          isCompleted: false,
+          archivedAt: null,
+          student: { id: 'sp-stu-2', user: { fullName: 'Student Two' } },
+        },
+      );
+
+      // 3) Meetings:
+      // - Meeting 1: Student 1 with Mentor 1 (Curator 1 is ALSO assigned to Student 1 -> Curator 1 sees it too!)
+      // - Meeting 2: Student 2 with Curator 2 (Unrelated to Curator 1, Mentor 1, Student 1!)
+      prisma._state.meetings.push(
+        {
+          id: 'mtg-s1-m1',
+          studentId: 'sp-stu-1',
+          curatorId: null,
+          mentorId: 'mp-men-1',
+          createdById: 'men-1',
+          title: 'Stu1 Mentor Session',
+          scheduledStartAt: future,
+          scheduledEndAt: futureEnd,
+          durationMinutes: 30,
+          status: MeetingStatus.SCHEDULED,
+          archivedAt: null,
+          student: { user: { fullName: 'Student One' } },
+          mentor: { user: { fullName: 'Mentor One' } },
+          curator: null,
+        },
+        {
+          id: 'mtg-s2-c2',
+          studentId: 'sp-stu-2',
+          curatorId: 'cp-cur-2',
+          mentorId: null,
+          createdById: 'cur-2',
+          title: 'Stu2 Curator Session',
+          scheduledStartAt: future,
+          scheduledEndAt: futureEnd,
+          durationMinutes: 30,
+          status: MeetingStatus.SCHEDULED,
+          archivedAt: null,
+          student: { user: { fullName: 'Student Two' } },
+          curator: { user: { fullName: 'Curator Two' } },
+          mentor: null,
+        },
+      );
+
+      // 4) Staff Personal Tasks (Admin, Curator 1, Curator 2, Mentor 1, Mentor 2)
+      prisma._state.staffTasks.push(
+        {
+          id: 'pt-adm1',
+          ownerUserId: 'adm-1',
+          ownerUser: { id: 'adm-1', fullName: 'Admin One', role: UserRole.ADMIN },
+          meetingId: null,
+          title: 'Admin Personal Ops',
+          priority: 'HIGH',
+          status: StaffTaskStatus.PENDING,
+          dueAt: future,
+          archivedAt: null,
+        },
+        {
+          id: 'pt-cur1',
+          ownerUserId: 'cur-1',
+          ownerUser: { id: 'cur-1', fullName: 'Curator One', role: UserRole.CURATOR },
+          meetingId: null,
+          title: 'Curator1 Personal Prep',
+          priority: 'MEDIUM',
+          status: StaffTaskStatus.PENDING,
+          dueAt: future,
+          archivedAt: null,
+        },
+        {
+          id: 'pt-cur2',
+          ownerUserId: 'cur-2',
+          ownerUser: { id: 'cur-2', fullName: 'Curator Two', role: UserRole.CURATOR },
+          meetingId: null,
+          title: 'Curator2 Secret Prep',
+          priority: 'MEDIUM',
+          status: StaffTaskStatus.PENDING,
+          dueAt: future,
+          archivedAt: null,
+        },
+        {
+          id: 'pt-men1',
+          ownerUserId: 'men-1',
+          ownerUser: { id: 'men-1', fullName: 'Mentor One', role: UserRole.MENTOR },
+          meetingId: null,
+          title: 'Mentor1 Personal Prep',
+          priority: 'HIGH',
+          status: StaffTaskStatus.PENDING,
+          dueAt: future,
+          archivedAt: null,
+        },
+        // 5) Private staff meeting follow-up (Curator 1 only + Admin global)
+        {
+          id: 'fu-cur1',
+          ownerUserId: 'cur-1',
+          ownerUser: { id: 'cur-1', fullName: 'Curator One', role: UserRole.CURATOR },
+          meetingId: 'mtg-s1-m1',
+          title: 'Curator1 Private Followup',
+          priority: 'MEDIUM',
+          status: StaffTaskStatus.PENDING,
+          dueAt: future,
+          archivedAt: null,
+        },
+      );
+
+      // 6) Student Requests (Curator 1 + Mentor 1)
+      prisma._state.studentRequests.push(
+        {
+          id: 'req-c1',
+          studentId: 'sp-stu-1',
+          curatorId: 'cp-cur-1',
+          mentorId: null,
+          targetRole: UserRole.CURATOR,
+          title: 'Curator1 Review Request',
+          status: StudentRequestStatus.PENDING_REVIEW,
+          deadlineAt: future,
+          archivedAt: null,
+          student: { id: 'sp-stu-1', user: { fullName: 'Student One' } },
+          curator: { user: { fullName: 'Curator One' } },
+          mentor: null,
+        },
+        {
+          id: 'req-m1',
+          studentId: 'sp-stu-1',
+          curatorId: null,
+          mentorId: 'mp-men-1',
+          targetRole: UserRole.MENTOR,
+          title: 'Mentor1 Career Request',
+          status: StudentRequestStatus.PENDING_REVIEW,
+          deadlineAt: future,
+          archivedAt: null,
+          student: { id: 'sp-stu-1', user: { fullName: 'Student One' } },
+          curator: null,
+          mentor: { user: { fullName: 'Mentor One' } },
+        },
+      );
+
+      const createdByToken: Record<string, string[]> = {};
+      let seq = 1;
+      const mockFetch = jest.fn(async (_url: any, init?: any) => {
+        const auth = init?.headers?.Authorization || '';
+        createdByToken[auth] = createdByToken[auth] || [];
+        if (init?.method === 'POST' && init?.body) {
+          createdByToken[auth].push(JSON.parse(init.body).summary);
+        }
+        return { ok: true, status: 200, json: async () => ({ id: `ev-${seq++}` }) } as any;
+      }) as unknown as typeof fetch;
+
+      const service = new GoogleCalendarService(prisma, makeConfig());
+
+      // --- ADMIN (GLOBAL): sees EVERYTHING across all 13 records! ---
+      const admRes = await service.syncUserEventsByUserId('adm-1', mockFetch, fastRetry);
+      expect(admRes.created).toBe(13);
+      const admSummaries = createdByToken['Bearer access-adm-1'].join(' | ');
+      for (const expected of [
+        'Stu1 Essay',
+        'Stu2 Math',
+        'Stu1 Transcript Upload',
+        'Stu2 Passport Upload',
+        'Stu1 Mentor Session',
+        'Stu2 Curator Session',
+        'Admin Personal Ops',
+        'Curator1 Personal Prep',
+        'Curator2 Secret Prep',
+        'Mentor1 Personal Prep',
+        'Curator1 Private Followup',
+        'Curator1 Review Request',
+        'Mentor1 Career Request',
+      ]) {
+        expect(admSummaries).toContain(expected);
+      }
+
+      // --- CURATOR 1: sees Stu 1 (assignment, deadline, meeting) + own task + own follow-up + own request = 6 ---
+      const cur1Res = await service.syncUserEventsByUserId('cur-1', mockFetch, fastRetry);
+      expect(cur1Res.created).toBe(6);
+      const cur1Summaries = createdByToken['Bearer access-cur-1'].join(' | ');
+      expect(cur1Summaries).toContain('Stu1 Essay');
+      expect(cur1Summaries).toContain('Stu1 Transcript Upload');
+      expect(cur1Summaries).toContain('Stu1 Mentor Session');
+      expect(cur1Summaries).toContain('Curator1 Personal Prep');
+      expect(cur1Summaries).toContain('Curator1 Private Followup');
+      expect(cur1Summaries).toContain('Curator1 Review Request');
+      // STRICT NEGATIVE CHECKS for Curator 1:
+      for (const forbidden of [
+        'Stu2 Math',
+        'Stu2 Passport Upload',
+        'Stu2 Curator Session',
+        'Admin Personal Ops',
+        'Curator2 Secret Prep',
+        'Mentor1 Personal Prep',
+        'Mentor1 Career Request',
+      ]) {
+        expect(cur1Summaries).not.toContain(forbidden);
+      }
+
+      // --- MENTOR 1: sees Stu 1 (assignment, deadline, meeting) + own task + own request = 5 ---
+      const men1Res = await service.syncUserEventsByUserId('men-1', mockFetch, fastRetry);
+      expect(men1Res.created).toBe(5);
+      const men1Summaries = createdByToken['Bearer access-men-1'].join(' | ');
+      expect(men1Summaries).toContain('Stu1 Essay');
+      expect(men1Summaries).toContain('Stu1 Transcript Upload');
+      expect(men1Summaries).toContain('Stu1 Mentor Session');
+      expect(men1Summaries).toContain('Mentor1 Personal Prep');
+      expect(men1Summaries).toContain('Mentor1 Career Request');
+      // STRICT NEGATIVE CHECKS for Mentor 1:
+      for (const forbidden of [
+        'Stu2 Math',
+        'Stu2 Passport Upload',
+        'Stu2 Curator Session',
+        'Admin Personal Ops',
+        'Curator1 Personal Prep',
+        'Curator2 Secret Prep',
+        'Curator1 Private Followup',
+        'Curator1 Review Request',
+      ]) {
+        expect(men1Summaries).not.toContain(forbidden);
+      }
+
+      // --- STUDENT 1: sees ONLY own assignment, own deadline, own meeting = 3 ---
+      const stu1Res = await service.syncUserEventsByUserId('stu-1', mockFetch, fastRetry);
+      expect(stu1Res.created).toBe(3);
+      const stu1Summaries = createdByToken['Bearer access-stu-1'].join(' | ');
+      expect(stu1Summaries).toContain('Stu1 Essay');
+      expect(stu1Summaries).toContain('Stu1 Transcript Upload');
+      expect(stu1Summaries).toContain('Stu1 Mentor Session');
+      // STRICT NEGATIVE CHECKS for Student 1:
+      for (const forbidden of [
+        'Stu2 Math',
+        'Stu2 Passport Upload',
+        'Stu2 Curator Session',
+        'Admin Personal Ops',
+        'Curator1 Personal Prep',
+        'Mentor1 Personal Prep',
+        'Curator1 Private Followup',
+        'Curator1 Review Request',
+        'Mentor1 Career Request',
+      ]) {
+        expect(stu1Summaries).not.toContain(forbidden);
+      }
+
+      // --- CENTRALIZED RECIPIENT RESOLVER CHECKS ---
+      expect(
+        (
+          await resolveCalendarEventRecipients(prisma, {
+            kind: 'STUDENT_ACADEMIC',
+            studentProfileId: 'sp-stu-1',
+          })
+        ).sort(),
+      ).toEqual(['adm-1', 'cur-1', 'men-1', 'stu-1']);
+
+      expect(
+        (
+          await resolveCalendarEventRecipients(prisma, {
+            kind: 'MEETING',
+            studentProfileId: 'sp-stu-1',
+            mentorId: 'mp-men-1',
+          })
+        ).sort(),
+      ).toEqual(['adm-1', 'cur-1', 'men-1', 'stu-1']);
+
+      expect(
+        (
+          await resolveCalendarEventRecipients(prisma, {
+            kind: 'STAFF_PERSONAL_TASK',
+            ownerUserId: 'cur-1',
+          })
+        ).sort(),
+      ).toEqual(['adm-1', 'cur-1']);
+
+      expect(
+        (
+          await resolveCalendarEventRecipients(prisma, {
+            kind: 'STAFF_MEETING_FOLLOW_UP',
+            ownerUserId: 'cur-1',
+          })
+        ).sort(),
+      ).toEqual(['adm-1', 'cur-1']);
+
+      expect(
+        (
+          await resolveCalendarEventRecipients(prisma, {
+            kind: 'STUDENT_REQUEST',
+            curatorIds: ['cp-cur-1'],
+          })
+        ).sort(),
+      ).toEqual(['adm-1', 'cur-1']);
+
+      // --- MENTOR REASSIGNMENT: Student 1 moves from Mentor 1 -> Mentor 2 ---
+      // Mentor 1 loses Student 1's assignment + deadline (keeps own Mentor 1 meeting where mentorId=mp-men-1, own task, own request)
+      prisma._state.mentorAssignments[0].isActive = false;
+      prisma._state.mentorAssignments.push({
+        mentorId: 'mp-men-2',
+        studentId: 'sp-stu-1',
+        isActive: true,
+      });
+
+      const men1Reassigned = await service.syncUserEventsByUserId('men-1', mockFetch, fastRetry);
+      expect(men1Reassigned.cancelled).toBe(2); // Stu1 Essay + Stu1 Transcript removed from Mentor 1
+
+      const men2Reassigned = await service.syncUserEventsByUserId('men-2', mockFetch, fastRetry);
+      expect(men2Reassigned.created).toBeGreaterThanOrEqual(3); // Mentor 2 receives Stu 1's Essay, Transcript, and Meeting!
+
+      // Admin, Student 1, and Curator 1 remain completely preserved (0 cancelled, 0 duplicates)
+      expect((await service.syncUserEventsByUserId('adm-1', mockFetch, fastRetry)).cancelled).toBe(0);
+      expect((await service.syncUserEventsByUserId('stu-1', mockFetch, fastRetry)).cancelled).toBe(0);
+      expect((await service.syncUserEventsByUserId('cur-1', mockFetch, fastRetry)).cancelled).toBe(0);
     });
   });
 });

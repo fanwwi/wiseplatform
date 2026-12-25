@@ -178,10 +178,11 @@ export function getAllowedCategoriesForRole(
       'studentGoalsMilestones',
     ];
   }
-  // ADMIN: personal tasks/meetings enabled by default; student academic categories available as opt-in
+  // ADMIN: global platform visibility across all students, meetings, staff tasks, requests, and follow-ups
   return [
     'meetings',
     'personalTasks',
+    'studentRequests',
     'meetingFollowUps',
     'studentAssignments',
     'studentDeadlines',
@@ -194,10 +195,14 @@ export function getAllowedCategoriesForRole(
 export function buildDefaultStudentSyncConfig(
   role: UserRole,
 ): StudentSyncConfig {
-  if (role === UserRole.CURATOR || role === UserRole.MENTOR) {
+  if (
+    role === UserRole.ADMIN ||
+    role === UserRole.CURATOR ||
+    role === UserRole.MENTOR
+  ) {
     return { scope: 'ALL_AUTHORIZED', selectedStudentIds: [] };
   }
-  // STUDENT (not applicable) and ADMIN (must explicitly opt in to avoid flooding Admin's calendar)
+  // STUDENT syncs exclusively their own academic events via student-only adapters
   return { scope: 'NONE', selectedStudentIds: [] };
 }
 
@@ -238,7 +243,6 @@ export function buildDefaultEnabledCategories(
   role: UserRole,
 ): EnabledCategoriesMap {
   const allowed = new Set(getAllowedCategoriesForRole(role));
-  const isAdmin = role === UserRole.ADMIN;
   return {
     assignments: allowed.has('assignments'),
     personalTasks: allowed.has('personalTasks'),
@@ -249,12 +253,12 @@ export function buildDefaultEnabledCategories(
     applications: allowed.has('applications'),
     documents: allowed.has('documents'),
     goalsMilestones: allowed.has('goalsMilestones'),
-    // Curators & Mentors default to ON for their authorized students; Admin defaults to OFF until opted in
-    studentAssignments: allowed.has('studentAssignments') && !isAdmin,
-    studentDeadlines: allowed.has('studentDeadlines') && !isAdmin,
-    studentExams: allowed.has('studentExams') && !isAdmin,
-    studentApplications: allowed.has('studentApplications') && !isAdmin,
-    studentGoalsMilestones: allowed.has('studentGoalsMilestones') && !isAdmin,
+    // ADMIN (global), CURATOR (assigned students), MENTOR (assigned students) all default to ON
+    studentAssignments: allowed.has('studentAssignments'),
+    studentDeadlines: allowed.has('studentDeadlines'),
+    studentExams: allowed.has('studentExams'),
+    studentApplications: allowed.has('studentApplications'),
+    studentGoalsMilestones: allowed.has('studentGoalsMilestones'),
   };
 }
 

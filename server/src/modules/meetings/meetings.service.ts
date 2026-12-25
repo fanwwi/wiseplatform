@@ -510,11 +510,12 @@ export class MeetingsService {
       }
     }
 
-    this.googleCalendar?.triggerNonBlockingSyncForUsers(
-      [hostUserId, meeting.student.userId].filter((id): id is string =>
-        Boolean(id),
-      ),
-    );
+    this.googleCalendar?.triggerNonBlockingSyncForMeeting({
+      studentProfileId: meeting.studentId,
+      hostUserIds: [hostUserId, meeting.student.userId],
+      curatorId: meeting.curatorId,
+      mentorId: meeting.mentorId,
+    });
 
     return this.sanitizeMeetingForActor(meeting, actor);
   }
@@ -917,11 +918,12 @@ export class MeetingsService {
       });
     }
 
-    this.googleCalendar?.triggerNonBlockingSyncForUsers(
-      [hostUserId, updated.student.userId].filter((id): id is string =>
-        Boolean(id),
-      ),
-    );
+    this.googleCalendar?.triggerNonBlockingSyncForMeeting({
+      studentProfileId: updated.studentId,
+      hostUserIds: [hostUserId, updated.student.userId],
+      curatorId: updated.curatorId,
+      mentorId: updated.mentorId,
+    });
 
     return this.sanitizeMeetingForActor(updated, actor);
   }
@@ -1062,11 +1064,12 @@ export class MeetingsService {
       });
     }
 
-    this.googleCalendar?.triggerNonBlockingSyncForUsers(
-      [hostUserId, cancelled.student.userId].filter((id): id is string =>
-        Boolean(id),
-      ),
-    );
+    this.googleCalendar?.triggerNonBlockingSyncForMeeting({
+      studentProfileId: cancelled.studentId,
+      hostUserIds: [hostUserId, cancelled.student.userId],
+      curatorId: cancelled.curatorId,
+      mentorId: cancelled.mentorId,
+    });
 
     return this.sanitizeMeetingForActor(cancelled, actor);
   }
@@ -1384,9 +1387,9 @@ export class MeetingsService {
       sendEmail: true,
     });
 
-    this.googleCalendar?.triggerNonBlockingSyncForUsers([
-      txResult.meeting.student?.userId,
-    ]);
+    this.googleCalendar?.triggerNonBlockingSyncForStudent(
+      txResult.meeting.studentId,
+    );
 
     return {
       meeting: txResult.meeting,
@@ -1471,9 +1474,7 @@ export class MeetingsService {
     }
 
     if (isPublished) {
-      this.googleCalendar?.triggerNonBlockingSyncForUsers([
-        existing.student?.userId,
-      ]);
+      this.googleCalendar?.triggerNonBlockingSyncForStudent(existing.studentId);
     }
 
     return {
@@ -1630,9 +1631,7 @@ export class MeetingsService {
     }
 
     if (updatedTask.isPublished || existingTask.isPublished) {
-      this.googleCalendar?.triggerNonBlockingSyncForUsers([
-        meeting.student?.userId,
-      ]);
+      this.googleCalendar?.triggerNonBlockingSyncForStudent(meeting.studentId);
     }
 
     return {
@@ -1674,9 +1673,7 @@ export class MeetingsService {
       });
     });
 
-    this.googleCalendar?.triggerNonBlockingSyncForUsers([
-      meeting.student?.userId,
-    ]);
+    this.googleCalendar?.triggerNonBlockingSyncForStudent(meeting.studentId);
 
     return { deleted: true, id: taskId };
   }
@@ -2392,7 +2389,10 @@ export class MeetingsService {
       return task;
     });
 
-    this.googleCalendar?.triggerNonBlockingSyncForUsers([actor.id]);
+    this.googleCalendar?.triggerNonBlockingSyncForStaffTask(
+      actor.id,
+      created.meetingId ? 'STAFF_MEETING_FOLLOW_UP' : 'STAFF_PERSONAL_TASK',
+    );
     return { task: created };
   }
 
@@ -2492,7 +2492,10 @@ export class MeetingsService {
       },
     });
 
-    this.googleCalendar?.triggerNonBlockingSyncForUsers([existing.ownerUserId]);
+    this.googleCalendar?.triggerNonBlockingSyncForStaffTask(
+      existing.ownerUserId,
+      updated.meetingId ? 'STAFF_MEETING_FOLLOW_UP' : 'STAFF_PERSONAL_TASK',
+    );
     return { task: updated };
   }
 
@@ -2521,7 +2524,10 @@ export class MeetingsService {
       data: { archivedAt: new Date() },
     });
 
-    this.googleCalendar?.triggerNonBlockingSyncForUsers([existing.ownerUserId]);
+    this.googleCalendar?.triggerNonBlockingSyncForStaffTask(
+      existing.ownerUserId,
+      existing.meetingId ? 'STAFF_MEETING_FOLLOW_UP' : 'STAFF_PERSONAL_TASK',
+    );
     return { deleted: true, id: taskId };
   }
 
@@ -3290,7 +3296,10 @@ export class MeetingsService {
       return task;
     });
 
-    this.googleCalendar?.triggerNonBlockingSyncForUsers([targetOwner.id]);
+    this.googleCalendar?.triggerNonBlockingSyncForStaffTask(
+      targetOwner.id,
+      created.meetingId ? 'STAFF_MEETING_FOLLOW_UP' : 'STAFF_PERSONAL_TASK',
+    );
     return { task: created };
   }
 
@@ -3401,7 +3410,10 @@ export class MeetingsService {
       return task;
     });
 
-    this.googleCalendar?.triggerNonBlockingSyncForUsers([existing.ownerUserId]);
+    this.googleCalendar?.triggerNonBlockingSyncForStaffTask(
+      existing.ownerUserId,
+      updated.meetingId ? 'STAFF_MEETING_FOLLOW_UP' : 'STAFF_PERSONAL_TASK',
+    );
     return { task: updated };
   }
 
@@ -3442,7 +3454,10 @@ export class MeetingsService {
       });
     });
 
-    this.googleCalendar?.triggerNonBlockingSyncForUsers([existing.ownerUserId]);
+    this.googleCalendar?.triggerNonBlockingSyncForStaffTask(
+      existing.ownerUserId,
+      existing.meetingId ? 'STAFF_MEETING_FOLLOW_UP' : 'STAFF_PERSONAL_TASK',
+    );
     return { deleted: true, id: taskId };
   }
 }

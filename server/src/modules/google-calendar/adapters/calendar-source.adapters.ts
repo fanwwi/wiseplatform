@@ -50,7 +50,11 @@ function getRoleBasePath(role: UserRole): string {
 }
 
 /**
- * 1. Meetings adapter — confirmed & rescheduled meetings for authorized participants only.
+ * 1. Meetings adapter — role-based authorized meetings:
+ *  - ADMIN: ALL meetings across the entire platform (students, Curators, Mentors, Admins).
+ *  - CURATOR: meetings where this Curator is host OR involving any of their assigned students.
+ *  - MENTOR: meetings where this Mentor is host OR involving any of their assigned students.
+ *  - STUDENT: strictly meetings scheduled with/assigned to this Student.
  * Never exposes private `internalStaffNotes`.
  */
 export const meetingsAdapter: CalendarSourceAdapter = {
@@ -59,14 +63,35 @@ export const meetingsAdapter: CalendarSourceAdapter = {
   async collect(prisma, ctx) {
     if (typeof prisma.meeting?.findMany !== 'function') return [];
 
-    const meetingWhere =
-      ctx.role === UserRole.STUDENT && ctx.studentProfileId
-        ? { studentId: ctx.studentProfileId }
-        : ctx.role === UserRole.CURATOR && ctx.curatorProfileId
-          ? { curatorId: ctx.curatorProfileId }
-          : ctx.role === UserRole.MENTOR && ctx.mentorProfileId
-            ? { mentorId: ctx.mentorProfileId }
-            : { createdById: ctx.userId };
+    let meetingWhere: Record<string, unknown>;
+    if (ctx.role === UserRole.ADMIN) {
+      meetingWhere = {};
+    } else if (ctx.role === UserRole.STUDENT) {
+      if (!ctx.studentProfileId) return [];
+      meetingWhere = { studentId: ctx.studentProfileId };
+    } else if (ctx.role === UserRole.CURATOR) {
+      const orClauses: Record<string, unknown>[] = [];
+      if (ctx.curatorProfileId) {
+        orClauses.push({ curatorId: ctx.curatorProfileId });
+      }
+      if (ctx.authorizedStudentIds.length > 0) {
+        orClauses.push({ studentId: { in: ctx.authorizedStudentIds } });
+      }
+      if (orClauses.length === 0) return [];
+      meetingWhere = orClauses.length === 1 ? orClauses[0] : { OR: orClauses };
+    } else if (ctx.role === UserRole.MENTOR) {
+      const orClauses: Record<string, unknown>[] = [];
+      if (ctx.mentorProfileId) {
+        orClauses.push({ mentorId: ctx.mentorProfileId });
+      }
+      if (ctx.authorizedStudentIds.length > 0) {
+        orClauses.push({ studentId: { in: ctx.authorizedStudentIds } });
+      }
+      if (orClauses.length === 0) return [];
+      meetingWhere = orClauses.length === 1 ? orClauses[0] : { OR: orClauses };
+    } else {
+      return [];
+    }
 
     const meetings = await prisma.meeting.findMany({
       where: {
@@ -198,8 +223,10 @@ export const assignmentsAdapter: CalendarSourceAdapter = {
 };
 
 /**
- * 3. Personal Staff Tasks adapter — strictly owned by `ownerUserId = ctx.userId` (meetingId == null).
- * Never synced to Students, other staff members, or Admins who merely have read access.
+ * 3. Staff Personal Tasks adapter (`meetingId == null`):
+ *  - ADMIN: global visibility across Admin's own personal tasks + ALL Curators' and Mentors' personal tasks.
+ *  - CURATOR / MENTOR: strictly isolated to own personal tasks (`ownerUserId === ctx.userId`).
+ *  - STUDENT: never synced (returns []).
  */
 export const staffTasksAdapter: CalendarSourceAdapter = {
   name: 'personalTasks',
@@ -210,11 +237,12 @@ export const staffTasksAdapter: CalendarSourceAdapter = {
 
     const tasks = await prisma.meetingStaffTask.findMany({
       where: {
-        ownerUserId: ctx.userId,
+        ...(ctx.role === UserRole.ADMIN ? {} : { ownerUserId: ctx.userId }),
         meetingId: null,
         dueAt: { gte: ctx.windowStart, lte: ctx.windowEnd },
       },
       include: {
+        ownerUser: { select: { id: true, fullName: true, role: true } },
         student: { select: { user: { select: { fullName: true } } } },
       },
     });
@@ -224,25 +252,50 @@ export const staffTasksAdapter: CalendarSourceAdapter = {
 
     for (const t of tasks) {
       if (!t.dueAt) continue;
+      // Defensive isolation guard against mocks that ignore where.ownerUserId
+      if (ctx.role !== UserRole.ADMIN && t.ownerUserId !== ctx.userId) continue;
       const due = new Date(t.dueAt);
       const timing = buildDeadlineTiming(due, ctx.timezone);
       const isCompleted =
         Boolean(t.isCompleted) || t.status === StaffTaskStatus.COMPLETED;
       const isActive = !t.archivedAt && !isCompleted;
-      const deepLink = buildWiseDeepLink(
-        ctx.frontendOrigin,
-        `${basePath}/assignments?tab=my-tasks`,
-      );
+      const isOwnTask = t.ownerUserId === ctx.userId;
+      const ownerRole = t.ownerUser?.role || null;
+      const ownerName = t.ownerUser?.fullName || null;
+
+      let summary: string;
+      let deepLinkPath: string;
+      if (isOwnTask) {
+        summary = formatEventTitle('Task Deadline', t.title);
+        deepLinkPath = `${basePath}/assignments?tab=my-tasks`;
+      } else {
+        const roleTag =
+          ownerRole === UserRole.CURATOR
+            ? 'Curator Task'
+            : ownerRole === UserRole.MENTOR
+              ? 'Mentor Task'
+              : 'Staff Task';
+        summary = formatStaffStudentTitle(roleTag, ownerName || 'Staff', t.title);
+        deepLinkPath =
+          ownerRole === UserRole.MENTOR
+            ? '/admin/assignments?tab=mentor-tasks'
+            : '/admin/assignments?tab=curator-tasks';
+      }
+
+      const deepLink = buildWiseDeepLink(ctx.frontendOrigin, deepLinkPath);
 
       out.push({
         entityType: CalendarSyncEntityType.STAFF_TASK,
         entityId: t.id,
-        eventPurpose: 'PRIMARY',
+        eventPurpose: isOwnTask ? 'PRIMARY' : 'ADMIN_STAFF_OVERSIGHT',
         category: 'personalTasks',
         active: isActive,
-        summary: formatEventTitle('Task Deadline', t.title),
+        summary,
         description: [
           'WISE',
+          !isOwnTask && ownerName
+            ? `Owner: ${ownerName}${ownerRole ? ` (${ownerRole})` : ''}`
+            : null,
           t.student?.user?.fullName
             ? `Related student: ${t.student.user.fullName}`
             : null,
@@ -264,8 +317,9 @@ export const staffTasksAdapter: CalendarSourceAdapter = {
 
 /**
  * 4. Meeting Follow-ups adapter:
- *  - For Staff (CURATOR/MENTOR/ADMIN): private MeetingStaffTask with meetingId != null, strictly ownerUserId = ctx.userId.
- *  - For Student: published student-facing MeetingFollowUpTask with deadlineAt != null.
+ *  - ADMIN: global visibility over ALL staff private meeting follow-up tasks (`meetingId != null`).
+ *  - CURATOR / MENTOR: strictly isolated to own private meeting follow-ups (`ownerUserId === ctx.userId`).
+ *  - STUDENT: strictly own published student-facing MeetingFollowUpTask with `deadlineAt != null` (NEVER staff private follow-ups).
  */
 export const meetingFollowUpsAdapter: CalendarSourceAdapter = {
   name: 'meetingFollowUps',
@@ -320,14 +374,16 @@ export const meetingFollowUpsAdapter: CalendarSourceAdapter = {
       return out;
     }
 
+    if (ctx.role === UserRole.STUDENT) return [];
     if (typeof prisma.meetingStaffTask?.findMany !== 'function') return [];
     const staffFollowUps = await prisma.meetingStaffTask.findMany({
       where: {
-        ownerUserId: ctx.userId,
+        ...(ctx.role === UserRole.ADMIN ? {} : { ownerUserId: ctx.userId }),
         meetingId: { not: null },
         dueAt: { gte: ctx.windowStart, lte: ctx.windowEnd },
       },
       include: {
+        ownerUser: { select: { id: true, fullName: true, role: true } },
         meeting: { select: { id: true, title: true } },
         student: { select: { user: { select: { fullName: true } } } },
       },
@@ -335,11 +391,28 @@ export const meetingFollowUpsAdapter: CalendarSourceAdapter = {
 
     for (const f of staffFollowUps) {
       if (!f.dueAt) continue;
+      if (ctx.role !== UserRole.ADMIN && f.ownerUserId !== ctx.userId) continue;
       const due = new Date(f.dueAt);
       const timing = buildDeadlineTiming(due, ctx.timezone);
       const isCompleted =
         Boolean(f.isCompleted) || f.status === StaffTaskStatus.COMPLETED;
       const isActive = !f.archivedAt && !isCompleted;
+      const isOwnTask = f.ownerUserId === ctx.userId;
+      const ownerRole = f.ownerUser?.role || null;
+      const ownerName = f.ownerUser?.fullName || null;
+
+      const summary = isOwnTask
+        ? formatEventTitle('Meeting Follow-up', f.title)
+        : formatStaffStudentTitle(
+            ownerRole === UserRole.CURATOR
+              ? 'Curator Follow-up'
+              : ownerRole === UserRole.MENTOR
+                ? 'Mentor Follow-up'
+                : 'Staff Follow-up',
+            ownerName || 'Staff',
+            f.title,
+          );
+
       const deepLink = buildWiseDeepLink(
         ctx.frontendOrigin,
         f.meetingId
@@ -350,12 +423,15 @@ export const meetingFollowUpsAdapter: CalendarSourceAdapter = {
       out.push({
         entityType: CalendarSyncEntityType.MEETING_FOLLOW_UP,
         entityId: f.id,
-        eventPurpose: 'STAFF_FOLLOW_UP',
+        eventPurpose: isOwnTask ? 'STAFF_FOLLOW_UP' : 'ADMIN_STAFF_FOLLOW_UP',
         category: 'meetingFollowUps',
         active: isActive,
-        summary: formatEventTitle('Meeting Follow-up', f.title),
+        summary,
         description: [
           'WISE',
+          !isOwnTask && ownerName
+            ? `Owner: ${ownerName}${ownerRole ? ` (${ownerRole})` : ''}`
+            : null,
           f.meeting?.title ? `Related meeting: ${f.meeting.title}` : null,
           f.student?.user?.fullName
             ? `Related student: ${f.student.user.fullName}`
@@ -377,18 +453,26 @@ export const meetingFollowUpsAdapter: CalendarSourceAdapter = {
 };
 
 /**
- * 5. Student Requests adapter — exclusively for the assigned Curator or Mentor when a real deadlineAt exists.
+ * 5. Student Requests adapter:
+ *  - ADMIN: global visibility across ALL Student Requests assigned to staff (Curators & Mentors) with a real deadlineAt.
+ *  - CURATOR: strictly requests assigned to this Curator.
+ *  - MENTOR: strictly requests assigned to this Mentor.
+ *  - STUDENT: never synced (returns []).
  * Never invents deadlines; strictly non-overlapping Curator vs Mentor ownership.
  */
 export const studentRequestsAdapter: CalendarSourceAdapter = {
   name: 'studentRequests',
   category: 'studentRequests',
   async collect(prisma, ctx) {
-    if (ctx.role !== UserRole.CURATOR && ctx.role !== UserRole.MENTOR) return [];
+    if (ctx.role === UserRole.STUDENT) return [];
     if (typeof prisma.studentRequest?.findMany !== 'function') return [];
 
     let where: Record<string, unknown> | null = null;
-    if (ctx.role === UserRole.CURATOR && ctx.curatorProfileId) {
+    if (ctx.role === UserRole.ADMIN) {
+      where = {
+        deadlineAt: { gte: ctx.windowStart, lte: ctx.windowEnd },
+      };
+    } else if (ctx.role === UserRole.CURATOR && ctx.curatorProfileId) {
       where = {
         curatorId: ctx.curatorProfileId,
         deadlineAt: { gte: ctx.windowStart, lte: ctx.windowEnd },
@@ -410,6 +494,8 @@ export const studentRequestsAdapter: CalendarSourceAdapter = {
       where,
       include: {
         student: { select: { id: true, user: { select: { fullName: true } } } },
+        curator: { select: { user: { select: { fullName: true } } } },
+        mentor: { select: { user: { select: { fullName: true } } } },
       },
     });
 
@@ -422,6 +508,10 @@ export const studentRequestsAdapter: CalendarSourceAdapter = {
       const timing = buildDeadlineTiming(due, ctx.timezone);
       const isActive =
         !r.archivedAt && r.status !== StudentRequestStatus.APPROVED;
+      const assignedStaffName =
+        r.targetRole === UserRole.MENTOR
+          ? r.mentor?.user?.fullName
+          : r.curator?.user?.fullName || r.mentor?.user?.fullName || null;
       const deepLink = buildWiseDeepLink(
         ctx.frontendOrigin,
         `${basePath}/students/${r.studentId}?tab=requests`,
@@ -430,7 +520,8 @@ export const studentRequestsAdapter: CalendarSourceAdapter = {
       out.push({
         entityType: CalendarSyncEntityType.STUDENT_REQUEST,
         entityId: r.id,
-        eventPurpose: 'PRIMARY',
+        eventPurpose:
+          ctx.role === UserRole.ADMIN ? 'ADMIN_STAFF_REQUEST' : 'PRIMARY',
         category: 'studentRequests',
         active: isActive,
         summary: formatEventTitle('Student Request', r.title),
@@ -438,6 +529,9 @@ export const studentRequestsAdapter: CalendarSourceAdapter = {
           'WISE',
           r.student?.user?.fullName
             ? `Student: ${r.student.user.fullName}`
+            : null,
+          ctx.role === UserRole.ADMIN && assignedStaffName
+            ? `Assigned to: ${assignedStaffName}`
             : null,
           `Status: ${r.status}`,
           `Due: ${formatReadableDate(due, ctx.timezone, timing.allDay)}`,
@@ -1033,6 +1127,58 @@ export const staffStudentDeadlinesAdapter: CalendarSourceAdapter = {
             'Platform: WISE',
             `Open in WISE: ${deepLink}`,
           ].join('\n'),
+          ...timing,
+          timezone: ctx.timezone,
+          visibility: 'private',
+        });
+      }
+    }
+
+    if (typeof prisma.meetingFollowUpTask?.findMany === 'function') {
+      const studentFollowUps = await prisma.meetingFollowUpTask.findMany({
+        where: {
+          studentId: { in: ctx.authorizedStudentIds },
+          isPublished: true,
+          deadlineAt: { gte: ctx.windowStart, lte: ctx.windowEnd },
+        },
+        include: {
+          meeting: { select: { id: true, title: true } },
+          student: { select: { id: true, user: { select: { fullName: true } } } },
+        },
+      });
+
+      for (const f of studentFollowUps) {
+        if (!f.deadlineAt) continue;
+        const studentName = f.student?.user?.fullName || 'Student';
+        const due = new Date(f.deadlineAt);
+        const timing = buildDeadlineTiming(due, ctx.timezone);
+        const isActive = !f.archivedAt && !f.isCompleted && Boolean(f.isPublished);
+        const deepLink = buildWiseDeepLink(
+          ctx.frontendOrigin,
+          `${getRoleBasePath(ctx.role)}/meetings?meetingId=${f.meetingId}&tab=tasks`,
+        );
+
+        out.push({
+          entityType: CalendarSyncEntityType.MEETING_FOLLOW_UP,
+          entityId: f.id,
+          eventPurpose: 'STUDENT_ACADEMIC',
+          category: 'studentDeadlines',
+          active: isActive,
+          summary: formatStaffStudentTitle(
+            'Student Follow-up',
+            studentName,
+            f.title,
+          ),
+          description: [
+            `Student: ${studentName}`,
+            'Type: Published Student Meeting Follow-up',
+            f.meeting?.title ? `Related meeting: ${f.meeting.title}` : null,
+            `Due date: ${formatReadableDate(due, ctx.timezone, timing.allDay)}`,
+            'Platform: WISE',
+            `Open in WISE: ${deepLink}`,
+          ]
+            .filter(Boolean)
+            .join('\n'),
           ...timing,
           timezone: ctx.timezone,
           visibility: 'private',

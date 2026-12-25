@@ -1901,6 +1901,7 @@ export class StudentsService {
     await this.learningAccessCache?.invalidateStudentAccess(studentId);
     this.googleCalendar?.triggerNonBlockingSyncForStaffProfiles({
       curatorIds: [...previousCuratorIds, dto.curatorId],
+      includeAdmins: false,
     });
     return { assignment };
   }
@@ -1964,6 +1965,7 @@ export class StudentsService {
       await this.learningAccessCache?.invalidateStudentAccess(studentId);
       this.googleCalendar?.triggerNonBlockingSyncForStaffProfiles({
         curatorIds: [res.curatorId],
+        includeAdmins: false,
       });
       return res;
     });
@@ -2059,6 +2061,7 @@ export class StudentsService {
     }).then((res) => {
       this.googleCalendar?.triggerNonBlockingSyncForStaffProfiles({
         curatorIds: [dto.curatorId],
+        includeAdmins: false,
       });
       return res;
     });
@@ -2119,6 +2122,7 @@ export class StudentsService {
     }).then((res) => {
       this.googleCalendar?.triggerNonBlockingSyncForStaffProfiles({
         curatorIds: [curatorId],
+        includeAdmins: false,
       });
       return res;
     });
@@ -2301,6 +2305,7 @@ export class StudentsService {
     await this.learningAccessCache?.invalidateStudentAccess(studentId);
     this.googleCalendar?.triggerNonBlockingSyncForStaffProfiles({
       mentorIds: [...previousMentorIds, dto.mentorId],
+      includeAdmins: false,
     });
     return { assignment };
   }
@@ -2357,6 +2362,7 @@ export class StudentsService {
       await this.learningAccessCache?.invalidateStudentAccess(studentId);
       this.googleCalendar?.triggerNonBlockingSyncForStaffProfiles({
         mentorIds: [res.mentorId],
+        includeAdmins: false,
       });
       return res;
     });

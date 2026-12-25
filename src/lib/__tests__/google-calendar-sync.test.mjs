@@ -242,6 +242,10 @@ test('Dark Mode button interaction states maintain high contrast and never turn 
 
 test('Frontend syncNow handles skipped, skipReason, missing_calendar_scope, and unchanged counts honestly without false success banners', () => {
   const hook = read('src/components/google-calendar/useGoogleCalendarConnection.js');
+  const panel = read('src/components/google-calendar/GoogleCalendarConnectPanel.jsx');
+  const settings = read(
+    'src/components/integrations/GoogleCalendarSettings/GoogleCalendarSettings.jsx',
+  );
   assert.match(hook, /missing_calendar_scope/);
   assert.match(hook, /if \(res\?\.skipped\)/);
   assert.match(hook, /PAUSED/);
@@ -249,4 +253,8 @@ test('Frontend syncNow handles skipped, skipReason, missing_calendar_scope, and 
   assert.match(hook, /TOKEN_DECRYPT_FAILED/);
   assert.match(hook, /res\?\.syncStatus === "REAUTH_REQUIRED"/);
   assert.match(hook, /res\?\.unchanged/);
+
+  // Admin global visibility & Curator/Mentor automatic assigned-student sync messaging
+  assert.match(panel, /All platform students, meetings & staff tasks synced/);
+  assert.match(settings, /Admin global calendar visibility/);
 });

@@ -114,7 +114,6 @@ export async function resolveAllAuthorizedStudentsForStaff(
         user: { select: { fullName: true, email: true } },
       },
       orderBy: { createdAt: 'desc' },
-      take: 250,
     });
     return students.map((s) => ({
       id: s.id,
@@ -167,10 +166,205 @@ export async function resolveEffectiveStudentIdsForStaffCalendar(
 }
 
 /**
+ * Resolves all active connected ADMIN userIds for global platform calendar visibility.
+ */
+export async function resolveConnectedAdminUserIds(
+  prisma: PrismaService,
+): Promise<string[]> {
+  if (typeof prisma.googleCalendarConnection?.findMany !== 'function') {
+    return [];
+  }
+  const rows = await prisma.googleCalendarConnection.findMany({
+    where: {
+      syncEnabled: true,
+      revokedAt: null,
+      user: { role: UserRole.ADMIN, archivedAt: null },
+    },
+    select: { userId: true },
+  });
+  return Array.from(new Set(rows.map((r) => r.userId).filter(Boolean)));
+}
+
+export type CalendarEventRecipientDescriptor =
+  | {
+      kind: 'STUDENT_ACADEMIC';
+      studentProfileId: string;
+    }
+  | {
+      kind: 'MEETING';
+      studentProfileId: string;
+      hostUserIds?: Array<string | null | undefined>;
+      curatorId?: string | null;
+      mentorId?: string | null;
+    }
+  | {
+      kind: 'STAFF_PERSONAL_TASK';
+      ownerUserId: string;
+    }
+  | {
+      kind: 'STAFF_MEETING_FOLLOW_UP';
+      ownerUserId: string;
+    }
+  | {
+      kind: 'STUDENT_REQUEST';
+      curatorIds?: Array<string | null | undefined>;
+      mentorIds?: Array<string | null | undefined>;
+    };
+
+/**
+ * Centralized role-based Google Calendar recipient resolver:
+ * - ADMIN: global platform visibility (all students, all meetings, all staff personal tasks, all requests, all staff follow-ups).
+ * - CURATOR: assigned students' academic events & meetings + own personal tasks, requests, and follow-ups only.
+ * - MENTOR: assigned students' academic events & meetings + own personal tasks, requests, and follow-ups only.
+ * - STUDENT: exclusively their own academic events and meetings (never staff tasks or other students).
+ */
+export async function resolveCalendarEventRecipients(
+  prisma: PrismaService,
+  descriptor: CalendarEventRecipientDescriptor,
+): Promise<string[]> {
+  const recipients = new Set<string>();
+
+  if (descriptor.kind === 'STUDENT_ACADEMIC') {
+    const [student, staffUserIds] = await Promise.all([
+      typeof prisma.studentProfile?.findUnique === 'function'
+        ? prisma.studentProfile
+            .findUnique({
+              where: { id: descriptor.studentProfileId },
+              select: { userId: true },
+            })
+            .catch(() => null)
+        : Promise.resolve(null),
+      resolveConnectedStaffRecipientsForStudent(
+        prisma,
+        descriptor.studentProfileId,
+      ).catch(() => []),
+    ]);
+    if (student?.userId) recipients.add(student.userId);
+    for (const uid of staffUserIds) recipients.add(uid);
+    return Array.from(recipients);
+  }
+
+  if (descriptor.kind === 'MEETING') {
+    for (const h of descriptor.hostUserIds || []) {
+      if (h) recipients.add(h);
+    }
+    const [student, assignedCurators, assignedMentors, directCurator, directMentor, admins] =
+      await Promise.all([
+        typeof prisma.studentProfile?.findUnique === 'function'
+          ? prisma.studentProfile
+              .findUnique({
+                where: { id: descriptor.studentProfileId },
+                select: { userId: true },
+              })
+              .catch(() => null)
+          : Promise.resolve(null),
+        typeof prisma.curatorStudentAssignment?.findMany === 'function'
+          ? prisma.curatorStudentAssignment
+              .findMany({
+                where: { studentId: descriptor.studentProfileId, isActive: true },
+                select: { curator: { select: { userId: true } } },
+              })
+              .catch(() => [])
+          : Promise.resolve([]),
+        typeof prisma.mentorStudentAssignment?.findMany === 'function'
+          ? prisma.mentorStudentAssignment
+              .findMany({
+                where: { studentId: descriptor.studentProfileId, isActive: true },
+                select: { mentor: { select: { userId: true } } },
+              })
+              .catch(() => [])
+          : Promise.resolve([]),
+        descriptor.curatorId &&
+        typeof prisma.curatorProfile?.findUnique === 'function'
+          ? prisma.curatorProfile
+              .findUnique({
+                where: { id: descriptor.curatorId },
+                select: { userId: true },
+              })
+              .catch(() => null)
+          : Promise.resolve(null),
+        descriptor.mentorId &&
+        typeof prisma.mentorProfile?.findUnique === 'function'
+          ? prisma.mentorProfile
+              .findUnique({
+                where: { id: descriptor.mentorId },
+                select: { userId: true },
+              })
+              .catch(() => null)
+          : Promise.resolve(null),
+        resolveConnectedAdminUserIds(prisma).catch(() => []),
+      ]);
+
+    if (student?.userId) recipients.add(student.userId);
+    for (const row of assignedCurators) {
+      if (row.curator?.userId) recipients.add(row.curator.userId);
+    }
+    for (const row of assignedMentors) {
+      if (row.mentor?.userId) recipients.add(row.mentor.userId);
+    }
+    if (directCurator?.userId) recipients.add(directCurator.userId);
+    if (directMentor?.userId) recipients.add(directMentor.userId);
+    for (const adminId of admins) recipients.add(adminId);
+    return Array.from(recipients);
+  }
+
+  if (
+    descriptor.kind === 'STAFF_PERSONAL_TASK' ||
+    descriptor.kind === 'STAFF_MEETING_FOLLOW_UP'
+  ) {
+    if (descriptor.ownerUserId) recipients.add(descriptor.ownerUserId);
+    const admins = await resolveConnectedAdminUserIds(prisma).catch(() => []);
+    for (const adminId of admins) recipients.add(adminId);
+    return Array.from(recipients);
+  }
+
+  if (descriptor.kind === 'STUDENT_REQUEST') {
+    const curatorIds = Array.from(
+      new Set((descriptor.curatorIds || []).filter((x): x is string => Boolean(x))),
+    );
+    const mentorIds = Array.from(
+      new Set((descriptor.mentorIds || []).filter((x): x is string => Boolean(x))),
+    );
+    const [curators, mentors, admins] = await Promise.all([
+      curatorIds.length > 0 &&
+      typeof prisma.curatorProfile?.findMany === 'function'
+        ? prisma.curatorProfile
+            .findMany({
+              where: { id: { in: curatorIds } },
+              select: { userId: true },
+            })
+            .catch(() => [])
+        : Promise.resolve([]),
+      mentorIds.length > 0 &&
+      typeof prisma.mentorProfile?.findMany === 'function'
+        ? prisma.mentorProfile
+            .findMany({
+              where: { id: { in: mentorIds } },
+              select: { userId: true },
+            })
+            .catch(() => [])
+        : Promise.resolve([]),
+      resolveConnectedAdminUserIds(prisma).catch(() => []),
+    ]);
+
+    for (const c of curators) {
+      if (c.userId) recipients.add(c.userId);
+    }
+    for (const m of mentors) {
+      if (m.userId) recipients.add(m.userId);
+    }
+    for (const adminId of admins) recipients.add(adminId);
+    return Array.from(recipients);
+  }
+
+  return [];
+}
+
+/**
  * Given a studentProfileId whose academic record changed (assignment, deadline, exam,
  * application, document requirement, goal, milestone), resolves ALL connected staff
  * userIds who should have their Google Calendar updated (active Curators, active Mentors,
- * and Admins who explicitly opted into syncing this student).
+ * and connected Admins with global or matching scope).
  */
 export async function resolveConnectedStaffRecipientsForStudent(
   prisma: PrismaService,
@@ -204,7 +398,6 @@ export async function resolveConnectedStaffRecipientsForStudent(
               enabledCategories: true,
               studentSyncConfig: true,
             },
-            take: 50,
           })
         : Promise.resolve([]),
     ]);

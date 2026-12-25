@@ -82,7 +82,9 @@ export default function GoogleCalendarConnectPanel({ returnPath }) {
       (status?.failedEventsCount ?? 0) > 0);
   const busy = connecting || syncing;
 
-  const studentScope = status?.studentSyncConfig?.scope || "NONE";
+  const studentScope =
+    status?.studentSyncConfig?.scope ||
+    (role === "STUDENT" ? "NONE" : "ALL_AUTHORIZED");
   const hasStudentSyncEnabled =
     role !== "STUDENT" &&
     studentScope !== "NONE" &&
@@ -97,13 +99,13 @@ export default function GoogleCalendarConnectPanel({ returnPath }) {
   const disconnectedCopy =
     role === "CURATOR" || role === "MENTOR"
       ? tr(
-          "Automatically synchronize your personal tasks, meetings, and authorized student deadlines with Google Calendar.",
-          "Автоматически синхронизируйте личные задачи, встречи и дедлайны ваших студентов с Google Календарём.",
+          "Automatically synchronize your personal tasks, meetings, and all assigned students' deadlines with Google Calendar.",
+          "Автоматически синхронизируйте личные задачи, встречи и дедлайны всех ваших студентов с Google Календарём.",
         )
       : role === "ADMIN"
         ? tr(
-            "Automatically synchronize your personal tasks and meetings with Google Calendar. Student deadline sync can be configured in Settings.",
-            "Автоматически синхронизируйте личные задачи и встречи с Google Календарём. Синхронизацию дедлайнов студентов можно настроить отдельно.",
+            "Automatically synchronize all students' deadlines, platform meetings, and all staff tasks into your Google Calendar.",
+            "Автоматически синхронизируйте дедлайны всех студентов, все встречи платформы и задачи сотрудников в ваш Google Календарь.",
           )
         : tr(
             "Automatically synchronize your deadlines, assignments, exams and meetings with Google Calendar.",
@@ -118,12 +120,17 @@ export default function GoogleCalendarConnectPanel({ returnPath }) {
           "Автосинхронизация приостановлена. Существующие события в календаре сохранены.",
         )
       : `${
-          hasStudentSyncEnabled
+          role === "ADMIN" && hasStudentSyncEnabled
             ? tr(
-                "Personal schedule + authorized student deadlines synced",
-                "Личное расписание + дедлайны студентов синхронизируются",
+                "All platform students, meetings & staff tasks synced",
+                "Все студенты, встречи и задачи сотрудников синхронизируются",
               )
-            : tr("Synced events:", "Событий:")
+            : hasStudentSyncEnabled
+              ? tr(
+                  "Personal schedule + assigned student deadlines synced",
+                  "Личное расписание + дедлайны назначенных студентов синхронизируются",
+                )
+              : tr("Synced events:", "Событий:")
         } (${status?.syncedEventsCount ?? 0})${
           status?.lastSuccessfulSyncAt || status?.lastSyncAt
             ? ` · ${tr("Last synchronized:", "Последняя:")} ${formatDateTime(

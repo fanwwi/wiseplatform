@@ -206,9 +206,7 @@ export default function GoogleCalendarSettings({
       studentSyncConfig: {
         scope:
           status?.studentSyncConfig?.scope ||
-          (user?.role === "CURATOR" || user?.role === "MENTOR"
-            ? "ALL_AUTHORIZED"
-            : "NONE"),
+          (user?.role && user.role !== "STUDENT" ? "ALL_AUTHORIZED" : "NONE"),
         selectedStudentIds: Array.isArray(
           status?.studentSyncConfig?.selectedStudentIds,
         )
@@ -691,8 +689,8 @@ export default function GoogleCalendarSettings({
             <ShieldCheck size={16} style={{ flexShrink: 0, marginTop: 1 }} />
             <span>
               {tr(
-                "Admin calendar scope: by default only your own personal tasks and meetings are synced. Enable Student Academic Events below and choose Selected students (or All authorized students) only if you explicitly want student deadlines in your calendar.",
-                "Область календаря администратора: по умолчанию синхронизируются только ваши личные задачи и встречи. Включите «Учебные события студентов» ниже и выберите нужных студентов, только если хотите видеть их дедлайны в своём календаре.",
+                "Admin global calendar visibility: all students' assignments and deadlines, all platform meetings, all Curator/Mentor personal tasks, Student Requests, and staff follow-ups synchronize automatically by default.",
+                "Глобальная видимость календаря администратора: задания и дедлайны всех студентов, все встречи платформы, личные задачи кураторов и менторов, запросы студентов и задачи после встреч синхронизируются автоматически по умолчанию.",
               )}
             </span>
           </div>
