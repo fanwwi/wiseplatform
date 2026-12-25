@@ -100,6 +100,10 @@ test("Admin Assignments workspace has exactly 3 separated primary tabs, reusable
   assert.match(workspaceSrc, /Add Curator Task/);
   assert.match(workspaceSrc, /Add Mentor Task/);
   assert.match(workspaceSrc, /Create Assignment/);
+  assert.match(workspaceSrc, /open=\{showWizard\}/);
+  assert.match(workspaceSrc, /role="ADMIN"/);
+  assert.match(workspaceSrc, /assignmentsApi\.createReview/);
+  assert.match(workspaceSrc, /historyModal=\{historyModal\}/);
 
   // Empty states per specification
   const studentsTabSrc = fs.readFileSync(

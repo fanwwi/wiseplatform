@@ -131,7 +131,7 @@ export default function AdminBankAndHistoryModals({
     setBusy(true);
     setModalError("");
     try {
-      await assignmentsApi.deleteCategory(catId);
+      await assignmentsApi.archiveCategory(catId);
       onFeedback?.({ type: "success", text: tr("Category removed.", "Категория удалена.") });
       onCategoriesChanged?.();
     } catch (err) {

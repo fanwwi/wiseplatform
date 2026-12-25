@@ -880,6 +880,8 @@ export default function StaffAssignmentsWorkspace({ role = "CURATOR" }) {
       {/* Create / Distribute Assignment Wizard (preserves Task Bank access without cluttering top-level tabs) */}
       {showCreateWizard && (
         <AssignmentDistributionWizard
+          open={showCreateWizard}
+          role={isMentor ? "MENTOR" : "CURATOR"}
           mode={isMentor ? "mentor" : "curator"}
           students={writableStudents}
           categories={categories}
@@ -964,7 +966,7 @@ export default function StaffAssignmentsWorkspace({ role = "CURATOR" }) {
       {/* Assignment Audit History Modal */}
       {historyModal && (
         <AssignmentHistoryModal
-          modal={historyModal}
+          historyModal={historyModal}
           onClose={() => setHistoryModal(null)}
           locale={locale}
           tr={tr}

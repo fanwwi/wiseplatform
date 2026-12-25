@@ -336,10 +336,11 @@ export default function AdminAssignmentsWorkspace() {
     setModalError("");
     try {
       const latestSubmission = reviewTarget.submissions?.[0] || null;
-      await assignmentsApi.review(reviewTarget.id, {
+      await assignmentsApi.createReview(reviewTarget.id, {
         decision,
         feedback: reviewFeedback.trim() || undefined,
         rejectionReason: extra.rejectionReason || undefined,
+        overrideReason: extra.overrideReason || undefined,
         submissionId: latestSubmission?.id || undefined,
       });
       setReviewTarget(null);
@@ -432,12 +433,12 @@ export default function AdminAssignmentsWorkspace() {
   }
 
   async function openHistory(item) {
-    setHistoryModal({ task: item, loading: true, history: null });
+    setHistoryModal({ item, loading: true, data: null });
     try {
-      const history = await assignmentsApi.getHistory(item.id);
-      setHistoryModal({ task: item, loading: false, history });
+      const data = await assignmentsApi.getHistory(item.id);
+      setHistoryModal({ item, loading: false, data });
     } catch {
-      setHistoryModal({ task: item, loading: false, history: null });
+      setHistoryModal({ item, loading: false, data: null });
     }
   }
 
@@ -857,7 +858,8 @@ export default function AdminAssignmentsWorkspace() {
       {/* Create / Distribute Student Assignment Wizard */}
       {showWizard && (
         <AssignmentDistributionWizard
-          mode="admin"
+          open={showWizard}
+          role="ADMIN"
           students={activeStudents}
           categories={categories}
           initialTemplate={wizardTemplate}
@@ -932,9 +934,7 @@ export default function AdminAssignmentsWorkspace() {
       {/* Student Assignment Audit History Modal */}
       {historyModal && (
         <AssignmentHistoryModal
-          task={historyModal.task}
-          history={historyModal.history}
-          loading={historyModal.loading}
+          historyModal={historyModal}
           onClose={() => setHistoryModal(null)}
           locale={locale}
           tr={tr}

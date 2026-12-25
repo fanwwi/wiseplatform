@@ -40,8 +40,11 @@ import { studentsApi } from "../../lib/services/studentsApi";
  * - Linking directly to an existing Goal, existing Milestone, creating a new Milestone inline, or no linkage (for an individual student)
  */
 export default function AssignmentDistributionWizard(props) {
-  if (!props.open) return null;
-  return <DirectAssignModalInner {...props} />;
+  if (props.open === false) return null;
+  const resolvedRole =
+    props.role ||
+    (typeof props.mode === "string" ? props.mode.toUpperCase() : "ADMIN");
+  return <DirectAssignModalInner {...props} role={resolvedRole} />;
 }
 
 function DirectAssignModalInner({
