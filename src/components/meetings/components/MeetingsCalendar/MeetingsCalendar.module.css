@@ -1,108 +1,277 @@
 .wrap {
-  padding: 16px;
+  padding: 16px 18px 18px;
 }
 
 .monthBar {
   display: flex;
   justify-content: space-between;
   align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
   margin-bottom: 14px;
 }
 
+.monthLeft {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+
 .monthTitle {
-  font-size: 15.5px;
-  font-weight: 700;
+  font-size: 16.5px;
+  font-weight: 750;
   color: var(--wise-navy);
   text-transform: capitalize;
+  letter-spacing: -0.015em;
+}
+
+.legend {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.legendItem {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--wise-muted);
+}
+
+.legendDot {
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  flex-shrink: 0;
+}
+
+.dotCurator {
+  background: var(--wise-teal-dot);
+}
+
+.dotMentor {
+  background: var(--wise-mentor-dot);
+}
+
+.dotCompleted {
+  background: var(--wise-success-dot);
+}
+
+.navGroup {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px;
+  border-radius: 9px;
+  border: 1px solid var(--wise-border);
+  background: var(--wise-surface-alt);
+}
+
+.navIconBtn,
+.todayBtn {
+  height: 28px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--wise-text-secondary);
+  font-size: 12px;
+  font-weight: 650;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: background-color 0.14s ease, color 0.14s ease;
+}
+
+.navIconBtn {
+  width: 28px;
+}
+
+.todayBtn {
+  padding: 0 10px;
+}
+
+.navIconBtn:hover,
+.todayBtn:hover {
+  background: var(--wise-surface-hover);
+  color: var(--wise-navy);
+}
+
+.navIconBtn:active,
+.todayBtn:active {
+  background: var(--wise-accent-light);
+  color: var(--wise-accent-text);
 }
 
 .scrollArea {
   overflow-x: auto;
   width: 100%;
+  border: 1px solid var(--wise-border);
+  border-radius: 12px;
+  background: var(--wise-border);
 }
 
 .grid {
   display: grid;
-  grid-template-columns: repeat(7, minmax(84px, 1fr));
-  gap: 6px;
-  min-width: 590px;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 1px;
+  min-width: 560px;
 }
 
 .weekday {
   font-size: 11px;
   font-weight: 700;
   text-transform: uppercase;
-  letter-spacing: 0.04em;
+  letter-spacing: 0.05em;
   color: var(--wise-muted);
   text-align: center;
-  padding: 4px 0 6px;
+  padding: 9px 4px;
+  background: var(--wise-surface-alt);
+}
+
+.weekdayWeekend {
+  color: var(--wise-muted-2);
 }
 
 .emptyCell {
-  min-height: 92px;
-  border-radius: 8px;
+  min-height: 104px;
   background: var(--wise-surface-alt);
-  opacity: 0.5;
+  opacity: 0.72;
+}
+
+.emptyCellWeekend {
+  opacity: 0.85;
 }
 
 .dayCell {
-  min-height: 92px;
-  padding: 6px;
-  border-radius: 8px;
-  border: 1px solid var(--wise-border);
+  min-height: 104px;
+  padding: 7px 7px 8px;
   background: var(--wise-surface);
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 5px;
+  cursor: pointer;
+  position: relative;
+  transition: background-color 0.12s ease;
+}
+
+.dayCell:hover {
+  background: var(--wise-surface-hover);
+}
+
+.dayCell:focus-visible {
+  outline: 2px solid var(--wise-accent);
+  outline-offset: -2px;
+  z-index: 2;
+}
+
+.dayCellWeekend {
+  background: var(--wise-surface-alt);
 }
 
 .dayCellToday {
-  border-color: var(--wise-teal-dot);
   background: var(--wise-teal-bg);
+}
+
+.dayCellSelected {
+  box-shadow: inset 0 0 0 2px var(--wise-accent);
+  z-index: 1;
 }
 
 .dayHead {
   display: flex;
   justify-content: space-between;
   align-items: center;
+  min-height: 22px;
 }
 
 .dayNum {
-  font-size: 11.5px;
+  font-size: 12px;
   font-weight: 700;
   color: var(--wise-text-secondary);
-}
-
-.addDayBtn {
-  width: 20px;
-  height: 20px;
-  border-radius: 5px;
-  border: 0;
-  background: transparent;
-  color: var(--wise-muted);
-  font-size: 13px;
-  font-weight: 600;
+  width: 24px;
+  height: 24px;
+  border-radius: 999px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.dayNumToday {
+  background: var(--wise-accent);
+  color: #ffffff;
+}
+
+.addDayBtn {
+  width: 22px;
+  height: 22px;
+  border-radius: 6px;
+  border: 0;
+  background: transparent;
+  color: var(--wise-muted);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  opacity: 0;
+  cursor: pointer;
+  transition: opacity 0.14s ease, background-color 0.14s ease, color 0.14s ease;
+}
+
+.dayCell:hover .addDayBtn,
+.dayCellSelected .addDayBtn,
+.addDayBtn:focus-visible {
+  opacity: 1;
 }
 
 .addDayBtn:hover {
-  background: var(--wise-surface-hover);
-  color: var(--wise-navy);
+  background: var(--wise-accent-light);
+  color: var(--wise-accent-text);
+}
+
+.eventsStack {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
 }
 
 .eventChip {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  width: 100%;
   text-align: left;
   border: 1px solid transparent;
   cursor: pointer;
-  font-size: 10.5px;
+  font-size: 11px;
   font-weight: 600;
   padding: 3px 6px;
-  border-radius: 5px;
+  border-radius: 6px;
+  overflow: hidden;
+  transition: filter 0.12s ease, transform 0.12s ease;
+}
+
+.eventChip:hover {
+  filter: brightness(0.96);
+}
+
+.chipTime {
+  font-weight: 750;
+  font-variant-numeric: tabular-nums;
+  flex-shrink: 0;
+  opacity: 0.9;
+}
+
+.chipTitle {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  min-width: 0;
 }
 
 .chipScheduled {
@@ -134,10 +303,36 @@
   color: var(--wise-danger-text);
   border-color: var(--wise-danger-border);
   text-decoration: line-through;
+  opacity: 0.78;
 }
 
 .moreCount {
-  font-size: 10px;
-  color: var(--wise-muted);
-  padding-left: 2px;
+  align-self: flex-start;
+  border: 0;
+  background: transparent;
+  font-size: 10.5px;
+  font-weight: 700;
+  color: var(--wise-accent-text);
+  padding: 1px 4px;
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+.moreCount:hover {
+  background: var(--wise-accent-light);
+}
+
+@media (max-width: 768px) {
+  .wrap {
+    padding: 12px;
+  }
+
+  .dayCell,
+  .emptyCell {
+    min-height: 82px;
+  }
+
+  .addDayBtn {
+    opacity: 0.75;
+  }
 }
