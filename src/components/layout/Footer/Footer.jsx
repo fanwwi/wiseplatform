@@ -57,6 +57,8 @@ export default function Footer() {
             <a href={whatsappLink} target="_blank" rel="noopener noreferrer">
               {t("home.footerContact")}
             </a>
+            <Link href="/terms">{t("home.footerTerms")}</Link>
+            <Link href="/privacy">{t("home.footerPrivacy")}</Link>
           </div>
 
           <div className={styles.column}>

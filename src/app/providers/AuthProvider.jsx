@@ -20,7 +20,13 @@ import { setLocaleSyncAuthenticated } from "../../i18n/LanguageContext";
 
 const AuthContext = createContext(null);
 
-const PUBLIC_PATHS = new Set(["/", "/login"]);
+const PUBLIC_PATHS = new Set([
+  "/",
+  "/login",
+  "/terms",
+  "/privacy",
+  "/privacy-policy",
+]);
 
 function isPublicPath(pathname) {
   if (!pathname) return true;

@@ -292,7 +292,19 @@ export default function LoginPage() {
           </div>
         </div>
 
-        <div className={styles.copyright}>{t("common.allRightsReserved")}</div>
+        <div
+          className={styles.copyright}
+          style={{ display: "flex", alignItems: "center", gap: 14, flexWrap: "wrap" }}
+        >
+          <span>{t("common.allRightsReserved")}</span>
+          <span aria-hidden="true" style={{ opacity: 0.4 }}>·</span>
+          <Link href="/terms" style={{ color: "inherit", textDecoration: "underline" }}>
+            {t("home.footerTerms")}
+          </Link>
+          <Link href="/privacy" style={{ color: "inherit", textDecoration: "underline" }}>
+            {t("home.footerPrivacy")}
+          </Link>
+        </div>
       </section>
 
       <section className={styles.right}>
