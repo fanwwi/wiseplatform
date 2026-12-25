@@ -752,6 +752,8 @@ export class DeadlinesService {
       await tx.deadline.delete({ where: { id: deadlineId } });
     });
 
+    this.googleCalendar?.triggerNonBlockingSyncForStudent(existing.studentId);
+
     return { deleted: true, id: deadlineId };
   }
 }

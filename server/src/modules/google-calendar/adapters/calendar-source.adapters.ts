@@ -50,6 +50,25 @@ function getRoleBasePath(role: UserRole): string {
   return '/student';
 }
 
+function formatDetailsBlock(
+  ...parts: Array<string | null | undefined>
+): string | null {
+  const cleaned: string[] = [];
+  const seen = new Set<string>();
+  for (const part of parts) {
+    if (typeof part !== 'string') continue;
+    const trimmed = part.trim();
+    if (!trimmed || seen.has(trimmed)) continue;
+    seen.add(trimmed);
+    cleaned.push(trimmed);
+  }
+  if (cleaned.length === 0) return null;
+  const combined = cleaned.join('\n\n');
+  const capped =
+    combined.length > 1500 ? `${combined.slice(0, 1497)}...` : combined;
+  return `Description:\n${capped}`;
+}
+
 /**
  * 1. Meetings adapter — role-based authorized meetings:
  *  - ADMIN: ALL meetings across the entire platform (students, Curators, Mentors, Admins).
@@ -130,6 +149,12 @@ export const meetingsAdapter: CalendarSourceAdapter = {
         `${basePath}/meetings?meetingId=${m.id}`,
       );
 
+      const meetingPublicNotes =
+        m.notesPublished && m.meetingSummary
+          ? m.meetingSummary
+          : m.notes || null;
+      const detailsBlock = formatDetailsBlock(meetingPublicNotes);
+
       out.push({
         entityType: CalendarSyncEntityType.MEETING,
         entityId: m.id,
@@ -144,6 +169,7 @@ export const meetingsAdapter: CalendarSourceAdapter = {
             : null,
           hostName ? `${hostRoleLabel}: ${hostName}` : null,
           m.topic ? `Topic: ${m.topic}` : null,
+          detailsBlock,
           m.meetingUrl ? `Meeting Link: ${m.meetingUrl}` : null,
           `Open in WISE: ${deepLink}`,
         ]
@@ -201,6 +227,12 @@ export const assignmentsAdapter: CalendarSourceAdapter = {
         `/student/assignments?assignmentId=${a.id}`,
       );
 
+      const detailsBlock = formatDetailsBlock(
+        a.description,
+        a.instructions,
+        a.personalInstruction,
+      );
+
       out.push({
         entityType: CalendarSyncEntityType.ASSIGNMENT,
         entityId: a.id,
@@ -213,8 +245,11 @@ export const assignmentsAdapter: CalendarSourceAdapter = {
           `Student: ${ctx.fullName}`,
           `Status: ${a.status}`,
           `Deadline: ${formatReadableDate(due, ctx.timezone, timing.allDay)}`,
+          detailsBlock,
           `Open in WISE: ${deepLink}`,
-        ].join('\n'),
+        ]
+          .filter(Boolean)
+          .join('\n'),
         ...timing,
         timezone: ctx.timezone,
         visibility: 'private',
@@ -283,6 +318,8 @@ export const staffTasksAdapter: CalendarSourceAdapter = {
 
       const deepLink = buildWiseDeepLink(ctx.frontendOrigin, deepLinkPath);
 
+      const detailsBlock = formatDetailsBlock(t.description, t.notes);
+
       out.push({
         entityType: CalendarSyncEntityType.STAFF_TASK,
         entityId: t.id,
@@ -300,6 +337,7 @@ export const staffTasksAdapter: CalendarSourceAdapter = {
             : null,
           `Priority: ${t.priority}`,
           `Due: ${formatReadableDate(due, ctx.timezone, timing.allDay)}`,
+          detailsBlock,
           `Open in WISE: ${deepLink}`,
         ]
           .filter(Boolean)
@@ -352,6 +390,11 @@ export const meetingFollowUpsAdapter: CalendarSourceAdapter = {
           `/student/meetings?meetingId=${f.meetingId}&tab=tasks`,
         );
 
+        const detailsBlock = formatDetailsBlock(
+          f.description,
+          f.additionalInstructions,
+        );
+
         out.push({
           entityType: CalendarSyncEntityType.MEETING_FOLLOW_UP,
           entityId: f.id,
@@ -363,6 +406,7 @@ export const meetingFollowUpsAdapter: CalendarSourceAdapter = {
             'WISE',
             f.meeting?.title ? `Related meeting: ${f.meeting.title}` : null,
             `Deadline: ${formatReadableDate(due, ctx.timezone, timing.allDay)}`,
+            detailsBlock,
             `Open in WISE: ${deepLink}`,
           ]
             .filter(Boolean)
@@ -415,6 +459,8 @@ export const meetingFollowUpsAdapter: CalendarSourceAdapter = {
           : `${basePath}/assignments?tab=my-tasks`,
       );
 
+      const detailsBlock = formatDetailsBlock(f.description, f.notes);
+
       out.push({
         entityType: CalendarSyncEntityType.MEETING_FOLLOW_UP,
         entityId: f.id,
@@ -433,6 +479,7 @@ export const meetingFollowUpsAdapter: CalendarSourceAdapter = {
             : null,
           `Priority: ${f.priority}`,
           `Deadline: ${formatReadableDate(due, ctx.timezone, timing.allDay)}`,
+          detailsBlock,
           `Open in WISE: ${deepLink}`,
         ]
           .filter(Boolean)
@@ -514,6 +561,8 @@ export const studentRequestsAdapter: CalendarSourceAdapter = {
         `${basePath}/students/${r.studentId}?tab=requests`,
       );
 
+      const detailsBlock = formatDetailsBlock(r.description);
+
       out.push({
         entityType: CalendarSyncEntityType.STUDENT_REQUEST,
         entityId: r.id,
@@ -534,6 +583,7 @@ export const studentRequestsAdapter: CalendarSourceAdapter = {
             : null,
           `Status: ${r.status}`,
           `Due: ${formatReadableDate(due, ctx.timezone, timing.allDay)}`,
+          detailsBlock,
           `Open in WISE: ${deepLink}`,
         ]
           .filter(Boolean)
@@ -598,6 +648,7 @@ export const examsAdapter: CalendarSourceAdapter = {
               `Exam: ${label}`,
               exam.examCategory ? `Category: ${exam.examCategory}` : null,
               `Date: ${formatReadableDate(dt, ctx.timezone, timing.allDay)}`,
+              formatDetailsBlock(exam.notes),
               `Open in WISE: ${deepLink}`,
             ]
               .filter(Boolean)
@@ -692,6 +743,7 @@ export const applicationsAdapter: CalendarSourceAdapter = {
           app.program?.name ? `Program: ${app.program.name}` : null,
           `Type: ${app.applicationType}`,
           `Deadline: ${formatReadableDate(due, ctx.timezone, timing.allDay)}`,
+          formatDetailsBlock(app.notes),
           `Open in WISE: ${deepLink}`,
         ]
           .filter(Boolean)
@@ -768,6 +820,7 @@ export const documentDeadlinesAdapter: CalendarSourceAdapter = {
               ? `University: ${req.application.university.name}`
               : null,
             `Due: ${formatReadableDate(due, ctx.timezone, timing.allDay)}`,
+            formatDetailsBlock(req.description, req.notes),
             `Open in WISE: ${deepLink}`,
           ]
             .filter(Boolean)
@@ -817,6 +870,7 @@ export const documentDeadlinesAdapter: CalendarSourceAdapter = {
             'WISE',
             d.category ? `Category: ${d.category}` : null,
             `Due: ${formatReadableDate(due, ctx.timezone, timing.allDay)}`,
+            formatDetailsBlock(d.notes),
             `Open in WISE: ${deepLink}`,
           ]
             .filter(Boolean)
@@ -874,8 +928,11 @@ export const goalsMilestonesAdapter: CalendarSourceAdapter = {
             `Stage: ${g.stage}`,
             `Status: ${g.status}`,
             `Target Date: ${formatReadableDate(due, ctx.timezone, timing.allDay)}`,
+            formatDetailsBlock(g.description),
             `Open in WISE: ${deepLink}`,
-          ].join('\n'),
+          ]
+            .filter(Boolean)
+            .join('\n'),
           ...timing,
           timezone: ctx.timezone,
           visibility: 'private',
@@ -919,6 +976,7 @@ export const goalsMilestonesAdapter: CalendarSourceAdapter = {
             'WISE',
             ms.goal?.title ? `Goal: ${ms.goal.title}` : null,
             `Due: ${formatReadableDate(due, ctx.timezone, timing.allDay)}`,
+            formatDetailsBlock(ms.description),
             `Open in WISE: ${deepLink}`,
           ]
             .filter(Boolean)
@@ -1012,9 +1070,12 @@ export const staffStudentAssignmentsAdapter: CalendarSourceAdapter = {
           'Type: Assignment / Homework',
           `Status: ${a.status}`,
           `Due date: ${formatReadableDate(due, ctx.timezone, timing.allDay)}`,
+          formatDetailsBlock(a.description, a.instructions, a.personalInstruction),
           'Platform: WISE',
           `Open assignment in WISE: ${deepLink}`,
-        ].join('\n'),
+        ]
+          .filter(Boolean)
+          .join('\n'),
         ...timing,
         timezone: ctx.timezone,
         visibility: 'private',
@@ -1091,6 +1152,7 @@ export const staffStudentDeadlinesAdapter: CalendarSourceAdapter = {
               ? `University: ${req.application.university.name}`
               : null,
             `Due date: ${formatReadableDate(due, ctx.timezone, timing.allDay)}`,
+            formatDetailsBlock(req.description, req.notes),
             'Platform: WISE',
             `Open in WISE: ${deepLink}`,
           ]
@@ -1136,9 +1198,12 @@ export const staffStudentDeadlinesAdapter: CalendarSourceAdapter = {
             `Student: ${studentName}`,
             `Type: ${d.category || 'Academic Deadline'}`,
             `Due date: ${formatReadableDate(due, ctx.timezone, timing.allDay)}`,
+            formatDetailsBlock(d.notes),
             'Platform: WISE',
             `Open in WISE: ${deepLink}`,
-          ].join('\n'),
+          ]
+            .filter(Boolean)
+            .join('\n'),
           ...timing,
           timezone: ctx.timezone,
           visibility: 'private',
@@ -1184,6 +1249,7 @@ export const staffStudentDeadlinesAdapter: CalendarSourceAdapter = {
             'Type: Published Student Meeting Follow-up',
             f.meeting?.title ? `Related meeting: ${f.meeting.title}` : null,
             `Due date: ${formatReadableDate(due, ctx.timezone, timing.allDay)}`,
+            formatDetailsBlock(f.description, f.additionalInstructions),
             'Platform: WISE',
             `Open in WISE: ${deepLink}`,
           ]
@@ -1249,9 +1315,12 @@ export const staffStudentExamsAdapter: CalendarSourceAdapter = {
               `Student: ${studentName}`,
               `Type: Exam (${t.testType})`,
               `Date: ${formatReadableDate(dt, ctx.timezone, timing.allDay)}`,
+              formatDetailsBlock(t.notes),
               'Platform: WISE',
               `Open in WISE: ${deepLink}`,
-            ].join('\n'),
+            ]
+              .filter(Boolean)
+              .join('\n'),
             ...timing,
             timezone: ctx.timezone,
             visibility: 'private',
@@ -1349,6 +1418,7 @@ export const staffStudentApplicationsAdapter: CalendarSourceAdapter = {
             : null,
           `Status: ${app.status}`,
           `Due date: ${formatReadableDate(due, ctx.timezone, timing.allDay)}`,
+          formatDetailsBlock(app.notes),
           'Platform: WISE',
           `Open in WISE: ${deepLink}`,
         ]
@@ -1408,9 +1478,12 @@ export const staffStudentGoalsMilestonesAdapter: CalendarSourceAdapter = {
             'Type: Student Goal Deadline',
             `Status: ${g.status}`,
             `Due date: ${formatReadableDate(due, ctx.timezone, timing.allDay)}`,
+            formatDetailsBlock(g.description),
             'Platform: WISE',
             `Open in WISE: ${deepLink}`,
-          ].join('\n'),
+          ]
+            .filter(Boolean)
+            .join('\n'),
           ...timing,
           timezone: ctx.timezone,
           visibility: 'private',
@@ -1465,6 +1538,7 @@ export const staffStudentGoalsMilestonesAdapter: CalendarSourceAdapter = {
             'Type: Student Milestone Deadline',
             ms.goal.title ? `Goal: ${ms.goal.title}` : null,
             `Due date: ${formatReadableDate(due, ctx.timezone, timing.allDay)}`,
+            formatDetailsBlock(ms.description),
             'Platform: WISE',
             `Open in WISE: ${deepLink}`,
           ]

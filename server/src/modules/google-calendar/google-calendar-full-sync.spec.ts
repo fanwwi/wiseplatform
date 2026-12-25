@@ -1059,10 +1059,10 @@ describe('WISE Full Automatic Google Calendar Synchronization & Native Reminders
       const cur1Res = await service.syncUserEventsByUserId('cur-1', mockFetch, fastRetry);
       expect(cur1Res.created).toBe(3);
 
-      // Private task description must NEVER leak into Google Calendar event description
+      // Task owner sees their own task description in their own calendar, while other users never see it
       const cur1Serialized = JSON.stringify(payloads['Bearer access-cur-1']);
-      expect(cur1Serialized).not.toContain('PRIVATE SECRET NOTE');
-      expect(cur1Serialized).not.toContain('CONFIDENTIAL STAFF FEEDBACK');
+      expect(cur1Serialized).toContain('PRIVATE SECRET NOTE');
+      expect(cur1Serialized).toContain('CONFIDENTIAL STAFF FEEDBACK');
 
       // Curator 2 gets ZERO (strict peer isolation)
       expect((await service.syncUserEventsByUserId('cur-2', mockFetch, fastRetry)).created).toBe(0);
@@ -2582,6 +2582,73 @@ describe('WISE Full Automatic Google Calendar Synchronization & Native Reminders
         dateTime: null,
         timeZone: null,
       });
+    });
+
+    it('includes entity descriptions in Google Calendar events and automatically PATCHes when title, date, or description changes', async () => {
+      const prisma = createMockPrisma();
+      seedConnectedUser(prisma, { id: 'stu-desc', role: UserRole.STUDENT, email: 'studesc@gmail.com' });
+      seedConnectedUser(prisma, { id: 'adm-desc', role: UserRole.ADMIN, email: 'admdesc@gmail.com' });
+
+      const due1 = new Date(Date.now() + 3 * 86_400_000);
+      const due2 = new Date(Date.now() + 6 * 86_400_000);
+      prisma._state.assignments.push({
+        id: 'asg-desc',
+        studentId: 'sp-stu-desc',
+        title: 'Motivation Letter',
+        description: 'Write 650 words about leadership impact.',
+        status: AssignmentStatus.IN_PROGRESS,
+        currentDeadlineAt: due1,
+        archivedAt: null,
+        student: { id: 'sp-stu-desc', user: { fullName: 'Amina' } },
+      });
+      prisma._state.deadlines.push({
+        id: 'dl-desc',
+        studentId: 'sp-stu-desc',
+        assignmentId: null,
+        title: 'Official Transcript',
+        category: 'Documents',
+        notes: 'Must be stamped and translated into English.',
+        currentDueAt: due1,
+        isCompleted: false,
+        archivedAt: null,
+        student: { id: 'sp-stu-desc', user: { fullName: 'Amina' } },
+      });
+
+      const calls: Array<{ method: string; body: any }> = [];
+      let seq = 1;
+      const mockFetch = jest.fn(async (_url: any, init?: any) => {
+        const body = init?.body ? JSON.parse(init.body) : null;
+        calls.push({ method: init?.method || 'GET', body });
+        return { ok: true, status: 200, json: async () => ({ id: `ev-${seq++}` }) } as any;
+      }) as unknown as typeof fetch;
+
+      const service = new GoogleCalendarService(prisma, makeConfig());
+
+      // 1) Initial sync creates both events with full descriptions
+      const createRes = await service.syncUserEventsByUserId('stu-desc', mockFetch, fastRetry);
+      expect(createRes.created).toBe(2);
+      expect(calls[0].body.description).toContain('Write 650 words about leadership impact.');
+      expect(calls[1].body.description).toContain('Must be stamped and translated into English.');
+
+      // 2) Edit ONLY the assignment description -> automatically PATCHes existing event
+      calls.length = 0;
+      prisma._state.assignments[0].description = 'Updated: 500 words + 2 academic examples.';
+      const descUpdRes = await service.syncUserEventsByUserId('stu-desc', mockFetch, fastRetry);
+      expect(descUpdRes.updated).toBe(1);
+      expect(descUpdRes.created).toBe(0);
+      expect(calls[0].method).toBe('PATCH');
+      expect(calls[0].body.description).toContain('Updated: 500 words + 2 academic examples.');
+
+      // 3) Edit assignment title AND date -> automatically PATCHes existing event with new title & date
+      calls.length = 0;
+      prisma._state.assignments[0].title = 'Personal Statement Final';
+      prisma._state.assignments[0].currentDeadlineAt = due2;
+      const titleDateRes = await service.syncUserEventsByUserId('stu-desc', mockFetch, fastRetry);
+      expect(titleDateRes.updated).toBe(1);
+      expect(titleDateRes.created).toBe(0);
+      expect(calls[0].method).toBe('PATCH');
+      expect(calls[0].body.summary).toBe('Personal Statement Final');
+      expect(calls[0].body.start.date).toBe(due2.toISOString().slice(0, 10));
     });
   });
 });
