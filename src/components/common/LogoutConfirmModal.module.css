@@ -11,13 +11,14 @@
 }
 
 .logoutConfirmBtn {
-  background: var(--wise-danger-text);
-  border-color: var(--wise-danger-border);
+  background: var(--wise-btn-danger-bg, #dc2626);
+  border-color: var(--wise-btn-danger-bg, #dc2626);
   color: #ffffff;
 }
 
-html[data-theme="dark"] .logoutConfirmBtn {
-  background: #dc2626;
-  border-color: #ef4444;
+.logoutConfirmBtn:hover:not(:disabled),
+.logoutConfirmBtn:active:not(:disabled) {
+  background: var(--wise-btn-danger-hover, #b91c1c);
+  border-color: var(--wise-btn-danger-hover, #b91c1c);
   color: #ffffff;
 }

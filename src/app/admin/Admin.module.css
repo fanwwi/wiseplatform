@@ -502,8 +502,10 @@
   transition: 0.2s ease;
 }
 
-.primaryButton:hover {
+.primaryButton:hover,
+.primaryButton:active {
   background: var(--blue-dark);
+  color: #ffffff;
   transform: translateY(-1px);
   box-shadow: 0 6px 16px rgba(23, 105, 234, 0.2);
 }
@@ -526,10 +528,11 @@
   transition: 0.2s ease;
 }
 
-.secondaryButton:hover {
-  border-color: var(--blue);
+.secondaryButton:hover,
+.secondaryButton:active {
+  border-color: var(--blue-border);
   background: var(--blue-soft);
-  color: var(--blue);
+  color: var(--blue-text);
 }
 
 .iconActionBtn {
@@ -567,16 +570,18 @@
   border: 1px solid var(--border);
   border-radius: 7px;
   background: var(--surface);
-  color: var(--blue);
+  color: var(--blue-text);
   font-size: 11.5px;
   font-weight: 650;
   cursor: pointer;
   transition: 0.18s ease;
 }
 
-.smallButton:hover {
+.smallButton:hover,
+.smallButton:active {
   border-color: var(--blue);
   background: var(--blue-light);
+  color: var(--blue-text);
 }
 
 /* =========================================
@@ -1645,11 +1650,15 @@
 .tabBtn:hover,
 .tabButton:hover {
   background: var(--blue-soft);
-  color: var(--blue);
+  color: var(--blue-text);
 }
 
 .tabBtnActive,
-.tabButtonActive {
+.tabButtonActive,
+.tabBtnActive:hover,
+.tabButtonActive:hover,
+.tabBtnActive:active,
+.tabButtonActive:active {
   background: var(--blue-light);
   color: var(--blue-text);
   font-weight: 650;
@@ -2426,8 +2435,10 @@
   transition: background-color 0.18s ease, transform 0.18s ease, opacity 0.18s ease;
 }
 
-.primaryBtn:hover:not(:disabled) {
+.primaryBtn:hover:not(:disabled),
+.primaryBtn:active:not(:disabled) {
   background: var(--wise-accent-hover);
+  color: #ffffff;
   transform: translateY(-1px);
 }
 

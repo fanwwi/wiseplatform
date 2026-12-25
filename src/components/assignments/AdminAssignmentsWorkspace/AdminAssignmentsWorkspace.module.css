@@ -684,8 +684,8 @@
 }
 
 .checkBtnDone {
-  background: var(--wise-success-text);
-  border-color: var(--wise-success-text);
+  background: var(--wise-btn-success-bg, #047857);
+  border-color: var(--wise-btn-success-bg, #047857);
   color: #ffffff;
 }
 

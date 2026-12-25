@@ -163,9 +163,22 @@
   color: var(--wise-text-secondary);
   font-size: 12px;
   font-weight: 650;
+  cursor: pointer;
 }
 
-.filterChipActive {
+.filterChip:hover {
+  background: var(--wise-surface-hover);
+  color: var(--wise-navy);
+}
+
+.filterChip:active {
+  background: var(--wise-accent-light);
+  color: var(--wise-accent-text);
+}
+
+.filterChipActive,
+.filterChipActive:hover,
+.filterChipActive:active {
   background: var(--wise-accent);
   border-color: var(--wise-accent);
   color: #ffffff;

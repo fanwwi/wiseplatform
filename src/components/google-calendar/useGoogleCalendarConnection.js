@@ -167,6 +167,10 @@ export function useGoogleCalendarConnection() {
             "Google Calendar OAuth is not configured on this server yet.",
             "Google Calendar OAuth пока не настроен на сервере.",
           ),
+          missing_calendar_scope: tr(
+            "Google Calendar event permission was not granted. Please reconnect and check the Calendar access box on Google's consent screen.",
+            "Доступ к событиям Google Календаря не был выдан. Повторите подключение и отметьте галочку доступа к Календарю на экране Google.",
+          ),
         };
         setStore({
           feedback: "",
@@ -231,17 +235,93 @@ export function useGoogleCalendarConnection() {
     setStore({ syncing: true, error: "", feedback: "" });
     try {
       const res = await googleCalendarApi.syncNow();
-      const msg =
-        res?.failed > 0
-          ? tr(
-              `Synchronization completed with ${res.failed} issue(s) (${res.created ?? 0} created, ${res.updated ?? 0} updated, ${res.cancelled ?? 0} removed).`,
-              `Синхронизация завершена с ошибками (${res.failed}): создано ${res.created ?? 0}, обновлено ${res.updated ?? 0}, удалено ${res.cancelled ?? 0}.`,
-            )
-          : tr(
-              `Last synchronization completed (${res?.created ?? 0} created, ${res?.updated ?? 0} updated, ${res?.cancelled ?? 0} removed).`,
-              `Синхронизация завершена (создано: ${res?.created ?? 0}, обновлено: ${res?.updated ?? 0}, удалено: ${res?.cancelled ?? 0}).`,
-            );
-      setStore({ feedback: msg });
+      if (res?.skipped) {
+        const skipMessages = {
+          PAUSED: tr(
+            "Synchronization is currently paused. Open Settings and enable automatic sync to push events to Google Calendar.",
+            "Синхронизация приостановлена. Откройте «Настройки» и включите автосинхронизацию, чтобы передавать события в Google Календарь.",
+          ),
+          REAUTH_REQUIRED: tr(
+            "Google Calendar authorization expired or was revoked. Please reconnect Google Calendar.",
+            "Авторизация Google Календаря истекла или была отозвана. Пожалуйста, переподключите Google Календарь.",
+          ),
+          MISSING_CALENDAR_SCOPE: tr(
+            "Google Calendar permission is missing. Please reconnect and allow Google Calendar access.",
+            "Отсутствует разрешение доступа к Google Календарю. Переподключите аккаунт и разрешите доступ к Календарю.",
+          ),
+          TOKEN_DECRYPT_FAILED: tr(
+            "Stored Google Calendar credentials could not be read. Please reconnect Google Calendar.",
+            "Не удалось прочитать сохранённые учётные данные Google Календаря. Пожалуйста, переподключите аккаунт.",
+          ),
+          NOT_CONNECTED: tr(
+            "Google Calendar is not connected yet. Click Connect Google Calendar first.",
+            "Google Календарь ещё не подключён. Сначала нажмите «Подключить Google Календарь».",
+          ),
+        };
+        setStore({
+          error:
+            skipMessages[res.skipReason] ||
+            res.lastError ||
+            tr(
+              "Synchronization was skipped. Please check your Google Calendar connection and settings.",
+              "Синхронизация была пропущена. Проверьте подключение и настройки Google Календаря.",
+            ),
+        });
+      } else if (res?.syncStatus === "REAUTH_REQUIRED") {
+        setStore({
+          error:
+            res.lastError ||
+            tr(
+              "Google Calendar authorization expired or lacks Calendar permission. Please reconnect.",
+              "Авторизация Google Календаря истекла или не хватает прав доступа. Пожалуйста, переподключите аккаунт.",
+            ),
+        });
+      } else if (
+        res?.failed > 0 &&
+        (res?.created ?? 0) === 0 &&
+        (res?.updated ?? 0) === 0 &&
+        (res?.cancelled ?? 0) === 0
+      ) {
+        setStore({
+          error:
+            res.lastError ||
+            tr(
+              `Synchronization failed for ${res.failed} event(s). Please check your Google Calendar permissions and try again.`,
+              `Не удалось синхронизировать события (${res.failed}). Проверьте разрешения Google Календаря и попробуйте снова.`,
+            ),
+        });
+      } else if (res?.failed > 0) {
+        setStore({
+          error: tr(
+            `Synchronization completed with ${res.failed} issue(s) (${res.created ?? 0} created, ${res.updated ?? 0} updated, ${res.cancelled ?? 0} removed).${res.lastError ? ` ${res.lastError}` : ""}`,
+            `Синхронизация завершена с ошибками (${res.failed}): создано ${res.created ?? 0}, обновлено ${res.updated ?? 0}, удалено ${res.cancelled ?? 0}.${res.lastError ? ` ${res.lastError}` : ""}`,
+          ),
+        });
+      } else if (
+        (res?.created ?? 0) === 0 &&
+        (res?.updated ?? 0) === 0 &&
+        (res?.cancelled ?? 0) === 0
+      ) {
+        const unchangedCount = res?.unchanged ?? 0;
+        const msg =
+          unchangedCount > 0
+            ? tr(
+                `Synchronization complete — all ${unchangedCount} upcoming event(s) are already up to date in Google Calendar.`,
+                `Синхронизация завершена — все предстоящие события (${unchangedCount}) уже актуальны в Google Календаре.`,
+              )
+            : tr(
+                "Synchronization complete — no upcoming deadlines, tasks, or meetings matched your current sync settings.",
+                "Синхронизация завершена — нет предстоящих дедлайнов, задач или встреч для текущих настроек синхронизации.",
+              );
+        setStore({ feedback: msg });
+      } else {
+        setStore({
+          feedback: tr(
+            `Last synchronization completed (${res?.created ?? 0} created, ${res?.updated ?? 0} updated, ${res?.cancelled ?? 0} removed).`,
+            `Синхронизация завершена (создано: ${res?.created ?? 0}, обновлено: ${res?.updated ?? 0}, удалено: ${res?.cancelled ?? 0}).`,
+          ),
+        });
+      }
       await fetchCalendarStatusInternal(userId, { force: true });
       return res;
     } catch (err) {

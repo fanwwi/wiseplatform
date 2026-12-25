@@ -148,8 +148,10 @@
   color: #ffffff;
 }
 
-.primaryBtn:hover:not(:disabled) {
+.primaryBtn:hover:not(:disabled),
+.primaryBtn:active:not(:disabled) {
   background: var(--accent-hover, var(--wise-accent-hover));
+  color: #ffffff;
 }
 
 .secondaryBtn {
@@ -161,6 +163,13 @@
 .secondaryBtn:hover:not(:disabled) {
   background: var(--bg-hover, var(--wise-surface-hover));
   border-color: var(--accent-primary, var(--wise-accent));
+  color: var(--text-primary, var(--wise-navy));
+}
+
+.secondaryBtn:active:not(:disabled) {
+  background: var(--wise-accent-light);
+  border-color: var(--accent-primary, var(--wise-accent));
+  color: var(--wise-accent-text);
 }
 
 .primaryBtn:disabled,

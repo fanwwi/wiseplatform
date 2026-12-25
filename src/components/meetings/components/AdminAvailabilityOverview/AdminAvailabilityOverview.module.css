@@ -55,9 +55,22 @@
   color: var(--wise-text-secondary);
   font-size: 12.5px;
   font-weight: 650;
+  cursor: pointer;
 }
 
-.filterBtnActive {
+.filterBtn:hover {
+  background: var(--wise-surface-hover);
+  color: var(--wise-navy);
+}
+
+.filterBtn:active {
+  background: var(--wise-accent-light);
+  color: var(--wise-accent-text);
+}
+
+.filterBtnActive,
+.filterBtnActive:hover,
+.filterBtnActive:active {
   background: var(--wise-accent);
   border-color: var(--wise-accent);
   color: #ffffff;

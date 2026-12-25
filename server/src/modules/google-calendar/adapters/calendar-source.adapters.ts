@@ -85,7 +85,12 @@ export const meetingsAdapter: CalendarSourceAdapter = {
 
     for (const m of meetings) {
       const startDate = new Date(m.scheduledStartAt);
-      const endDate = new Date(m.scheduledEndAt);
+      if (Number.isNaN(startDate.getTime())) continue;
+      let endDate = new Date(m.scheduledEndAt);
+      if (Number.isNaN(endDate.getTime()) || endDate.getTime() <= startDate.getTime()) {
+        const fallbackMinutes = Math.max(15, Number(m.durationMinutes) || 30);
+        endDate = new Date(startDate.getTime() + fallbackMinutes * 60_000);
+      }
       const isActive =
         !m.archivedAt &&
         (m.status === MeetingStatus.SCHEDULED ||

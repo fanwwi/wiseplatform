@@ -2,6 +2,7 @@
   --blue: var(--wise-accent, #183666);
   --blue-dark: var(--wise-accent-hover, #0f254a);
   --blue-light: var(--wise-accent-light, #edf1f8);
+  --blue-text: var(--wise-accent-text, #183666);
   --navy: var(--wise-navy, #0e1c36);
   --text: var(--wise-text, #1e293b);
   --muted: var(--wise-muted, #64748b);
@@ -47,7 +48,7 @@
   padding: 4px 8px;
   border-radius: 6px;
   background: var(--blue-light);
-  color: var(--blue);
+  color: var(--blue-text);
   font-size: 10px;
   font-weight: 800;
   letter-spacing: 0.7px;
@@ -106,10 +107,11 @@
   transition: 0.2s ease;
 }
 
-.navLinkBtn:hover {
+.navLinkBtn:hover,
+.navLinkBtn:active {
   border-color: var(--blue);
   background: var(--blue-light);
-  color: var(--blue);
+  color: var(--blue-text);
 }
 
 .container {
@@ -302,13 +304,20 @@
 }
 
 .tabBtn:hover {
-  background: var(--wise-surface-alt, #f4f7fc);
-  color: var(--blue);
+  background: var(--wise-surface-hover, var(--wise-surface-alt, #f4f7fc));
+  color: var(--blue-text);
 }
 
-.tabBtnActive {
+.tabBtn:active {
   background: var(--blue-light);
-  color: var(--blue);
+  color: var(--blue-text);
+}
+
+.tabBtnActive,
+.tabBtnActive:hover,
+.tabBtnActive:active {
+  background: var(--blue-light);
+  color: var(--blue-text);
   font-weight: 700;
 }
 
@@ -323,7 +332,7 @@
 
 .tabBtnActive .tabCount {
   background: var(--blue-light);
-  color: var(--blue);
+  color: var(--blue-text);
 }
 
 .twoCol {

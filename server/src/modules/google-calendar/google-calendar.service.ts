@@ -53,6 +53,20 @@ const REQUIRED_SCOPES = [
   'https://www.googleapis.com/auth/userinfo.email',
 ].join(' ');
 
+const CALENDAR_WRITE_SCOPES = new Set([
+  'https://www.googleapis.com/auth/calendar.events',
+  'https://www.googleapis.com/auth/calendar',
+]);
+
+export function hasRequiredCalendarScope(scope?: string | null): boolean {
+  if (!scope || typeof scope !== 'string') return false;
+  const granted = scope
+    .split(/\s+/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+  return granted.some((s) => CALENDAR_WRITE_SCOPES.has(s));
+}
+
 const ALLOWLISTED_RETURN_PATHS: Record<UserRole, Set<string>> = {
   [UserRole.STUDENT]: new Set([
     '/student/meetings',
@@ -214,6 +228,8 @@ export class GoogleCalendarService implements OnModuleInit, OnModuleDestroy {
         googleEmail: true,
         calendarId: true,
         scope: true,
+        encryptedAccessToken: true,
+        encryptedRefreshToken: true,
         syncEnabled: true,
         enabledCategories: true,
         reminderPreferences: true,
@@ -244,8 +260,28 @@ export class GoogleCalendarService implements OnModuleInit, OnModuleDestroy {
           })
         : 0;
 
-    const connected = Boolean(conn && !conn.revokedAt);
-    const revoked = Boolean(conn?.revokedAt);
+    const scopeMissing = Boolean(
+      conn &&
+        !conn.revokedAt &&
+        typeof conn.scope === 'string' &&
+        conn.scope.trim().length > 0 &&
+        !hasRequiredCalendarScope(conn.scope),
+    );
+    const hasTokenFields = Boolean(
+      conn &&
+        (conn.encryptedAccessToken !== undefined ||
+          conn.encryptedRefreshToken !== undefined),
+    );
+    const tokenUndecryptable = Boolean(
+      conn &&
+        !conn.revokedAt &&
+        hasTokenFields &&
+        !decryptGoogleToken(conn.encryptedAccessToken) &&
+        !decryptGoogleToken(conn.encryptedRefreshToken),
+    );
+
+    const revoked = Boolean(conn?.revokedAt) || scopeMissing || tokenUndecryptable;
+    const connected = Boolean(conn && !revoked);
     let connectionStatus: CalendarConnectionStatusState = 'DISCONNECTED';
     if (revoked) {
       connectionStatus = 'REAUTH_REQUIRED';
@@ -256,6 +292,21 @@ export class GoogleCalendarService implements OnModuleInit, OnModuleDestroy {
     } else if (connected) {
       connectionStatus = 'CONNECTED';
     }
+
+    const effectiveErrorCode =
+      conn?.lastErrorCode ??
+      (scopeMissing
+        ? 'MISSING_CALENDAR_SCOPE'
+        : tokenUndecryptable
+          ? 'TOKEN_DECRYPT_FAILED'
+          : null);
+    const effectiveSyncError =
+      conn?.lastSyncError ??
+      (scopeMissing
+        ? 'Google Calendar permission is missing. Please reconnect and allow Calendar access.'
+        : tokenUndecryptable
+          ? 'Stored Google Calendar credentials could not be decrypted. Please reconnect Google Calendar.'
+          : null);
 
     const allowedCategories = getAllowedCategoriesForRole(actor.role);
     const enabledCategories = mergeEnabledCategories(
@@ -287,9 +338,9 @@ export class GoogleCalendarService implements OnModuleInit, OnModuleDestroy {
       canSyncStudentEvents: actor.role !== UserRole.STUDENT,
       lastSyncAt: conn?.lastSyncAt ?? null,
       lastSuccessfulSyncAt: conn?.lastSyncAt ?? null,
-      lastSyncError: conn?.lastSyncError ?? null,
+      lastSyncError: effectiveSyncError,
       lastErrorAt: conn?.lastErrorAt ?? null,
-      lastErrorCode: conn?.lastErrorCode ?? null,
+      lastErrorCode: effectiveErrorCode,
       syncedEventsCount: conn?._count?.syncedEvents ?? 0,
       failedEventsCount,
       requiredScopes: REQUIRED_SCOPES.split(' '),
@@ -379,12 +430,30 @@ export class GoogleCalendarService implements OnModuleInit, OnModuleDestroy {
     const tokenBody: any = await tokenRes.json().catch(() => ({}));
     if (!tokenRes.ok || !tokenBody.access_token) {
       this.logger.warn(
-        `Google token exchange failed for user ${parsedState.userId} (status=${tokenRes.status})`,
+        `[GoogleCalendar] OAuth token exchange failed for userId=${parsedState.userId} (status=${tokenRes.status})`,
       );
       return {
         redirectUrl: this.getFrontendMeetingsRedirect(
           parsedState.role,
           'calendar_error=token_exchange_failed',
+          parsedState.returnOrigin,
+          parsedState.returnPath,
+        ),
+      };
+    }
+
+    if (
+      typeof tokenBody.scope === 'string' &&
+      tokenBody.scope.trim().length > 0 &&
+      !hasRequiredCalendarScope(tokenBody.scope)
+    ) {
+      this.logger.warn(
+        `[GoogleCalendar] OAuth callback rejected for userId=${parsedState.userId}: missing required calendar.events scope`,
+      );
+      return {
+        redirectUrl: this.getFrontendMeetingsRedirect(
+          parsedState.role,
+          'calendar_error=missing_calendar_scope',
           parsedState.returnOrigin,
           parsedState.returnPath,
         ),
@@ -464,7 +533,11 @@ export class GoogleCalendarService implements OnModuleInit, OnModuleDestroy {
     });
 
     // Kick off non-blocking initial synchronization of upcoming authorized events
-    void this.syncUserEventsByUserId(parsedState.userId, fetchFn).catch(() => {});
+    void this.syncUserEventsByUserId(parsedState.userId, fetchFn).catch((err) => {
+      this.logger.warn(
+        `[GoogleCalendar] Initial sync failed after OAuth callback userId=${parsedState.userId}: ${err?.message || 'unknown error'}`,
+      );
+    });
 
     return {
       redirectUrl: this.getFrontendMeetingsRedirect(
@@ -661,13 +734,11 @@ export class GoogleCalendarService implements OnModuleInit, OnModuleDestroy {
       return null;
     }
 
-    const nowPlusBuffer = Date.now() + 60_000;
-    if (conn.tokenExpiresAt && conn.tokenExpiresAt.getTime() > nowPlusBuffer) {
-      return decryptGoogleToken(conn.encryptedAccessToken);
-    }
-
-    const refreshToken = decryptGoogleToken(conn.encryptedRefreshToken);
-    if (!refreshToken) {
+    if (
+      typeof conn.scope === 'string' &&
+      conn.scope.trim().length > 0 &&
+      !hasRequiredCalendarScope(conn.scope)
+    ) {
       const now = new Date();
       await this.prisma.googleCalendarConnection.update({
         where: { id: conn.id },
@@ -675,9 +746,48 @@ export class GoogleCalendarService implements OnModuleInit, OnModuleDestroy {
           revokedAt: now,
           syncEnabled: false,
           lastErrorAt: now,
-          lastErrorCode: 'MISSING_REFRESH_TOKEN',
+          lastErrorCode: 'MISSING_CALENDAR_SCOPE',
           lastSyncError:
-            'Missing Google refresh token. Please reconnect your Google account.',
+            'Google Calendar permission is missing. Please reconnect and allow Calendar access.',
+        },
+      });
+      return null;
+    }
+
+    const nowPlusBuffer = Date.now() + 60_000;
+    if (conn.tokenExpiresAt && conn.tokenExpiresAt.getTime() > nowPlusBuffer) {
+      const decryptedAccess = decryptGoogleToken(conn.encryptedAccessToken);
+      if (decryptedAccess) {
+        return decryptedAccess;
+      }
+      this.logger.warn(
+        `[GoogleCalendar] Access token decryption failed for connectionId=${conn.id}; attempting refresh fallback`,
+      );
+    }
+
+    const refreshToken = decryptGoogleToken(conn.encryptedRefreshToken);
+    if (!refreshToken) {
+      const now = new Date();
+      const decryptFailure = Boolean(
+        conn.encryptedRefreshToken || conn.encryptedAccessToken,
+      );
+      const errorCode = decryptFailure
+        ? 'TOKEN_DECRYPT_FAILED'
+        : 'MISSING_REFRESH_TOKEN';
+      const errorMessage = decryptFailure
+        ? 'Stored Google Calendar credentials could not be decrypted. Please reconnect Google Calendar.'
+        : 'Missing Google refresh token. Please reconnect your Google account.';
+      this.logger.warn(
+        `[GoogleCalendar] Token validation failed connectionId=${conn.id} code=${errorCode}`,
+      );
+      await this.prisma.googleCalendarConnection.update({
+        where: { id: conn.id },
+        data: {
+          revokedAt: now,
+          syncEnabled: false,
+          lastErrorAt: now,
+          lastErrorCode: errorCode,
+          lastSyncError: errorMessage,
         },
       });
       return null;
@@ -795,29 +905,133 @@ export class GoogleCalendarService implements OnModuleInit, OnModuleDestroy {
     fetchFn: typeof fetch = fetch,
     retry?: RetryConfig,
   ) {
+    this.logger.log(`[GoogleCalendar] Sync requested userId=${userId}`);
+
     const conn = await this.prisma.googleCalendarConnection.findUnique({
       where: { userId },
     });
-    if (!conn || !conn.syncEnabled || conn.revokedAt) {
+    if (!conn) {
+      this.logger.log(
+        `[GoogleCalendar] Sync skipped userId=${userId} reason=NOT_CONNECTED`,
+      );
       return {
         skipped: true,
+        skipReason: 'NOT_CONNECTED',
+        syncStatus: 'SYNC_SKIPPED',
+        eligibleCount: 0,
+        unchanged: 0,
         created: 0,
         updated: 0,
         cancelled: 0,
         failed: 0,
-        lastError: null,
+        lastError: 'Google Calendar is not connected.',
+        lastErrorCode: 'NOT_CONNECTED',
+      };
+    }
+
+    if (conn.revokedAt) {
+      const reason = conn.lastErrorCode || 'REAUTH_REQUIRED';
+      const errMsg =
+        conn.lastSyncError ||
+        'Google Calendar authorization expired or was revoked. Please reconnect.';
+      this.logger.warn(
+        `[GoogleCalendar] Sync skipped userId=${userId} reason=${reason}`,
+      );
+      return {
+        skipped: true,
+        skipReason: 'REAUTH_REQUIRED',
+        syncStatus: 'REAUTH_REQUIRED',
+        eligibleCount: 0,
+        unchanged: 0,
+        created: 0,
+        updated: 0,
+        cancelled: 0,
+        failed: 0,
+        lastError: errMsg,
+        lastErrorCode: reason,
+      };
+    }
+
+    if (
+      typeof conn.scope === 'string' &&
+      conn.scope.trim().length > 0 &&
+      !hasRequiredCalendarScope(conn.scope)
+    ) {
+      const now = new Date();
+      const errMsg =
+        'Google Calendar permission is missing. Please reconnect and allow Calendar access.';
+      await this.prisma.googleCalendarConnection.update({
+        where: { id: conn.id },
+        data: {
+          revokedAt: now,
+          syncEnabled: false,
+          lastErrorAt: now,
+          lastErrorCode: 'MISSING_CALENDAR_SCOPE',
+          lastSyncError: errMsg,
+        },
+      });
+      this.logger.warn(
+        `[GoogleCalendar] Sync skipped userId=${userId} reason=MISSING_CALENDAR_SCOPE`,
+      );
+      return {
+        skipped: true,
+        skipReason: 'MISSING_CALENDAR_SCOPE',
+        syncStatus: 'REAUTH_REQUIRED',
+        eligibleCount: 0,
+        unchanged: 0,
+        created: 0,
+        updated: 0,
+        cancelled: 0,
+        failed: 0,
+        lastError: errMsg,
+        lastErrorCode: 'MISSING_CALENDAR_SCOPE',
+      };
+    }
+
+    if (!conn.syncEnabled) {
+      this.logger.log(
+        `[GoogleCalendar] Sync skipped userId=${userId} reason=PAUSED`,
+      );
+      return {
+        skipped: true,
+        skipReason: 'PAUSED',
+        syncStatus: 'SYNC_SKIPPED',
+        eligibleCount: 0,
+        unchanged: 0,
+        created: 0,
+        updated: 0,
+        cancelled: 0,
+        failed: 0,
+        lastError: 'Automatic synchronization is paused in Google Calendar Settings.',
+        lastErrorCode: 'PAUSED',
       };
     }
 
     const accessToken = await this.ensureValidAccessToken(conn.id, fetchFn);
     if (!accessToken) {
+      const refreshedConn = await this.prisma.googleCalendarConnection.findUnique({
+        where: { id: conn.id },
+        select: { lastErrorCode: true, lastSyncError: true, revokedAt: true },
+      });
+      const skipCode = refreshedConn?.lastErrorCode || 'TOKEN_REFRESH_FAILED';
+      const skipMsg =
+        refreshedConn?.lastSyncError ||
+        'Unable to obtain a valid Google Calendar access token. Please reconnect.';
+      this.logger.warn(
+        `[GoogleCalendar] Sync skipped userId=${userId} reason=${skipCode}`,
+      );
       return {
         skipped: true,
+        skipReason: skipCode,
+        syncStatus: refreshedConn?.revokedAt ? 'REAUTH_REQUIRED' : 'SYNC_SKIPPED',
+        eligibleCount: 0,
+        unchanged: 0,
         created: 0,
         updated: 0,
         cancelled: 0,
         failed: 0,
-        lastError: null,
+        lastError: skipMsg,
+        lastErrorCode: skipCode,
       };
     }
 
@@ -834,13 +1048,21 @@ export class GoogleCalendarService implements OnModuleInit, OnModuleDestroy {
       },
     });
     if (!user) {
+      this.logger.warn(
+        `[GoogleCalendar] Sync skipped userId=${userId} reason=USER_NOT_FOUND`,
+      );
       return {
         skipped: true,
+        skipReason: 'USER_NOT_FOUND',
+        syncStatus: 'SYNC_SKIPPED',
+        eligibleCount: 0,
+        unchanged: 0,
         created: 0,
         updated: 0,
         cancelled: 0,
         failed: 0,
-        lastError: null,
+        lastError: 'Authenticated user record was not found.',
+        lastErrorCode: 'USER_NOT_FOUND',
       };
     }
 
@@ -876,8 +1098,8 @@ export class GoogleCalendarService implements OnModuleInit, OnModuleDestroy {
       mentorProfileId: user.mentorProfile?.id ?? null,
       authorizedStudentIds,
       frontendOrigin,
-      windowStart: new Date(now.getTime() - 7 * 86_400_000),
-      windowEnd: new Date(now.getTime() + 180 * 86_400_000),
+      windowStart: new Date(now.getTime() - 30 * 86_400_000),
+      windowEnd: new Date(now.getTime() + 365 * 86_400_000),
     };
 
     const candidates = await collectAllCalendarCandidates(
@@ -885,6 +1107,7 @@ export class GoogleCalendarService implements OnModuleInit, OnModuleDestroy {
       ctx,
       enabledCategories,
     );
+    const eligibleCount = candidates.filter((c) => c.active).length;
 
     const existingSyncs = await this.prisma.calendarEventSync.findMany({
       where: { connectionId: conn.id },
@@ -903,6 +1126,7 @@ export class GoogleCalendarService implements OnModuleInit, OnModuleDestroy {
     let created = 0;
     let updated = 0;
     let cancelled = 0;
+    let unchanged = 0;
     let failed = 0;
     let lastError: string | null = null;
     let lastErrorCode: string | null = null;
@@ -1111,6 +1335,8 @@ export class GoogleCalendarService implements OnModuleInit, OnModuleDestroy {
             },
           });
         }
+      } else {
+        unchanged += 1;
       }
     }
 
@@ -1176,13 +1402,30 @@ export class GoogleCalendarService implements OnModuleInit, OnModuleDestroy {
       },
     });
 
+    const syncStatus = authRevoked
+      ? 'REAUTH_REQUIRED'
+      : failed > 0 && created === 0 && updated === 0 && cancelled === 0
+        ? 'SYNC_FAILED'
+        : failed > 0
+          ? 'SYNC_PARTIAL'
+          : 'SYNC_COMPLETED';
+
+    this.logger.log(
+      `[GoogleCalendar] Sync finished userId=${userId} role=${user.role} status=${syncStatus} authorizedStudents=${authorizedStudentIds.length} eligible=${eligibleCount} created=${created} updated=${updated} cancelled=${cancelled} unchanged=${unchanged} failed=${failed}${lastErrorCode ? ` errorCode=${lastErrorCode}` : ''}`,
+    );
+
     return {
       skipped: false,
+      skipReason: null,
+      syncStatus,
+      eligibleCount,
+      unchanged,
       created,
       updated,
       cancelled,
       failed,
       lastError,
+      lastErrorCode,
     };
   }
 

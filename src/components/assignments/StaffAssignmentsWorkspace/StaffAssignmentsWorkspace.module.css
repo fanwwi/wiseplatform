@@ -901,8 +901,8 @@
 }
 
 .taskCheckBtnDone {
-  background: var(--wise-success-dot);
-  border-color: var(--wise-success-dot);
+  background: var(--wise-btn-success-bg, #047857);
+  border-color: var(--wise-btn-success-bg, #047857);
   color: #ffffff;
 }
 

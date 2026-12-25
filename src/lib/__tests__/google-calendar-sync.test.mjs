@@ -181,3 +181,72 @@ test('Global Dark Theme system prevents white flash, themes native controls/drop
   // Statistics charts avoid dark low-contrast #991b1b
   assert.doesNotMatch(charts, /color="#991b1b"/);
 });
+
+test('Dark Mode button interaction states maintain high contrast and never turn white/light-pastel with white text', () => {
+  const globals = read('src/app/globals.css');
+  const meetingDetailsCss = read(
+    'src/components/meetings/components/MeetingDetailsModal/MeetingDetailsModal.module.css',
+  );
+  const bookMeetingCss = read(
+    'src/components/meetings/components/BookMeetingModal/BookMeetingModal.module.css',
+  );
+  const studentSlotsCss = read(
+    'src/components/meetings/components/StudentAvailableSlotsPanel/StudentAvailableSlotsPanel.module.css',
+  );
+  const adminAssignmentsCss = read(
+    'src/components/assignments/AdminAssignmentsWorkspace/AdminAssignmentsWorkspace.module.css',
+  );
+  const staffAssignmentsCss = read(
+    'src/components/assignments/StaffAssignmentsWorkspace/StaffAssignmentsWorkspace.module.css',
+  );
+  const logoutCss = read('src/components/common/LogoutConfirmModal.module.css');
+  const adminCss = read('src/app/admin/Admin.module.css');
+  const curatorProfileCss = read('src/app/profile/curator/CuratorProfile.module.css');
+
+  // High-contrast Dark Mode accent & solid semantic button tokens
+  assert.match(globals, /--wise-accent:\s*#2563eb;/);
+  assert.match(globals, /--wise-accent-hover:\s*#1d4ed8;/);
+  assert.match(globals, /--wise-btn-success-bg:\s*#047857;/);
+  assert.match(globals, /--wise-btn-danger-bg:\s*#dc2626;/);
+
+  // Active meeting modal tab no longer uses --wise-navy (which flips to #f1f5f9 in Dark Mode)
+  assert.doesNotMatch(meetingDetailsCss, /\.tabBtnActive[\s\S]*?background:\s*var\(--wise-navy\)/);
+  assert.match(meetingDetailsCss, /\.tabBtnActive[\s\S]*?background:\s*var\(--wise-accent\)/);
+
+  // Success-filled buttons use --wise-btn-success-bg instead of light mint --wise-success-text/--wise-success-dot
+  assert.doesNotMatch(bookMeetingCss, /background:\s*var\(--wise-success-text\)/);
+  assert.match(bookMeetingCss, /background:\s*var\(--wise-btn-success-bg/);
+  assert.doesNotMatch(studentSlotsCss, /background:\s*var\(--wise-success-text\)/);
+  assert.match(studentSlotsCss, /background:\s*var\(--wise-btn-success-bg/);
+  assert.doesNotMatch(adminAssignmentsCss, /background:\s*var\(--wise-success-text\)/);
+  assert.match(adminAssignmentsCss, /background:\s*var\(--wise-btn-success-bg/);
+  assert.doesNotMatch(
+    staffAssignmentsCss,
+    /\.taskCheckBtnDone[\s\S]*?background:\s*var\(--wise-success-dot\)/,
+  );
+  assert.match(
+    staffAssignmentsCss,
+    /\.taskCheckBtnDone[\s\S]*?background:\s*var\(--wise-btn-success-bg/,
+  );
+
+  // Logout confirm button uses --wise-btn-danger-bg and no broken un-globalized html[data-theme="dark"] selector
+  assert.doesNotMatch(logoutCss, /background:\s*var\(--wise-danger-text\)/);
+  assert.doesNotMatch(logoutCss, /html\[data-theme="dark"\]/);
+  assert.match(logoutCss, /background:\s*var\(--wise-btn-danger-bg/);
+
+  // Admin & Curator Profile hover/active tabs use readable --blue-text
+  assert.match(adminCss, /\.secondaryButton:hover[\s\S]*?color:\s*var\(--blue-text\)/);
+  assert.match(curatorProfileCss, /--blue-text:\s*var\(--wise-accent-text/);
+  assert.match(curatorProfileCss, /\.tabBtnActive[\s\S]*?color:\s*var\(--blue-text\)/);
+});
+
+test('Frontend syncNow handles skipped, skipReason, missing_calendar_scope, and unchanged counts honestly without false success banners', () => {
+  const hook = read('src/components/google-calendar/useGoogleCalendarConnection.js');
+  assert.match(hook, /missing_calendar_scope/);
+  assert.match(hook, /if \(res\?\.skipped\)/);
+  assert.match(hook, /PAUSED/);
+  assert.match(hook, /MISSING_CALENDAR_SCOPE/);
+  assert.match(hook, /TOKEN_DECRYPT_FAILED/);
+  assert.match(hook, /res\?\.syncStatus === "REAUTH_REQUIRED"/);
+  assert.match(hook, /res\?\.unchanged/);
+});

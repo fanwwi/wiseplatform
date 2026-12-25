@@ -1737,4 +1737,232 @@ describe('WISE Full Automatic Google Calendar Synchronization & Native Reminders
       ).toBe('https://wise.edu/student/assignments?calendar=connected');
     });
   });
+
+  // =========================================================================
+  // 8. Sync bug-fix regression tests (scopes, token decryption, 403/400 parsing,
+  //    honest skipped responses, zero-duration meeting guard, 365-day horizon)
+  // =========================================================================
+  describe('Sync reliability & diagnostics regression fixes', () => {
+    it('rejects OAuth callback when Google user unchecks Calendar permission (missing calendar.events scope)', async () => {
+      const prisma = createMockPrisma();
+      const service = new GoogleCalendarService(prisma, makeConfig());
+      const actor = makeActor({ id: 'stu-scope', role: UserRole.STUDENT });
+      const { authUrl } = service.buildConnectUrl(
+        actor,
+        'https://wise.edu',
+        '/student/deadlines',
+      );
+      const state = new URL(authUrl).searchParams.get('state')!;
+
+      const mockFetch = jest.fn(async () => ({
+        ok: true,
+        status: 200,
+        json: async () => ({
+          access_token: 'tok-email-only',
+          refresh_token: 'ref-email-only',
+          expires_in: 3600,
+          scope: 'https://www.googleapis.com/auth/userinfo.email',
+        }),
+      })) as unknown as typeof fetch;
+
+      const { redirectUrl } = await service.handleOAuthCallback(
+        { code: 'abc', state },
+        mockFetch,
+      );
+      expect(redirectUrl).toBe(
+        'https://wise.edu/student/deadlines?calendar_error=missing_calendar_scope',
+      );
+      expect(prisma._state.connections['stu-scope']).toBeUndefined();
+    });
+
+    it('detects undecryptable stored tokens and missing scopes in getConnectionStatus as REAUTH_REQUIRED instead of falsely showing CONNECTED', async () => {
+      const prisma = createMockPrisma();
+      prisma._state.connections['stu-bad-token'] = {
+        id: 'conn-bad',
+        userId: 'stu-bad-token',
+        googleEmail: 'bad@gmail.com',
+        calendarId: 'primary',
+        encryptedAccessToken: 'v1:corrupted:tag:payload',
+        encryptedRefreshToken: 'v1:corrupted:tag:refresh',
+        tokenExpiresAt: new Date(Date.now() + 3_600_000),
+        scope: 'https://www.googleapis.com/auth/calendar.events',
+        syncEnabled: true,
+        revokedAt: null,
+        lastSyncError: null,
+        lastErrorCode: null,
+      };
+      prisma._state.connections['stu-bad-scope'] = {
+        id: 'conn-scope',
+        userId: 'stu-bad-scope',
+        googleEmail: 'scope@gmail.com',
+        calendarId: 'primary',
+        encryptedAccessToken: encryptGoogleToken('valid-token'),
+        encryptedRefreshToken: encryptGoogleToken('valid-refresh'),
+        tokenExpiresAt: new Date(Date.now() + 3_600_000),
+        scope: 'https://www.googleapis.com/auth/userinfo.email',
+        syncEnabled: true,
+        revokedAt: null,
+        lastSyncError: null,
+        lastErrorCode: null,
+      };
+
+      const service = new GoogleCalendarService(prisma, makeConfig());
+
+      const badTokenStatus = await service.getConnectionStatus(
+        makeActor({ id: 'stu-bad-token', role: UserRole.STUDENT }),
+      );
+      expect(badTokenStatus.connected).toBe(false);
+      expect(badTokenStatus.reauthorizationRequired).toBe(true);
+      expect(badTokenStatus.connectionStatus).toBe('REAUTH_REQUIRED');
+      expect(badTokenStatus.lastErrorCode).toBe('TOKEN_DECRYPT_FAILED');
+      // Verify tokens are NEVER leaked in status response
+      expect((badTokenStatus as any).encryptedAccessToken).toBeUndefined();
+      expect((badTokenStatus as any).encryptedRefreshToken).toBeUndefined();
+
+      const badScopeStatus = await service.getConnectionStatus(
+        makeActor({ id: 'stu-bad-scope', role: UserRole.STUDENT }),
+      );
+      expect(badScopeStatus.connected).toBe(false);
+      expect(badScopeStatus.reauthorizationRequired).toBe(true);
+      expect(badScopeStatus.connectionStatus).toBe('REAUTH_REQUIRED');
+      expect(badScopeStatus.lastErrorCode).toBe('MISSING_CALENDAR_SCOPE');
+    });
+
+    it('parses Google 403 insufficientPermissions and transitions connection to REAUTH_REQUIRED, and parses 400 error details', async () => {
+      const client = new GoogleCalendarClient();
+      const fetch403 = jest.fn(async () => ({
+        ok: false,
+        status: 403,
+        json: async () => ({
+          error: {
+            code: 403,
+            message: 'Request had insufficient authentication scopes.',
+            errors: [{ reason: 'insufficientPermissions' }],
+          },
+        }),
+      })) as unknown as typeof fetch;
+
+      const res403 = await client.createEvent(
+        'tok',
+        'primary',
+        { summary: 'Test' },
+        fetch403,
+        { maxAttempts: 1 },
+      );
+      expect(res403.ok).toBe(false);
+      expect(res403.authRevoked).toBe(true);
+      expect(res403.errorCode).toBe('INSUFFICIENT_SCOPE');
+
+      const fetch400 = jest.fn(async () => ({
+        ok: false,
+        status: 400,
+        json: async () => ({
+          error: {
+            code: 400,
+            message: 'The specified time range is empty.',
+            errors: [{ reason: 'timeRangeEmpty' }],
+          },
+        }),
+      })) as unknown as typeof fetch;
+
+      const res400 = await client.createEvent(
+        'tok',
+        'primary',
+        { summary: 'Test' },
+        fetch400,
+        { maxAttempts: 1 },
+      );
+      expect(res400.ok).toBe(false);
+      expect(res400.authRevoked).toBe(false);
+      expect(res400.errorCode).toBe('GOOGLE_TIMERANGEEMPTY');
+      expect(res400.errorMessage).toContain('The specified time range is empty.');
+    });
+
+    it('returns honest skipReason/syncStatus when paused, normalizes zero-duration meetings, and syncs deadlines up to 365 days ahead', async () => {
+      const prisma = createMockPrisma();
+      seedConnectedUser(prisma, {
+        id: 'stu-rel',
+        role: UserRole.STUDENT,
+        email: 'stu-rel@gmail.com',
+      });
+      // Pause sync first and verify manual Sync Now reports PAUSED honestly
+      prisma._state.connections['stu-rel'].syncEnabled = false;
+
+      const service = new GoogleCalendarService(prisma, makeConfig());
+      const controller = new GoogleCalendarController(service);
+      const actor = makeActor({ id: 'stu-rel', role: UserRole.STUDENT });
+
+      const pausedRes = await controller.sync(actor);
+      expect(pausedRes.skipped).toBe(true);
+      expect(pausedRes.skipReason).toBe('PAUSED');
+      expect(pausedRes.syncStatus).toBe('SYNC_SKIPPED');
+      expect(pausedRes.lastError).toBeTruthy();
+
+      // Re-enable sync and add a zero-duration meeting + a 240-day-out academic application deadline
+      prisma._state.connections['stu-rel'].syncEnabled = true;
+      const start = new Date(Date.now() + 2 * 86_400_000);
+      prisma._state.meetings.push({
+        id: 'mtg-zero',
+        studentId: 'sp-stu-rel',
+        curatorId: null,
+        mentorId: null,
+        createdById: 'stu-rel',
+        title: 'Quick Check-in',
+        scheduledStartAt: start,
+        scheduledEndAt: start, // zero-duration edge case!
+        durationMinutes: 30,
+        status: MeetingStatus.SCHEDULED,
+        archivedAt: null,
+      });
+      prisma._state.applications.push({
+        id: 'app-240d',
+        studentId: 'sp-stu-rel',
+        university: { name: 'MIT' },
+        program: { name: 'CS' },
+        applicationType: 'REGULAR_DECISION',
+        deadlineAt: new Date(Date.now() + 240 * 86_400_000),
+        status: ApplicationStatus.APPLYING,
+        archivedAt: null,
+      });
+
+      const postedPayloads: any[] = [];
+      let idSeq = 0;
+      const mockFetch = jest.fn(async (_url: any, init: any) => {
+        if (init?.method === 'POST') {
+          postedPayloads.push(JSON.parse(init.body));
+          idSeq += 1;
+          return { ok: true, status: 200, json: async () => ({ id: `g-${idSeq}` }) };
+        }
+        return { ok: true, status: 204, json: async () => ({}) };
+      }) as unknown as typeof fetch;
+
+      const res = await service.syncUserEvents(actor, mockFetch, {
+        maxAttempts: 1,
+        baseDelayMs: 1,
+        sleepFn: async () => {},
+      });
+      expect(res.skipped).toBe(false);
+      expect(res.syncStatus).toBe('SYNC_COMPLETED');
+      expect(res.eligibleCount).toBe(2);
+      expect(res.created).toBe(2);
+      expect(res.unchanged).toBe(0);
+
+      const mtgPayload = postedPayloads.find((p) => p.summary.includes('Quick Check-in'));
+      expect(mtgPayload).toBeDefined();
+      expect(new Date(mtgPayload.end.dateTime).getTime()).toBeGreaterThan(
+        new Date(mtgPayload.start.dateTime).getTime(),
+      );
+      expect(postedPayloads.some((p) => p.summary.includes('MIT'))).toBe(true);
+
+      // Re-running immediately with no changes reports unchanged=2, created=0
+      const res2 = await service.syncUserEvents(actor, mockFetch, {
+        maxAttempts: 1,
+        baseDelayMs: 1,
+        sleepFn: async () => {},
+      });
+      expect(res2.created).toBe(0);
+      expect(res2.unchanged).toBe(2);
+      expect(res2.syncStatus).toBe('SYNC_COMPLETED');
+    });
+  });
 });

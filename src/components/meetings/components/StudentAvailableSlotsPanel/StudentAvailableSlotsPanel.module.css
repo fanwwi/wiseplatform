@@ -316,12 +316,19 @@
 .bookBtn {
   padding: 6px 14px;
   border-radius: 8px;
-  border: 1px solid var(--wise-success-text);
-  background: var(--wise-success-text);
+  border: 1px solid var(--wise-btn-success-bg, #047857);
+  background: var(--wise-btn-success-bg, #047857);
   color: #ffffff;
   font-size: 12.5px;
   font-weight: 700;
-  transition: opacity 0.14s ease;
+  transition: background-color 0.14s ease, border-color 0.14s ease, opacity 0.14s ease;
+}
+
+.bookBtn:hover:not(:disabled),
+.bookBtn:active:not(:disabled) {
+  background: var(--wise-btn-success-hover, #065f46);
+  border-color: var(--wise-btn-success-hover, #065f46);
+  color: #ffffff;
 }
 
 .bookBtn:hover {

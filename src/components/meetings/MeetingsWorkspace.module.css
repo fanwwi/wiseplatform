@@ -59,9 +59,22 @@
   color: var(--wise-text-secondary);
   font-size: 12.5px;
   font-weight: 600;
+  cursor: pointer;
 }
 
-.viewSwitchBtnActive {
+.viewSwitchBtn:hover {
+  background: var(--wise-surface-hover);
+  color: var(--wise-navy);
+}
+
+.viewSwitchBtn:active {
+  background: var(--wise-accent-light);
+  color: var(--wise-accent-text);
+}
+
+.viewSwitchBtnActive,
+.viewSwitchBtnActive:hover,
+.viewSwitchBtnActive:active {
   background: var(--wise-accent);
   color: #ffffff;
 }
@@ -149,9 +162,24 @@
   color: var(--wise-text-secondary);
   font-size: 12px;
   font-weight: 600;
+  cursor: pointer;
 }
 
-.filterChipActive {
+.filterChip:hover {
+  background: var(--wise-surface-hover);
+  color: var(--wise-navy);
+  border-color: var(--wise-border-strong);
+}
+
+.filterChip:active {
+  background: var(--wise-accent-light);
+  color: var(--wise-accent-text);
+  border-color: var(--wise-accent);
+}
+
+.filterChipActive,
+.filterChipActive:hover,
+.filterChipActive:active {
   background: var(--wise-accent);
   border-color: var(--wise-accent);
   color: #ffffff;

@@ -179,8 +179,15 @@
 }
 
 .slotChipActive {
-  background: var(--wise-success-text);
-  border-color: var(--wise-success-text);
+  background: var(--wise-btn-success-bg, #047857);
+  border-color: var(--wise-btn-success-bg, #047857);
+  color: #ffffff;
+}
+
+.slotChipActive:hover,
+.slotChipActive:active {
+  background: var(--wise-btn-success-hover, #065f46);
+  border-color: var(--wise-btn-success-hover, #065f46);
   color: #ffffff;
 }
 

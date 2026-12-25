@@ -211,10 +211,11 @@
   transition: 0.2s ease;
 }
 
-.editButton:hover {
+.editButton:hover,
+.editButton:active {
   border-color: var(--blue);
   background: var(--blue-light);
-  color: var(--blue);
+  color: var(--blue-text);
 }
 
 /* Main layout */
@@ -278,11 +279,18 @@
 }
 
 .tabButton:hover {
-  background: var(--wise-surface-alt, #f4f7fc);
-  color: var(--blue);
+  background: var(--wise-surface-hover, var(--wise-surface-alt, #f4f7fc));
+  color: var(--blue-text);
 }
 
-.tabButtonActive {
+.tabButton:active {
+  background: var(--blue-light);
+  color: var(--blue-text);
+}
+
+.tabButtonActive,
+.tabButtonActive:hover,
+.tabButtonActive:active {
   background: var(--blue-light);
   color: var(--blue-text);
 }

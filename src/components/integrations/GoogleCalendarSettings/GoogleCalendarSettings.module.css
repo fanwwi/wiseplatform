@@ -38,7 +38,15 @@
   transition: border-color 0.15s ease, background-color 0.15s ease;
 }
 
-.scopeOptionActive {
+.scopeOption:hover {
+  background: var(--bg-hover, var(--wise-surface-hover));
+  border-color: var(--border-secondary, var(--wise-border-strong));
+  color: var(--text-primary, var(--wise-navy));
+}
+
+.scopeOptionActive,
+.scopeOptionActive:hover,
+.scopeOptionActive:active {
   border-color: var(--accent-primary, var(--wise-accent));
   background: var(--wise-accent-light);
   color: var(--wise-accent-text);
@@ -92,7 +100,15 @@
 }
 
 .studentTinyBtn:hover:not(:disabled) {
+  background: var(--bg-hover, var(--wise-surface-hover));
   border-color: var(--accent-primary, var(--wise-accent));
+  color: var(--text-primary, var(--wise-navy));
+}
+
+.studentTinyBtn:active:not(:disabled) {
+  background: var(--wise-accent-light);
+  border-color: var(--accent-primary, var(--wise-accent));
+  color: var(--wise-accent-text);
 }
 
 .studentList {

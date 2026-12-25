@@ -30,6 +30,41 @@ export interface RetryConfig {
 const defaultSleep = (ms: number) =>
   new Promise<void>((resolve) => setTimeout(resolve, ms));
 
+const INSUFFICIENT_PERMISSION_REASONS = new Set([
+  'insufficientPermissions',
+  'authError',
+]);
+
+async function parseGoogleErrorDetails(res: Response): Promise<{
+  reason?: string;
+  message?: string;
+}> {
+  try {
+    if (typeof res.json === 'function') {
+      const body: any = await res.json().catch(() => null);
+      if (body && typeof body === 'object') {
+        const reason =
+          body?.error?.errors?.[0]?.reason ||
+          (typeof body?.error === 'string' ? body.error : undefined);
+        const rawMessage =
+          body?.error?.message ||
+          body?.error_description ||
+          (typeof body?.message === 'string' ? body.message : undefined);
+        const message = rawMessage
+          ? String(rawMessage).replace(/\s+/g, ' ').trim().slice(0, 200)
+          : undefined;
+        return {
+          reason: reason ? String(reason).trim() : undefined,
+          message,
+        };
+      }
+    }
+  } catch {
+    // Ignore unparseable error bodies
+  }
+  return {};
+}
+
 /**
  * Production-grade Google Calendar API HTTP client with exponential backoff retry
  * on HTTP 429 / 5xx / transient network failures and zero retries on 401/403 revocations.
@@ -72,6 +107,10 @@ export class GoogleCalendarClient {
         }
 
         if (res.status === 401) {
+          const details = await parseGoogleErrorDetails(res);
+          this.logger.warn(
+            `Google Calendar API returned 401 (${details.reason || 'AUTH_REVOKED'})`,
+          );
           return {
             ok: false,
             status: 401,
@@ -114,14 +153,71 @@ export class GoogleCalendarClient {
           continue;
         }
 
+        const details = await parseGoogleErrorDetails(res);
+
+        if (
+          res.status === 403 &&
+          details.reason &&
+          INSUFFICIENT_PERMISSION_REASONS.has(details.reason)
+        ) {
+          this.logger.warn(
+            `Google Calendar API returned 403 (${details.reason}): reauthorization required`,
+          );
+          return {
+            ok: false,
+            status: 403,
+            authRevoked: true,
+            notFound: false,
+            rateLimited: false,
+            errorCode: 'INSUFFICIENT_SCOPE',
+            errorMessage:
+              'Google Calendar permission is missing or insufficient. Please reconnect and allow Calendar access.',
+          };
+        }
+
+        if (
+          res.status === 403 &&
+          (details.reason === 'accessNotConfigured' ||
+            (details.message &&
+              /calendar api has not been used|not enabled/i.test(details.message)))
+        ) {
+          this.logger.warn(
+            'Google Calendar API returned 403 (CALENDAR_API_NOT_ENABLED)',
+          );
+          return {
+            ok: false,
+            status: 403,
+            authRevoked: false,
+            notFound: false,
+            rateLimited: false,
+            errorCode: 'CALENDAR_API_NOT_ENABLED',
+            errorMessage:
+              'Google Calendar API is not enabled in the configured Google Cloud project.',
+          };
+        }
+
+        const errorCode =
+          res.status === 429
+            ? 'RATE_LIMITED'
+            : details.reason
+              ? `GOOGLE_${details.reason.replace(/[^a-zA-Z0-9]+/g, '_').toUpperCase()}`
+              : `HTTP_${res.status}`;
+        const errorMessage = details.message
+          ? `Google Calendar API error (${res.status}): ${details.message}`
+          : `Google Calendar API error (${res.status}).`;
+
+        this.logger.warn(
+          `Google Calendar API non-OK response status=${res.status} code=${errorCode}`,
+        );
+
         return {
           ok: false,
           status: res.status,
           authRevoked: false,
           notFound: false,
           rateLimited: res.status === 429,
-          errorCode: res.status === 429 ? 'RATE_LIMITED' : `HTTP_${res.status}`,
-          errorMessage: `Google Calendar API error (${res.status}).`,
+          errorCode,
+          errorMessage,
         };
       } catch (err: any) {
         lastError = err?.message || 'Network error communicating with Google Calendar API.';

@@ -35,6 +35,11 @@
   --wise-success-text: #047857;
   --wise-success-dot: #10b981;
   --wise-success-hover: #d1fae5;
+  --wise-btn-success-bg: #047857;
+  --wise-btn-success-hover: #065f46;
+  --wise-btn-danger-bg: #dc2626;
+  --wise-btn-danger-hover: #b91c1c;
+  --wise-btn-text: #ffffff;
 
   --wise-warning-bg: #fffbeb;
   --wise-warning-border: #fde68a;
@@ -147,11 +152,11 @@
 
 /* Cohesive Midnight Slate-Navy Dark Theme (Linear / Vercel / Stripe inspired) */
 html[data-theme="dark"] {
-  --wise-accent: #3b82f6;
-  --wise-accent-hover: #60a5fa;
-  --wise-accent-light: rgba(59, 130, 246, 0.16);
+  --wise-accent: #2563eb;
+  --wise-accent-hover: #1d4ed8;
+  --wise-accent-light: rgba(59, 130, 246, 0.18);
   --wise-accent-soft: #17243a;
-  --wise-accent-border: rgba(96, 165, 250, 0.35);
+  --wise-accent-border: rgba(96, 165, 250, 0.38);
   --wise-accent-text: #93c5fd;
   --wise-navy: #f1f5f9;
   --wise-text: #e2e8f0;
@@ -181,6 +186,11 @@ html[data-theme="dark"] {
   --wise-success-text: #6ee7b7;
   --wise-success-dot: #34d399;
   --wise-success-hover: rgba(16, 185, 129, 0.22);
+  --wise-btn-success-bg: #047857;
+  --wise-btn-success-hover: #065f46;
+  --wise-btn-danger-bg: #dc2626;
+  --wise-btn-danger-hover: #b91c1c;
+  --wise-btn-text: #ffffff;
 
   --wise-warning-bg: rgba(245, 158, 11, 0.14);
   --wise-warning-border: rgba(251, 191, 36, 0.32);
@@ -251,8 +261,8 @@ html[data-theme="dark"] {
   --border-primary: #26364d;
   --border-secondary: #334766;
   --border-focus: #60a5fa;
-  --accent-primary: #3b82f6;
-  --accent-hover: #60a5fa;
+  --accent-primary: #2563eb;
+  --accent-hover: #1d4ed8;
   --accent-soft: #17243a;
   --success: #6ee7b7;
   --success-soft: rgba(16, 185, 129, 0.14);

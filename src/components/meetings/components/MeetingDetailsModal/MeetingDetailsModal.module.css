@@ -46,12 +46,15 @@
 }
 
 .tabBtnActive {
-  background: var(--wise-navy);
-  border-color: var(--wise-navy);
+  background: var(--wise-accent);
+  border-color: var(--wise-accent);
   color: #ffffff;
 }
 
-.tabBtnActive:hover {
+.tabBtnActive:hover,
+.tabBtnActive:active {
+  background: var(--wise-accent-hover);
+  border-color: var(--wise-accent-hover);
   color: #ffffff;
 }
 
