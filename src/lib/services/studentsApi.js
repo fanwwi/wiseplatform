@@ -9,6 +9,20 @@ import {
   normalizePaginatedResponse,
 } from "../apiMappers.js";
 
+function cleanPhoneInput(value) {
+  if (typeof value !== "string") return value;
+  return value
+    .replace(/[\u200B-\u200F\u202A-\u202E\u2060-\u206F\uFEFF]/g, "")
+    .replace(/[\u00A0\u1680\u2000-\u200A\u202F\u205F\u3000]/g, " ")
+    .replace(/[\u2010-\u2015\u2212\uFE58\uFE63\uFF0D]/g, "-")
+    .replace(/\uFF0B/g, "+")
+    .replace(/[\uFF10-\uFF19]/g, (ch) =>
+      String.fromCharCode(ch.charCodeAt(0) - 0xfee0),
+    )
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
 export const studentsApi = {
   async list(params = {}, options = {}) {
     const response = await apiClient.get("/students", {
@@ -71,7 +85,7 @@ export const studentsApi = {
         [payload.firstName?.trim(), payload.lastName?.trim()]
           .filter(Boolean)
           .join(" "),
-      phone: payload.phone?.trim(),
+      phone: cleanPhoneInput(payload.phone),
       locale: payload.locale,
       timezone: payload.timezone,
       country: payload.country?.trim(),
@@ -96,7 +110,7 @@ export const studentsApi = {
       citizenships: Array.isArray(payload.citizenships)
         ? payload.citizenships.map((c) => String(c || "").trim()).filter(Boolean)
         : undefined,
-      parentPhone: payload.parentPhone?.trim(),
+      parentPhone: cleanPhoneInput(payload.parentPhone) || undefined,
       admissionCycleId: payload.admissionCycleId || undefined,
       groupId: payload.groupId || undefined,
       primaryCuratorId: payload.primaryCuratorId || undefined,
@@ -130,7 +144,7 @@ export const studentsApi = {
   async update(studentId, payload) {
     const body = cleanPayload({
       fullName: payload.fullName?.trim(),
-      phone: payload.phone?.trim(),
+      phone: cleanPhoneInput(payload.phone),
       photoUrl: payload.photoUrl?.trim(),
       locale: payload.locale,
       timezone: payload.timezone,
@@ -158,9 +172,12 @@ export const studentsApi = {
         ? payload.citizenships.map((c) => String(c || "").trim()).filter(Boolean)
         : undefined,
       parentPhone:
-        payload.parentPhone === "" || payload.parentPhone === null
-          ? null
-          : payload.parentPhone?.trim(),
+        payload.parentPhone === undefined
+          ? undefined
+          : payload.parentPhone === null ||
+              cleanPhoneInput(payload.parentPhone) === ""
+            ? null
+            : cleanPhoneInput(payload.parentPhone),
       admissionCycleId: payload.admissionCycleId || undefined,
       groupId: payload.groupId || undefined,
       status: payload.status || undefined,

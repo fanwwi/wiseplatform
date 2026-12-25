@@ -17,6 +17,10 @@ import {
   Min,
 } from 'class-validator';
 import { IsSafeHttpUrl, IsSafePhotoUrl } from '../../../common/validators/safe-url.validator';
+import {
+  normalizePhoneInput,
+  PARENT_PHONE_REGEX,
+} from '../../../common/utils/phone.util';
 import { GROUP_COLOR_PALETTE, GroupColorKey } from './groups.dto';
 
 export class UpdateStudentDto {
@@ -28,6 +32,7 @@ export class UpdateStudentDto {
 
   @ApiPropertyOptional()
   @IsOptional()
+  @Transform(({ value }) => normalizePhoneInput(value, undefined))
   @IsString()
   @MaxLength(40)
   phone?: string;
@@ -132,9 +137,9 @@ export class UpdateStudentDto {
 
   @ApiPropertyOptional({ nullable: true, description: 'Admin & Primary Curator only' })
   @IsOptional()
-  @Transform(({ value }) => (value === '' ? null : typeof value === 'string' ? value.trim() : value))
-  @Matches(/^\+?[0-9\s().-]{7,25}$/, {
-    message: 'parentPhone must be a valid phone number (7 to 25 characters).',
+  @Transform(({ value }) => normalizePhoneInput(value, null))
+  @Matches(PARENT_PHONE_REGEX, {
+    message: 'parentPhone must be a valid phone number (7 to 20 digits).',
   })
   @MaxLength(40)
   parentPhone?: string | null;
