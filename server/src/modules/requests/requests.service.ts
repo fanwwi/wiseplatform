@@ -4,6 +4,7 @@ import {
   ForbiddenException,
   Injectable,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
 import {
   CuratorAssignmentRole,
@@ -17,6 +18,7 @@ import { AuthenticatedUser } from '../../common/interfaces/authenticated-user.in
 import { OwnershipService } from '../../common/services/ownership.service';
 import { buildPaginatedResponse } from '../../common/utils/pagination.util';
 import { PrismaService } from '../../prisma/prisma.service';
+import { GoogleCalendarService } from '../google-calendar/google-calendar.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import {
   CreateStudentRequestCategoryDto,
@@ -96,6 +98,7 @@ export class RequestsService {
     private readonly prisma: PrismaService,
     private readonly ownershipService: OwnershipService,
     private readonly notificationsService: NotificationsService,
+    @Optional() private readonly googleCalendar?: GoogleCalendarService,
   ) {}
 
   private normalizeAndValidateLinks(
@@ -737,6 +740,11 @@ export class RequestsService {
       );
     }
 
+    this.googleCalendar?.triggerNonBlockingSyncForStaffProfiles({
+      curatorIds: [created.curatorId],
+      mentorIds: [created.mentorId],
+    });
+
     return this.serialize(created, actor);
   }
 
@@ -890,6 +898,11 @@ export class RequestsService {
       );
     }
 
+    this.googleCalendar?.triggerNonBlockingSyncForStaffProfiles({
+      curatorIds: [updated.curatorId],
+      mentorIds: [updated.mentorId],
+    });
+
     return this.serialize(updated, actor);
   }
 
@@ -1012,6 +1025,11 @@ export class RequestsService {
       });
     }
 
+    this.googleCalendar?.triggerNonBlockingSyncForStaffProfiles({
+      curatorIds: [updated.curatorId],
+      mentorIds: [updated.mentorId],
+    });
+
     return this.serialize(updated, actor);
   }
 
@@ -1123,6 +1141,12 @@ export class RequestsService {
       return req;
     });
 
+    // Reassignment immediately removes event from previous owner's calendar and creates it in new owner's calendar
+    this.googleCalendar?.triggerNonBlockingSyncForStaffProfiles({
+      curatorIds: [existing.curatorId, nextCuratorId],
+      mentorIds: [existing.mentorId, nextMentorId],
+    });
+
     return this.serialize(updated, actor);
   }
 
@@ -1143,6 +1167,10 @@ export class RequestsService {
     await this.prisma.studentRequest.update({
       where: { id: requestId },
       data: { archivedAt: new Date() },
+    });
+    this.googleCalendar?.triggerNonBlockingSyncForStaffProfiles({
+      curatorIds: [existing.curatorId],
+      mentorIds: [existing.mentorId],
     });
     return { archived: true, id: requestId };
   }

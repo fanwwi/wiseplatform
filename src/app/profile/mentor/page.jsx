@@ -22,6 +22,7 @@ import { useLanguage } from "../../../i18n/LanguageContext";
 import { mentorsApi } from "../../../lib/services/mentorsApi";
 import { reportsApi } from "../../../lib/services/reportsApi";
 import { RoadmapStatusBadge } from "../../../components/common/RoadmapBadge";
+import GoogleCalendarSettings from "../../../components/integrations/GoogleCalendarSettings/GoogleCalendarSettings";
 
 export default function MentorSelfProfilePage() {
   const { user, isLoading: authLoading, getCurrentUser } = useAuth();
@@ -315,6 +316,9 @@ export default function MentorSelfProfilePage() {
           )}
         </section>
       </div>
+
+      {/* Google Calendar Integration */}
+      <GoogleCalendarSettings returnPath="/profile/mentor" />
 
       {/* Recent Activity */}
       <section className={adminStyles.panel}>

@@ -1,20 +1,39 @@
-import { createHash } from 'crypto';
 import {
   BadRequestException,
   Injectable,
   Logger,
+  OnModuleDestroy,
+  OnModuleInit,
+  Optional,
   ServiceUnavailableException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import {
-  AssignmentStatus,
-  CalendarSyncEntityType,
-  CalendarSyncStatus,
-  MeetingStatus,
-  UserRole,
-} from '@prisma/client';
+import { CalendarSyncStatus, UserRole } from '@prisma/client';
 import { AuthenticatedUser } from '../../common/interfaces/authenticated-user.interface';
 import { PrismaService } from '../../prisma/prisma.service';
+import { BackgroundEventService } from '../../redis/background-event.service';
+import { collectAllCalendarCandidates } from './adapters/calendar-source.adapters';
+import {
+  CalendarSyncCategory,
+  getAllowedCategoriesForRole,
+  mergeEnabledCategories,
+} from './calendar-sync.types';
+import {
+  buildGoogleCalendarEventBody,
+  computeCalendarPayloadHash,
+  mergeReminderPreferences,
+  normalizeIanaTimezone,
+  validateAndNormalizeReminderPreferences,
+} from './calendar-sync.utils';
+import { UpdateCalendarSyncSettingsDto } from './dto/google-calendar.dto';
+import {
+  GOOGLE_AUTH_ENDPOINT,
+  GOOGLE_REVOKE_ENDPOINT,
+  GOOGLE_TOKEN_ENDPOINT,
+  GOOGLE_USERINFO_ENDPOINT,
+  GoogleCalendarClient,
+  RetryConfig,
+} from './google-calendar.client';
 import {
   decryptGoogleToken,
   encryptGoogleToken,
@@ -22,39 +41,83 @@ import {
   verifyOAuthState,
 } from './google-calendar.crypto';
 
-const GOOGLE_AUTH_ENDPOINT = 'https://accounts.google.com/o/oauth2/v2/auth';
-const GOOGLE_TOKEN_ENDPOINT = 'https://oauth2.googleapis.com/token';
-const GOOGLE_REVOKE_ENDPOINT = 'https://oauth2.googleapis.com/revoke';
-const GOOGLE_USERINFO_ENDPOINT =
-  'https://www.googleapis.com/oauth2/v2/userinfo';
-const GOOGLE_CALENDAR_EVENTS_ENDPOINT =
-  'https://www.googleapis.com/calendar/v3/calendars/primary/events';
-
 const REQUIRED_SCOPES = [
   'https://www.googleapis.com/auth/calendar.events',
   'https://www.googleapis.com/auth/userinfo.email',
 ].join(' ');
 
-interface SyncCandidateEvent {
-  entityType: CalendarSyncEntityType;
-  entityId: string;
-  active: boolean;
-  summary: string;
-  description: string;
-  startIso: string;
-  endIso: string;
-  timezone: string;
-}
+const ALLOWLISTED_RETURN_PATHS: Record<UserRole, Set<string>> = {
+  [UserRole.STUDENT]: new Set([
+    '/student/meetings',
+    '/student/profile',
+    '/student/deadlines',
+  ]),
+  [UserRole.CURATOR]: new Set([
+    '/curator/meetings',
+    '/profile/curator',
+    '/curator/deadlines',
+  ]),
+  [UserRole.MENTOR]: new Set([
+    '/mentor/meetings',
+    '/profile/mentor',
+    '/mentor/deadlines',
+  ]),
+  [UserRole.ADMIN]: new Set([
+    '/admin/meetings',
+    '/admin/settings',
+    '/admin/deadlines',
+  ]),
+};
+
+export type CalendarConnectionStatusState =
+  | 'DISCONNECTED'
+  | 'CONNECTED'
+  | 'PAUSED'
+  | 'REAUTH_REQUIRED'
+  | 'PARTIAL_ERROR';
 
 @Injectable()
-export class GoogleCalendarService {
+export class GoogleCalendarService implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(GoogleCalendarService.name);
+  private readonly client = new GoogleCalendarClient();
   private readonly activeSyncs = new Map<string, Promise<any>>();
+  private readonly lastManualSyncAt = new Map<string, number>();
+  private reconcileTimer: ReturnType<typeof setInterval> | null = null;
 
   constructor(
     private readonly prisma: PrismaService,
     private readonly config: ConfigService,
+    @Optional() private readonly backgroundEvents?: BackgroundEventService,
   ) {}
+
+  onModuleInit() {
+    const nodeEnv = (process.env.NODE_ENV || 'development').toLowerCase();
+    const disabled =
+      String(process.env.GOOGLE_CALENDAR_RECONCILE_DISABLED || '').toLowerCase() ===
+      'true';
+    if (nodeEnv === 'test' || process.env.JEST_WORKER_ID || disabled) {
+      return;
+    }
+    const intervalMs = Math.max(
+      60_000,
+      Number(this.config.get<string>('GOOGLE_CALENDAR_RECONCILE_INTERVAL_MS') || 900_000),
+    );
+    this.reconcileTimer = setInterval(() => {
+      void this.reconcileStaleConnections(20).catch((err) => {
+        this.logger.warn(`Scheduled calendar reconciliation error: ${err?.message}`);
+      });
+    }, intervalMs);
+    if (typeof this.reconcileTimer.unref === 'function') {
+      this.reconcileTimer.unref();
+    }
+  }
+
+  onModuleDestroy() {
+    if (this.reconcileTimer) {
+      clearInterval(this.reconcileTimer);
+      this.reconcileTimer = null;
+    }
+  }
 
   private getOAuthConfig() {
     const clientId = this.config.get<string>('GOOGLE_CLIENT_ID')?.trim() || '';
@@ -62,6 +125,7 @@ export class GoogleCalendarService {
       this.config.get<string>('GOOGLE_CLIENT_SECRET')?.trim() || '';
     const redirectUri =
       this.config.get<string>('GOOGLE_REDIRECT_URI')?.trim() ||
+      this.config.get<string>('GOOGLE_CALENDAR_REDIRECT_URI')?.trim() ||
       `http://localhost:${this.config.get<number>('PORT') || 4000}/${this.config.get<string>('API_PREFIX') || 'api/v1'}/integrations/google-calendar/callback`;
     const rawFrontendOrigins =
       this.config.get<string>('FRONTEND_ORIGIN')?.trim() ||
@@ -95,15 +159,29 @@ export class GoogleCalendarService {
     return undefined;
   }
 
+  private resolveAllowedReturnPath(
+    role: UserRole,
+    candidate?: string,
+  ): string | undefined {
+    if (!candidate) return undefined;
+    const clean = candidate.trim().split('?')[0].split('#')[0];
+    if (ALLOWLISTED_RETURN_PATHS[role]?.has(clean)) {
+      return clean;
+    }
+    return undefined;
+  }
+
   getFrontendMeetingsRedirect(
     role: UserRole,
     queryParam: string,
     returnOrigin?: string,
+    returnPath?: string,
   ): string {
     const { frontendOrigin } = this.getOAuthConfig();
-    const safeOrigin = this.resolveAllowedReturnOrigin(returnOrigin) || frontendOrigin;
+    const safeOrigin =
+      this.resolveAllowedReturnOrigin(returnOrigin) || frontendOrigin;
     const base = safeOrigin.replace(/\/+$/, '');
-    const path =
+    const defaultPath =
       role === UserRole.ADMIN
         ? '/admin/meetings'
         : role === UserRole.CURATOR
@@ -111,7 +189,9 @@ export class GoogleCalendarService {
           : role === UserRole.MENTOR
             ? '/mentor/meetings'
             : '/student/meetings';
-    return `${base}${path}?${queryParam}`;
+    const safePath =
+      this.resolveAllowedReturnPath(role, returnPath) || defaultPath;
+    return `${base}${safePath}?${queryParam}`;
   }
 
   async getConnectionStatus(actor: AuthenticatedUser) {
@@ -121,10 +201,15 @@ export class GoogleCalendarService {
       select: {
         id: true,
         googleEmail: true,
+        calendarId: true,
         scope: true,
         syncEnabled: true,
+        enabledCategories: true,
+        reminderPreferences: true,
         lastSyncAt: true,
         lastSyncError: true,
+        lastErrorAt: true,
+        lastErrorCode: true,
         revokedAt: true,
         createdAt: true,
         _count: {
@@ -137,15 +222,58 @@ export class GoogleCalendarService {
       },
     });
 
+    const failedEventsCount =
+      conn && typeof this.prisma.calendarEventSync?.count === 'function'
+        ? await this.prisma.calendarEventSync.count({
+            where: {
+              connectionId: conn.id,
+              status: CalendarSyncStatus.FAILED,
+            },
+          })
+        : 0;
+
+    const connected = Boolean(conn && !conn.revokedAt);
+    const revoked = Boolean(conn?.revokedAt);
+    let connectionStatus: CalendarConnectionStatusState = 'DISCONNECTED';
+    if (revoked) {
+      connectionStatus = 'REAUTH_REQUIRED';
+    } else if (connected && !conn!.syncEnabled) {
+      connectionStatus = 'PAUSED';
+    } else if (connected && (failedEventsCount > 0 || Boolean(conn?.lastSyncError))) {
+      connectionStatus = 'PARTIAL_ERROR';
+    } else if (connected) {
+      connectionStatus = 'CONNECTED';
+    }
+
+    const allowedCategories = getAllowedCategoriesForRole(actor.role);
+    const enabledCategories = mergeEnabledCategories(
+      actor.role,
+      conn?.enabledCategories,
+    );
+    const reminderPreferences = mergeReminderPreferences(
+      conn?.reminderPreferences,
+    );
+
     return {
       configured,
-      connected: Boolean(conn && !conn.revokedAt),
-      revoked: Boolean(conn?.revokedAt),
+      connected,
+      revoked,
+      reauthorizationRequired: revoked,
+      connectionStatus,
       googleEmail: conn?.googleEmail ?? null,
+      connectedEmail: conn?.googleEmail ?? null,
+      calendarId: conn?.calendarId ?? 'primary',
       syncEnabled: conn?.syncEnabled ?? false,
+      allowedCategories,
+      enabledCategories,
+      reminderPreferences,
       lastSyncAt: conn?.lastSyncAt ?? null,
+      lastSuccessfulSyncAt: conn?.lastSyncAt ?? null,
       lastSyncError: conn?.lastSyncError ?? null,
-      syncedEventsCount: conn?._count.syncedEvents ?? 0,
+      lastErrorAt: conn?.lastErrorAt ?? null,
+      lastErrorCode: conn?.lastErrorCode ?? null,
+      syncedEventsCount: conn?._count?.syncedEvents ?? 0,
+      failedEventsCount,
       requiredScopes: REQUIRED_SCOPES.split(' '),
     };
   }
@@ -153,6 +281,7 @@ export class GoogleCalendarService {
   buildConnectUrl(
     actor: AuthenticatedUser,
     callerOriginOrReferer?: string,
+    returnPath?: string,
   ): { authUrl: string } {
     const cfg = this.getOAuthConfig();
     if (!cfg.configured) {
@@ -163,7 +292,16 @@ export class GoogleCalendarService {
 
     const validatedReturnOrigin =
       this.resolveAllowedReturnOrigin(callerOriginOrReferer);
-    const state = signOAuthState(actor.id, actor.role, validatedReturnOrigin);
+    const validatedReturnPath = this.resolveAllowedReturnPath(
+      actor.role,
+      returnPath,
+    );
+    const state = signOAuthState(
+      actor.id,
+      actor.role,
+      validatedReturnOrigin,
+      validatedReturnPath,
+    );
     const params = new URLSearchParams({
       client_id: cfg.clientId,
       redirect_uri: cfg.redirectUri,
@@ -172,6 +310,7 @@ export class GoogleCalendarService {
       access_type: 'offline',
       prompt: 'consent',
       include_granted_scopes: 'true',
+      ...(actor.email ? { login_hint: actor.email } : {}),
       state,
     });
 
@@ -195,6 +334,7 @@ export class GoogleCalendarService {
           parsedState.role,
           `calendar_error=${encodeURIComponent(params.error || 'access_denied')}`,
           parsedState.returnOrigin,
+          parsedState.returnPath,
         ),
       };
     }
@@ -228,11 +368,13 @@ export class GoogleCalendarService {
           parsedState.role,
           'calendar_error=token_exchange_failed',
           parsedState.returnOrigin,
+          parsedState.returnPath,
         ),
       };
     }
 
     let googleEmail = 'connected-google-account';
+    let googleAccountId: string | null = null;
     try {
       const profileRes = await fetchFn(GOOGLE_USERINFO_ENDPOINT, {
         headers: { Authorization: `Bearer ${tokenBody.access_token}` },
@@ -240,6 +382,7 @@ export class GoogleCalendarService {
       if (profileRes.ok) {
         const profile: any = await profileRes.json();
         if (profile?.email) googleEmail = String(profile.email);
+        if (profile?.id) googleAccountId = String(profile.id);
       }
     } catch {
       // Keep placeholder if userinfo fails transiently
@@ -263,6 +406,8 @@ export class GoogleCalendarService {
         create: {
           userId: parsedState.userId,
           googleEmail,
+          googleAccountId,
+          calendarId: 'primary',
           encryptedAccessToken: encAccess,
           encryptedRefreshToken: encRefresh ?? null,
           tokenExpiresAt,
@@ -270,9 +415,12 @@ export class GoogleCalendarService {
           syncEnabled: true,
           revokedAt: null,
           lastSyncError: null,
+          lastErrorAt: null,
+          lastErrorCode: null,
         },
         update: {
           googleEmail,
+          ...(googleAccountId ? { googleAccountId } : {}),
           encryptedAccessToken: encAccess,
           encryptedRefreshToken:
             encRefresh ?? existing?.encryptedRefreshToken ?? null,
@@ -281,6 +429,8 @@ export class GoogleCalendarService {
           syncEnabled: true,
           revokedAt: null,
           lastSyncError: null,
+          lastErrorAt: null,
+          lastErrorCode: null,
         },
       });
 
@@ -295,7 +445,7 @@ export class GoogleCalendarService {
       });
     });
 
-    // Kick off non-blocking initial sync
+    // Kick off non-blocking initial synchronization of upcoming authorized events
     void this.syncUserEventsByUserId(parsedState.userId, fetchFn).catch(() => {});
 
     return {
@@ -303,13 +453,14 @@ export class GoogleCalendarService {
         parsedState.role,
         'calendar=connected',
         parsedState.returnOrigin,
+        parsedState.returnPath,
       ),
     };
   }
 
   async updateSettings(
     actor: AuthenticatedUser,
-    syncEnabled: boolean,
+    input: boolean | UpdateCalendarSyncSettingsDto,
   ) {
     const conn = await this.prisma.googleCalendarConnection.findUnique({
       where: { userId: actor.id },
@@ -317,19 +468,95 @@ export class GoogleCalendarService {
     if (!conn) {
       throw new BadRequestException('Google Calendar is not connected.');
     }
-    await this.prisma.googleCalendarConnection.update({
-      where: { id: conn.id },
-      data: { syncEnabled },
-    });
+
+    const dto: UpdateCalendarSyncSettingsDto =
+      typeof input === 'boolean' ? { syncEnabled: input } : input;
+
+    const patch: Record<string, unknown> = {};
+    if (dto.syncEnabled !== undefined) {
+      patch.syncEnabled = Boolean(dto.syncEnabled);
+    }
+
+    if (dto.enabledCategories !== undefined) {
+      const allowed = new Set(getAllowedCategoriesForRole(actor.role));
+      for (const key of Object.keys(dto.enabledCategories)) {
+        if (!allowed.has(key as CalendarSyncCategory)) {
+          throw new BadRequestException(
+            `Category "${key}" is not available for role ${actor.role}.`,
+          );
+        }
+      }
+      const merged = mergeEnabledCategories(actor.role, {
+        ...((conn.enabledCategories as Record<string, unknown>) || {}),
+        ...dto.enabledCategories,
+      });
+      patch.enabledCategories = merged;
+    }
+
+    if (dto.reminderPreferences !== undefined) {
+      const validated = validateAndNormalizeReminderPreferences(
+        dto.reminderPreferences,
+      );
+      const mergedReminders = mergeReminderPreferences({
+        ...((conn.reminderPreferences as Record<string, unknown>) || {}),
+        ...validated,
+      });
+      patch.reminderPreferences = mergedReminders;
+    }
+
+    if (Object.keys(patch).length > 0) {
+      await this.prisma.googleCalendarConnection.update({
+        where: { id: conn.id },
+        data: patch,
+      });
+    }
+
+    const effectiveEnabled =
+      dto.syncEnabled !== undefined ? dto.syncEnabled : conn.syncEnabled;
+    if (effectiveEnabled && !conn.revokedAt) {
+      this.triggerNonBlockingSyncForUsers([actor.id]);
+    }
+
     return this.getConnectionStatus(actor);
   }
 
-  async disconnect(actor: AuthenticatedUser, fetchFn: typeof fetch = fetch) {
+  async disconnect(
+    actor: AuthenticatedUser,
+    fetchFn: typeof fetch = fetch,
+    options?: { removeSyncedEvents?: boolean },
+  ) {
     const conn = await this.prisma.googleCalendarConnection.findUnique({
       where: { userId: actor.id },
     });
     if (!conn) {
-      return { disconnected: true };
+      return { disconnected: true, removedEventsCount: 0 };
+    }
+
+    let removedEventsCount = 0;
+
+    // Preserve existing calendar events by default; only remove WISE-created events when explicitly requested
+    if (options?.removeSyncedEvents) {
+      const accessToken = await this.ensureValidAccessToken(conn.id, fetchFn);
+      if (accessToken) {
+        const syncedRows = await this.prisma.calendarEventSync.findMany({
+          where: {
+            connectionId: conn.id,
+            status: CalendarSyncStatus.SYNCED,
+          },
+        });
+        for (const row of syncedRows) {
+          const del = await this.client.deleteEvent(
+            accessToken,
+            row.googleCalendarId || conn.calendarId || 'primary',
+            row.googleEventId,
+            fetchFn,
+            { maxAttempts: 2, baseDelayMs: 100 },
+          );
+          if (del.ok || del.notFound) {
+            removedEventsCount += 1;
+          }
+        }
+      }
     }
 
     const tokenToRevoke =
@@ -363,7 +590,7 @@ export class GoogleCalendarService {
       });
     });
 
-    return { disconnected: true };
+    return { disconnected: true, removedEventsCount };
   }
 
   async ensureValidAccessToken(
@@ -384,12 +611,16 @@ export class GoogleCalendarService {
 
     const refreshToken = decryptGoogleToken(conn.encryptedRefreshToken);
     if (!refreshToken) {
+      const now = new Date();
       await this.prisma.googleCalendarConnection.update({
         where: { id: conn.id },
         data: {
-          revokedAt: new Date(),
+          revokedAt: now,
           syncEnabled: false,
-          lastSyncError: 'Missing Google refresh token. Please reconnect your Google account.',
+          lastErrorAt: now,
+          lastErrorCode: 'MISSING_REFRESH_TOKEN',
+          lastSyncError:
+            'Missing Google refresh token. Please reconnect your Google account.',
         },
       });
       return null;
@@ -411,17 +642,21 @@ export class GoogleCalendarService {
           grant_type: 'refresh_token',
         }),
       });
-      const body: any = await res.json().catch(() => ({}));
+      const body: any =
+        typeof res.json === 'function' ? await res.json().catch(() => ({})) : {};
 
       if (!res.ok || !body.access_token) {
         const isRevoked =
           res.status === 400 ||
           res.status === 401 ||
           body?.error === 'invalid_grant';
+        const now = new Date();
         await this.prisma.googleCalendarConnection.update({
           where: { id: conn.id },
           data: {
-            ...(isRevoked ? { revokedAt: new Date(), syncEnabled: false } : {}),
+            ...(isRevoked ? { revokedAt: now, syncEnabled: false } : {}),
+            lastErrorAt: now,
+            lastErrorCode: isRevoked ? 'INVALID_GRANT' : `TOKEN_HTTP_${res.status}`,
             lastSyncError: isRevoked
               ? 'Google Calendar authorization expired or was revoked. Please reconnect.'
               : `Google token refresh failed (${res.status})`,
@@ -437,161 +672,57 @@ export class GoogleCalendarService {
         data: {
           encryptedAccessToken: encryptGoogleToken(newAccess),
           ...(body.refresh_token
-            ? { encryptedRefreshToken: encryptGoogleToken(String(body.refresh_token)) }
+            ? {
+                encryptedRefreshToken: encryptGoogleToken(
+                  String(body.refresh_token),
+                ),
+              }
             : {}),
           tokenExpiresAt: new Date(Date.now() + expiresIn * 1000),
           lastSyncError: null,
+          lastErrorAt: null,
+          lastErrorCode: null,
         },
       });
       return newAccess;
     } catch (err: any) {
+      const now = new Date();
       await this.prisma.googleCalendarConnection.update({
         where: { id: conn.id },
         data: {
-          lastSyncError: err?.message || 'Network error refreshing Google token.',
+          lastErrorAt: now,
+          lastErrorCode: 'TOKEN_NETWORK_ERROR',
+          lastSyncError:
+            err?.message || 'Network error refreshing Google token.',
         },
       });
       return null;
     }
   }
 
-  private async collectUserSyncEvents(userId: string): Promise<SyncCandidateEvent[]> {
-    const user = await this.prisma.user.findUnique({
-      where: { id: userId },
-      select: {
-        id: true,
-        role: true,
-        timezone: true,
-        studentProfile: { select: { id: true } },
-        curatorProfile: { select: { id: true } },
-        mentorProfile: { select: { id: true } },
-      },
-    });
-    if (!user) return [];
-
-    const tz = user.timezone || 'UTC';
-    const events: SyncCandidateEvent[] = [];
-    const windowStart = new Date(Date.now() - 7 * 86_400_000);
-    const windowEnd = new Date(Date.now() + 180 * 86_400_000);
-
-    // 1. Meetings
-    const meetingWhere =
-      user.role === UserRole.STUDENT && user.studentProfile
-        ? { studentId: user.studentProfile.id }
-        : user.role === UserRole.CURATOR && user.curatorProfile
-          ? { curatorId: user.curatorProfile.id }
-          : user.role === UserRole.MENTOR && user.mentorProfile
-            ? { mentorId: user.mentorProfile.id }
-            : { createdById: user.id };
-
-    const meetings = await this.prisma.meeting.findMany({
-      where: {
-        ...meetingWhere,
-        scheduledStartAt: { gte: windowStart, lte: windowEnd },
-      },
-      include: {
-        curator: { include: { user: { select: { fullName: true } } } },
-        student: { include: { user: { select: { fullName: true } } } },
-      },
-    });
-
-    for (const m of meetings) {
-      const isActive =
-        !m.archivedAt &&
-        (m.status === MeetingStatus.SCHEDULED ||
-          m.status === MeetingStatus.RESCHEDULED);
-      events.push({
-        entityType: CalendarSyncEntityType.MEETING,
-        entityId: m.id,
-        active: isActive,
-        summary: `WISE Meeting: ${m.title}`,
-        description: [
-          `Student: ${m.student?.user?.fullName || ''}`,
-          `Curator: ${m.curator?.user?.fullName || ''}`,
-          m.topic ? `Topic: ${m.topic}` : null,
-          m.notes ? `Notes: ${m.notes}` : null,
-          m.meetingUrl ? `Link: ${m.meetingUrl}` : null,
-        ]
-          .filter(Boolean)
-          .join('\n'),
-        startIso: new Date(m.scheduledStartAt).toISOString(),
-        endIso: new Date(m.scheduledEndAt).toISOString(),
-        timezone: tz,
-      });
-    }
-
-    // 2. Deadlines & Assignments for Students
-    if (user.role === UserRole.STUDENT && user.studentProfile) {
-      const [deadlines, assignments] = await Promise.all([
-        this.prisma.deadline.findMany({
-          where: {
-            studentId: user.studentProfile.id,
-            currentDueAt: { gte: windowStart, lte: windowEnd },
-          },
-        }),
-        this.prisma.studentAssignment.findMany({
-          where: {
-            studentId: user.studentProfile.id,
-            currentDeadlineAt: { gte: windowStart, lte: windowEnd },
-          },
-        }),
-      ]);
-
-      for (const d of deadlines) {
-        const start = new Date(d.currentDueAt);
-        const end = new Date(start.getTime() + 60 * 60_000);
-        events.push({
-          entityType: CalendarSyncEntityType.DEADLINE,
-          entityId: d.id,
-          active: !d.archivedAt && !d.isCompleted,
-          summary: `WISE Deadline: ${d.title}`,
-          description: `Category: ${d.category}${d.notes ? `\n${d.notes}` : ''}`,
-          startIso: start.toISOString(),
-          endIso: end.toISOString(),
-          timezone: tz,
-        });
-      }
-
-      for (const a of assignments) {
-        if (!a.currentDeadlineAt) continue;
-        const start = new Date(a.currentDeadlineAt);
-        const end = new Date(start.getTime() + 60 * 60_000);
-        events.push({
-          entityType: CalendarSyncEntityType.ASSIGNMENT,
-          entityId: a.id,
-          active:
-            !a.archivedAt &&
-            a.status !== AssignmentStatus.APPROVED &&
-            a.status !== AssignmentStatus.REQUIRES_CHECK &&
-            a.status !== AssignmentStatus.SUBMITTED &&
-            a.status !== AssignmentStatus.UNDER_REVIEW,
-          summary: `WISE Task Due: ${a.title}`,
-          description: a.instructions || a.description || 'WISE Platform Assignment',
-          startIso: start.toISOString(),
-          endIso: end.toISOString(),
-          timezone: tz,
-        });
-      }
-    }
-
-    return events;
-  }
-
   async syncUserEvents(
     actor: AuthenticatedUser,
     fetchFn: typeof fetch = fetch,
+    retry?: RetryConfig,
   ) {
-    return this.syncUserEventsByUserId(actor.id, fetchFn);
+    // Coalesce rapid repeated manual clicks cleanly (reuses in-flight sync if already running)
+    const inFlight = this.activeSyncs.get(actor.id);
+    if (inFlight && fetchFn === fetch) {
+      return inFlight;
+    }
+    this.lastManualSyncAt.set(actor.id, Date.now());
+    return this.syncUserEventsByUserId(actor.id, fetchFn, retry);
   }
 
   async syncUserEventsByUserId(
     userId: string,
     fetchFn: typeof fetch = fetch,
+    retry?: RetryConfig,
   ) {
     const prev = this.activeSyncs.get(userId) || Promise.resolve();
     const runPromise = prev
       .catch(() => {})
-      .then(() => this.runSyncUserEvents(userId, fetchFn));
+      .then(() => this.runSyncUserEvents(userId, fetchFn, retry));
     this.activeSyncs.set(userId, runPromise);
     try {
       return await runPromise;
@@ -605,210 +736,536 @@ export class GoogleCalendarService {
   private async runSyncUserEvents(
     userId: string,
     fetchFn: typeof fetch = fetch,
+    retry?: RetryConfig,
   ) {
     const conn = await this.prisma.googleCalendarConnection.findUnique({
       where: { userId },
     });
     if (!conn || !conn.syncEnabled || conn.revokedAt) {
-      return { skipped: true, created: 0, updated: 0, cancelled: 0 };
+      return {
+        skipped: true,
+        created: 0,
+        updated: 0,
+        cancelled: 0,
+        failed: 0,
+        lastError: null,
+      };
     }
 
     const accessToken = await this.ensureValidAccessToken(conn.id, fetchFn);
     if (!accessToken) {
-      return { skipped: true, created: 0, updated: 0, cancelled: 0 };
+      return {
+        skipped: true,
+        created: 0,
+        updated: 0,
+        cancelled: 0,
+        failed: 0,
+        lastError: null,
+      };
     }
 
-    const candidates = await this.collectUserSyncEvents(userId);
+    const user = await this.prisma.user.findUnique({
+      where: { id: userId },
+      select: {
+        id: true,
+        fullName: true,
+        role: true,
+        timezone: true,
+        studentProfile: { select: { id: true } },
+        curatorProfile: { select: { id: true } },
+        mentorProfile: { select: { id: true } },
+      },
+    });
+    if (!user) {
+      return {
+        skipped: true,
+        created: 0,
+        updated: 0,
+        cancelled: 0,
+        failed: 0,
+        lastError: null,
+      };
+    }
+
+    const { frontendOrigin } = this.getOAuthConfig();
+    const calendarId = conn.calendarId || 'primary';
+    const enabledCategories = mergeEnabledCategories(
+      user.role,
+      conn.enabledCategories,
+    );
+    const reminderPreferences = mergeReminderPreferences(
+      conn.reminderPreferences,
+    );
+
+    const now = new Date();
+    const ctx = {
+      userId: user.id,
+      role: user.role,
+      timezone: normalizeIanaTimezone(user.timezone),
+      fullName: user.fullName || 'WISE User',
+      studentProfileId: user.studentProfile?.id ?? null,
+      curatorProfileId: user.curatorProfile?.id ?? null,
+      mentorProfileId: user.mentorProfile?.id ?? null,
+      frontendOrigin,
+      windowStart: new Date(now.getTime() - 7 * 86_400_000),
+      windowEnd: new Date(now.getTime() + 180 * 86_400_000),
+    };
+
+    const candidates = await collectAllCalendarCandidates(
+      this.prisma,
+      ctx,
+      enabledCategories,
+    );
+
     const existingSyncs = await this.prisma.calendarEventSync.findMany({
       where: { connectionId: conn.id },
     });
+    const makeKey = (entityType: string, entityId: string, purpose?: string | null) =>
+      `${entityType}:${entityId}:${purpose || 'PRIMARY'}`;
+
     const syncMap = new Map(
-      existingSyncs.map((s) => [`${s.entityType}:${s.entityId}`, s]),
+      existingSyncs.map((s) => [
+        makeKey(s.entityType, s.entityId, s.eventPurpose),
+        s,
+      ]),
     );
+    const seenCandidateKeys = new Set<string>();
 
     let created = 0;
     let updated = 0;
     let cancelled = 0;
+    let failed = 0;
     let lastError: string | null = null;
+    let lastErrorCode: string | null = null;
     let authRevoked = false;
 
     for (const ev of candidates) {
       if (authRevoked) break;
-      const key = `${ev.entityType}:${ev.entityId}`;
+      const key = makeKey(ev.entityType, ev.entityId, ev.eventPurpose);
+      seenCandidateKeys.add(key);
       const existing = syncMap.get(key);
-      const payloadHash = createHash('sha256')
-        .update(
-          JSON.stringify({
-            s: ev.summary,
-            d: ev.description,
-            st: ev.startIso,
-            en: ev.endIso,
-            tz: ev.timezone,
-          }),
-        )
-        .digest('hex');
 
-      try {
-        if (!ev.active) {
-          if (existing && existing.status === CalendarSyncStatus.SYNCED) {
-            const delRes = await fetchFn(
-              `${GOOGLE_CALENDAR_EVENTS_ENDPOINT}/${encodeURIComponent(existing.googleEventId)}`,
-              {
-                method: 'DELETE',
-                headers: { Authorization: `Bearer ${accessToken}` },
-              },
-            );
-            if (delRes.ok || delRes.status === 404 || delRes.status === 410) {
-              await this.prisma.calendarEventSync.update({
-                where: { id: existing.id },
-                data: {
-                  status: CalendarSyncStatus.CANCELLED,
-                  lastSyncedAt: new Date(),
-                  lastError: null,
-                },
-              });
-              cancelled += 1;
-            } else if (delRes.status === 401) {
-              authRevoked = true;
-              lastError =
-                'Google Calendar authorization expired or was revoked. Please reconnect.';
-            }
-          }
-          continue;
-        }
-
-        const googleBody = {
-          summary: ev.summary,
-          description: ev.description,
-          start: { dateTime: ev.startIso, timeZone: ev.timezone },
-          end: { dateTime: ev.endIso, timeZone: ev.timezone },
-          extendedProperties: {
-            private: {
-              wiseEntityType: ev.entityType,
-              wiseEntityId: ev.entityId,
-            },
-          },
-        };
-
-        if (!existing) {
-          const createRes = await fetchFn(GOOGLE_CALENDAR_EVENTS_ENDPOINT, {
-            method: 'POST',
-            headers: {
-              Authorization: `Bearer ${accessToken}`,
-              'Content-Type': 'application/json',
-            },
-            body: JSON.stringify(googleBody),
-          });
-          if (createRes.ok) {
-            const createdJson: any = await createRes.json();
-            await this.prisma.calendarEventSync.create({
-              data: {
-                connectionId: conn.id,
-                entityType: ev.entityType,
-                entityId: ev.entityId,
-                googleEventId: String(createdJson.id),
-                lastSyncedHash: payloadHash,
-                status: CalendarSyncStatus.SYNCED,
-                lastSyncedAt: new Date(),
-              },
-            });
-            created += 1;
-          } else if (createRes.status === 401) {
-            authRevoked = true;
-            lastError =
-              'Google Calendar authorization expired or was revoked. Please reconnect.';
-          } else {
-            lastError = `Google Calendar create error (${createRes.status})`;
-          }
-        } else if (
-          existing.lastSyncedHash !== payloadHash ||
-          existing.status !== CalendarSyncStatus.SYNCED
-        ) {
-          const patchRes = await fetchFn(
-            `${GOOGLE_CALENDAR_EVENTS_ENDPOINT}/${encodeURIComponent(existing.googleEventId)}`,
-            {
-              method: 'PATCH',
-              headers: {
-                Authorization: `Bearer ${accessToken}`,
-                'Content-Type': 'application/json',
-              },
-              body: JSON.stringify(googleBody),
-            },
+      if (!ev.active) {
+        if (existing && existing.status === CalendarSyncStatus.SYNCED) {
+          const del = await this.client.deleteEvent(
+            accessToken,
+            existing.googleCalendarId || calendarId,
+            existing.googleEventId,
+            fetchFn,
+            retry,
           );
-          if (patchRes.ok) {
+          if (del.ok || del.notFound) {
             await this.prisma.calendarEventSync.update({
               where: { id: existing.id },
               data: {
+                status: CalendarSyncStatus.CANCELLED,
+                lastSyncedAt: new Date(),
+                lastError: null,
+              },
+            });
+            cancelled += 1;
+          } else if (del.authRevoked) {
+            authRevoked = true;
+            lastError = del.errorMessage ?? null;
+            lastErrorCode = del.errorCode ?? 'AUTH_REVOKED';
+          } else {
+            failed += 1;
+            lastError = del.errorMessage ?? 'Failed to cancel calendar event.';
+            lastErrorCode = del.errorCode ?? 'DELETE_FAILED';
+            await this.prisma.calendarEventSync.update({
+              where: { id: existing.id },
+              data: {
+                status: CalendarSyncStatus.FAILED,
+                lastError,
+              },
+            });
+          }
+        }
+        continue;
+      }
+
+      const googleBody = buildGoogleCalendarEventBody(
+        ev,
+        reminderPreferences,
+        now,
+      );
+      const payloadHash = computeCalendarPayloadHash(googleBody);
+
+      if (
+        !existing ||
+        !existing.googleEventId ||
+        existing.status === CalendarSyncStatus.CANCELLED
+      ) {
+        const res = await this.client.createEvent(
+          accessToken,
+          calendarId,
+          googleBody,
+          fetchFn,
+          retry,
+        );
+        if (res.ok && res.data?.id) {
+          if (existing) {
+            await this.prisma.calendarEventSync.update({
+              where: { id: existing.id },
+              data: {
+                googleCalendarId: calendarId,
+                googleEventId: String(res.data.id),
                 lastSyncedHash: payloadHash,
                 status: CalendarSyncStatus.SYNCED,
                 lastSyncedAt: new Date(),
                 lastError: null,
               },
             });
-            updated += 1;
-          } else if (patchRes.status === 404 || patchRes.status === 410) {
-            // Re-create if user manually deleted the Google Calendar copy
-            const recreateRes = await fetchFn(GOOGLE_CALENDAR_EVENTS_ENDPOINT, {
-              method: 'POST',
-              headers: {
-                Authorization: `Bearer ${accessToken}`,
-                'Content-Type': 'application/json',
-              },
-              body: JSON.stringify(googleBody),
-            });
-            if (recreateRes.ok) {
-              const createdJson: any = await recreateRes.json();
-              await this.prisma.calendarEventSync.update({
-                where: { id: existing.id },
-                data: {
-                  googleEventId: String(createdJson.id),
-                  lastSyncedHash: payloadHash,
-                  status: CalendarSyncStatus.SYNCED,
-                  lastSyncedAt: new Date(),
-                  lastError: null,
-                },
-              });
-              created += 1;
-            } else if (recreateRes.status === 401) {
-              authRevoked = true;
-              lastError =
-                'Google Calendar authorization expired or was revoked. Please reconnect.';
-            }
-          } else if (patchRes.status === 401) {
-            authRevoked = true;
-            lastError =
-              'Google Calendar authorization expired or was revoked. Please reconnect.';
           } else {
-            lastError = `Google Calendar update error (${patchRes.status})`;
+            await this.prisma.calendarEventSync.create({
+              data: {
+                connectionId: conn.id,
+                entityType: ev.entityType,
+                entityId: ev.entityId,
+                eventPurpose: ev.eventPurpose,
+                googleCalendarId: calendarId,
+                googleEventId: String(res.data.id),
+                lastSyncedHash: payloadHash,
+                status: CalendarSyncStatus.SYNCED,
+                lastSyncedAt: new Date(),
+                lastError: null,
+              },
+            });
+          }
+          created += 1;
+        } else if (res.authRevoked) {
+          authRevoked = true;
+          lastError = res.errorMessage ?? null;
+          lastErrorCode = res.errorCode ?? 'AUTH_REVOKED';
+        } else {
+          failed += 1;
+          lastError = res.errorMessage ?? 'Google Calendar create failed.';
+          lastErrorCode = res.errorCode ?? 'CREATE_FAILED';
+          if (existing) {
+            await this.prisma.calendarEventSync.update({
+              where: { id: existing.id },
+              data: {
+                status: CalendarSyncStatus.FAILED,
+                lastError,
+              },
+            });
+          } else {
+            await this.prisma.calendarEventSync.create({
+              data: {
+                connectionId: conn.id,
+                entityType: ev.entityType,
+                entityId: ev.entityId,
+                eventPurpose: ev.eventPurpose,
+                googleCalendarId: calendarId,
+                googleEventId: '',
+                lastSyncedHash: null,
+                status: CalendarSyncStatus.FAILED,
+                lastError,
+              },
+            });
           }
         }
-      } catch (err: any) {
-        lastError = err?.message || 'Google Calendar sync failed.';
+      } else if (
+        existing.lastSyncedHash !== payloadHash ||
+        existing.status !== CalendarSyncStatus.SYNCED
+      ) {
+        const patch = await this.client.patchEvent(
+          accessToken,
+          existing.googleCalendarId || calendarId,
+          existing.googleEventId,
+          googleBody,
+          fetchFn,
+          retry,
+        );
+        if (patch.ok) {
+          await this.prisma.calendarEventSync.update({
+            where: { id: existing.id },
+            data: {
+              lastSyncedHash: payloadHash,
+              status: CalendarSyncStatus.SYNCED,
+              lastSyncedAt: new Date(),
+              lastError: null,
+            },
+          });
+          updated += 1;
+        } else if (patch.notFound) {
+          // Self-heal: event was manually deleted in Google Calendar -> recreate cleanly
+          const recreate = await this.client.createEvent(
+            accessToken,
+            calendarId,
+            googleBody,
+            fetchFn,
+            retry,
+          );
+          if (recreate.ok && recreate.data?.id) {
+            await this.prisma.calendarEventSync.update({
+              where: { id: existing.id },
+              data: {
+                googleCalendarId: calendarId,
+                googleEventId: String(recreate.data.id),
+                lastSyncedHash: payloadHash,
+                status: CalendarSyncStatus.SYNCED,
+                lastSyncedAt: new Date(),
+                lastError: null,
+              },
+            });
+            created += 1;
+          } else if (recreate.authRevoked) {
+            authRevoked = true;
+            lastError = recreate.errorMessage ?? null;
+            lastErrorCode = recreate.errorCode ?? 'AUTH_REVOKED';
+          } else {
+            failed += 1;
+            lastError = recreate.errorMessage ?? 'Google Calendar recreate failed.';
+            lastErrorCode = recreate.errorCode ?? 'RECREATE_FAILED';
+            await this.prisma.calendarEventSync.update({
+              where: { id: existing.id },
+              data: {
+                status: CalendarSyncStatus.FAILED,
+                lastError,
+              },
+            });
+          }
+        } else if (patch.authRevoked) {
+          authRevoked = true;
+          lastError = patch.errorMessage ?? null;
+          lastErrorCode = patch.errorCode ?? 'AUTH_REVOKED';
+        } else {
+          failed += 1;
+          lastError = patch.errorMessage ?? 'Google Calendar update failed.';
+          lastErrorCode = patch.errorCode ?? 'UPDATE_FAILED';
+          await this.prisma.calendarEventSync.update({
+            where: { id: existing.id },
+            data: {
+              status: CalendarSyncStatus.FAILED,
+              lastError,
+            },
+          });
+        }
       }
     }
 
+    // Reconcile orphaned / deleted / deadline-removed / reassigned / category-disabled events:
+    // Any previously SYNCED mapping that is no longer returned by active adapters must be removed from Google Calendar.
+    if (!authRevoked) {
+      for (const existing of existingSyncs) {
+        if (authRevoked) break;
+        if (existing.status !== CalendarSyncStatus.SYNCED) continue;
+        const key = makeKey(
+          existing.entityType,
+          existing.entityId,
+          existing.eventPurpose,
+        );
+        if (seenCandidateKeys.has(key)) continue;
+
+        const del = await this.client.deleteEvent(
+          accessToken,
+          existing.googleCalendarId || calendarId,
+          existing.googleEventId,
+          fetchFn,
+          retry,
+        );
+        if (del.ok || del.notFound) {
+          await this.prisma.calendarEventSync.update({
+            where: { id: existing.id },
+            data: {
+              status: CalendarSyncStatus.CANCELLED,
+              lastSyncedAt: new Date(),
+              lastError: null,
+            },
+          });
+          cancelled += 1;
+        } else if (del.authRevoked) {
+          authRevoked = true;
+          lastError = del.errorMessage ?? null;
+          lastErrorCode = del.errorCode ?? 'AUTH_REVOKED';
+        } else {
+          failed += 1;
+          lastError = del.errorMessage ?? 'Failed to remove stale calendar event.';
+          lastErrorCode = del.errorCode ?? 'CLEANUP_FAILED';
+          await this.prisma.calendarEventSync.update({
+            where: { id: existing.id },
+            data: {
+              status: CalendarSyncStatus.FAILED,
+              lastError,
+            },
+          });
+        }
+      }
+    }
+
+    const finishedAt = new Date();
     await this.prisma.googleCalendarConnection.update({
       where: { id: conn.id },
       data: {
-        lastSyncAt: new Date(),
+        lastSyncAt: finishedAt,
         lastSyncError: lastError,
-        ...(authRevoked ? { revokedAt: new Date(), syncEnabled: false } : {}),
+        ...(lastError
+          ? { lastErrorAt: finishedAt, lastErrorCode }
+          : { lastErrorAt: null, lastErrorCode: null }),
+        ...(authRevoked ? { revokedAt: finishedAt, syncEnabled: false } : {}),
       },
     });
 
-    return { skipped: false, created, updated, cancelled, lastError };
+    return {
+      skipped: false,
+      created,
+      updated,
+      cancelled,
+      failed,
+      lastError,
+    };
   }
 
   /**
-   * Fire-and-forget helper called when WISE meetings/deadlines/assignments change.
-   * Never throws or delays primary WISE requests.
+   * Bounded periodic reconciliation for active connections with failed mappings
+   * or stale sync timestamps. Never touches revoked or paused connections.
    */
-  triggerNonBlockingSyncForUsers(userIds: Array<string | null | undefined>) {
-    const unique = Array.from(new Set(userIds.filter((x): x is string => Boolean(x))));
+  async reconcileStaleConnections(
+    batchSize = 20,
+    fetchFn: typeof fetch = fetch,
+    retry?: RetryConfig,
+  ) {
+    if (typeof this.prisma.googleCalendarConnection?.findMany !== 'function') {
+      return { processed: 0 };
+    }
+    const staleCutoff = new Date(Date.now() - 15 * 60_000);
+    const connections = await this.prisma.googleCalendarConnection.findMany({
+      where: {
+        syncEnabled: true,
+        revokedAt: null,
+        OR: [
+          { lastSyncAt: null },
+          { lastSyncAt: { lt: staleCutoff } },
+          { lastSyncError: { not: null } },
+          {
+            syncedEvents: {
+              some: { status: CalendarSyncStatus.FAILED },
+            },
+          },
+        ],
+      },
+      select: { userId: true },
+      orderBy: [{ lastSyncAt: 'asc' }],
+      take: Math.max(1, Math.min(batchSize, 50)),
+    });
+
+    let processed = 0;
+    for (const c of connections) {
+      await this.syncUserEventsByUserId(c.userId, fetchFn, retry);
+      processed += 1;
+    }
+    return { processed };
+  }
+
+  /**
+   * Non-blocking helper that resolves a StudentProfile ID to its User ID and triggers sync.
+   * Never throws or blocks primary WISE transactions.
+   */
+  triggerNonBlockingSyncForStudent(
+    studentProfileId: string | null | undefined,
+    eventKey?: string,
+  ) {
+    if (
+      !studentProfileId ||
+      typeof this.prisma.studentProfile?.findUnique !== 'function'
+    ) {
+      return;
+    }
+    void this.prisma.studentProfile
+      .findUnique({
+        where: { id: studentProfileId },
+        select: { userId: true },
+      })
+      .then((student) => {
+        if (student?.userId) {
+          this.triggerNonBlockingSyncForUsers([student.userId], eventKey);
+        }
+      })
+      .catch(() => {});
+  }
+
+  /**
+   * Non-blocking helper that resolves Curator/Mentor profile IDs to their User IDs and triggers sync.
+   * Used when Student Requests are created, updated, or reassigned between staff members.
+   */
+  triggerNonBlockingSyncForStaffProfiles(
+    params: {
+      curatorIds?: Array<string | null | undefined>;
+      mentorIds?: Array<string | null | undefined>;
+    },
+    eventKey?: string,
+  ) {
+    const curatorIds = Array.from(
+      new Set((params.curatorIds || []).filter((x): x is string => Boolean(x))),
+    );
+    const mentorIds = Array.from(
+      new Set((params.mentorIds || []).filter((x): x is string => Boolean(x))),
+    );
+    if (curatorIds.length === 0 && mentorIds.length === 0) return;
+
+    void Promise.all([
+      curatorIds.length > 0 &&
+      typeof this.prisma.curatorProfile?.findMany === 'function'
+        ? this.prisma.curatorProfile.findMany({
+            where: { id: { in: curatorIds } },
+            select: { userId: true },
+          })
+        : Promise.resolve([]),
+      mentorIds.length > 0 &&
+      typeof this.prisma.mentorProfile?.findMany === 'function'
+        ? this.prisma.mentorProfile.findMany({
+            where: { id: { in: mentorIds } },
+            select: { userId: true },
+          })
+        : Promise.resolve([]),
+    ])
+      .then(([curators, mentors]) => {
+        const userIds = [
+          ...curators.map((c) => c.userId),
+          ...mentors.map((m) => m.userId),
+        ];
+        this.triggerNonBlockingSyncForUsers(userIds, eventKey);
+      })
+      .catch(() => {});
+  }
+
+  /**
+   * Non-blocking idempotent trigger invoked when WISE business records mutate.
+   * Never throws or blocks primary WISE transactions.
+   */
+  triggerNonBlockingSyncForUsers(
+    userIds: Array<string | null | undefined>,
+    eventKey?: string,
+  ) {
+    const unique = Array.from(
+      new Set(userIds.filter((x): x is string => Boolean(x))),
+    );
     for (const uid of unique) {
-      void this.syncUserEventsByUserId(uid).catch((err) => {
-        this.logger.warn(`Async Google Calendar sync error for ${uid}: ${err?.message}`);
-      });
+      const execute = () =>
+        this.syncUserEventsByUserId(uid).catch((err) => {
+          this.logger.warn(
+            `Async Google Calendar sync error for userId=${uid}: ${err?.message}`,
+          );
+        });
+
+      if (this.backgroundEvents && eventKey) {
+        void this.backgroundEvents
+          .runOnce(
+            {
+              idempotencyKey: `gcal:${eventKey}:${uid}`,
+              queueName: 'wise-calendar-sync',
+              jobName: 'sync-user-calendar',
+              payload: { userId: uid, eventKey },
+            },
+            execute,
+          )
+          .catch(() => {
+            void execute();
+          });
+      } else {
+        void execute();
+      }
     }
   }
 }

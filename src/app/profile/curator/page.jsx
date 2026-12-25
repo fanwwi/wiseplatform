@@ -29,6 +29,7 @@ import { Modal, StatusBadge } from "../../admin/components/AdminUI";
 import PresenceBadge from "../../../components/common/PresenceBadge";
 import WiseSelect from "../../../components/common/WiseSelect";
 import ResourcesWorkspace from "../../../components/resources/ResourcesWorkspace";
+import GoogleCalendarSettings from "../../../components/integrations/GoogleCalendarSettings/GoogleCalendarSettings";
 import { useAuth } from "../../providers/AuthProvider";
 import { useLanguage } from "../../../i18n/LanguageContext";
 import { curatorsApi } from "../../../lib/services/curatorsApi";
@@ -58,7 +59,15 @@ export default function CuratorProfilePage() {
   const [feedback, setFeedback] = useState(null);
   const [reloadTick, setReloadTick] = useState(0);
 
-  const [activeTab, setActiveTab] = useState("overview");
+  const [activeTab, setActiveTab] = useState(() => {
+    if (typeof window !== "undefined") {
+      const qs = new URLSearchParams(window.location.search);
+      const tab = qs.get("tab");
+      if (tab && curatorTabs.some((t) => t.id === tab)) return tab;
+      if (qs.get("calendar") || qs.get("calendar_error")) return "settings";
+    }
+    return "overview";
+  });
   const [studentSearch, setStudentSearch] = useState("");
   const [roleFilter, setRoleFilter] = useState("ALL");
 
@@ -614,38 +623,42 @@ export default function CuratorProfilePage() {
 
       {/* TAB: SETTINGS */}
       {activeTab === "settings" && (
-        <section className={adminStyles.panel}>
-          <div className={adminStyles.panelHeader}>
-            <div>
-              <h2>{tr("Workspace Preferences", "Настройки интерфейса")}</h2>
-              <p>
-                {tr(
-                  "Protected administrative fields (capacity, status, email) can only be changed by Admin.",
-                  "Административные поля (квота, статус, email) изменяются только администратором.",
-                )}
-              </p>
+        <div style={{ display: "flex", flexDirection: "column", gap: 18 }}>
+          <GoogleCalendarSettings returnPath="/profile/curator" />
+
+          <section className={adminStyles.panel}>
+            <div className={adminStyles.panelHeader}>
+              <div>
+                <h2>{tr("Workspace Preferences", "Настройки интерфейса")}</h2>
+                <p>
+                  {tr(
+                    "Protected administrative fields (capacity, status, email) can only be changed by Admin.",
+                    "Административные поля (квота, статус, email) изменяются только администратором.",
+                  )}
+                </p>
+              </div>
             </div>
-          </div>
-          <div style={{ display: "flex", alignItems: "center", gap: 14, flexWrap: "wrap" }}>
-            <span style={{ display: "inline-flex", alignItems: "center", gap: 6, fontWeight: 600 }}>
-              <Languages size={16} /> {tr("Interface Language:", "Язык интерфейса:")}
-            </span>
-            <button
-              type="button"
-              className={lang === "en" ? adminStyles.primaryButton : adminStyles.secondaryButton}
-              onClick={() => setLang("en")}
-            >
-              English
-            </button>
-            <button
-              type="button"
-              className={lang === "ru" ? adminStyles.primaryButton : adminStyles.secondaryButton}
-              onClick={() => setLang("ru")}
-            >
-              Русский
-            </button>
-          </div>
-        </section>
+            <div style={{ display: "flex", alignItems: "center", gap: 14, flexWrap: "wrap" }}>
+              <span style={{ display: "inline-flex", alignItems: "center", gap: 6, fontWeight: 600 }}>
+                <Languages size={16} /> {tr("Interface Language:", "Язык интерфейса:")}
+              </span>
+              <button
+                type="button"
+                className={lang === "en" ? adminStyles.primaryButton : adminStyles.secondaryButton}
+                onClick={() => setLang("en")}
+              >
+                English
+              </button>
+              <button
+                type="button"
+                className={lang === "ru" ? adminStyles.primaryButton : adminStyles.secondaryButton}
+                onClick={() => setLang("ru")}
+              >
+                Русский
+              </button>
+            </div>
+          </section>
+        </div>
       )}
 
       {/* Edit Permitted Self-Profile Fields Modal */}

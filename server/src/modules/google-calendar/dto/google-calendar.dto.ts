@@ -1,5 +1,27 @@
 import { ApiPropertyOptional } from '@nestjs/swagger';
-import { IsBoolean, IsOptional, IsString } from 'class-validator';
+import { Transform } from 'class-transformer';
+import {
+  IsBoolean,
+  IsObject,
+  IsOptional,
+  IsString,
+  MaxLength,
+} from 'class-validator';
+import type {
+  EnabledCategoriesMap,
+  ReminderPreferencesMap,
+} from '../calendar-sync.types';
+
+export class ConnectGoogleCalendarQueryDto {
+  @ApiPropertyOptional({
+    description:
+      'Optional allowlisted frontend path to return to after OAuth callback (e.g. /student/profile, /profile/curator, /profile/mentor, /admin/settings)',
+  })
+  @IsOptional()
+  @IsString()
+  @MaxLength(160)
+  returnPath?: string;
+}
 
 export class GoogleOAuthCallbackQueryDto {
   @ApiPropertyOptional()
@@ -54,8 +76,37 @@ export class GoogleOAuthCallbackQueryDto {
 }
 
 export class UpdateCalendarSyncSettingsDto {
-  @ApiPropertyOptional()
+  @ApiPropertyOptional({
+    description: 'Global automatic synchronization toggle (pausing preserves existing events)',
+  })
   @IsOptional()
   @IsBoolean()
   syncEnabled?: boolean;
+
+  @ApiPropertyOptional({
+    description: 'Per-category synchronization toggles (validated against caller role)',
+  })
+  @IsOptional()
+  @IsObject()
+  enabledCategories?: Partial<EnabledCategoriesMap>;
+
+  @ApiPropertyOptional({
+    description:
+      'Per-category native Google Calendar reminder overrides (popup/email, 0..40320 minutes, max 5)',
+  })
+  @IsOptional()
+  @IsObject()
+  reminderPreferences?: ReminderPreferencesMap;
+}
+
+export class DisconnectGoogleCalendarQueryDto {
+  @ApiPropertyOptional({
+    default: false,
+    description:
+      'When true, explicitly deletes WISE-created events from Google Calendar before disconnecting (never touches unrelated personal events). Default false preserves calendar history.',
+  })
+  @IsOptional()
+  @Transform(({ value }) => value === 'true' || value === true)
+  @IsBoolean()
+  removeSyncedEvents?: boolean;
 }

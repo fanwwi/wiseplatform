@@ -73,6 +73,7 @@ export class RedisModule {
             { name: WISE_QUEUES.DEADLINE_REMINDERS },
             { name: WISE_QUEUES.OVERDUE_ESCALATION },
             { name: WISE_QUEUES.REPORTS },
+            { name: WISE_QUEUES.CALENDAR_SYNC },
           ),
         ]
       : [];

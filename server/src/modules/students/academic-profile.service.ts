@@ -3,12 +3,14 @@ import {
   ForbiddenException,
   Injectable,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
 import { Prisma, TestType, UserRole, VerificationStatus } from '@prisma/client';
 import { AuthenticatedUser } from '../../common/interfaces/authenticated-user.interface';
 import { OwnershipService } from '../../common/services/ownership.service';
 import { validateStandardizedTestScore } from '../../common/utils/test-score.util';
 import { PrismaService } from '../../prisma/prisma.service';
+import { GoogleCalendarService } from '../google-calendar/google-calendar.service';
 import {
   CreateAcademicRecordDto,
   CreateSchoolDto,
@@ -47,6 +49,7 @@ export class AcademicProfileService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly ownershipService: OwnershipService,
+    @Optional() private readonly googleCalendar?: GoogleCalendarService,
   ) {}
 
   private async validateTestScoreDocument(
@@ -599,7 +602,7 @@ export class AcademicProfileService {
     const isVerified =
       actor.role === UserRole.STUDENT ? false : Boolean(dto.isVerified);
 
-    return this.prisma.$transaction(async (tx) => {
+    const created = await this.prisma.$transaction(async (tx) => {
       await this.validateTestScoreDocument(tx, studentId, dto.documentId);
 
       const score = await tx.testScore.create({
@@ -658,6 +661,9 @@ export class AcademicProfileService {
 
       return score;
     });
+
+    this.googleCalendar?.triggerNonBlockingSyncForStudent(studentId);
+    return created;
   }
 
   async updateTestScore(
@@ -740,7 +746,7 @@ export class AcademicProfileService {
     };
 
     if (dto.isVerified === true) {
-      return this.prisma.$transaction(async (tx) => {
+      const verified = await this.prisma.$transaction(async (tx) => {
         await this.validateTestScoreDocument(tx, studentId, dto.documentId);
         const claimed = await tx.testScore.updateMany({
           where: {
@@ -785,9 +791,12 @@ export class AcademicProfileService {
           include: TEST_SCORE_INCLUDE,
         });
       });
+
+      this.googleCalendar?.triggerNonBlockingSyncForStudent(studentId);
+      return verified;
     }
 
-    return this.prisma.$transaction(async (tx) => {
+    const updatedScore = await this.prisma.$transaction(async (tx) => {
       await this.validateTestScoreDocument(tx, studentId, dto.documentId);
       const updated = await tx.testScore.update({
         where: { id: testScoreId },
@@ -830,6 +839,9 @@ export class AcademicProfileService {
       }
       return updated;
     });
+
+    this.googleCalendar?.triggerNonBlockingSyncForStudent(studentId);
+    return updatedScore;
   }
 
   async archiveTestScore(
@@ -851,10 +863,12 @@ export class AcademicProfileService {
       );
     }
 
-    return this.prisma.testScore.update({
+    const archived = await this.prisma.testScore.update({
       where: { id: testScoreId },
       data: { archivedAt: new Date() },
     });
+    this.googleCalendar?.triggerNonBlockingSyncForStudent(studentId);
+    return archived;
   }
 
   // --- Extracurricular Activities, Honors, Awards & Achievements ---

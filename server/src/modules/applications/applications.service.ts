@@ -19,6 +19,7 @@ import {
 import { AuthenticatedUser } from '../../common/interfaces/authenticated-user.interface';
 import { OwnershipService } from '../../common/services/ownership.service';
 import { PrismaService } from '../../prisma/prisma.service';
+import { GoogleCalendarService } from '../google-calendar/google-calendar.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import {
   ApplicationReadinessStatus,
@@ -47,6 +48,7 @@ export class ApplicationsService {
     private readonly prisma: PrismaService,
     private readonly ownershipService: OwnershipService,
     @Optional() private readonly notificationsService?: NotificationsService,
+    @Optional() private readonly googleCalendar?: GoogleCalendarService,
   ) {}
 
   private computeRequirementProgress(
@@ -167,7 +169,7 @@ export class ApplicationsService {
       );
     }
 
-    return this.prisma.$transaction(async (tx) => {
+    const createdApplication = await this.prisma.$transaction(async (tx) => {
       const student = await tx.studentProfile.findFirst({
         where: { id: studentId, archivedAt: null },
         select: { id: true, admissionCycleId: true },
@@ -251,6 +253,8 @@ export class ApplicationsService {
 
       return this.sanitizeApplicationForRole(actor, created);
     });
+    this.googleCalendar?.triggerNonBlockingSyncForStudent(studentId);
+    return createdApplication;
   }
 
   async updateApplication(
@@ -371,6 +375,7 @@ export class ApplicationsService {
       return app;
     });
 
+    this.googleCalendar?.triggerNonBlockingSyncForStudent(existing.studentId);
     return this.sanitizeApplicationForRole(actor, updated);
   }
 
@@ -482,6 +487,7 @@ export class ApplicationsService {
         requirements: { where: { archivedAt: null } },
       },
     });
+    this.googleCalendar?.triggerNonBlockingSyncForStudent(existing.studentId);
     return this.sanitizeApplicationForRole(actor, archived);
   }
 
@@ -787,7 +793,7 @@ export class ApplicationsService {
     }
 
     // Attaching a file NEVER marks a requirement COMPLETED automatically
-    return this.prisma.applicationRequirement.create({
+    const createdReq = await this.prisma.applicationRequirement.create({
       data: {
         applicationId,
         title: dto.title.trim(),
@@ -809,6 +815,8 @@ export class ApplicationsService {
         },
       },
     });
+    this.googleCalendar?.triggerNonBlockingSyncForStudent(app.studentId);
+    return createdReq;
   }
 
   async updateRequirement(
@@ -859,7 +867,7 @@ export class ApplicationsService {
       nextStatus = RequirementStatus.IN_PROGRESS;
     }
 
-    return this.prisma.applicationRequirement.update({
+    const updatedReq = await this.prisma.applicationRequirement.update({
       where: { id: requirementId },
       data: {
         ...(dto.title !== undefined ? { title: dto.title.trim() } : {}),
@@ -890,6 +898,8 @@ export class ApplicationsService {
         reviewer: { select: { id: true, fullName: true, role: true } },
       },
     });
+    this.googleCalendar?.triggerNonBlockingSyncForStudent(app.studentId);
+    return updatedReq;
   }
 
   async submitRequirement(
@@ -920,7 +930,7 @@ export class ApplicationsService {
       await this.assertDocumentBelongsToStudent(dto.documentId, app.studentId);
     }
 
-    return this.prisma.applicationRequirement.update({
+    const submittedReq = await this.prisma.applicationRequirement.update({
       where: { id: requirementId },
       data: {
         ...(dto.documentId !== undefined ? { documentId: dto.documentId } : {}),
@@ -934,6 +944,8 @@ export class ApplicationsService {
         },
       },
     });
+    this.googleCalendar?.triggerNonBlockingSyncForStudent(app.studentId);
+    return submittedReq;
   }
 
   async reviewRequirement(
@@ -967,7 +979,7 @@ export class ApplicationsService {
     const approved = dto.decision === RequirementReviewDecision.APPROVED;
     const now = new Date();
 
-    return this.prisma.$transaction(async (tx) => {
+    const reviewedReq = await this.prisma.$transaction(async (tx) => {
       const claimed = await tx.applicationRequirement.updateMany({
         where: {
           id: requirementId,
@@ -1022,6 +1034,8 @@ export class ApplicationsService {
 
       return updated;
     });
+    this.googleCalendar?.triggerNonBlockingSyncForStudent(app.studentId);
+    return reviewedReq;
   }
 
   async archiveRequirement(
@@ -1043,10 +1057,12 @@ export class ApplicationsService {
       throw new NotFoundException(`Requirement "${requirementId}" not found.`);
     }
 
-    return this.prisma.applicationRequirement.update({
+    const archivedReq = await this.prisma.applicationRequirement.update({
       where: { id: requirementId },
       data: { archivedAt: new Date() },
     });
+    this.googleCalendar?.triggerNonBlockingSyncForStudent(app.studentId);
+    return archivedReq;
   }
 
   private async assertDocumentBelongsToStudent(

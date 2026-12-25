@@ -4,6 +4,7 @@ import {
   ForbiddenException,
   Injectable,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
 import {
   AssignmentStatus,
@@ -28,6 +29,7 @@ import {
 } from '../../common/utils/goal-progress.util';
 import { buildPaginatedResponse } from '../../common/utils/pagination.util';
 import { PrismaService } from '../../prisma/prisma.service';
+import { GoogleCalendarService } from '../google-calendar/google-calendar.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import {
   AttachMilestoneAssignmentsDto,
@@ -147,6 +149,7 @@ export class GoalsService {
     private readonly prisma: PrismaService,
     private readonly ownershipService: OwnershipService,
     private readonly notificationsService: NotificationsService,
+    @Optional() private readonly googleCalendar?: GoogleCalendarService,
   ) {}
 
   private normalizeMilestoneLinks(
@@ -1293,6 +1296,8 @@ export class GoalsService {
       result.pendingAssignmentNotifs,
     );
 
+    this.googleCalendar?.triggerNonBlockingSyncForStudent(studentId);
+
     return {
       goal: result.goal,
       weightedProgressPercent: result.weightedProgressPercent,
@@ -1475,6 +1480,8 @@ export class GoalsService {
       await Promise.all(notifPromises);
     }
 
+    this.googleCalendar?.triggerNonBlockingSyncForStudent(existing.studentId);
+
     return result;
   }
 
@@ -1491,7 +1498,7 @@ export class GoalsService {
       throw new ConflictException('Goal is already archived.');
     }
 
-    return this.prisma.$transaction(async (tx) => {
+    const archivedResult = await this.prisma.$transaction(async (tx) => {
       const archived = await tx.goal.update({
         where: { id: goalId },
         data: { archivedAt: new Date() },
@@ -1533,6 +1540,9 @@ export class GoalsService {
 
       return { goal: archived, weightedProgressPercent };
     });
+
+    this.googleCalendar?.triggerNonBlockingSyncForStudent(existing.studentId);
+    return archivedResult;
   }
 
   async updateStudentProgress(
@@ -1855,6 +1865,8 @@ export class GoalsService {
       });
     }
 
+    this.googleCalendar?.triggerNonBlockingSyncForStudent(existing.studentId);
+
     return {
       goal: result.goal,
       weightedProgressPercent: result.weightedProgressPercent,
@@ -2027,6 +2039,8 @@ export class GoalsService {
       actor,
       txResult.pendingAssignmentNotifs,
     );
+
+    this.googleCalendar?.triggerNonBlockingSyncForStudent(existing.studentId);
 
     return txResult.milestone;
   }
@@ -2380,6 +2394,8 @@ export class GoalsService {
       actor,
       txResult.pendingAssignmentNotifs,
     );
+
+    this.googleCalendar?.triggerNonBlockingSyncForStudent(existingGoal.studentId);
 
     return txResult.updated;
   }
@@ -2839,6 +2855,8 @@ export class GoalsService {
       });
     }
 
+    this.googleCalendar?.triggerNonBlockingSyncForStudent(existingGoal.studentId);
+
     return {
       milestone: txResult.milestone,
       goalProgressPercent: txResult.goalProgressPercent,
@@ -3011,7 +3029,7 @@ export class GoalsService {
       throw new NotFoundException(`Milestone "${milestoneId}" not found.`);
     }
 
-    return this.prisma.$transaction(async (tx) => {
+    const archivedMilestone = await this.prisma.$transaction(async (tx) => {
       const archived = await tx.goalMilestone.update({
         where: { id: milestoneId },
         data: { archivedAt: new Date() },
@@ -3022,5 +3040,8 @@ export class GoalsService {
 
       return archived;
     });
+
+    this.googleCalendar?.triggerNonBlockingSyncForStudent(existingGoal.studentId);
+    return archivedMilestone;
   }
 }

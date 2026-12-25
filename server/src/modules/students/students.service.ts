@@ -41,6 +41,7 @@ import { hashPasswordArgon2id } from '../../common/utils/password-hash.util';
 import { isSafeHttpUrl } from '../../common/validators/safe-url.validator';
 import { PrismaService } from '../../prisma/prisma.service';
 import { LearningAccessCacheService } from '../../redis/learning-access-cache.service';
+import { GoogleCalendarService } from '../google-calendar/google-calendar.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { PresenceService } from '../presence/presence.service';
 import { StudentGroupsService } from './student-groups.service';
@@ -83,6 +84,7 @@ export class StudentsService {
     @Optional() private readonly presenceService?: PresenceService,
     @Optional() private readonly workTracker?: StudentWorkTrackerService,
     @Optional() private readonly learningAccessCache?: LearningAccessCacheService,
+    @Optional() private readonly googleCalendar?: GoogleCalendarService,
   ) {}
 
   private normalizeRoadmapUrl(
@@ -1741,7 +1743,7 @@ export class StudentsService {
     }
 
     const now = new Date();
-    const { assignment, curatorUserId, studentName } =
+    const { assignment, curatorUserId, studentName, previousCuratorIds } =
       await this.prisma.$transaction(
       async (tx) => {
         const student = await tx.studentProfile.findUnique({
@@ -1797,6 +1799,18 @@ export class StudentsService {
             },
           });
         }
+
+        // Capture previous active Primary Curators so calendar sync can clean up reassigned requests
+        const previousPrimaryCurators = tx.curatorStudentAssignment.findMany
+          ? await tx.curatorStudentAssignment.findMany({
+              where: {
+                studentId,
+                assignmentRole: CuratorAssignmentRole.PRIMARY,
+                isActive: true,
+              },
+              select: { curatorId: true },
+            })
+          : [];
 
         // Deactivate any previous active Primary Curator (preserving full history)
         await tx.curatorStudentAssignment.updateMany({
@@ -1867,6 +1881,7 @@ export class StudentsService {
           assignment: created,
           curatorUserId: curator.userId,
           studentName: student.user.fullName,
+          previousCuratorIds: previousPrimaryCurators.map((c) => c.curatorId),
         };
       },
     );
@@ -1884,6 +1899,9 @@ export class StudentsService {
     });
 
     await this.learningAccessCache?.invalidateStudentAccess(studentId);
+    this.googleCalendar?.triggerNonBlockingSyncForStaffProfiles({
+      curatorIds: [...previousCuratorIds, dto.curatorId],
+    });
     return { assignment };
   }
 
@@ -2129,7 +2147,7 @@ export class StudentsService {
     }
 
     const now = new Date();
-    const { assignment, mentorUserId, studentName } =
+    const { assignment, mentorUserId, studentName, previousMentorIds } =
       await this.prisma.$transaction(async (tx) => {
         const student = await tx.studentProfile.findUnique({
           where: { id: studentId },
@@ -2185,6 +2203,13 @@ export class StudentsService {
             `Mentor has reached maximum student capacity (${currentActiveCount}/${mentor.capacity}).`,
           );
         }
+
+        const previousActiveMentors = tx.mentorStudentAssignment.findMany
+          ? await tx.mentorStudentAssignment.findMany({
+              where: { studentId, isActive: true },
+              select: { mentorId: true },
+            })
+          : [];
 
         // Deactivate any previous active mentor assignment (preserving history).
         // Curator assignments are completely independent and NEVER touched.
@@ -2244,6 +2269,7 @@ export class StudentsService {
           assignment: created,
           mentorUserId: mentor.userId,
           studentName: student.user.fullName,
+          previousMentorIds: previousActiveMentors.map((m) => m.mentorId),
         };
       });
 
@@ -2260,6 +2286,9 @@ export class StudentsService {
     });
 
     await this.learningAccessCache?.invalidateStudentAccess(studentId);
+    this.googleCalendar?.triggerNonBlockingSyncForStaffProfiles({
+      mentorIds: [...previousMentorIds, dto.mentorId],
+    });
     return { assignment };
   }
 

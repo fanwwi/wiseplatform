@@ -2478,13 +2478,21 @@ model QuizAttempt {
 }
 
 // =============================================================================
-// GOOGLE CALENDAR OAUTH & EVENT SYNCHRONIZATION (PHASE 6)
+// GOOGLE CALENDAR OAUTH & EVENT SYNCHRONIZATION (PHASE 6+)
 // =============================================================================
 
 enum CalendarSyncEntityType {
   MEETING
   DEADLINE
   ASSIGNMENT
+  STAFF_TASK
+  MEETING_FOLLOW_UP
+  STUDENT_REQUEST
+  EXAM
+  APPLICATION
+  DOCUMENT_DEADLINE
+  GOAL
+  MILESTONE
 }
 
 enum CalendarSyncStatus {
@@ -2497,13 +2505,19 @@ model GoogleCalendarConnection {
   id                    String    @id @default(uuid()) @db.Uuid
   userId                String    @unique @map("user_id") @db.Uuid
   googleEmail           String    @map("google_email")
+  googleAccountId       String?   @map("google_account_id")
+  calendarId            String    @default("primary") @map("calendar_id")
   encryptedAccessToken  String    @map("encrypted_access_token")
   encryptedRefreshToken String?   @map("encrypted_refresh_token")
   tokenExpiresAt        DateTime? @map("token_expires_at") @db.Timestamptz(3)
   scope                 String?
   syncEnabled           Boolean   @default(true) @map("sync_enabled")
+  enabledCategories     Json?     @map("enabled_categories")
+  reminderPreferences   Json?     @map("reminder_preferences")
   lastSyncAt            DateTime? @map("last_sync_at") @db.Timestamptz(3)
   lastSyncError         String?   @map("last_sync_error")
+  lastErrorAt           DateTime? @map("last_error_at") @db.Timestamptz(3)
+  lastErrorCode         String?   @map("last_error_code")
   revokedAt             DateTime? @map("revoked_at") @db.Timestamptz(3)
   createdAt             DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt             DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
@@ -2511,6 +2525,7 @@ model GoogleCalendarConnection {
   user         User                @relation(fields: [userId], references: [id], onDelete: Cascade)
   syncedEvents CalendarEventSync[]
 
+  @@index([syncEnabled, revokedAt, lastSyncAt])
   @@map("google_calendar_connections")
 }
 
@@ -2519,6 +2534,7 @@ model CalendarEventSync {
   connectionId     String                 @map("connection_id") @db.Uuid
   entityType       CalendarSyncEntityType @map("entity_type")
   entityId         String                 @map("entity_id") @db.Uuid
+  eventPurpose     String                 @default("PRIMARY") @map("event_purpose")
   googleCalendarId String                 @default("primary") @map("google_calendar_id")
   googleEventId    String                 @map("google_event_id")
   lastSyncedHash   String?                @map("last_synced_hash")
@@ -2530,7 +2546,8 @@ model CalendarEventSync {
 
   connection GoogleCalendarConnection @relation(fields: [connectionId], references: [id], onDelete: Cascade)
 
-  @@unique([connectionId, entityType, entityId])
+  @@unique([connectionId, entityType, entityId, eventPurpose])
   @@index([entityType, entityId])
+  @@index([connectionId, status])
   @@map("calendar_event_syncs")
 }

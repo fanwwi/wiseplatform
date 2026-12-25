@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import {
   BookOpen,
+  Calendar,
   ClipboardList,
   GraduationCap,
   History,
@@ -27,12 +28,14 @@ import StudentApplicationsPanel from "../../../components/applications/StudentAp
 import StudentAssignmentsPanel from "../../../components/assignments/StudentAssignmentsPanel";
 import StudentSupportTeamCard from "../../../components/common/StudentSupportTeamCard";
 import { RoadmapStatusBadge } from "../../../components/common/RoadmapBadge";
+import GoogleCalendarSettings from "../../../components/integrations/GoogleCalendarSettings/GoogleCalendarSettings";
 
 const tabs = [
   { id: "overview", en: "Academic & Profile", ru: "Академический профиль", icon: BookOpen },
   { id: "assignments", en: "Assignments", ru: "Задания", icon: ClipboardList },
   { id: "goals", en: "Goals & Plan", ru: "Цели и план", icon: Target },
   { id: "universities", en: "Applications", ru: "Заявки в вузы", icon: GraduationCap },
+  { id: "integrations", en: "Integrations", ru: "Интеграции", icon: Calendar },
   { id: "history", en: "Activity History", ru: "История активности", icon: History },
 ];
 
@@ -48,6 +51,8 @@ function StudentProfileContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const tabParam = searchParams.get("tab");
+  const calendarCallbackParam =
+    searchParams.get("calendar") || searchParams.get("calendar_error");
   const goalIdParam = searchParams.get("goalId") || "";
   const milestoneIdParam = searchParams.get("milestoneId") || "";
   const { user, isLoading: authLoading } = useAuth();
@@ -56,7 +61,11 @@ function StudentProfileContent() {
 
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [activeTab, setActiveTab] = useState(
-    tabs.some((t) => t.id === tabParam) ? tabParam : "overview",
+    tabs.some((t) => t.id === tabParam)
+      ? tabParam
+      : calendarCallbackParam
+        ? "integrations"
+        : "overview",
   );
   const [student, setStudent] = useState(null);
   const [activities, setActivities] = useState([]);
@@ -213,6 +222,10 @@ function StudentProfileContent() {
                   mode="student"
                   onUpdated={reload}
                 />
+              )}
+
+              {activeTab === "integrations" && (
+                <GoogleCalendarSettings returnPath="/student/profile" />
               )}
 
               {activeTab === "history" && (

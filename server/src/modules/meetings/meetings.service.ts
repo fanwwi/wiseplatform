@@ -1384,6 +1384,10 @@ export class MeetingsService {
       sendEmail: true,
     });
 
+    this.googleCalendar?.triggerNonBlockingSyncForUsers([
+      txResult.meeting.student?.userId,
+    ]);
+
     return {
       meeting: txResult.meeting,
       publishedNotes: txResult.publishingNotes,
@@ -1464,6 +1468,12 @@ export class MeetingsService {
         sendEmail: true,
       });
       notifiedStudent = Boolean(dispatched);
+    }
+
+    if (isPublished) {
+      this.googleCalendar?.triggerNonBlockingSyncForUsers([
+        existing.student?.userId,
+      ]);
     }
 
     return {
@@ -1619,6 +1629,12 @@ export class MeetingsService {
       notifiedStudent = Boolean(dispatched);
     }
 
+    if (updatedTask.isPublished || existingTask.isPublished) {
+      this.googleCalendar?.triggerNonBlockingSyncForUsers([
+        meeting.student?.userId,
+      ]);
+    }
+
     return {
       task: updatedTask,
       notifiedStudent,
@@ -1657,6 +1673,10 @@ export class MeetingsService {
         },
       });
     });
+
+    this.googleCalendar?.triggerNonBlockingSyncForUsers([
+      meeting.student?.userId,
+    ]);
 
     return { deleted: true, id: taskId };
   }
@@ -2372,6 +2392,7 @@ export class MeetingsService {
       return task;
     });
 
+    this.googleCalendar?.triggerNonBlockingSyncForUsers([actor.id]);
     return { task: created };
   }
 
@@ -2471,6 +2492,7 @@ export class MeetingsService {
       },
     });
 
+    this.googleCalendar?.triggerNonBlockingSyncForUsers([existing.ownerUserId]);
     return { task: updated };
   }
 
@@ -2499,6 +2521,7 @@ export class MeetingsService {
       data: { archivedAt: new Date() },
     });
 
+    this.googleCalendar?.triggerNonBlockingSyncForUsers([existing.ownerUserId]);
     return { deleted: true, id: taskId };
   }
 
@@ -3267,6 +3290,7 @@ export class MeetingsService {
       return task;
     });
 
+    this.googleCalendar?.triggerNonBlockingSyncForUsers([targetOwner.id]);
     return { task: created };
   }
 
@@ -3377,6 +3401,7 @@ export class MeetingsService {
       return task;
     });
 
+    this.googleCalendar?.triggerNonBlockingSyncForUsers([existing.ownerUserId]);
     return { task: updated };
   }
 
@@ -3417,6 +3442,7 @@ export class MeetingsService {
       });
     });
 
+    this.googleCalendar?.triggerNonBlockingSyncForUsers([existing.ownerUserId]);
     return { deleted: true, id: taskId };
   }
 }

@@ -29,6 +29,7 @@ import { resourcesApi } from "../../../lib/services/resourcesApi";
 import { assignmentsApi } from "../../../lib/services/assignmentsApi";
 import { universitiesApi } from "../../../lib/services/universitiesApi";
 import WiseSelect from "../../../components/common/WiseSelect";
+import GoogleCalendarSettings from "../../../components/integrations/GoogleCalendarSettings/GoogleCalendarSettings";
 
 export default function AdminSettingsPage() {
   const { tr } = useLanguage();
@@ -368,6 +369,11 @@ export default function AdminSettingsPage() {
           </div>
         </div>
       </section>
+
+      {/* Personal Admin Google Calendar Integration */}
+      <div style={{ marginBottom: 18 }}>
+        <GoogleCalendarSettings returnPath="/admin/settings" />
+      </div>
 
       {loading || !form ? (
         <section className={styles.panel}>

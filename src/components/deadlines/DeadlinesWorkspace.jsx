@@ -22,6 +22,7 @@ import styles from "../../app/admin/Admin.module.css";
 import { ConfirmDialog, Modal, StatusBadge } from "../../app/admin/components/AdminUI";
 import WiseSelect from "../common/WiseSelect";
 import CreatorRoleBadge from "../common/CreatorRoleBadge";
+import GoogleCalendarConnectCard from "../meetings/GoogleCalendarConnectCard";
 import { useLanguage } from "../../i18n/LanguageContext";
 import { deadlinesApi } from "../../lib/services/deadlinesApi";
 import { meetingsApi } from "../../lib/services/meetingsApi";
@@ -458,6 +459,10 @@ export default function DeadlinesWorkspace({ role = "ADMIN" }) {
           </div>
         </div>
       </section>
+
+      <div style={{ marginBottom: 14 }}>
+        <GoogleCalendarConnectCard />
+      </div>
 
       <section className={styles.panelFlush}>
         <div className={styles.toolbar}>

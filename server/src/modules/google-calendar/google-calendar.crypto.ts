@@ -80,6 +80,7 @@ export interface SignedOAuthStatePayload {
   userId: string;
   role: UserRole;
   returnOrigin?: string;
+  returnPath?: string;
   nonce: string;
   exp: number;
 }
@@ -94,11 +95,13 @@ export function signOAuthState(
   userId: string,
   role: UserRole,
   returnOrigin?: string,
+  returnPath?: string,
 ): string {
   const payload: SignedOAuthStatePayload = {
     userId,
     role,
     ...(returnOrigin ? { returnOrigin } : {}),
+    ...(returnPath ? { returnPath } : {}),
     nonce: randomBytes(12).toString('hex'),
     exp: Date.now() + 15 * 60_000, // 15 minutes
   };

@@ -4,18 +4,26 @@ export const googleCalendarApi = {
   getStatus() {
     return apiClient.get('/integrations/google-calendar/status');
   },
-  getConnectUrl() {
-    return apiClient.get('/integrations/google-calendar/connect');
+  getConnectUrl(returnPath) {
+    const query = returnPath
+      ? `?returnPath=${encodeURIComponent(returnPath)}`
+      : '';
+    return apiClient.get(`/integrations/google-calendar/connect${query}`);
   },
-  updateSettings(syncEnabled) {
-    return apiClient.patch('/integrations/google-calendar/settings', {
-      syncEnabled,
-    });
+  updateSettings(payload) {
+    const body =
+      typeof payload === 'boolean'
+        ? { syncEnabled: payload }
+        : payload && typeof payload === 'object'
+          ? payload
+          : {};
+    return apiClient.patch('/integrations/google-calendar/settings', body);
   },
   syncNow() {
     return apiClient.post('/integrations/google-calendar/sync', {});
   },
-  disconnect() {
-    return apiClient.delete('/integrations/google-calendar/disconnect');
+  disconnect({ removeSyncedEvents = false } = {}) {
+    const query = removeSyncedEvents ? '?removeSyncedEvents=true' : '';
+    return apiClient.delete(`/integrations/google-calendar/disconnect${query}`);
   },
 };
