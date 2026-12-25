@@ -2390,5 +2390,194 @@ describe('WISE Full Automatic Google Calendar Synchronization & Native Reminders
       expect((await service.syncUserEventsByUserId('stu-1', mockFetch, fastRetry)).cancelled).toBe(0);
       expect((await service.syncUserEventsByUserId('cur-1', mockFetch, fastRetry)).cancelled).toBe(0);
     });
+
+    it('renders assignments, deadlines, tasks, requests, follow-ups, applications, and goals as all-day title banners (no time), keeps meetings timed, and assigns distinct colorIds per category', async () => {
+      const prisma = createMockPrisma();
+      seedConnectedUser(prisma, { id: 'adm-c', role: UserRole.ADMIN, email: 'admc@gmail.com' });
+      seedConnectedUser(prisma, { id: 'stu-c', role: UserRole.STUDENT, email: 'stuc@gmail.com' });
+      prisma._state.users['adm-c'].timezone = 'Asia/Bishkek';
+      prisma._state.users['stu-c'].timezone = 'Asia/Bishkek';
+
+      // Explicit non-midnight timestamp (18:00 UTC = 00:00 Bishkek / timed deadline)
+      const timedDue = new Date(Date.now() + 3 * 86_400_000);
+      timedDue.setUTCHours(18, 30, 0, 0);
+      const meetingStart = new Date(Date.now() + 4 * 86_400_000);
+      meetingStart.setUTCHours(10, 0, 0, 0);
+      const meetingEnd = new Date(meetingStart.getTime() + 45 * 60_000);
+
+      prisma._state.assignments.push({
+        id: 'asg-allday',
+        studentId: 'sp-stu-c',
+        title: 'Essay Assignment',
+        status: AssignmentStatus.IN_PROGRESS,
+        currentDeadlineAt: timedDue,
+        archivedAt: null,
+        student: { id: 'sp-stu-c', user: { fullName: 'Amina' } },
+      });
+      prisma._state.deadlines.push({
+        id: 'dl-allday',
+        studentId: 'sp-stu-c',
+        assignmentId: null,
+        title: 'Transcript Deadline',
+        category: 'Documents',
+        currentDueAt: timedDue,
+        isCompleted: false,
+        archivedAt: null,
+        student: { id: 'sp-stu-c', user: { fullName: 'Amina' } },
+      });
+      prisma._state.meetings.push({
+        id: 'mtg-timed',
+        studentId: 'sp-stu-c',
+        curatorId: null,
+        mentorId: null,
+        createdById: 'adm-c',
+        title: 'Weekly Call',
+        scheduledStartAt: meetingStart,
+        scheduledEndAt: meetingEnd,
+        durationMinutes: 45,
+        status: MeetingStatus.SCHEDULED,
+        archivedAt: null,
+        student: { user: { fullName: 'Amina' } },
+      });
+      prisma._state.staffTasks.push(
+        {
+          id: 'pt-allday',
+          ownerUserId: 'adm-c',
+          ownerUser: { id: 'adm-c', fullName: 'Admin', role: UserRole.ADMIN },
+          meetingId: null,
+          title: 'Admin Personal Task',
+          priority: 'HIGH',
+          status: StaffTaskStatus.PENDING,
+          dueAt: timedDue,
+          archivedAt: null,
+        },
+        {
+          id: 'fu-allday',
+          ownerUserId: 'adm-c',
+          ownerUser: { id: 'adm-c', fullName: 'Admin', role: UserRole.ADMIN },
+          meetingId: 'mtg-timed',
+          title: 'Post-call Follow-up',
+          priority: 'MEDIUM',
+          status: StaffTaskStatus.PENDING,
+          dueAt: timedDue,
+          archivedAt: null,
+        },
+      );
+      prisma._state.studentRequests.push({
+        id: 'req-allday',
+        studentId: 'sp-stu-c',
+        curatorId: null,
+        mentorId: null,
+        targetRole: UserRole.CURATOR,
+        title: 'Request Review',
+        status: StudentRequestStatus.PENDING_REVIEW,
+        deadlineAt: timedDue,
+        archivedAt: null,
+        student: { id: 'sp-stu-c', user: { fullName: 'Amina' } },
+      });
+      prisma._state.applications.push({
+        id: 'app-allday',
+        studentId: 'sp-stu-c',
+        university: { name: 'Harvard' },
+        applicationType: 'REGULAR_DECISION',
+        deadlineAt: timedDue,
+        status: ApplicationStatus.APPLYING,
+        archivedAt: null,
+        student: { id: 'sp-stu-c', user: { fullName: 'Amina' } },
+      });
+      prisma._state.goals.push({
+        id: 'goal-allday',
+        studentId: 'sp-stu-c',
+        title: 'Finish IELTS 7.5',
+        stage: 'PREPARATION',
+        status: GoalStatus.IN_PROGRESS,
+        targetDate: timedDue,
+        archivedAt: null,
+        student: { id: 'sp-stu-c', user: { fullName: 'Amina' } },
+      });
+
+      const posted: any[] = [];
+      let seq = 1;
+      const mockFetch = jest.fn(async (_url: any, init?: any) => {
+        if (init?.method === 'POST' && init?.body) {
+          posted.push(JSON.parse(init.body));
+        }
+        return { ok: true, status: 200, json: async () => ({ id: `ev-${seq++}` }) } as any;
+      }) as unknown as typeof fetch;
+
+      const service = new GoogleCalendarService(prisma, makeConfig());
+      const res = await service.syncUserEventsByUserId('adm-c', mockFetch, fastRetry);
+      expect(res.created).toBe(8);
+
+      const bySummary = (needle: string) =>
+        posted.find((e) => String(e.summary).includes(needle));
+
+      // All assignments, deadlines, tasks, follow-ups, requests, applications, goals are ALL-DAY (date only, no dateTime)
+      for (const label of [
+        'Essay Assignment',
+        'Transcript Deadline',
+        'Admin Personal Task',
+        'Post-call Follow-up',
+        'Request Review',
+        'Harvard',
+        'Finish IELTS 7.5',
+      ]) {
+        const ev = bySummary(label);
+        expect(ev).toBeDefined();
+        expect(ev.start.date).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+        expect(ev.end.date).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+        expect(ev.start.dateTime).toBeUndefined();
+        expect(ev.end.dateTime).toBeUndefined();
+      }
+
+      // Meetings remain TIMED in the exact scheduled period
+      const mtg = bySummary('Weekly Call');
+      expect(mtg).toBeDefined();
+      expect(mtg.start.dateTime).toBe(meetingStart.toISOString());
+      expect(mtg.end.dateTime).toBe(meetingEnd.toISOString());
+      expect(mtg.start.date).toBeUndefined();
+
+      // Distinct Google Calendar colorIds across all 8 event types
+      const colors = [
+        bySummary('Essay Assignment').colorId, // 6 Orange
+        bySummary('Transcript Deadline').colorId, // 5 Yellow
+        mtg.colorId, // 3 Purple
+        bySummary('Admin Personal Task').colorId, // 9 Blue
+        bySummary('Request Review').colorId, // 4 Pink
+        bySummary('Post-call Follow-up').colorId, // 7 Cyan
+        bySummary('Harvard').colorId, // 10 Green
+        bySummary('Finish IELTS 7.5').colorId, // 2 Sage
+      ];
+      expect(new Set(colors).size).toBe(8);
+
+      // Verify GoogleCalendarClient.patchEvent safely nulls dateTime/timeZone when converting timed -> all-day
+      const client = new GoogleCalendarClient();
+      let patchedBody: any = null;
+      await client.patchEvent(
+        'tok',
+        'primary',
+        'ev-1',
+        {
+          summary: 'Essay Assignment',
+          start: { date: '2027-01-10' },
+          end: { date: '2027-01-11' },
+        },
+        jest.fn(async (_u: any, init: any) => {
+          patchedBody = JSON.parse(init.body);
+          return { ok: true, status: 200, json: async () => ({ id: 'ev-1' }) };
+        }) as unknown as typeof fetch,
+        { maxAttempts: 1 },
+      );
+      expect(patchedBody.start).toEqual({
+        date: '2027-01-10',
+        dateTime: null,
+        timeZone: null,
+      });
+      expect(patchedBody.end).toEqual({
+        date: '2027-01-11',
+        dateTime: null,
+        timeZone: null,
+      });
+    });
   });
 });

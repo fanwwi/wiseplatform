@@ -58,12 +58,16 @@ export const MAX_GOOGLE_REMINDERS = 5;
 export const MAX_GOOGLE_REMINDER_MINUTES = 40_320; // 4 weeks (Google Calendar API limit)
 
 /**
- * Valid Google Calendar v3 event colorId values ("1".."11") for clear visual differentiation:
- * - "9" (Blueberry): Personal staff tasks, student requests, meeting follow-ups
- * - "6" (Tangerine / Orange): Student deadlines, homework, assignments, goals & milestones
- * - "3" (Grape / Purple): Meetings
+ * Valid Google Calendar v3 event colorId values ("1".."11") — distinct color per category:
+ * - "6" (Tangerine / Orange): Student Assignments & Homework
+ * - "5" (Banana / Yellow): Deadlines & Document Deadlines
+ * - "3" (Grape / Purple): Meetings & Calls
+ * - "9" (Blueberry / Blue): Personal Staff Tasks
+ * - "4" (Flamingo / Pink): Student Requests
+ * - "7" (Peacock / Teal-Cyan): Meeting Follow-ups
  * - "11" (Tomato / Red): Exams
- * - "10" (Basil / Green-Teal): Application deadlines
+ * - "10" (Basil / Green): University Application Deadlines
+ * - "2" (Sage / Light Green): Goals & Milestones
  */
 export const GOOGLE_CALENDAR_COLOR_BY_CATEGORY: Record<
   CalendarSyncCategory,
@@ -71,18 +75,18 @@ export const GOOGLE_CALENDAR_COLOR_BY_CATEGORY: Record<
 > = {
   assignments: '6',
   personalTasks: '9',
-  studentRequests: '9',
-  meetingFollowUps: '9',
+  studentRequests: '4',
+  meetingFollowUps: '7',
   meetings: '3',
   exams: '11',
   applications: '10',
-  documents: '6',
-  goalsMilestones: '6',
+  documents: '5',
+  goalsMilestones: '2',
   studentAssignments: '6',
-  studentDeadlines: '6',
+  studentDeadlines: '5',
   studentExams: '11',
   studentApplications: '10',
-  studentGoalsMilestones: '6',
+  studentGoalsMilestones: '2',
 };
 
 export const DEFAULT_REMINDER_PREFERENCES: Record<

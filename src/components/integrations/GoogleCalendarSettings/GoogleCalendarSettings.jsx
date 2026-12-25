@@ -1098,37 +1098,65 @@ export default function GoogleCalendarSettings({
                 <span className={styles.legendItem}>
                   <span
                     className={styles.legendDot}
-                    style={{ background: "var(--wise-info-dot)" }}
+                    style={{ background: "#f97316" }}
                   />
-                  {tr("Personal Tasks (Blue)", "Личные задачи (Синий)")}
+                  {tr("Assignments (Orange · All-day)", "Задания (Оранжевый · весь день)")}
                 </span>
                 <span className={styles.legendItem}>
                   <span
                     className={styles.legendDot}
-                    style={{ background: "var(--wise-orange-dot)" }}
+                    style={{ background: "#eab308" }}
                   />
-                  {tr("Student Deadlines (Orange)", "Дедлайны студентов (Оранжевый)")}
+                  {tr("Deadlines (Yellow · All-day)", "Дедлайны (Жёлтый · весь день)")}
                 </span>
                 <span className={styles.legendItem}>
                   <span
                     className={styles.legendDot}
-                    style={{ background: "var(--wise-purple-dot)" }}
+                    style={{ background: "#8b5cf6" }}
                   />
-                  {tr("Meetings (Purple)", "Встречи (Фиолетовый)")}
+                  {tr("Meetings & Calls (Purple · Timed)", "Встречи и созвоны (Фиолетовый · по времени)")}
                 </span>
                 <span className={styles.legendItem}>
                   <span
                     className={styles.legendDot}
-                    style={{ background: "var(--wise-danger-dot)" }}
+                    style={{ background: "#3b82f6" }}
+                  />
+                  {tr("Personal Tasks (Blue · All-day)", "Личные задачи (Синий · весь день)")}
+                </span>
+                <span className={styles.legendItem}>
+                  <span
+                    className={styles.legendDot}
+                    style={{ background: "#ec4899" }}
+                  />
+                  {tr("Student Requests (Pink · All-day)", "Запросы студентов (Розовый · весь день)")}
+                </span>
+                <span className={styles.legendItem}>
+                  <span
+                    className={styles.legendDot}
+                    style={{ background: "#06b6d4" }}
+                  />
+                  {tr("Follow-ups (Cyan · All-day)", "После встреч (Бирюзовый · весь день)")}
+                </span>
+                <span className={styles.legendItem}>
+                  <span
+                    className={styles.legendDot}
+                    style={{ background: "#ef4444" }}
                   />
                   {tr("Exams (Red)", "Экзамены (Красный)")}
                 </span>
                 <span className={styles.legendItem}>
                   <span
                     className={styles.legendDot}
-                    style={{ background: "var(--wise-teal-dot)" }}
+                    style={{ background: "#16a34a" }}
                   />
-                  {tr("Application Deadlines (Green)", "Заявки в вузы (Зелёный)")}
+                  {tr("Applications (Green · All-day)", "Заявки в вузы (Зелёный · весь день)")}
+                </span>
+                <span className={styles.legendItem}>
+                  <span
+                    className={styles.legendDot}
+                    style={{ background: "#22c55e" }}
+                  />
+                  {tr("Goals & Milestones (Sage · All-day)", "Цели и этапы (Салатовый · весь день)")}
                 </span>
               </div>
             </div>

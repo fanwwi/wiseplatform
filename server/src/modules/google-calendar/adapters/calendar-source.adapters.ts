@@ -184,7 +184,9 @@ export const assignmentsAdapter: CalendarSourceAdapter = {
     for (const a of assignments) {
       if (!a.currentDeadlineAt) continue;
       const due = new Date(a.currentDeadlineAt);
-      const timing = buildDeadlineTiming(due, ctx.timezone);
+      const timing = buildDeadlineTiming(due, ctx.timezone, {
+        forceAllDay: true,
+      });
       const isActive =
         !a.archivedAt &&
         a.status !== AssignmentStatus.APPROVED &&
@@ -255,7 +257,9 @@ export const staffTasksAdapter: CalendarSourceAdapter = {
       // Defensive isolation guard against mocks that ignore where.ownerUserId
       if (ctx.role !== UserRole.ADMIN && t.ownerUserId !== ctx.userId) continue;
       const due = new Date(t.dueAt);
-      const timing = buildDeadlineTiming(due, ctx.timezone);
+      const timing = buildDeadlineTiming(due, ctx.timezone, {
+        forceAllDay: true,
+      });
       const isCompleted =
         Boolean(t.isCompleted) || t.status === StaffTaskStatus.COMPLETED;
       const isActive = !t.archivedAt && !isCompleted;
@@ -344,7 +348,9 @@ export const meetingFollowUpsAdapter: CalendarSourceAdapter = {
       for (const f of studentFollowUps) {
         if (!f.deadlineAt) continue;
         const due = new Date(f.deadlineAt);
-        const timing = buildDeadlineTiming(due, ctx.timezone);
+        const timing = buildDeadlineTiming(due, ctx.timezone, {
+          forceAllDay: true,
+        });
         const isActive = !f.archivedAt && !f.isCompleted && Boolean(f.isPublished);
         const deepLink = buildWiseDeepLink(
           ctx.frontendOrigin,
@@ -393,7 +399,9 @@ export const meetingFollowUpsAdapter: CalendarSourceAdapter = {
       if (!f.dueAt) continue;
       if (ctx.role !== UserRole.ADMIN && f.ownerUserId !== ctx.userId) continue;
       const due = new Date(f.dueAt);
-      const timing = buildDeadlineTiming(due, ctx.timezone);
+      const timing = buildDeadlineTiming(due, ctx.timezone, {
+        forceAllDay: true,
+      });
       const isCompleted =
         Boolean(f.isCompleted) || f.status === StaffTaskStatus.COMPLETED;
       const isActive = !f.archivedAt && !isCompleted;
@@ -505,7 +513,9 @@ export const studentRequestsAdapter: CalendarSourceAdapter = {
     for (const r of requests) {
       if (!r.deadlineAt) continue;
       const due = new Date(r.deadlineAt);
-      const timing = buildDeadlineTiming(due, ctx.timezone);
+      const timing = buildDeadlineTiming(due, ctx.timezone, {
+        forceAllDay: true,
+      });
       const isActive =
         !r.archivedAt && r.status !== StudentRequestStatus.APPROVED;
       const assignedStaffName =
@@ -613,7 +623,9 @@ export const examsAdapter: CalendarSourceAdapter = {
       if (exam.registrationDate) {
         const regDt = new Date(exam.registrationDate);
         if (regDt >= ctx.windowStart && regDt <= ctx.windowEnd) {
-          const timing = buildDeadlineTiming(regDt, ctx.timezone);
+          const timing = buildDeadlineTiming(regDt, ctx.timezone, {
+            forceAllDay: true,
+          });
           out.push({
             entityType: CalendarSyncEntityType.EXAM,
             entityId: exam.id,
@@ -664,7 +676,9 @@ export const applicationsAdapter: CalendarSourceAdapter = {
     for (const app of applications) {
       if (!app.deadlineAt) continue;
       const due = new Date(app.deadlineAt);
-      const timing = buildDeadlineTiming(due, ctx.timezone);
+      const timing = buildDeadlineTiming(due, ctx.timezone, {
+        forceAllDay: true,
+      });
       const isSubmittedOrFinal =
         app.status === ApplicationStatus.SUBMITTED ||
         app.status === ApplicationStatus.ACCEPTED ||
@@ -735,7 +749,9 @@ export const documentDeadlinesAdapter: CalendarSourceAdapter = {
       for (const req of reqs) {
         if (!req.dueAt) continue;
         const due = new Date(req.dueAt);
-        const timing = buildDeadlineTiming(due, ctx.timezone);
+        const timing = buildDeadlineTiming(due, ctx.timezone, {
+          forceAllDay: true,
+        });
         const isDone =
           req.status === RequirementStatus.COMPLETED ||
           req.status === RequirementStatus.SUBMITTED ||
@@ -784,7 +800,9 @@ export const documentDeadlinesAdapter: CalendarSourceAdapter = {
       for (const d of deadlines) {
         if (d.assignmentId) continue; // Defensive dedupe against mocks ignoring where.assignmentId
         const due = new Date(d.currentDueAt);
-        const timing = buildDeadlineTiming(due, ctx.timezone);
+        const timing = buildDeadlineTiming(due, ctx.timezone, {
+          forceAllDay: true,
+        });
         const isActive = !d.archivedAt && !d.isCompleted;
         const isDocCategory = /doc|transcript|rec|cert|financial/i.test(
           d.category || '',
@@ -842,7 +860,9 @@ export const goalsMilestonesAdapter: CalendarSourceAdapter = {
       for (const g of goals) {
         if (!g.targetDate) continue;
         const due = new Date(g.targetDate);
-        const timing = buildDeadlineTiming(due, ctx.timezone);
+        const timing = buildDeadlineTiming(due, ctx.timezone, {
+          forceAllDay: true,
+        });
         const isActive = !g.archivedAt && g.status !== GoalStatus.COMPLETED;
         const deepLink = buildWiseDeepLink(
           ctx.frontendOrigin,
@@ -884,7 +904,9 @@ export const goalsMilestonesAdapter: CalendarSourceAdapter = {
       for (const ms of milestones) {
         if (!ms.dueAt) continue;
         const due = new Date(ms.dueAt);
-        const timing = buildDeadlineTiming(due, ctx.timezone);
+        const timing = buildDeadlineTiming(due, ctx.timezone, {
+          forceAllDay: true,
+        });
         const isDone =
           Boolean(ms.isCompleted) || ms.status === MilestoneStatus.APPROVED;
         const isActive = !ms.archivedAt && !isDone;
@@ -975,7 +997,9 @@ export const staffStudentAssignmentsAdapter: CalendarSourceAdapter = {
       if (!a.currentDeadlineAt) continue;
       const studentName = a.student?.user?.fullName || 'Student';
       const due = new Date(a.currentDeadlineAt);
-      const timing = buildDeadlineTiming(due, ctx.timezone);
+      const timing = buildDeadlineTiming(due, ctx.timezone, {
+        forceAllDay: true,
+      });
       const isActive =
         !a.archivedAt &&
         a.status !== AssignmentStatus.APPROVED &&
@@ -1048,7 +1072,9 @@ export const staffStudentDeadlinesAdapter: CalendarSourceAdapter = {
         if (!req.dueAt || !req.application) continue;
         const studentName = req.application.student?.user?.fullName || 'Student';
         const due = new Date(req.dueAt);
-        const timing = buildDeadlineTiming(due, ctx.timezone);
+        const timing = buildDeadlineTiming(due, ctx.timezone, {
+          forceAllDay: true,
+        });
         const isActive =
           !req.archivedAt &&
           req.status !== RequirementStatus.COMPLETED &&
@@ -1105,7 +1131,9 @@ export const staffStudentDeadlinesAdapter: CalendarSourceAdapter = {
         if (d.assignmentId) continue;
         const studentName = d.student?.user?.fullName || 'Student';
         const due = new Date(d.currentDueAt);
-        const timing = buildDeadlineTiming(due, ctx.timezone);
+        const timing = buildDeadlineTiming(due, ctx.timezone, {
+          forceAllDay: true,
+        });
         const isActive = !d.archivedAt && !d.isCompleted;
         const deepLink = getStaffStudentTabLink(ctx, d.studentId, 'deadlines');
 
@@ -1151,7 +1179,9 @@ export const staffStudentDeadlinesAdapter: CalendarSourceAdapter = {
         if (!f.deadlineAt) continue;
         const studentName = f.student?.user?.fullName || 'Student';
         const due = new Date(f.deadlineAt);
-        const timing = buildDeadlineTiming(due, ctx.timezone);
+        const timing = buildDeadlineTiming(due, ctx.timezone, {
+          forceAllDay: true,
+        });
         const isActive = !f.archivedAt && !f.isCompleted && Boolean(f.isPublished);
         const deepLink = buildWiseDeepLink(
           ctx.frontendOrigin,
@@ -1252,7 +1282,9 @@ export const staffStudentExamsAdapter: CalendarSourceAdapter = {
       if (t.registrationDate) {
         const regDt = new Date(t.registrationDate);
         if (regDt >= ctx.windowStart && regDt <= ctx.windowEnd) {
-          const timing = buildDeadlineTiming(regDt, ctx.timezone);
+          const timing = buildDeadlineTiming(regDt, ctx.timezone, {
+            forceAllDay: true,
+          });
           out.push({
             entityType: CalendarSyncEntityType.EXAM,
             entityId: t.id,
@@ -1311,7 +1343,9 @@ export const staffStudentApplicationsAdapter: CalendarSourceAdapter = {
       if (!app.deadlineAt) continue;
       const studentName = app.student?.user?.fullName || 'Student';
       const due = new Date(app.deadlineAt);
-      const timing = buildDeadlineTiming(due, ctx.timezone);
+      const timing = buildDeadlineTiming(due, ctx.timezone, {
+        forceAllDay: true,
+      });
       const isClosed =
         app.status === ApplicationStatus.SUBMITTED ||
         app.status === ApplicationStatus.ACCEPTED ||
@@ -1381,7 +1415,9 @@ export const staffStudentGoalsMilestonesAdapter: CalendarSourceAdapter = {
         if (!g.targetDate) continue;
         const studentName = g.student?.user?.fullName || 'Student';
         const due = new Date(g.targetDate);
-        const timing = buildDeadlineTiming(due, ctx.timezone);
+        const timing = buildDeadlineTiming(due, ctx.timezone, {
+          forceAllDay: true,
+        });
         const isActive = !g.archivedAt && g.status !== GoalStatus.COMPLETED;
         const deepLink = getStaffStudentTabLink(ctx, g.studentId, 'goals');
 
@@ -1434,7 +1470,9 @@ export const staffStudentGoalsMilestonesAdapter: CalendarSourceAdapter = {
         if (!ms.dueAt || !ms.goal) continue;
         const studentName = ms.goal.student?.user?.fullName || 'Student';
         const due = new Date(ms.dueAt);
-        const timing = buildDeadlineTiming(due, ctx.timezone);
+        const timing = buildDeadlineTiming(due, ctx.timezone, {
+          forceAllDay: true,
+        });
         const isDone =
           Boolean(ms.isCompleted) || ms.status === MilestoneStatus.APPROVED;
         const isActive = !ms.archivedAt && !isDone;

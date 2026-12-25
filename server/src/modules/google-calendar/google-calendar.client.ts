@@ -269,6 +269,24 @@ export class GoogleCalendarClient {
     fetchFn: typeof fetch = fetch,
     retry?: RetryConfig,
   ) {
+    // Google Calendar PATCH merges start/end subfields; explicitly null out the
+    // opposite representation so transitioning timed <-> all-day never triggers HTTP 400.
+    const patchBody: Record<string, unknown> = { ...body };
+    const startObj = patchBody.start as Record<string, unknown> | undefined;
+    const endObj = patchBody.end as Record<string, unknown> | undefined;
+    if (startObj && typeof startObj === 'object') {
+      patchBody.start =
+        'date' in startObj
+          ? { date: startObj.date, dateTime: null, timeZone: null }
+          : { ...startObj, date: null };
+    }
+    if (endObj && typeof endObj === 'object') {
+      patchBody.end =
+        'date' in endObj
+          ? { date: endObj.date, dateTime: null, timeZone: null }
+          : { ...endObj, date: null };
+    }
+
     return this.requestWithRetry<{ id: string }>(
       `${buildCalendarEventsUrl(calendarId)}/${encodeURIComponent(googleEventId)}`,
       {
@@ -277,7 +295,7 @@ export class GoogleCalendarClient {
           Authorization: `Bearer ${accessToken}`,
           'Content-Type': 'application/json',
         },
-        body: JSON.stringify(body),
+        body: JSON.stringify(patchBody),
       },
       fetchFn,
       retry,
