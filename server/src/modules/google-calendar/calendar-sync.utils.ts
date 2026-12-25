@@ -132,8 +132,17 @@ export function formatReadableDate(date: Date, timezone: string, allDay: boolean
  */
 export function formatEventTitle(prefix: string, rawTitle: string): string {
   const cleaned = String(rawTitle || '').replace(/\s+/g, ' ').trim();
-  const combined = `${prefix}: ${cleaned || 'WISE Event'}`;
+  const combined = prefix ? `${prefix}: ${cleaned || 'WISE Event'}` : cleaned || 'WISE Event';
   return combined.length > 180 ? `${combined.slice(0, 177)}...` : combined;
+}
+
+/**
+ * Clean, holiday-style top-banner title (no verbose prefix) so all-day events
+ * remain immediately readable in Google Calendar's top day header.
+ */
+export function formatBannerTitle(rawTitle: string, fallback = 'WISE Event'): string {
+  const cleaned = String(rawTitle || '').replace(/\s+/g, ' ').trim() || fallback;
+  return cleaned.length > 130 ? `${cleaned.slice(0, 127)}...` : cleaned;
 }
 
 /**
@@ -326,6 +335,9 @@ export function buildGoogleCalendarEventBody(
     ...(colorId ? { colorId } : {}),
     start,
     end,
+    // Holiday-style all-day banners are marked "Free" (transparent) in Google Calendar's
+    // top day bar, while timed meetings/calls block time as "Busy" (opaque).
+    transparency: event.allDay ? 'transparent' : 'opaque',
     visibility: event.visibility ?? 'private',
     reminders,
     extendedProperties: {

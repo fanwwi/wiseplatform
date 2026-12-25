@@ -21,6 +21,7 @@ import {
 import {
   buildDeadlineTiming,
   buildWiseDeepLink,
+  formatBannerTitle,
   formatEventTitle,
   formatReadableDate,
 } from '../calendar-sync.utils';
@@ -206,7 +207,7 @@ export const assignmentsAdapter: CalendarSourceAdapter = {
         eventPurpose: 'PRIMARY',
         category: 'assignments',
         active: isActive,
-        summary: formatEventTitle('Assignment Deadline', a.title),
+        summary: formatBannerTitle(a.title, 'Assignment'),
         description: [
           'WISE',
           `Student: ${ctx.fullName}`,
@@ -270,16 +271,10 @@ export const staffTasksAdapter: CalendarSourceAdapter = {
       let summary: string;
       let deepLinkPath: string;
       if (isOwnTask) {
-        summary = formatEventTitle('Task Deadline', t.title);
+        summary = formatBannerTitle(t.title, 'Task');
         deepLinkPath = `${basePath}/assignments?tab=my-tasks`;
       } else {
-        const roleTag =
-          ownerRole === UserRole.CURATOR
-            ? 'Curator Task'
-            : ownerRole === UserRole.MENTOR
-              ? 'Mentor Task'
-              : 'Staff Task';
-        summary = formatStaffStudentTitle(roleTag, ownerName || 'Staff', t.title);
+        summary = formatStaffStudentTitle(ownerName || 'Staff', t.title);
         deepLinkPath =
           ownerRole === UserRole.MENTOR
             ? '/admin/assignments?tab=mentor-tasks'
@@ -363,7 +358,7 @@ export const meetingFollowUpsAdapter: CalendarSourceAdapter = {
           eventPurpose: 'STUDENT_FOLLOW_UP',
           category: 'meetingFollowUps',
           active: isActive,
-          summary: formatEventTitle('Meeting Follow-up', f.title),
+          summary: formatBannerTitle(f.title, 'Follow-up'),
           description: [
             'WISE',
             f.meeting?.title ? `Related meeting: ${f.meeting.title}` : null,
@@ -410,16 +405,8 @@ export const meetingFollowUpsAdapter: CalendarSourceAdapter = {
       const ownerName = f.ownerUser?.fullName || null;
 
       const summary = isOwnTask
-        ? formatEventTitle('Meeting Follow-up', f.title)
-        : formatStaffStudentTitle(
-            ownerRole === UserRole.CURATOR
-              ? 'Curator Follow-up'
-              : ownerRole === UserRole.MENTOR
-                ? 'Mentor Follow-up'
-                : 'Staff Follow-up',
-            ownerName || 'Staff',
-            f.title,
-          );
+        ? formatBannerTitle(f.title, 'Follow-up')
+        : formatStaffStudentTitle(ownerName || 'Staff', f.title);
 
       const deepLink = buildWiseDeepLink(
         ctx.frontendOrigin,
@@ -534,7 +521,9 @@ export const studentRequestsAdapter: CalendarSourceAdapter = {
           ctx.role === UserRole.ADMIN ? 'ADMIN_STAFF_REQUEST' : 'PRIMARY',
         category: 'studentRequests',
         active: isActive,
-        summary: formatEventTitle('Student Request', r.title),
+        summary: r.student?.user?.fullName
+          ? formatStaffStudentTitle(r.student.user.fullName, r.title)
+          : formatBannerTitle(r.title, 'Student Request'),
         description: [
           'WISE',
           r.student?.user?.fullName
@@ -696,7 +685,7 @@ export const applicationsAdapter: CalendarSourceAdapter = {
         eventPurpose: 'PRIMARY',
         category: 'applications',
         active: isActive,
-        summary: formatEventTitle('Application Deadline', titleName),
+        summary: formatBannerTitle(titleName, 'University Application'),
         description: [
           'WISE',
           `University: ${titleName}`,
@@ -758,7 +747,6 @@ export const documentDeadlinesAdapter: CalendarSourceAdapter = {
           req.status === RequirementStatus.WAIVED;
         const isActive = !req.archivedAt && !isDone;
         const isDoc = DOCUMENT_REQUIREMENT_TYPES.has(req.requirementType);
-        const prefix = isDoc ? 'Document Deadline' : 'Application Deadline';
         const deepLink = buildWiseDeepLink(
           ctx.frontendOrigin,
           `/student/universities?applicationId=${req.applicationId}`,
@@ -770,7 +758,10 @@ export const documentDeadlinesAdapter: CalendarSourceAdapter = {
           eventPurpose: 'PRIMARY',
           category: 'documents',
           active: isActive,
-          summary: formatEventTitle(prefix, req.title),
+          summary: formatBannerTitle(
+            req.title,
+            isDoc ? 'Document Deadline' : 'Application Requirement',
+          ),
           description: [
             'WISE',
             req.application?.university?.name
@@ -807,7 +798,6 @@ export const documentDeadlinesAdapter: CalendarSourceAdapter = {
         const isDocCategory = /doc|transcript|rec|cert|financial/i.test(
           d.category || '',
         );
-        const prefix = isDocCategory ? 'Document Deadline' : 'Deadline';
         const deepLink = buildWiseDeepLink(
           ctx.frontendOrigin,
           '/student/deadlines',
@@ -819,7 +809,10 @@ export const documentDeadlinesAdapter: CalendarSourceAdapter = {
           eventPurpose: 'PRIMARY',
           category: 'documents',
           active: isActive,
-          summary: formatEventTitle(prefix, d.title),
+          summary: formatBannerTitle(
+            d.title,
+            isDocCategory ? 'Document Deadline' : 'Deadline',
+          ),
           description: [
             'WISE',
             d.category ? `Category: ${d.category}` : null,
@@ -875,7 +868,7 @@ export const goalsMilestonesAdapter: CalendarSourceAdapter = {
           eventPurpose: 'PRIMARY',
           category: 'goalsMilestones',
           active: isActive,
-          summary: formatEventTitle('Goal Deadline', g.title),
+          summary: formatBannerTitle(g.title, 'Goal'),
           description: [
             'WISE',
             `Stage: ${g.stage}`,
@@ -921,7 +914,7 @@ export const goalsMilestonesAdapter: CalendarSourceAdapter = {
           eventPurpose: 'PRIMARY',
           category: 'goalsMilestones',
           active: isActive,
-          summary: formatEventTitle('Milestone', ms.title),
+          summary: formatBannerTitle(ms.title, 'Milestone'),
           description: [
             'WISE',
             ms.goal?.title ? `Goal: ${ms.goal.title}` : null,
@@ -948,13 +941,12 @@ export const goalsMilestonesAdapter: CalendarSourceAdapter = {
 // =============================================================================
 
 function formatStaffStudentTitle(
-  tag: string,
-  studentName: string,
+  personName: string,
   itemTitle: string,
 ): string {
-  const cleanStudent = (studentName || 'Student').trim();
+  const cleanPerson = (personName || 'Student').trim();
   const cleanItem = (itemTitle || 'Untitled').trim();
-  const combined = `[${tag}] ${cleanStudent} — ${cleanItem}`;
+  const combined = `${cleanPerson} — ${cleanItem}`;
   return combined.length > 130 ? `${combined.slice(0, 127)}...` : combined;
 }
 
@@ -1014,7 +1006,7 @@ export const staffStudentAssignmentsAdapter: CalendarSourceAdapter = {
         eventPurpose: 'STUDENT_ACADEMIC',
         category: 'studentAssignments',
         active: isActive,
-        summary: formatStaffStudentTitle('Student Deadline', studentName, a.title),
+        summary: formatStaffStudentTitle(studentName, a.title),
         description: [
           `Student: ${studentName}`,
           'Type: Assignment / Homework',
@@ -1091,11 +1083,7 @@ export const staffStudentDeadlinesAdapter: CalendarSourceAdapter = {
           eventPurpose: 'STUDENT_ACADEMIC',
           category: 'studentDeadlines',
           active: isActive,
-          summary: formatStaffStudentTitle(
-            'Student Deadline',
-            studentName,
-            req.title,
-          ),
+          summary: formatStaffStudentTitle(studentName, req.title),
           description: [
             `Student: ${studentName}`,
             'Type: Document / Application Requirement',
@@ -1143,11 +1131,7 @@ export const staffStudentDeadlinesAdapter: CalendarSourceAdapter = {
           eventPurpose: 'STUDENT_ACADEMIC',
           category: 'studentDeadlines',
           active: isActive,
-          summary: formatStaffStudentTitle(
-            'Student Deadline',
-            studentName,
-            d.title,
-          ),
+          summary: formatStaffStudentTitle(studentName, d.title),
           description: [
             `Student: ${studentName}`,
             `Type: ${d.category || 'Academic Deadline'}`,
@@ -1194,11 +1178,7 @@ export const staffStudentDeadlinesAdapter: CalendarSourceAdapter = {
           eventPurpose: 'STUDENT_ACADEMIC',
           category: 'studentDeadlines',
           active: isActive,
-          summary: formatStaffStudentTitle(
-            'Student Follow-up',
-            studentName,
-            f.title,
-          ),
+          summary: formatStaffStudentTitle(studentName, f.title),
           description: [
             `Student: ${studentName}`,
             'Type: Published Student Meeting Follow-up',
@@ -1264,7 +1244,7 @@ export const staffStudentExamsAdapter: CalendarSourceAdapter = {
             eventPurpose: 'STUDENT_ACADEMIC',
             category: 'studentExams',
             active: isActive,
-            summary: formatStaffStudentTitle('Student Exam', studentName, examLabel),
+            summary: formatStaffStudentTitle(studentName, examLabel),
             description: [
               `Student: ${studentName}`,
               `Type: Exam (${t.testType})`,
@@ -1292,9 +1272,8 @@ export const staffStudentExamsAdapter: CalendarSourceAdapter = {
             category: 'studentExams',
             active: isActive,
             summary: formatStaffStudentTitle(
-              'Student Exam Registration',
               studentName,
-              examLabel,
+              `${examLabel} Registration`,
             ),
             description: [
               `Student: ${studentName}`,
@@ -1360,11 +1339,7 @@ export const staffStudentApplicationsAdapter: CalendarSourceAdapter = {
         eventPurpose: 'STUDENT_ACADEMIC',
         category: 'studentApplications',
         active: isActive,
-        summary: formatStaffStudentTitle(
-          'Student Application',
-          studentName,
-          uniName,
-        ),
+        summary: formatStaffStudentTitle(studentName, uniName),
         description: [
           `Student: ${studentName}`,
           'Type: University Application Deadline',
@@ -1427,7 +1402,7 @@ export const staffStudentGoalsMilestonesAdapter: CalendarSourceAdapter = {
           eventPurpose: 'STUDENT_ACADEMIC',
           category: 'studentGoalsMilestones',
           active: isActive,
-          summary: formatStaffStudentTitle('Student Goal', studentName, g.title),
+          summary: formatStaffStudentTitle(studentName, g.title),
           description: [
             `Student: ${studentName}`,
             'Type: Student Goal Deadline',
@@ -1484,11 +1459,7 @@ export const staffStudentGoalsMilestonesAdapter: CalendarSourceAdapter = {
           eventPurpose: 'STUDENT_ACADEMIC',
           category: 'studentGoalsMilestones',
           active: isActive,
-          summary: formatStaffStudentTitle(
-            'Student Milestone',
-            studentName,
-            ms.title,
-          ),
+          summary: formatStaffStudentTitle(studentName, ms.title),
           description: [
             `Student: ${studentName}`,
             'Type: Student Milestone Deadline',

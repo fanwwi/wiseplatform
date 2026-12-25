@@ -1644,8 +1644,9 @@ describe('WISE Full Automatic Google Calendar Synchronization & Native Reminders
       expect(JSON.stringify(cur1Events)).not.toContain('Secret Other Homework');
 
       const curAsgEv = cur1Events.find((e) => e.summary.includes('University Essay'));
-      expect(curAsgEv.summary).toBe('[Student Deadline] Amina K. — University Essay');
-      expect(curAsgEv.colorId).toBe('6'); // Orange for Student Deadlines
+      expect(curAsgEv.summary).toBe('Amina K. — University Essay');
+      expect(curAsgEv.colorId).toBe('6'); // Orange for Student Assignments
+      expect(curAsgEv.transparency).toBe('transparent'); // Holiday-style top banner (Free)
       expect(curAsgEv.extendedProperties.private.wiseEventPurpose).toBe('STUDENT_ACADEMIC');
       expect(curAsgEv.reminders.overrides.length).toBeGreaterThan(0);
 
@@ -2512,7 +2513,8 @@ describe('WISE Full Automatic Google Calendar Synchronization & Native Reminders
       const bySummary = (needle: string) =>
         posted.find((e) => String(e.summary).includes(needle));
 
-      // All assignments, deadlines, tasks, follow-ups, requests, applications, goals are ALL-DAY (date only, no dateTime)
+      // All assignments, deadlines, tasks, follow-ups, requests, applications, goals are ALL-DAY
+      // holiday-style top banners (date only, no dateTime, transparency: 'transparent')
       for (const label of [
         'Essay Assignment',
         'Transcript Deadline',
@@ -2528,14 +2530,16 @@ describe('WISE Full Automatic Google Calendar Synchronization & Native Reminders
         expect(ev.end.date).toMatch(/^\d{4}-\d{2}-\d{2}$/);
         expect(ev.start.dateTime).toBeUndefined();
         expect(ev.end.dateTime).toBeUndefined();
+        expect(ev.transparency).toBe('transparent');
       }
 
-      // Meetings remain TIMED in the exact scheduled period
+      // Meetings remain TIMED in the exact scheduled period and block time (opaque)
       const mtg = bySummary('Weekly Call');
       expect(mtg).toBeDefined();
       expect(mtg.start.dateTime).toBe(meetingStart.toISOString());
       expect(mtg.end.dateTime).toBe(meetingEnd.toISOString());
       expect(mtg.start.date).toBeUndefined();
+      expect(mtg.transparency).toBe('opaque');
 
       // Distinct Google Calendar colorIds across all 8 event types
       const colors = [
