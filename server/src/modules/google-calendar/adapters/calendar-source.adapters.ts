@@ -820,6 +820,507 @@ export const goalsMilestonesAdapter: CalendarSourceAdapter = {
   },
 };
 
+// =============================================================================
+// STAFF AUTHORIZED STUDENT ACADEMIC ADAPTERS (CURATOR / MENTOR / ADMIN)
+// Strictly scoped to server-resolved `ctx.authorizedStudentIds` (never trusts
+// frontend IDs; independent `STUDENT_ACADEMIC` eventPurpose per recipient).
+// =============================================================================
+
+function formatStaffStudentTitle(
+  tag: string,
+  studentName: string,
+  itemTitle: string,
+): string {
+  const cleanStudent = (studentName || 'Student').trim();
+  const cleanItem = (itemTitle || 'Untitled').trim();
+  const combined = `[${tag}] ${cleanStudent} — ${cleanItem}`;
+  return combined.length > 130 ? `${combined.slice(0, 127)}...` : combined;
+}
+
+function getStaffStudentTabLink(
+  ctx: CalendarSyncUserContext,
+  studentId: string,
+  tab: string,
+): string {
+  const basePath = getRoleBasePath(ctx.role);
+  return buildWiseDeepLink(
+    ctx.frontendOrigin,
+    `${basePath}/students/${studentId}?tab=${tab}`,
+  );
+}
+
+/**
+ * 10. Staff — Authorized Student Assignments & Homework (`studentAssignments`).
+ */
+export const staffStudentAssignmentsAdapter: CalendarSourceAdapter = {
+  name: 'staffStudentAssignments',
+  category: 'studentAssignments',
+  async collect(prisma, ctx) {
+    if (ctx.role === UserRole.STUDENT || ctx.authorizedStudentIds.length === 0) {
+      return [];
+    }
+    if (typeof prisma.studentAssignment?.findMany !== 'function') return [];
+
+    const assignments = await prisma.studentAssignment.findMany({
+      where: {
+        studentId: { in: ctx.authorizedStudentIds },
+        currentDeadlineAt: { gte: ctx.windowStart, lte: ctx.windowEnd },
+      },
+      include: {
+        student: { select: { id: true, user: { select: { fullName: true } } } },
+      },
+    });
+
+    const out: SyncCandidateEvent[] = [];
+    for (const a of assignments) {
+      if (!a.currentDeadlineAt) continue;
+      const studentName = a.student?.user?.fullName || 'Student';
+      const due = new Date(a.currentDeadlineAt);
+      const timing = buildDeadlineTiming(due, ctx.timezone);
+      const isActive =
+        !a.archivedAt &&
+        a.status !== AssignmentStatus.APPROVED &&
+        a.status !== AssignmentStatus.SUBMITTED &&
+        a.status !== AssignmentStatus.UNDER_REVIEW &&
+        a.status !== AssignmentStatus.REQUIRES_CHECK;
+
+      const deepLink = getStaffStudentTabLink(ctx, a.studentId, 'assignments');
+      out.push({
+        entityType: CalendarSyncEntityType.ASSIGNMENT,
+        entityId: a.id,
+        eventPurpose: 'STUDENT_ACADEMIC',
+        category: 'studentAssignments',
+        active: isActive,
+        summary: formatStaffStudentTitle('Student Deadline', studentName, a.title),
+        description: [
+          `Student: ${studentName}`,
+          'Type: Assignment / Homework',
+          `Status: ${a.status}`,
+          `Due date: ${formatReadableDate(due, ctx.timezone, timing.allDay)}`,
+          'Platform: WISE',
+          `Open assignment in WISE: ${deepLink}`,
+        ].join('\n'),
+        ...timing,
+        timezone: ctx.timezone,
+        visibility: 'private',
+      });
+    }
+    return out;
+  },
+};
+
+/**
+ * 11. Staff — Authorized Student Document & Standalone Academic Deadlines (`studentDeadlines`).
+ * Excludes assignment-linked Deadline rows to guarantee zero duplication with `studentAssignments`.
+ */
+export const staffStudentDeadlinesAdapter: CalendarSourceAdapter = {
+  name: 'staffStudentDeadlines',
+  category: 'studentDeadlines',
+  async collect(prisma, ctx) {
+    if (ctx.role === UserRole.STUDENT || ctx.authorizedStudentIds.length === 0) {
+      return [];
+    }
+    const out: SyncCandidateEvent[] = [];
+
+    if (typeof prisma.applicationRequirement?.findMany === 'function') {
+      const requirements = await prisma.applicationRequirement.findMany({
+        where: {
+          application: {
+            studentId: { in: ctx.authorizedStudentIds },
+            archivedAt: null,
+          },
+          dueAt: { gte: ctx.windowStart, lte: ctx.windowEnd },
+        },
+        include: {
+          application: {
+            select: {
+              id: true,
+              studentId: true,
+              university: { select: { name: true } },
+              student: {
+                select: { id: true, user: { select: { fullName: true } } },
+              },
+            },
+          },
+        },
+      });
+
+      for (const req of requirements) {
+        if (!req.dueAt || !req.application) continue;
+        const studentName = req.application.student?.user?.fullName || 'Student';
+        const due = new Date(req.dueAt);
+        const timing = buildDeadlineTiming(due, ctx.timezone);
+        const isActive =
+          !req.archivedAt &&
+          req.status !== RequirementStatus.COMPLETED &&
+          req.status !== RequirementStatus.WAIVED;
+        const deepLink = getStaffStudentTabLink(
+          ctx,
+          req.application.studentId,
+          'universities',
+        );
+
+        out.push({
+          entityType: CalendarSyncEntityType.DOCUMENT_DEADLINE,
+          entityId: req.id,
+          eventPurpose: 'STUDENT_ACADEMIC',
+          category: 'studentDeadlines',
+          active: isActive,
+          summary: formatStaffStudentTitle(
+            'Student Deadline',
+            studentName,
+            req.title,
+          ),
+          description: [
+            `Student: ${studentName}`,
+            'Type: Document / Application Requirement',
+            req.application.university?.name
+              ? `University: ${req.application.university.name}`
+              : null,
+            `Due date: ${formatReadableDate(due, ctx.timezone, timing.allDay)}`,
+            'Platform: WISE',
+            `Open in WISE: ${deepLink}`,
+          ]
+            .filter(Boolean)
+            .join('\n'),
+          ...timing,
+          timezone: ctx.timezone,
+          visibility: 'private',
+        });
+      }
+    }
+
+    if (typeof prisma.deadline?.findMany === 'function') {
+      const deadlines = await prisma.deadline.findMany({
+        where: {
+          studentId: { in: ctx.authorizedStudentIds },
+          assignmentId: null,
+          currentDueAt: { gte: ctx.windowStart, lte: ctx.windowEnd },
+        },
+        include: {
+          student: { select: { id: true, user: { select: { fullName: true } } } },
+        },
+      });
+
+      for (const d of deadlines) {
+        if (d.assignmentId) continue;
+        const studentName = d.student?.user?.fullName || 'Student';
+        const due = new Date(d.currentDueAt);
+        const timing = buildDeadlineTiming(due, ctx.timezone);
+        const isActive = !d.archivedAt && !d.isCompleted;
+        const deepLink = getStaffStudentTabLink(ctx, d.studentId, 'deadlines');
+
+        out.push({
+          entityType: CalendarSyncEntityType.DEADLINE,
+          entityId: d.id,
+          eventPurpose: 'STUDENT_ACADEMIC',
+          category: 'studentDeadlines',
+          active: isActive,
+          summary: formatStaffStudentTitle(
+            'Student Deadline',
+            studentName,
+            d.title,
+          ),
+          description: [
+            `Student: ${studentName}`,
+            `Type: ${d.category || 'Academic Deadline'}`,
+            `Due date: ${formatReadableDate(due, ctx.timezone, timing.allDay)}`,
+            'Platform: WISE',
+            `Open in WISE: ${deepLink}`,
+          ].join('\n'),
+          ...timing,
+          timezone: ctx.timezone,
+          visibility: 'private',
+        });
+      }
+    }
+
+    return out;
+  },
+};
+
+/**
+ * 12. Staff — Authorized Student Exams (`studentExams`).
+ */
+export const staffStudentExamsAdapter: CalendarSourceAdapter = {
+  name: 'staffStudentExams',
+  category: 'studentExams',
+  async collect(prisma, ctx) {
+    if (ctx.role === UserRole.STUDENT || ctx.authorizedStudentIds.length === 0) {
+      return [];
+    }
+    if (typeof prisma.testScore?.findMany !== 'function') return [];
+
+    const tests = await prisma.testScore.findMany({
+      where: {
+        studentId: { in: ctx.authorizedStudentIds },
+        OR: [
+          { testDate: { gte: ctx.windowStart, lte: ctx.windowEnd } },
+          { registrationDate: { gte: ctx.windowStart, lte: ctx.windowEnd } },
+        ],
+      },
+      include: {
+        student: { select: { id: true, user: { select: { fullName: true } } } },
+      },
+    });
+
+    const out: SyncCandidateEvent[] = [];
+    for (const t of tests) {
+      const studentName = t.student?.user?.fullName || 'Student';
+      const examLabel = t.name?.trim() || String(t.testType);
+      const isActive = !t.archivedAt && t.resultStatus !== 'CANCELLED';
+      const deepLink = getStaffStudentTabLink(ctx, t.studentId, 'academic');
+
+      if (t.testDate) {
+        const dt = new Date(t.testDate);
+        if (dt >= ctx.windowStart && dt <= ctx.windowEnd) {
+          const timing = buildDeadlineTiming(dt, ctx.timezone, {
+            durationMinutes: 120,
+          });
+          out.push({
+            entityType: CalendarSyncEntityType.EXAM,
+            entityId: t.id,
+            eventPurpose: 'STUDENT_ACADEMIC',
+            category: 'studentExams',
+            active: isActive,
+            summary: formatStaffStudentTitle('Student Exam', studentName, examLabel),
+            description: [
+              `Student: ${studentName}`,
+              `Type: Exam (${t.testType})`,
+              `Date: ${formatReadableDate(dt, ctx.timezone, timing.allDay)}`,
+              'Platform: WISE',
+              `Open in WISE: ${deepLink}`,
+            ].join('\n'),
+            ...timing,
+            timezone: ctx.timezone,
+            visibility: 'private',
+          });
+        }
+      }
+
+      if (t.registrationDate) {
+        const regDt = new Date(t.registrationDate);
+        if (regDt >= ctx.windowStart && regDt <= ctx.windowEnd) {
+          const timing = buildDeadlineTiming(regDt, ctx.timezone);
+          out.push({
+            entityType: CalendarSyncEntityType.EXAM,
+            entityId: t.id,
+            eventPurpose: 'STUDENT_ACADEMIC_REGISTRATION',
+            category: 'studentExams',
+            active: isActive,
+            summary: formatStaffStudentTitle(
+              'Student Exam Registration',
+              studentName,
+              examLabel,
+            ),
+            description: [
+              `Student: ${studentName}`,
+              `Type: Exam Registration Deadline (${t.testType})`,
+              `Due date: ${formatReadableDate(regDt, ctx.timezone, timing.allDay)}`,
+              'Platform: WISE',
+              `Open in WISE: ${deepLink}`,
+            ].join('\n'),
+            ...timing,
+            timezone: ctx.timezone,
+            visibility: 'private',
+          });
+        }
+      }
+    }
+    return out;
+  },
+};
+
+/**
+ * 13. Staff — Authorized Student University Application Deadlines (`studentApplications`).
+ */
+export const staffStudentApplicationsAdapter: CalendarSourceAdapter = {
+  name: 'staffStudentApplications',
+  category: 'studentApplications',
+  async collect(prisma, ctx) {
+    if (ctx.role === UserRole.STUDENT || ctx.authorizedStudentIds.length === 0) {
+      return [];
+    }
+    if (typeof prisma.universityApplication?.findMany !== 'function') return [];
+
+    const apps = await prisma.universityApplication.findMany({
+      where: {
+        studentId: { in: ctx.authorizedStudentIds },
+        deadlineAt: { gte: ctx.windowStart, lte: ctx.windowEnd },
+      },
+      include: {
+        university: { select: { name: true } },
+        program: { select: { name: true } },
+        student: { select: { id: true, user: { select: { fullName: true } } } },
+      },
+    });
+
+    const out: SyncCandidateEvent[] = [];
+    for (const app of apps) {
+      if (!app.deadlineAt) continue;
+      const studentName = app.student?.user?.fullName || 'Student';
+      const due = new Date(app.deadlineAt);
+      const timing = buildDeadlineTiming(due, ctx.timezone);
+      const isClosed =
+        app.status === ApplicationStatus.SUBMITTED ||
+        app.status === ApplicationStatus.ACCEPTED ||
+        app.status === ApplicationStatus.REJECTED;
+      const isActive = !app.archivedAt && !isClosed;
+      const uniName = app.university?.name || 'University Application';
+      const deepLink = getStaffStudentTabLink(ctx, app.studentId, 'universities');
+
+      out.push({
+        entityType: CalendarSyncEntityType.APPLICATION,
+        entityId: app.id,
+        eventPurpose: 'STUDENT_ACADEMIC',
+        category: 'studentApplications',
+        active: isActive,
+        summary: formatStaffStudentTitle(
+          'Student Application',
+          studentName,
+          uniName,
+        ),
+        description: [
+          `Student: ${studentName}`,
+          'Type: University Application Deadline',
+          `University: ${uniName}`,
+          app.program?.name || app.intendedProgramName
+            ? `Program: ${app.program?.name || app.intendedProgramName}`
+            : null,
+          `Status: ${app.status}`,
+          `Due date: ${formatReadableDate(due, ctx.timezone, timing.allDay)}`,
+          'Platform: WISE',
+          `Open in WISE: ${deepLink}`,
+        ]
+          .filter(Boolean)
+          .join('\n'),
+        ...timing,
+        timezone: ctx.timezone,
+        visibility: 'private',
+      });
+    }
+    return out;
+  },
+};
+
+/**
+ * 14. Staff — Authorized Student Goals & Milestones (`studentGoalsMilestones`).
+ */
+export const staffStudentGoalsMilestonesAdapter: CalendarSourceAdapter = {
+  name: 'staffStudentGoalsMilestones',
+  category: 'studentGoalsMilestones',
+  async collect(prisma, ctx) {
+    if (ctx.role === UserRole.STUDENT || ctx.authorizedStudentIds.length === 0) {
+      return [];
+    }
+    const out: SyncCandidateEvent[] = [];
+
+    if (typeof prisma.goal?.findMany === 'function') {
+      const goals = await prisma.goal.findMany({
+        where: {
+          studentId: { in: ctx.authorizedStudentIds },
+          targetDate: { gte: ctx.windowStart, lte: ctx.windowEnd },
+        },
+        include: {
+          student: { select: { id: true, user: { select: { fullName: true } } } },
+        },
+      });
+
+      for (const g of goals) {
+        if (!g.targetDate) continue;
+        const studentName = g.student?.user?.fullName || 'Student';
+        const due = new Date(g.targetDate);
+        const timing = buildDeadlineTiming(due, ctx.timezone);
+        const isActive = !g.archivedAt && g.status !== GoalStatus.COMPLETED;
+        const deepLink = getStaffStudentTabLink(ctx, g.studentId, 'goals');
+
+        out.push({
+          entityType: CalendarSyncEntityType.GOAL,
+          entityId: g.id,
+          eventPurpose: 'STUDENT_ACADEMIC',
+          category: 'studentGoalsMilestones',
+          active: isActive,
+          summary: formatStaffStudentTitle('Student Goal', studentName, g.title),
+          description: [
+            `Student: ${studentName}`,
+            'Type: Student Goal Deadline',
+            `Status: ${g.status}`,
+            `Due date: ${formatReadableDate(due, ctx.timezone, timing.allDay)}`,
+            'Platform: WISE',
+            `Open in WISE: ${deepLink}`,
+          ].join('\n'),
+          ...timing,
+          timezone: ctx.timezone,
+          visibility: 'private',
+        });
+      }
+    }
+
+    if (typeof prisma.goalMilestone?.findMany === 'function') {
+      const milestones = await prisma.goalMilestone.findMany({
+        where: {
+          goal: {
+            studentId: { in: ctx.authorizedStudentIds },
+            archivedAt: null,
+          },
+          dueAt: { gte: ctx.windowStart, lte: ctx.windowEnd },
+        },
+        include: {
+          goal: {
+            select: {
+              id: true,
+              title: true,
+              studentId: true,
+              student: {
+                select: { id: true, user: { select: { fullName: true } } },
+              },
+            },
+          },
+        },
+      });
+
+      for (const ms of milestones) {
+        if (!ms.dueAt || !ms.goal) continue;
+        const studentName = ms.goal.student?.user?.fullName || 'Student';
+        const due = new Date(ms.dueAt);
+        const timing = buildDeadlineTiming(due, ctx.timezone);
+        const isDone =
+          Boolean(ms.isCompleted) || ms.status === MilestoneStatus.APPROVED;
+        const isActive = !ms.archivedAt && !isDone;
+        const deepLink = getStaffStudentTabLink(ctx, ms.goal.studentId, 'goals');
+
+        out.push({
+          entityType: CalendarSyncEntityType.MILESTONE,
+          entityId: ms.id,
+          eventPurpose: 'STUDENT_ACADEMIC',
+          category: 'studentGoalsMilestones',
+          active: isActive,
+          summary: formatStaffStudentTitle(
+            'Student Milestone',
+            studentName,
+            ms.title,
+          ),
+          description: [
+            `Student: ${studentName}`,
+            'Type: Student Milestone Deadline',
+            ms.goal.title ? `Goal: ${ms.goal.title}` : null,
+            `Due date: ${formatReadableDate(due, ctx.timezone, timing.allDay)}`,
+            'Platform: WISE',
+            `Open in WISE: ${deepLink}`,
+          ]
+            .filter(Boolean)
+            .join('\n'),
+          ...timing,
+          timezone: ctx.timezone,
+          visibility: 'private',
+        });
+      }
+    }
+
+    return out;
+  },
+};
+
 export const CALENDAR_SOURCE_ADAPTERS: readonly CalendarSourceAdapter[] = [
   meetingsAdapter,
   assignmentsAdapter,
@@ -830,10 +1331,16 @@ export const CALENDAR_SOURCE_ADAPTERS: readonly CalendarSourceAdapter[] = [
   applicationsAdapter,
   documentDeadlinesAdapter,
   goalsMilestonesAdapter,
+  staffStudentAssignmentsAdapter,
+  staffStudentDeadlinesAdapter,
+  staffStudentExamsAdapter,
+  staffStudentApplicationsAdapter,
+  staffStudentGoalsMilestonesAdapter,
 ];
 
 /**
- * Collects all authorized sync candidate events for a user across enabled categories.
+ * Collects all authorized sync candidate events for a user across enabled categories,
+ * deduplicated strictly by (entityType, entityId, eventPurpose).
  */
 export async function collectAllCalendarCandidates(
   prisma: PrismaService,
@@ -846,5 +1353,12 @@ export async function collectAllCalendarCandidates(
   const batches = await Promise.all(
     activeAdapters.map((adapter) => adapter.collect(prisma, ctx)),
   );
-  return batches.flat();
+  const deduped = new Map<string, SyncCandidateEvent>();
+  for (const item of batches.flat()) {
+    const key = `${item.entityType}:${item.entityId}:${item.eventPurpose}`;
+    if (!deduped.has(key)) {
+      deduped.set(key, item);
+    }
+  }
+  return Array.from(deduped.values());
 }

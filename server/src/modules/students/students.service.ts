@@ -1962,6 +1962,9 @@ export class StudentsService {
       return updated;
     }).then(async (res) => {
       await this.learningAccessCache?.invalidateStudentAccess(studentId);
+      this.googleCalendar?.triggerNonBlockingSyncForStaffProfiles({
+        curatorIds: [res.curatorId],
+      });
       return res;
     });
   }
@@ -2053,6 +2056,11 @@ export class StudentsService {
       });
 
       return created;
+    }).then((res) => {
+      this.googleCalendar?.triggerNonBlockingSyncForStaffProfiles({
+        curatorIds: [dto.curatorId],
+      });
+      return res;
     });
   }
 
@@ -2108,6 +2116,11 @@ export class StudentsService {
       });
 
       return updated;
+    }).then((res) => {
+      this.googleCalendar?.triggerNonBlockingSyncForStaffProfiles({
+        curatorIds: [curatorId],
+      });
+      return res;
     });
   }
 
@@ -2342,6 +2355,9 @@ export class StudentsService {
       return updated;
     }).then(async (res) => {
       await this.learningAccessCache?.invalidateStudentAccess(studentId);
+      this.googleCalendar?.triggerNonBlockingSyncForStaffProfiles({
+        mentorIds: [res.mentorId],
+      });
       return res;
     });
   }

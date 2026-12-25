@@ -565,22 +565,22 @@ export default function AdminStudentProfilePage() {
             gap: 12,
             background:
               feedback.type === "error"
-                ? "#fef2f2"
+                ? "var(--wise-danger-bg)"
                 : feedback.type === "warning"
-                  ? "#fffbeb"
-                  : "#ecfdf5",
+                  ? "var(--wise-warning-bg)"
+                  : "var(--wise-success-bg)",
             color:
               feedback.type === "error"
-                ? "#991b1b"
+                ? "var(--wise-danger-text)"
                 : feedback.type === "warning"
-                  ? "#92400e"
-                  : "#065f46",
+                  ? "var(--wise-warning-text)"
+                  : "var(--wise-success-text)",
             border:
               feedback.type === "error"
-                ? "1px solid #fecaca"
+                ? "1px solid var(--wise-danger-border)"
                 : feedback.type === "warning"
-                  ? "1px solid #fde68a"
-                  : "1px solid #a7f3d0",
+                  ? "1px solid var(--wise-warning-border)"
+                  : "1px solid var(--wise-success-border)",
           }}
         >
           <span>{feedback.text}</span>
@@ -743,7 +743,7 @@ export default function AdminStudentProfilePage() {
                 type="button"
                 className={styles.secondaryButton}
                 onClick={() => setShowArchiveConfirm(true)}
-                style={{ color: "#b91c1c" }}
+                style={{ color: "var(--wise-danger-text)" }}
               >
                 <Archive size={15} />
                 {tr("Archive", "Архив")}
@@ -815,7 +815,7 @@ export default function AdminStudentProfilePage() {
             </div>
             <div className={styles.listStack}>
               <div className={styles.listRow}>
-                <span style={{ color: "#7d8ba0", fontSize: 13, display: "inline-flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+                <span style={{ color: "var(--wise-muted)", fontSize: 13, display: "inline-flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
                   <span>
                     <Mail size={14} style={{ verticalAlign: "-2px", marginRight: 6 }} />
                     {tr("Email", "Email")}
@@ -825,7 +825,7 @@ export default function AdminStudentProfilePage() {
                 <strong style={{ fontSize: 13 }}>{student.email}</strong>
               </div>
               <div className={styles.listRow}>
-                <span style={{ color: "#7d8ba0", fontSize: 13, display: "inline-flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+                <span style={{ color: "var(--wise-muted)", fontSize: 13, display: "inline-flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
                   <span>
                     <Phone size={14} style={{ verticalAlign: "-2px", marginRight: 6 }} />
                     {tr("Phone", "Телефон")}
@@ -835,7 +835,7 @@ export default function AdminStudentProfilePage() {
                 <strong style={{ fontSize: 13 }}>{student.phone || "—"}</strong>
               </div>
               <div className={styles.listRow}>
-                <span style={{ color: "#7d8ba0", fontSize: 13, display: "inline-flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+                <span style={{ color: "var(--wise-muted)", fontSize: 13, display: "inline-flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
                   <span>
                     <Phone size={14} style={{ verticalAlign: "-2px", marginRight: 6 }} />
                     {tr("Parent / Guardian Phone", "Телефон родителя / опекуна")}
@@ -851,7 +851,7 @@ export default function AdminStudentProfilePage() {
                 className={styles.listRow}
                 style={{ flexDirection: "column", alignItems: "flex-start", gap: 8 }}
               >
-                <span style={{ color: "#7d8ba0", fontSize: 13, display: "inline-flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+                <span style={{ color: "var(--wise-muted)", fontSize: 13, display: "inline-flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
                   <span>{tr("Student Color Tag", "Цветовая метка ученика")}</span>
                   <FieldVisibilityBadge visibility="staff_only" compact />
                 </span>
@@ -863,7 +863,7 @@ export default function AdminStudentProfilePage() {
                 />
               </div>
               <div className={styles.listRow}>
-                <span style={{ color: "#7d8ba0", fontSize: 13 }}>
+                <span style={{ color: "var(--wise-muted)", fontSize: 13 }}>
                   <MapPin size={14} style={{ verticalAlign: "-2px", marginRight: 6 }} />
                   {tr("Residence", "Место проживания")}
                 </span>
@@ -872,7 +872,7 @@ export default function AdminStudentProfilePage() {
                 </strong>
               </div>
               <div className={styles.listRow}>
-                <span style={{ color: "#7d8ba0", fontSize: 13 }}>{tr("Citizenship / Nationality", "Гражданство")}</span>
+                <span style={{ color: "var(--wise-muted)", fontSize: 13 }}>{tr("Citizenship / Nationality", "Гражданство")}</span>
                 <strong style={{ fontSize: 13 }}>
                   {student.citizenships?.length > 0
                     ? student.citizenships.join(", ")
@@ -880,7 +880,7 @@ export default function AdminStudentProfilePage() {
                 </strong>
               </div>
               <div className={styles.listRow}>
-                <span style={{ color: "#7d8ba0", fontSize: 13 }}>{tr("Program Dates", "Даты программы")}</span>
+                <span style={{ color: "var(--wise-muted)", fontSize: 13 }}>{tr("Program Dates", "Даты программы")}</span>
                 <strong style={{ fontSize: 13 }}>
                   {student.programStartDate || student.programEndDate
                     ? `${student.programStartDate ? String(student.programStartDate).slice(0, 10) : "—"} → ${student.programEndDate ? String(student.programEndDate).slice(0, 10) : "—"}`
@@ -888,7 +888,7 @@ export default function AdminStudentProfilePage() {
                 </strong>
               </div>
               <div className={styles.listRow}>
-                <span style={{ color: "#7d8ba0", fontSize: 13 }}>{tr("Target Countries", "Целевые страны")}</span>
+                <span style={{ color: "var(--wise-muted)", fontSize: 13 }}>{tr("Target Countries", "Целевые страны")}</span>
                 <strong style={{ fontSize: 13 }}>
                   {student.targetCountries?.length > 0
                     ? student.targetCountries.join(", ")
@@ -896,19 +896,19 @@ export default function AdminStudentProfilePage() {
                 </strong>
               </div>
               <div className={styles.listRow}>
-                <span style={{ color: "#7d8ba0", fontSize: 13 }}>{tr("Curator", "Куратор")}</span>
+                <span style={{ color: "var(--wise-muted)", fontSize: 13 }}>{tr("Curator", "Куратор")}</span>
                 {student.primaryCurator ? (
-                  <strong style={{ fontSize: 13, color: "#1769ea" }}>
+                  <strong style={{ fontSize: 13, color: "var(--wise-accent-text)" }}>
                     {student.primaryCurator.curatorName}
                   </strong>
                 ) : (
-                  <strong style={{ fontSize: 13, color: "#d94a4a" }}>
+                  <strong style={{ fontSize: 13, color: "var(--wise-danger-text)" }}>
                     {tr("Unassigned", "Не назначен")}
                   </strong>
                 )}
               </div>
               <div className={styles.listRow}>
-                <span style={{ color: "#7d8ba0", fontSize: 13 }}>{tr("Mentor", "Ментор")}</span>
+                <span style={{ color: "var(--wise-muted)", fontSize: 13 }}>{tr("Mentor", "Ментор")}</span>
                 {student.assignedMentor ? (
                   <Link
                     href={`/admin/mentors/${student.assignedMentor.mentorId}`}
@@ -923,7 +923,7 @@ export default function AdminStudentProfilePage() {
                 )}
               </div>
               <div className={styles.listRow}>
-                <span style={{ color: "#7d8ba0", fontSize: 13 }}>{tr("Account Status", "Статус аккаунта")}</span>
+                <span style={{ color: "var(--wise-muted)", fontSize: 13 }}>{tr("Account Status", "Статус аккаунта")}</span>
                 <strong style={{ fontSize: 13 }}>
                   {student.isArchived
                     ? tr("Archived", "В архиве")
@@ -942,20 +942,20 @@ export default function AdminStudentProfilePage() {
             </div>
             <div className={styles.listStack}>
               <div className={styles.listRow}>
-                <span style={{ color: "#7d8ba0", fontSize: 13 }}>{tr("Grade / Graduation Year", "Класс / Год выпуска")}</span>
+                <span style={{ color: "var(--wise-muted)", fontSize: 13 }}>{tr("Grade / Graduation Year", "Класс / Год выпуска")}</span>
                 <strong style={{ fontSize: 13 }}>
                   {[student.grade, student.graduationYear].filter(Boolean).join(" · ") || "—"}
                 </strong>
               </div>
               <div className={styles.listRow}>
-                <span style={{ color: "#7d8ba0", fontSize: 13 }}>GPA</span>
+                <span style={{ color: "var(--wise-muted)", fontSize: 13 }}>GPA</span>
                 <strong style={{ fontSize: 13 }}>
                   {student.gpa || "—"}
                   {student.gradingScale ? ` (${student.gradingScale})` : ""}
                 </strong>
               </div>
               <div className={styles.listRow} style={{ alignItems: "flex-start", gap: 12 }}>
-                <span style={{ color: "#7d8ba0", fontSize: 13 }}>{tr("Exams & Test Scores", "Экзамены и тесты")}</span>
+                <span style={{ color: "var(--wise-muted)", fontSize: 13 }}>{tr("Exams & Test Scores", "Экзамены и тесты")}</span>
                 <div style={{ display: "flex", flexWrap: "wrap", gap: 6, justifyContent: "flex-end" }}>
                   {buildExamHeadlineItems(student).length === 0 ? (
                     <strong style={{ fontSize: 13 }}>—</strong>
@@ -974,22 +974,22 @@ export default function AdminStudentProfilePage() {
                 </div>
               </div>
               <div className={styles.listRow}>
-                <span style={{ color: "#7d8ba0", fontSize: 13 }}>{tr("Confirmed Goals", "Подтверждённые цели")}</span>
+                <span style={{ color: "var(--wise-muted)", fontSize: 13 }}>{tr("Confirmed Goals", "Подтверждённые цели")}</span>
                 <strong style={{ fontSize: 13 }}>
                   {student.completedGoalsCount} / {student.goalsCount}
                 </strong>
               </div>
               <div className={styles.listRow}>
-                <span style={{ color: "#7d8ba0", fontSize: 13 }}>{tr("Universities Tracked", "Университеты")}</span>
+                <span style={{ color: "var(--wise-muted)", fontSize: 13 }}>{tr("Universities Tracked", "Университеты")}</span>
                 <strong style={{ fontSize: 13 }}>{student.universities?.length || 0}</strong>
               </div>
               {student.attentionReason && (
                 <div className={styles.listRow}>
-                  <span style={{ color: "#b45309", fontSize: 13, display: "inline-flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+                  <span style={{ color: "var(--wise-warning-text)", fontSize: 13, display: "inline-flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
                     <span>{tr("Attention Reason", "Требует внимания")}</span>
                     <FieldVisibilityBadge visibility="staff_only" compact />
                   </span>
-                  <strong style={{ fontSize: 13, color: "#b45309" }}>{student.attentionReason}</strong>
+                  <strong style={{ fontSize: 13, color: "var(--wise-warning-text)" }}>{student.attentionReason}</strong>
                 </div>
               )}
             </div>
@@ -1146,7 +1146,7 @@ export default function AdminStudentProfilePage() {
             </div>
 
             {curatorHistory.length === 0 ? (
-              <p style={{ fontSize: 13, color: "#7d8ba0" }}>
+              <p style={{ fontSize: 13, color: "var(--wise-muted)" }}>
                 {tr("No curator assignments recorded yet.", "Назначений кураторов ещё не было.")}
               </p>
             ) : (
@@ -1164,12 +1164,12 @@ export default function AdminStudentProfilePage() {
                         </span>
                       </div>
                       {item.unassignReason && (
-                        <div style={{ fontSize: 12, color: "#64748b", marginTop: 4 }}>
+                        <div style={{ fontSize: 12, color: "var(--wise-muted)", marginTop: 4 }}>
                           {item.unassignReason}
                         </div>
                       )}
                     </div>
-                    <span style={{ fontSize: 12, color: "#64748b", whiteSpace: "nowrap" }}>
+                    <span style={{ fontSize: 12, color: "var(--wise-muted)", whiteSpace: "nowrap" }}>
                       {item.assignedAt ? String(item.assignedAt).slice(0, 10) : "—"}
                     </span>
                   </div>
@@ -1190,7 +1190,7 @@ export default function AdminStudentProfilePage() {
             </div>
 
             {mentorHistory.length === 0 ? (
-              <p style={{ fontSize: 13, color: "#7d8ba0" }}>
+              <p style={{ fontSize: 13, color: "var(--wise-muted)" }}>
                 {tr("No mentor assignments recorded yet.", "Назначений менторов ещё не было.")}
               </p>
             ) : (
@@ -1206,12 +1206,12 @@ export default function AdminStudentProfilePage() {
                         </span>
                       </div>
                       {item.unassignReason && (
-                        <div style={{ fontSize: 12, color: "#64748b", marginTop: 4 }}>
+                        <div style={{ fontSize: 12, color: "var(--wise-muted)", marginTop: 4 }}>
                           {item.unassignReason}
                         </div>
                       )}
                     </div>
-                    <span style={{ fontSize: 12, color: "#64748b", whiteSpace: "nowrap" }}>
+                    <span style={{ fontSize: 12, color: "var(--wise-muted)", whiteSpace: "nowrap" }}>
                       {item.assignedAt ? String(item.assignedAt).slice(0, 10) : "—"}
                     </span>
                   </div>
@@ -1319,7 +1319,7 @@ export default function AdminStudentProfilePage() {
         >
           <form onSubmit={handleEditSubmit}>
             {editError && (
-              <div style={{ marginBottom: 14, padding: "10px 12px", borderRadius: 10, background: "#fef2f2", border: "1px solid #fecaca", color: "#991b1b", fontSize: 13 }}>
+              <div style={{ marginBottom: 14, padding: "10px 12px", borderRadius: 10, background: "var(--wise-danger-bg)", border: "1px solid var(--wise-danger-border)", color: "var(--wise-danger-text)", fontSize: 13 }}>
                 {editError}
               </div>
             )}

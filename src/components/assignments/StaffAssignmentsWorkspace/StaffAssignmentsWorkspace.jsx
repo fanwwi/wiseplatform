@@ -29,6 +29,7 @@ import TaskDetailModal from "./components/TaskDetailModal";
 import TaskEditorModal from "./components/TaskEditorModal";
 import WorkspaceSummaryCards from "./components/WorkspaceSummaryCards";
 import WorkspaceTabs from "./components/WorkspaceTabs";
+import GoogleCalendarConnectPanel from "../../google-calendar/GoogleCalendarConnectPanel";
 
 const PAGE_SIZE = 20;
 
@@ -768,6 +769,8 @@ export default function StaffAssignmentsWorkspace({ role = "CURATOR" }) {
           </button>
         </div>
       )}
+
+      <GoogleCalendarConnectPanel returnPath={`${basePath}/assignments`} />
 
       <WorkspaceSummaryCards
         activeTab={activeTab}

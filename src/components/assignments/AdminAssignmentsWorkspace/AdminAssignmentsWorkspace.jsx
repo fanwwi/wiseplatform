@@ -26,6 +26,7 @@ import styles from "./AdminAssignmentsWorkspace.module.css";
 import AdminBankAndHistoryModals from "./components/AdminBankAndHistoryModals";
 import AdminStudentsTab from "./components/AdminStudentsTab";
 import StaffTasksPanel from "./components/StaffTasksPanel/StaffTasksPanel";
+import GoogleCalendarConnectPanel from "../../google-calendar/GoogleCalendarConnectPanel";
 
 const PAGE_SIZE = 20;
 const TAB_STORAGE_KEY = "wise_admin_assignments_tab";
@@ -642,6 +643,10 @@ export default function AdminAssignmentsWorkspace() {
           </div>
         </button>
       </section>
+
+      <div style={{ marginBottom: 14 }}>
+        <GoogleCalendarConnectPanel returnPath="/admin/assignments" />
+      </div>
 
       {/* Exactly Three Primary Tabs: Students | Curator Tasks | Mentor Tasks */}
       <div

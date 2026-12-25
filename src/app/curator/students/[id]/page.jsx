@@ -375,9 +375,9 @@ export default function CuratorStudentProfilePage() {
             marginBottom: 16,
             padding: "12px 16px",
             borderRadius: 12,
-            background: "#f5f3ff",
-            border: "1px solid #ddd6fe",
-            color: "#5b21b6",
+            background: "var(--wise-purple-bg)",
+            border: "1px solid var(--wise-purple-border)",
+            color: "var(--wise-purple-text)",
             fontSize: 13.5,
             display: "flex",
             alignItems: "center",
@@ -407,12 +407,12 @@ export default function CuratorStudentProfilePage() {
             alignItems: "center",
             justifyContent: "space-between",
             gap: 12,
-            background: feedback.type === "error" ? "#fef2f2" : "#ecfdf5",
-            color: feedback.type === "error" ? "#991b1b" : "#065f46",
+            background: feedback.type === "error" ? "var(--wise-danger-bg)" : "var(--wise-success-bg)",
+            color: feedback.type === "error" ? "var(--wise-danger-text)" : "var(--wise-success-text)",
             border:
               feedback.type === "error"
-                ? "1px solid #fecaca"
-                : "1px solid #a7f3d0",
+                ? "1px solid var(--wise-danger-border)"
+                : "1px solid var(--wise-success-border)",
           }}
         >
           <span>{feedback.text}</span>
@@ -548,7 +548,7 @@ export default function CuratorStudentProfilePage() {
             </div>
             <div className={styles.listStack}>
               <div className={styles.listRow}>
-                <span style={{ color: "#7d8ba0", fontSize: 13, display: "inline-flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+                <span style={{ color: "var(--wise-muted)", fontSize: 13, display: "inline-flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
                   <span>
                     <Mail size={14} style={{ verticalAlign: "-2px", marginRight: 6 }} />
                     {tr("Email", "Email")}
@@ -558,7 +558,7 @@ export default function CuratorStudentProfilePage() {
                 <strong style={{ fontSize: 13 }}>{student.email}</strong>
               </div>
               <div className={styles.listRow}>
-                <span style={{ color: "#7d8ba0", fontSize: 13, display: "inline-flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+                <span style={{ color: "var(--wise-muted)", fontSize: 13, display: "inline-flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
                   <span>
                     <Phone size={14} style={{ verticalAlign: "-2px", marginRight: 6 }} />
                     {tr("Phone", "Телефон")}
@@ -568,7 +568,7 @@ export default function CuratorStudentProfilePage() {
                 <strong style={{ fontSize: 13 }}>{student.phone || "—"}</strong>
               </div>
               <div className={styles.listRow}>
-                <span style={{ color: "#7d8ba0", fontSize: 13, display: "inline-flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+                <span style={{ color: "var(--wise-muted)", fontSize: 13, display: "inline-flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
                   <span>
                     <Phone size={14} style={{ verticalAlign: "-2px", marginRight: 6 }} />
                     {tr("Parent / Guardian Phone", "Телефон родителя / опекуна")}
@@ -584,7 +584,7 @@ export default function CuratorStudentProfilePage() {
                 className={styles.listRow}
                 style={{ flexDirection: "column", alignItems: "flex-start", gap: 8 }}
               >
-                <span style={{ color: "#7d8ba0", fontSize: 13, display: "inline-flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+                <span style={{ color: "var(--wise-muted)", fontSize: 13, display: "inline-flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
                   <span>{tr("Student Color Tag", "Цветовая метка ученика")}</span>
                   <FieldVisibilityBadge visibility="staff_only" compact />
                 </span>
@@ -596,7 +596,7 @@ export default function CuratorStudentProfilePage() {
                 />
               </div>
               <div className={styles.listRow}>
-                <span style={{ color: "#7d8ba0", fontSize: 13 }}>
+                <span style={{ color: "var(--wise-muted)", fontSize: 13 }}>
                   <MapPin size={14} style={{ verticalAlign: "-2px", marginRight: 6 }} />
                   {tr("Residence", "Место проживания")}
                 </span>
@@ -605,7 +605,7 @@ export default function CuratorStudentProfilePage() {
                 </strong>
               </div>
               <div className={styles.listRow}>
-                <span style={{ color: "#7d8ba0", fontSize: 13 }}>{tr("Citizenship / Nationality", "Гражданство")}</span>
+                <span style={{ color: "var(--wise-muted)", fontSize: 13 }}>{tr("Citizenship / Nationality", "Гражданство")}</span>
                 <strong style={{ fontSize: 13 }}>
                   {student.citizenships?.length > 0
                     ? student.citizenships.join(", ")
@@ -613,7 +613,7 @@ export default function CuratorStudentProfilePage() {
                 </strong>
               </div>
               <div className={styles.listRow}>
-                <span style={{ color: "#7d8ba0", fontSize: 13 }}>{tr("Program Dates", "Даты программы")}</span>
+                <span style={{ color: "var(--wise-muted)", fontSize: 13 }}>{tr("Program Dates", "Даты программы")}</span>
                 <strong style={{ fontSize: 13 }}>
                   {student.programStartDate || student.programEndDate
                     ? `${student.programStartDate ? String(student.programStartDate).slice(0, 10) : "—"} → ${student.programEndDate ? String(student.programEndDate).slice(0, 10) : "—"}`
@@ -621,7 +621,7 @@ export default function CuratorStudentProfilePage() {
                 </strong>
               </div>
               <div className={styles.listRow}>
-                <span style={{ color: "#7d8ba0", fontSize: 13 }}>{tr("Target Countries", "Целевые страны")}</span>
+                <span style={{ color: "var(--wise-muted)", fontSize: 13 }}>{tr("Target Countries", "Целевые страны")}</span>
                 <strong style={{ fontSize: 13 }}>
                   {student.targetCountries?.length > 0
                     ? student.targetCountries.join(", ")
@@ -629,11 +629,11 @@ export default function CuratorStudentProfilePage() {
                 </strong>
               </div>
               <div className={styles.listRow}>
-                <span style={{ color: "#7d8ba0", fontSize: 13 }}>{tr("Cohort Group", "Группа")}</span>
+                <span style={{ color: "var(--wise-muted)", fontSize: 13 }}>{tr("Cohort Group", "Группа")}</span>
                 <strong style={{ fontSize: 13 }}>{student.group || "—"}</strong>
               </div>
               <div className={styles.listRow}>
-                <span style={{ color: "#7d8ba0", fontSize: 13 }}>{tr("Assigned Mentor", "Назначенный ментор")}</span>
+                <span style={{ color: "var(--wise-muted)", fontSize: 13 }}>{tr("Assigned Mentor", "Назначенный ментор")}</span>
                 <strong style={{ fontSize: 13, color: student.assignedMentor ? "var(--wise-mentor-text)" : "var(--wise-muted)" }}>
                   {student.assignedMentor?.mentorName || tr("Not assigned", "Не назначен")}
                 </strong>
@@ -650,17 +650,17 @@ export default function CuratorStudentProfilePage() {
             </div>
             <div className={styles.listStack}>
               <div className={styles.listRow}>
-                <span style={{ color: "#7d8ba0", fontSize: 13 }}>{tr("Grade / Graduation Year", "Класс / Год выпуска")}</span>
+                <span style={{ color: "var(--wise-muted)", fontSize: 13 }}>{tr("Grade / Graduation Year", "Класс / Год выпуска")}</span>
                 <strong style={{ fontSize: 13 }}>
                   {[student.grade, student.graduationYear].filter(Boolean).join(" · ") || "—"}
                 </strong>
               </div>
               <div className={styles.listRow}>
-                <span style={{ color: "#7d8ba0", fontSize: 13 }}>GPA</span>
+                <span style={{ color: "var(--wise-muted)", fontSize: 13 }}>GPA</span>
                 <strong style={{ fontSize: 13 }}>{student.gpa || "—"}</strong>
               </div>
               <div className={styles.listRow} style={{ alignItems: "flex-start", gap: 12 }}>
-                <span style={{ color: "#7d8ba0", fontSize: 13 }}>{tr("Exams & Test Scores", "Экзамены и тесты")}</span>
+                <span style={{ color: "var(--wise-muted)", fontSize: 13 }}>{tr("Exams & Test Scores", "Экзамены и тесты")}</span>
                 <div style={{ display: "flex", flexWrap: "wrap", gap: 6, justifyContent: "flex-end" }}>
                   {buildExamHeadlineItems(student).length === 0 ? (
                     <strong style={{ fontSize: 13 }}>—</strong>
@@ -679,18 +679,18 @@ export default function CuratorStudentProfilePage() {
                 </div>
               </div>
               <div className={styles.listRow}>
-                <span style={{ color: "#7d8ba0", fontSize: 13 }}>{tr("Confirmed Goals", "Подтверждённые цели")}</span>
+                <span style={{ color: "var(--wise-muted)", fontSize: 13 }}>{tr("Confirmed Goals", "Подтверждённые цели")}</span>
                 <strong style={{ fontSize: 13 }}>
                   {student.completedGoalsCount} / {student.goalsCount}
                 </strong>
               </div>
               {student.attentionReason && (
                 <div className={styles.listRow}>
-                  <span style={{ color: "#b45309", fontSize: 13, display: "inline-flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+                  <span style={{ color: "var(--wise-warning-text)", fontSize: 13, display: "inline-flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
                     <span>{tr("Attention Reason", "Особое внимание")}</span>
                     <FieldVisibilityBadge visibility="staff_only" compact />
                   </span>
-                  <strong style={{ fontSize: 13, color: "#b45309" }}>{student.attentionReason}</strong>
+                  <strong style={{ fontSize: 13, color: "var(--wise-warning-text)" }}>{student.attentionReason}</strong>
                 </div>
               )}
             </div>

@@ -4,8 +4,154 @@
   gap: 16px;
   padding: 20px;
   border-radius: 14px;
-  border: 1px solid var(--wise-border);
-  background: var(--wise-surface);
+  border: 1px solid var(--border-primary, var(--wise-border));
+  background: var(--bg-secondary, var(--wise-surface));
+}
+
+.cardEmbedded {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+
+.scopeGroup {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.scopeOption {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 8px 12px;
+  border-radius: 9px;
+  border: 1px solid var(--border-primary, var(--wise-border));
+  background: var(--bg-tertiary, var(--wise-surface-alt));
+  color: var(--text-primary, var(--wise-navy));
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+
+.scopeOptionActive {
+  border-color: var(--accent-primary, var(--wise-accent));
+  background: var(--wise-accent-light);
+  color: var(--wise-accent-text);
+}
+
+.studentPicker {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+  border-radius: 10px;
+  border: 1px solid var(--border-primary, var(--wise-border));
+  background: var(--bg-tertiary, var(--wise-surface-alt));
+}
+
+.studentPickerTop {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.studentSearchInput {
+  flex: 1 1 180px;
+  min-height: 36px;
+  padding: 6px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--border-primary, var(--wise-border));
+  background: var(--bg-input, var(--wise-input-bg));
+  color: var(--text-primary, var(--wise-navy));
+  font-size: 12.5px;
+}
+
+.studentPickerActions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.studentTinyBtn {
+  padding: 5px 9px;
+  border-radius: 7px;
+  border: 1px solid var(--border-secondary, var(--wise-border-strong));
+  background: var(--bg-secondary, var(--wise-surface));
+  color: var(--text-primary, var(--wise-navy));
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.studentTinyBtn:hover:not(:disabled) {
+  border-color: var(--accent-primary, var(--wise-accent));
+}
+
+.studentList {
+  max-height: 190px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.studentRow {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 7px 9px;
+  border-radius: 8px;
+  border: 1px solid transparent;
+  background: var(--bg-secondary, var(--wise-surface));
+  cursor: pointer;
+}
+
+.studentRow:hover {
+  border-color: var(--border-secondary, var(--wise-border-strong));
+}
+
+.studentName {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text-primary, var(--wise-navy));
+}
+
+.studentEmail {
+  font-size: 11.5px;
+  color: var(--text-muted, var(--wise-muted));
+}
+
+.colorLegend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--border-primary, var(--wise-border));
+  background: var(--bg-tertiary, var(--wise-surface-alt));
+  font-size: 11.5px;
+  color: var(--text-secondary, var(--wise-text-secondary));
+}
+
+.legendItem {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.legendDot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  flex-shrink: 0;
 }
 
 .header {

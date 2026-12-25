@@ -5,18 +5,18 @@
  */
 
 .page {
-  --blue: #1d4ed8;
-  --blue-bright: #2563eb;
-  --blue-dark: #102a5c;
-  --navy: #0a1933;
-  --text: #1e293b;
-  --muted: #52627a;
-  --surface: #ffffff;
-  --surface-alt: #f4f8ff;
-  --border: #dce6f5;
-  --accent-light: #e0edff;
+  --blue: var(--wise-accent, #1d4ed8);
+  --blue-bright: var(--wise-accent-hover, #2563eb);
+  --blue-dark: var(--wise-accent-hover, #102a5c);
+  --navy: var(--wise-navy, #0a1933);
+  --text: var(--wise-text, #1e293b);
+  --muted: var(--wise-muted, #52627a);
+  --surface: var(--wise-surface, #ffffff);
+  --surface-alt: var(--wise-surface-alt, #f4f8ff);
+  --border: var(--wise-border, #dce6f5);
+  --accent-light: var(--wise-accent-light, #e0edff);
 
-  background: var(--surface);
+  background: var(--wise-bg, var(--surface));
   color: var(--navy);
   min-height: 100vh;
 }
@@ -43,7 +43,7 @@
       rgba(29, 78, 216, 0.06),
       transparent 42%
     ),
-    #ffffff;
+    var(--surface);
 }
 
 .container {
@@ -104,9 +104,9 @@
 }
 
 .docTabActive {
-  background: #ffffff;
-  color: var(--blue);
-  box-shadow: 0 2px 8px rgba(14, 28, 54, 0.08);
+  background: var(--surface);
+  color: var(--wise-accent-text, var(--blue));
+  box-shadow: var(--wise-shadow-sm);
 }
 
 .eyebrow {
@@ -165,7 +165,7 @@
   padding: 7px 13px;
   border-radius: 999px;
   border: 1px solid var(--border);
-  background: #ffffff;
+  background: var(--surface);
   font-size: 13px;
   font-weight: 500;
   color: var(--muted);
@@ -191,8 +191,8 @@
   padding: 15px 16px;
   border-radius: 13px;
   border: 1px solid var(--border);
-  background: rgba(255, 255, 255, 0.9);
-  box-shadow: 0 4px 16px rgba(14, 28, 54, 0.04);
+  background: var(--surface);
+  box-shadow: var(--wise-shadow-sm);
 }
 
 .highlightIcon {
@@ -277,8 +277,8 @@
 }
 
 .tocLink:hover {
-  background: #ffffff;
-  color: var(--blue);
+  background: var(--surface);
+  color: var(--wise-accent-text, var(--blue));
 }
 
 .sideCard h3 {
@@ -329,7 +329,7 @@
   padding: 0 12px;
   border-radius: 9px;
   border: 1px solid var(--border);
-  background: #ffffff;
+  background: var(--surface);
   color: var(--navy);
   font-size: 13px;
   font-weight: 600;
@@ -356,9 +356,9 @@
   padding: 28px 30px;
   border-radius: 16px;
   border: 1px solid var(--border);
-  background: #ffffff;
+  background: var(--surface);
   scroll-margin-top: 108px;
-  box-shadow: 0 4px 20px rgba(14, 28, 54, 0.03);
+  box-shadow: var(--wise-shadow-sm);
 }
 
 .sectionCard h2 {
@@ -417,9 +417,9 @@
   padding: 15px 18px;
   margin-bottom: 14px;
   border-radius: 12px;
-  border: 1px solid #bfdbfe;
-  background: #eff6ff;
-  color: #102a5c;
+  border: 1px solid var(--wise-info-border, #bfdbfe);
+  background: var(--wise-info-bg, #eff6ff);
+  color: var(--wise-info-text, #102a5c);
   font-size: 14.5px;
   line-height: 1.6;
   font-weight: 500;

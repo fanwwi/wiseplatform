@@ -516,7 +516,7 @@ export class DeadlinesService {
       sendEmail: true,
     });
 
-    this.googleCalendar?.triggerNonBlockingSyncForUsers([student.userId]);
+    this.googleCalendar?.triggerNonBlockingSyncForStudent(dto.studentId);
 
     return this.enrichDeadline(created);
   }
@@ -581,6 +581,8 @@ export class DeadlinesService {
 
       return dl;
     });
+
+    this.googleCalendar?.triggerNonBlockingSyncForStudent(existing.studentId);
 
     return this.enrichDeadline(updated);
   }
@@ -692,7 +694,7 @@ export class DeadlinesService {
       sendEmail: true,
     });
 
-    this.googleCalendar?.triggerNonBlockingSyncForUsers([existing.student.userId]);
+    this.googleCalendar?.triggerNonBlockingSyncForStudent(existing.studentId);
 
     return this.enrichDeadline(updated);
   }
@@ -723,9 +725,7 @@ export class DeadlinesService {
       where: { id: deadlineId },
       data: { archivedAt: new Date() },
     });
-    this.googleCalendar?.triggerNonBlockingSyncForUsers([
-      existing.student?.userId,
-    ]);
+    this.googleCalendar?.triggerNonBlockingSyncForStudent(existing.studentId);
     return archived;
   }
 

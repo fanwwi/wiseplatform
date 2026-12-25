@@ -14,6 +14,7 @@ import {
   UserRole,
 } from '@prisma/client';
 import { AuthenticatedUser } from '../../common/interfaces/authenticated-user.interface';
+import { resolveConnectedStaffRecipientsForStudent } from './calendar-recipient.resolver';
 import { DEFAULT_REMINDER_PREFERENCES } from './calendar-sync.types';
 import {
   addDaysToDateOnly,
@@ -80,7 +81,16 @@ interface MockDbState {
   deadlines: any[];
   goals: any[];
   milestones: any[];
+  curatorAssignments: any[];
+  mentorAssignments: any[];
   activityLogs: any[];
+}
+
+function matchesIdFilter(actual: string | null | undefined, filter: any): boolean {
+  if (!filter) return true;
+  if (typeof filter === 'string') return actual === filter;
+  if (Array.isArray(filter.in)) return filter.in.includes(actual);
+  return true;
 }
 
 function createMockPrisma(initial?: Partial<MockDbState>) {
@@ -99,6 +109,8 @@ function createMockPrisma(initial?: Partial<MockDbState>) {
     deadlines: [],
     goals: [],
     milestones: [],
+    curatorAssignments: [],
+    mentorAssignments: [],
     activityLogs: [],
     ...initial,
   };
@@ -129,6 +141,78 @@ function createMockPrisma(initial?: Partial<MockDbState>) {
         );
         return u ? { userId: u.id } : null;
       }),
+      findMany: jest.fn(async () =>
+        Object.values(state.users)
+          .filter((usr: any) => Boolean(usr.studentProfile?.id))
+          .map((usr: any) => ({
+            id: usr.studentProfile.id,
+            user: { fullName: usr.fullName || usr.id, email: usr.email },
+          })),
+      ),
+    },
+    curatorStudentAssignment: {
+      findMany: jest.fn(async ({ where }: any) =>
+        state.curatorAssignments
+          .filter((ca) => {
+            if (where?.curatorId && ca.curatorId !== where.curatorId) return false;
+            if (where?.studentId && ca.studentId !== where.studentId) return false;
+            if (where?.isActive !== undefined && ca.isActive !== where.isActive) {
+              return false;
+            }
+            return true;
+          })
+          .map((ca) => {
+            const stuUser = Object.values(state.users).find(
+              (u: any) => u.studentProfile?.id === ca.studentId,
+            );
+            const curUser = Object.values(state.users).find(
+              (u: any) => u.curatorProfile?.id === ca.curatorId,
+            );
+            return {
+              ...ca,
+              student: {
+                id: ca.studentId,
+                user: {
+                  fullName: stuUser?.fullName || ca.studentId,
+                  email: stuUser?.email || '',
+                },
+              },
+              curator: curUser ? { userId: curUser.id } : null,
+            };
+          }),
+      ),
+    },
+    mentorStudentAssignment: {
+      findMany: jest.fn(async ({ where }: any) =>
+        state.mentorAssignments
+          .filter((ma) => {
+            if (where?.mentorId && ma.mentorId !== where.mentorId) return false;
+            if (where?.studentId && ma.studentId !== where.studentId) return false;
+            if (where?.isActive !== undefined && ma.isActive !== where.isActive) {
+              return false;
+            }
+            return true;
+          })
+          .map((ma) => {
+            const stuUser = Object.values(state.users).find(
+              (u: any) => u.studentProfile?.id === ma.studentId,
+            );
+            const menUser = Object.values(state.users).find(
+              (u: any) => u.mentorProfile?.id === ma.mentorId,
+            );
+            return {
+              ...ma,
+              student: {
+                id: ma.studentId,
+                user: {
+                  fullName: stuUser?.fullName || ma.studentId,
+                  email: stuUser?.email || '',
+                },
+              },
+              mentor: menUser ? { userId: menUser.id } : null,
+            };
+          }),
+      ),
     },
     curatorProfile: {
       findMany: jest.fn(async ({ where }: any) => {
@@ -170,6 +254,10 @@ function createMockPrisma(initial?: Partial<MockDbState>) {
             return false;
           }
           if (where?.revokedAt === null && c.revokedAt !== null) return false;
+          if (where?.user?.role) {
+            const u = state.users[c.userId];
+            if (!u || u.role !== where.user.role) return false;
+          }
           return true;
         }),
       ),
@@ -317,7 +405,7 @@ function createMockPrisma(initial?: Partial<MockDbState>) {
     studentAssignment: {
       findMany: jest.fn(async ({ where }: any) =>
         state.assignments.filter((a) => {
-          if (where?.studentId && a.studentId !== where.studentId) return false;
+          if (!matchesIdFilter(a.studentId, where?.studentId)) return false;
           if (where?.archivedAt === null && a.archivedAt) return false;
           return true;
         }),
@@ -375,7 +463,7 @@ function createMockPrisma(initial?: Partial<MockDbState>) {
     testScore: {
       findMany: jest.fn(async ({ where }: any) =>
         state.testScores.filter((e) => {
-          if (where?.studentId && e.studentId !== where.studentId) return false;
+          if (!matchesIdFilter(e.studentId, where?.studentId)) return false;
           if (where?.archivedAt === null && e.archivedAt) return false;
           return Boolean(e.testDate || e.registrationDate);
         }),
@@ -384,7 +472,7 @@ function createMockPrisma(initial?: Partial<MockDbState>) {
     universityApplication: {
       findMany: jest.fn(async ({ where }: any) =>
         state.applications.filter((a) => {
-          if (where?.studentId && a.studentId !== where.studentId) return false;
+          if (!matchesIdFilter(a.studentId, where?.studentId)) return false;
           if (where?.archivedAt === null && a.archivedAt) return false;
           if (where?.deadlineAt?.not === null && !a.deadlineAt) return false;
           return true;
@@ -396,10 +484,7 @@ function createMockPrisma(initial?: Partial<MockDbState>) {
         state.requirements.filter((r) => {
           if (where?.archivedAt === null && r.archivedAt) return false;
           if (where?.dueAt?.not === null && !r.dueAt) return false;
-          if (
-            where?.application?.studentId &&
-            r.application?.studentId !== where.application.studentId
-          ) {
+          if (!matchesIdFilter(r.application?.studentId, where?.application?.studentId)) {
             return false;
           }
           return true;
@@ -409,7 +494,7 @@ function createMockPrisma(initial?: Partial<MockDbState>) {
     deadline: {
       findMany: jest.fn(async ({ where }: any) =>
         state.deadlines.filter((d) => {
-          if (where?.studentId && d.studentId !== where.studentId) return false;
+          if (!matchesIdFilter(d.studentId, where?.studentId)) return false;
           if (where?.archivedAt === null && d.archivedAt) return false;
           if (where?.assignmentId === null && d.assignmentId !== null) return false;
           return true;
@@ -419,7 +504,7 @@ function createMockPrisma(initial?: Partial<MockDbState>) {
     goal: {
       findMany: jest.fn(async ({ where }: any) =>
         state.goals.filter((g) => {
-          if (where?.studentId && g.studentId !== where.studentId) return false;
+          if (!matchesIdFilter(g.studentId, where?.studentId)) return false;
           if (where?.archivedAt === null && g.archivedAt) return false;
           if (where?.targetDate?.not === null && !g.targetDate) return false;
           return true;
@@ -431,7 +516,7 @@ function createMockPrisma(initial?: Partial<MockDbState>) {
         state.milestones.filter((m) => {
           if (where?.archivedAt === null && m.archivedAt) return false;
           if (where?.dueAt?.not === null && !m.dueAt) return false;
-          if (where?.goal?.studentId && m.goal?.studentId !== where.goal.studentId) {
+          if (!matchesIdFilter(m.goal?.studentId, where?.goal?.studentId)) {
             return false;
           }
           return true;
@@ -1440,6 +1525,216 @@ describe('WISE Full Automatic Google Calendar Synchronization & Native Reminders
       );
       expect(statusAfter.connectionStatus).toBe('CONNECTED');
       expect(statusAfter.failedEventsCount).toBe(0);
+    });
+  });
+
+  // =========================================================================
+  // 5. STAFF AUTHORIZED STUDENT ACADEMIC EVENTS SYNCHRONIZATION
+  // =========================================================================
+  describe('Staff Authorized Student Deadlines & Homework Synchronization', () => {
+    it('syncs authorized student homework, exams, applications, deadlines, goals & milestones to Curator and Mentor with distinct titles, colors, and zero unauthorized leakage', async () => {
+      const prisma = createMockPrisma();
+      seedConnectedUser(prisma, { id: 'stu-1', role: UserRole.STUDENT, email: 'amina@gmail.com' });
+      seedConnectedUser(prisma, { id: 'stu-2', role: UserRole.STUDENT, email: 'other@gmail.com' });
+      seedConnectedUser(prisma, { id: 'cur-1', role: UserRole.CURATOR, email: 'cur1@gmail.com' });
+      seedConnectedUser(prisma, { id: 'cur-2', role: UserRole.CURATOR, email: 'cur2@gmail.com' });
+      seedConnectedUser(prisma, { id: 'men-1', role: UserRole.MENTOR, email: 'men1@gmail.com' });
+      seedConnectedUser(prisma, { id: 'adm-1', role: UserRole.ADMIN, email: 'adm1@gmail.com' });
+
+      prisma._state.users['stu-1'].fullName = 'Amina K.';
+      prisma._state.users['stu-2'].fullName = 'Unauthorized Student';
+
+      // Curator 1 and Mentor 1 are assigned to Student 1 ONLY (NOT Student 2). Curator 2 has no students.
+      prisma._state.curatorAssignments.push({
+        curatorId: 'cp-cur-1',
+        studentId: 'sp-stu-1',
+        isActive: true,
+      });
+      prisma._state.mentorAssignments.push({
+        mentorId: 'mp-men-1',
+        studentId: 'sp-stu-1',
+        isActive: true,
+      });
+
+      const future = new Date(Date.now() + 5 * 86_400_000);
+      prisma._state.assignments.push(
+        {
+          id: 'asg-amina',
+          studentId: 'sp-stu-1',
+          title: 'University Essay',
+          status: AssignmentStatus.IN_PROGRESS,
+          currentDeadlineAt: future,
+          archivedAt: null,
+          student: { id: 'sp-stu-1', user: { fullName: 'Amina K.' } },
+        },
+        {
+          id: 'asg-other',
+          studentId: 'sp-stu-2',
+          title: 'Secret Other Homework',
+          status: AssignmentStatus.ASSIGNED,
+          currentDeadlineAt: future,
+          archivedAt: null,
+          student: { id: 'sp-stu-2', user: { fullName: 'Unauthorized Student' } },
+        },
+      );
+      prisma._state.testScores.push({
+        id: 'exam-amina',
+        studentId: 'sp-stu-1',
+        name: 'IELTS Prep',
+        testType: 'IELTS',
+        resultStatus: 'PLANNED',
+        testDate: future,
+        registrationDate: null,
+        archivedAt: null,
+        student: { id: 'sp-stu-1', user: { fullName: 'Amina K.' } },
+      });
+      prisma._state.applications.push({
+        id: 'app-amina',
+        studentId: 'sp-stu-1',
+        deadlineAt: future,
+        status: ApplicationStatus.APPLYING,
+        archivedAt: null,
+        university: { name: 'Stanford' },
+        program: { name: 'CS' },
+        student: { id: 'sp-stu-1', user: { fullName: 'Amina K.' } },
+      });
+
+      const createdByToken: Record<string, any[]> = {};
+      let counter = 1;
+      const mockFetch = jest.fn(async (_url: any, init?: any) => {
+        const auth = init?.headers?.Authorization || '';
+        createdByToken[auth] = createdByToken[auth] || [];
+        if (init?.method === 'POST' && init?.body) {
+          createdByToken[auth].push(JSON.parse(init.body));
+        }
+        return { ok: true, status: 200, json: async () => ({ id: `ev-${counter++}` }) } as any;
+      }) as unknown as typeof fetch;
+
+      const service = new GoogleCalendarService(prisma, makeConfig());
+
+      // Curator 1 receives Amina's 3 academic events (Assignment + Exam + Application), NEVER Student 2's!
+      const cur1Res = await service.syncUserEventsByUserId('cur-1', mockFetch, fastRetry);
+      expect(cur1Res.created).toBe(3);
+      const cur1Events = createdByToken['Bearer access-cur-1'];
+      expect(JSON.stringify(cur1Events)).not.toContain('Secret Other Homework');
+
+      const curAsgEv = cur1Events.find((e) => e.summary.includes('University Essay'));
+      expect(curAsgEv.summary).toBe('[Student Deadline] Amina K. — University Essay');
+      expect(curAsgEv.colorId).toBe('6'); // Orange for Student Deadlines
+      expect(curAsgEv.extendedProperties.private.wiseEventPurpose).toBe('STUDENT_ACADEMIC');
+      expect(curAsgEv.reminders.overrides.length).toBeGreaterThan(0);
+
+      const curExamEv = cur1Events.find((e) => e.summary.includes('IELTS Prep'));
+      expect(curExamEv.colorId).toBe('11'); // Red for Exams
+
+      const curAppEv = cur1Events.find((e) => e.summary.includes('Stanford'));
+      expect(curAppEv.colorId).toBe('10'); // Green/Teal for Application Deadlines
+
+      // Mentor 1 receives independent Google events for Amina (3), never Student 2
+      const men1Res = await service.syncUserEventsByUserId('men-1', mockFetch, fastRetry);
+      expect(men1Res.created).toBe(3);
+
+      // Curator 2 (no assigned students) receives ZERO
+      expect((await service.syncUserEventsByUserId('cur-2', mockFetch, fastRetry)).created).toBe(0);
+
+      // Admin defaults to scope=NONE (0 student events until explicitly opted in!)
+      expect((await service.syncUserEventsByUserId('adm-1', mockFetch, fastRetry)).created).toBe(0);
+
+      // Admin opts into SELECTED student [sp-stu-1] + studentAssignments
+      const admActor = makeActor({ id: 'adm-1', role: UserRole.ADMIN });
+      await service.updateSettings(admActor, {
+        enabledCategories: { studentAssignments: true } as any,
+        studentSyncConfig: { scope: 'SELECTED', selectedStudentIds: ['sp-stu-1'] },
+      });
+      const admRes = await service.syncUserEventsByUserId('adm-1', mockFetch, fastRetry);
+      expect(admRes.created).toBe(1);
+      expect(createdByToken['Bearer access-adm-1'][0].summary).toBe(
+        '[Student Deadline] Amina K. — University Essay',
+      );
+
+      // Verify recipient resolver includes Curator 1, Mentor 1, and opted-in Admin 1
+      const staffRecipients = await resolveConnectedStaffRecipientsForStudent(
+        prisma,
+        'sp-stu-1',
+      );
+      expect(staffRecipients.sort()).toEqual(['adm-1', 'cur-1', 'men-1']);
+
+      // REASSIGN Student 1 from Curator 1 -> Curator 2
+      prisma._state.curatorAssignments[0].isActive = false;
+      prisma._state.curatorAssignments.push({
+        curatorId: 'cp-cur-2',
+        studentId: 'sp-stu-1',
+        isActive: true,
+      });
+
+      const cur1AfterReassign = await service.syncUserEventsByUserId('cur-1', mockFetch, fastRetry);
+      expect(cur1AfterReassign.cancelled).toBe(3); // Curator 1 loses Amina's future events!
+
+      const cur2AfterReassign = await service.syncUserEventsByUserId('cur-2', mockFetch, fastRetry);
+      expect(cur2AfterReassign.created).toBe(3); // Curator 2 receives Amina's events!
+
+      // Mentor 1 remains completely untouched (0 created, 0 cancelled)
+      const men1Steady = await service.syncUserEventsByUserId('men-1', mockFetch, fastRetry);
+      expect(men1Steady.created).toBe(0);
+      expect(men1Steady.cancelled).toBe(0);
+    });
+
+    it('blocks Students from setting studentSyncConfig, strips unauthorized studentIds for Curators, and allowlists Deadlines/Assignments/Meetings return paths', async () => {
+      const prisma = createMockPrisma();
+      seedConnectedUser(prisma, { id: 'stu-1', role: UserRole.STUDENT, email: 'stu@gmail.com' });
+      seedConnectedUser(prisma, { id: 'cur-1', role: UserRole.CURATOR, email: 'cur1@gmail.com' });
+      prisma._state.curatorAssignments.push({
+        curatorId: 'cp-cur-1',
+        studentId: 'sp-stu-1',
+        isActive: true,
+      });
+
+      const service = new GoogleCalendarService(prisma, makeConfig());
+
+      // Student cannot set studentSyncConfig
+      await expect(
+        service.updateSettings(makeActor({ id: 'stu-1', role: UserRole.STUDENT }), {
+          studentSyncConfig: { scope: 'ALL_AUTHORIZED' },
+        }),
+      ).rejects.toThrow(BadRequestException);
+
+      // Curator attempting to inject an unauthorized student ID gets it stripped server-side
+      const curUpdated = await service.updateSettings(
+        makeActor({ id: 'cur-1', role: UserRole.CURATOR }),
+        {
+          studentSyncConfig: {
+            scope: 'SELECTED',
+            selectedStudentIds: ['sp-stu-1', 'sp-unauthorized-999'],
+          },
+        },
+      );
+      expect(curUpdated.studentSyncConfig.selectedStudentIds).toEqual(['sp-stu-1']);
+
+      // OAuth returnPath preserved for Deadlines, Assignments, and Meetings
+      expect(
+        service.getFrontendMeetingsRedirect(
+          UserRole.CURATOR,
+          'calendar=connected',
+          'https://wise.edu',
+          '/curator/deadlines',
+        ),
+      ).toBe('https://wise.edu/curator/deadlines?calendar=connected');
+      expect(
+        service.getFrontendMeetingsRedirect(
+          UserRole.MENTOR,
+          'calendar=connected',
+          'https://wise.edu',
+          '/mentor/assignments',
+        ),
+      ).toBe('https://wise.edu/mentor/assignments?calendar=connected');
+      expect(
+        service.getFrontendMeetingsRedirect(
+          UserRole.STUDENT,
+          'calendar=connected',
+          'https://wise.edu',
+          '/student/assignments',
+        ),
+      ).toBe('https://wise.edu/student/assignments?calendar=connected');
     });
   });
 });

@@ -16,6 +16,17 @@
   border-bottom: 1px solid #e2eaf6;
 }
 
+:global(html[data-theme="dark"]) .header {
+  --wise-surface: #111c2e;
+  --wise-surface-alt: #17243a;
+  --wise-border: #26364d;
+  --wise-muted: #94a3b8;
+  --wise-navy: #f1f5f9;
+  --wise-accent-text: #93c5fd;
+  background: rgba(11, 17, 32, 0.9);
+  border-bottom-color: #26364d;
+}
+
 .container {
   width: min(1240px, calc(100% - 64px));
   min-height: 86px;

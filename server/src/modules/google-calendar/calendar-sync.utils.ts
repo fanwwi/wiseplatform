@@ -6,6 +6,7 @@ import {
   CalendarReminderOverride,
   CalendarSyncCategory,
   DEFAULT_REMINDER_PREFERENCES,
+  GOOGLE_CALENDAR_COLOR_BY_CATEGORY,
   GoogleReminderMethod,
   MAX_GOOGLE_REMINDER_MINUTES,
   MAX_GOOGLE_REMINDERS,
@@ -230,6 +231,13 @@ export function mergeReminderPreferences(
     applications: [...DEFAULT_REMINDER_PREFERENCES.applications],
     documents: [...DEFAULT_REMINDER_PREFERENCES.documents],
     goalsMilestones: [...DEFAULT_REMINDER_PREFERENCES.goalsMilestones],
+    studentAssignments: [...DEFAULT_REMINDER_PREFERENCES.studentAssignments],
+    studentDeadlines: [...DEFAULT_REMINDER_PREFERENCES.studentDeadlines],
+    studentExams: [...DEFAULT_REMINDER_PREFERENCES.studentExams],
+    studentApplications: [...DEFAULT_REMINDER_PREFERENCES.studentApplications],
+    studentGoalsMilestones: [
+      ...DEFAULT_REMINDER_PREFERENCES.studentGoalsMilestones,
+    ],
   };
 
   if (!stored || typeof stored !== 'object' || Array.isArray(stored)) {
@@ -308,10 +316,14 @@ export function buildGoogleCalendarEventBody(
     ? { date: event.endValue }
     : { dateTime: event.endValue, timeZone: event.timezone };
 
+  const colorId =
+    event.colorId ?? GOOGLE_CALENDAR_COLOR_BY_CATEGORY[event.category];
+
   return {
     summary: event.summary,
     description: event.description,
     ...(event.location ? { location: event.location } : {}),
+    ...(colorId ? { colorId } : {}),
     start,
     end,
     visibility: event.visibility ?? 'private',
@@ -319,9 +331,12 @@ export function buildGoogleCalendarEventBody(
     extendedProperties: {
       private: {
         wiseManaged: 'true',
+        wiseSourceType: event.entityType,
+        wiseSourceId: event.entityId,
         wiseEntityType: event.entityType,
         wiseEntityId: event.entityId,
         wiseEventPurpose: event.eventPurpose,
+        wiseCategory: event.category,
       },
     },
   };

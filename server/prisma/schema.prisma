@@ -2514,6 +2514,7 @@ model GoogleCalendarConnection {
   syncEnabled           Boolean   @default(true) @map("sync_enabled")
   enabledCategories     Json?     @map("enabled_categories")
   reminderPreferences   Json?     @map("reminder_preferences")
+  studentSyncConfig     Json?     @map("student_sync_config")
   lastSyncAt            DateTime? @map("last_sync_at") @db.Timestamptz(3)
   lastSyncError         String?   @map("last_sync_error")
   lastErrorAt           DateTime? @map("last_error_at") @db.Timestamptz(3)

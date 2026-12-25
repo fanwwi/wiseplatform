@@ -4,6 +4,9 @@ export const googleCalendarApi = {
   getStatus() {
     return apiClient.get('/integrations/google-calendar/status');
   },
+  getEligibleStudents() {
+    return apiClient.get('/integrations/google-calendar/eligible-students');
+  },
   getConnectUrl(returnPath) {
     const query = returnPath
       ? `?returnPath=${encodeURIComponent(returnPath)}`

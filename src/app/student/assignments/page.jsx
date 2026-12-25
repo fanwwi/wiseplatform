@@ -34,6 +34,7 @@ import styles from "./Assignments.module.css";
 import adminStyles from "../../admin/Admin.module.css";
 import { Modal, StatusBadge } from "../../admin/components/AdminUI";
 import CreatorRoleBadge from "../../../components/common/CreatorRoleBadge";
+import GoogleCalendarConnectPanel from "../../../components/google-calendar/GoogleCalendarConnectPanel";
 import { useAuth } from "../../providers/AuthProvider";
 import { useLanguage } from "../../../i18n/LanguageContext";
 import { toSafeDownloadUrl, toSafeExternalUrl } from "../../../lib/urlSafety";
@@ -50,6 +51,18 @@ import {
 } from "../../../lib/services/documentsApi";
 
 const PAGE_SIZE = 20;
+
+function readAssignmentDraft(taskId) {
+  if (typeof window === "undefined" || !taskId) return null;
+  try {
+    const rawDraft = window.localStorage.getItem(
+      `wise_assignment_draft_${taskId}`,
+    );
+    return rawDraft ? JSON.parse(rawDraft) : null;
+  } catch {
+    return null;
+  }
+}
 
 export default function StudentAssignmentsPage() {
   const { user, isLoading: authLoading } = useAuth();
@@ -207,33 +220,37 @@ export default function StudentAssignmentsPage() {
     }
   }
 
-  const openTaskModal = useCallback(async (task) => {
-    setModalError("");
-    let restored = null;
-    try {
-      const rawDraft =
-        typeof window !== "undefined"
-          ? window.localStorage.getItem(`wise_assignment_draft_${task.id}`)
-          : null;
-      if (rawDraft) restored = JSON.parse(rawDraft);
-    } catch {
-      restored = null;
-    }
-    setTextContent(restored?.textContent || "");
-    setExternalLink(restored?.externalLink || "");
-    setStructuredSummary(restored?.structuredSummary || "");
-    setStructuredHours(restored?.structuredHours || "");
-    setSelectedDocIds([]);
-    setLocalFiles([]);
-    setCommentBody("");
-    setActiveTask(task);
-    try {
-      const detail = await assignmentsApi.getById(task.id);
-      setActiveTask(detail);
-    } catch {
-      // keep snapshot
-    }
-  }, []);
+  const openTaskModal = useCallback(
+    async (task) => {
+      setModalError("");
+      const restored = readAssignmentDraft(task.id);
+      setTextContent(restored?.textContent || "");
+      setExternalLink(restored?.externalLink || "");
+      setStructuredSummary(restored?.structuredSummary || "");
+      setStructuredHours(restored?.structuredHours || "");
+      setSelectedDocIds([]);
+      setLocalFiles([]);
+      setCommentBody("");
+      setActiveTask(task);
+      try {
+        const detail = await assignmentsApi.getById(task.id);
+        setActiveTask(detail);
+      } catch {
+        // keep snapshot
+      }
+    },
+    [
+      setModalError,
+      setTextContent,
+      setExternalLink,
+      setStructuredSummary,
+      setStructuredHours,
+      setSelectedDocIds,
+      setLocalFiles,
+      setCommentBody,
+      setActiveTask,
+    ],
+  );
 
   useEffect(() => {
     if (deepLinkHandledRef.current || authLoading || !studentId || typeof window === "undefined") return;
@@ -569,6 +586,10 @@ export default function StudentAssignmentsPage() {
               </div>
             </div>
           </section>
+
+          <div style={{ marginBottom: 16 }}>
+            <GoogleCalendarConnectPanel returnPath="/student/assignments" />
+          </div>
 
           <section className={styles.contentCard}>
             <div className={styles.sectionHeader}>

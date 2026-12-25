@@ -14,9 +14,16 @@ import { PrismaService } from '../../prisma/prisma.service';
 import { BackgroundEventService } from '../../redis/background-event.service';
 import { collectAllCalendarCandidates } from './adapters/calendar-source.adapters';
 import {
+  resolveAllAuthorizedStudentsForStaff,
+  resolveConnectedStaffRecipientsForStudent,
+  resolveEffectiveStudentIdsForStaffCalendar,
+} from './calendar-recipient.resolver';
+import {
   CalendarSyncCategory,
   getAllowedCategoriesForRole,
   mergeEnabledCategories,
+  mergeStudentSyncConfig,
+  STUDENT_SYNC_SCOPES,
 } from './calendar-sync.types';
 import {
   buildGoogleCalendarEventBody,
@@ -51,21 +58,25 @@ const ALLOWLISTED_RETURN_PATHS: Record<UserRole, Set<string>> = {
     '/student/meetings',
     '/student/profile',
     '/student/deadlines',
+    '/student/assignments',
   ]),
   [UserRole.CURATOR]: new Set([
     '/curator/meetings',
     '/profile/curator',
     '/curator/deadlines',
+    '/curator/assignments',
   ]),
   [UserRole.MENTOR]: new Set([
     '/mentor/meetings',
     '/profile/mentor',
     '/mentor/deadlines',
+    '/mentor/assignments',
   ]),
   [UserRole.ADMIN]: new Set([
     '/admin/meetings',
     '/admin/settings',
     '/admin/deadlines',
+    '/admin/assignments',
   ]),
 };
 
@@ -206,6 +217,7 @@ export class GoogleCalendarService implements OnModuleInit, OnModuleDestroy {
         syncEnabled: true,
         enabledCategories: true,
         reminderPreferences: true,
+        studentSyncConfig: true,
         lastSyncAt: true,
         lastSyncError: true,
         lastErrorAt: true,
@@ -253,6 +265,10 @@ export class GoogleCalendarService implements OnModuleInit, OnModuleDestroy {
     const reminderPreferences = mergeReminderPreferences(
       conn?.reminderPreferences,
     );
+    const studentSyncConfig = mergeStudentSyncConfig(
+      actor.role,
+      conn?.studentSyncConfig,
+    );
 
     return {
       configured,
@@ -267,6 +283,8 @@ export class GoogleCalendarService implements OnModuleInit, OnModuleDestroy {
       allowedCategories,
       enabledCategories,
       reminderPreferences,
+      studentSyncConfig,
+      canSyncStudentEvents: actor.role !== UserRole.STUDENT,
       lastSyncAt: conn?.lastSyncAt ?? null,
       lastSuccessfulSyncAt: conn?.lastSyncAt ?? null,
       lastSyncError: conn?.lastSyncError ?? null,
@@ -502,6 +520,45 @@ export class GoogleCalendarService implements OnModuleInit, OnModuleDestroy {
         ...validated,
       });
       patch.reminderPreferences = mergedReminders;
+    }
+
+    if (dto.studentSyncConfig !== undefined) {
+      if (actor.role === UserRole.STUDENT) {
+        throw new BadRequestException(
+          'Student accounts cannot configure staff student academic synchronization.',
+        );
+      }
+      const rawCfg = dto.studentSyncConfig;
+      if (
+        rawCfg.scope !== undefined &&
+        !(STUDENT_SYNC_SCOPES as readonly string[]).includes(
+          String(rawCfg.scope).toUpperCase(),
+        )
+      ) {
+        throw new BadRequestException(
+          `Invalid studentSyncConfig.scope "${rawCfg.scope}". Allowed: NONE, ALL_AUTHORIZED, SELECTED.`,
+        );
+      }
+      const nextCfg = mergeStudentSyncConfig(actor.role, {
+        ...((conn.studentSyncConfig as Record<string, unknown>) || {}),
+        ...rawCfg,
+      });
+      // Strictly validate selectedStudentIds against server-side authorization
+      if (nextCfg.scope === 'SELECTED' && nextCfg.selectedStudentIds.length > 0) {
+        const authorized = await resolveAllAuthorizedStudentsForStaff(
+          this.prisma,
+          {
+            role: actor.role,
+            curatorProfileId: actor.curatorProfileId ?? null,
+            mentorProfileId: actor.mentorProfileId ?? null,
+          },
+        );
+        const authorizedSet = new Set(authorized.map((s) => s.id));
+        nextCfg.selectedStudentIds = nextCfg.selectedStudentIds.filter((id) =>
+          authorizedSet.has(id),
+        );
+      }
+      patch.studentSyncConfig = nextCfg;
     }
 
     if (Object.keys(patch).length > 0) {
@@ -796,6 +853,17 @@ export class GoogleCalendarService implements OnModuleInit, OnModuleDestroy {
     const reminderPreferences = mergeReminderPreferences(
       conn.reminderPreferences,
     );
+    const studentSyncConfig = mergeStudentSyncConfig(
+      user.role,
+      conn.studentSyncConfig,
+    );
+    const authorizedStudentIds =
+      await resolveEffectiveStudentIdsForStaffCalendar(this.prisma, {
+        role: user.role,
+        curatorProfileId: user.curatorProfile?.id ?? null,
+        mentorProfileId: user.mentorProfile?.id ?? null,
+        studentSyncConfig,
+      });
 
     const now = new Date();
     const ctx = {
@@ -806,6 +874,7 @@ export class GoogleCalendarService implements OnModuleInit, OnModuleDestroy {
       studentProfileId: user.studentProfile?.id ?? null,
       curatorProfileId: user.curatorProfile?.id ?? null,
       mentorProfileId: user.mentorProfile?.id ?? null,
+      authorizedStudentIds,
       frontendOrigin,
       windowStart: new Date(now.getTime() - 7 * 86_400_000),
       windowEnd: new Date(now.getTime() + 180 * 86_400_000),
@@ -1158,28 +1227,49 @@ export class GoogleCalendarService implements OnModuleInit, OnModuleDestroy {
     return { processed };
   }
 
+  async getEligibleStudentsForCalendar(actor: AuthenticatedUser) {
+    if (actor.role === UserRole.STUDENT) {
+      return { students: [] };
+    }
+    const students = await resolveAllAuthorizedStudentsForStaff(this.prisma, {
+      role: actor.role,
+      curatorProfileId: actor.curatorProfileId ?? null,
+      mentorProfileId: actor.mentorProfileId ?? null,
+    });
+    return { students };
+  }
+
   /**
-   * Non-blocking helper that resolves a StudentProfile ID to its User ID and triggers sync.
+   * Non-blocking helper that resolves a StudentProfile ID to BOTH the Student's User ID
+   * AND all authorized connected staff recipients (active Curators, Mentors, and opted-in Admins).
    * Never throws or blocks primary WISE transactions.
    */
   triggerNonBlockingSyncForStudent(
     studentProfileId: string | null | undefined,
     eventKey?: string,
   ) {
-    if (
-      !studentProfileId ||
-      typeof this.prisma.studentProfile?.findUnique !== 'function'
-    ) {
-      return;
-    }
-    void this.prisma.studentProfile
-      .findUnique({
-        where: { id: studentProfileId },
-        select: { userId: true },
-      })
-      .then((student) => {
-        if (student?.userId) {
-          this.triggerNonBlockingSyncForUsers([student.userId], eventKey);
+    if (!studentProfileId) return;
+
+    const studentLookup =
+      typeof this.prisma.studentProfile?.findUnique === 'function'
+        ? this.prisma.studentProfile
+            .findUnique({
+              where: { id: studentProfileId },
+              select: { userId: true },
+            })
+            .catch(() => null)
+        : Promise.resolve(null);
+
+    const staffLookup = resolveConnectedStaffRecipientsForStudent(
+      this.prisma,
+      studentProfileId,
+    ).catch(() => []);
+
+    void Promise.all([studentLookup, staffLookup])
+      .then(([student, staffUserIds]) => {
+        const recipients = [student?.userId, ...staffUserIds];
+        if (recipients.length > 0) {
+          this.triggerNonBlockingSyncForUsers(recipients, eventKey);
         }
       })
       .catch(() => {});

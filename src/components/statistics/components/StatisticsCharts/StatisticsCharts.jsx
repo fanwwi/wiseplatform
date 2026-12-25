@@ -68,7 +68,7 @@ export default function StatisticsCharts({ scope, student, curator, mentor, onSe
                 label={tr("Not Accepted", "Не принято")}
                 value={student.assignments.notAccepted ?? 0}
                 max={taskMax}
-                color="#991b1b"
+                color="var(--wise-danger-text)"
               />
             </div>
           </section>
@@ -316,7 +316,7 @@ export default function StatisticsCharts({ scope, student, curator, mentor, onSe
               label={tr("Not Accepted", "Не принято")}
               value={staffStats.assignments.notAccepted ?? 0}
               max={taskMax}
-              color="#991b1b"
+              color="var(--wise-danger-text)"
             />
           </div>
         </section>

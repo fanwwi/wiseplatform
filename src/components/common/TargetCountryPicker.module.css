@@ -83,7 +83,7 @@
 }
 
 .chipRemove:hover {
-  background: rgba(24, 54, 102, 0.14);
+  background: var(--wise-accent-light);
 }
 
 .input {
@@ -148,9 +148,9 @@
   right: 0;
   z-index: 1400;
   border-radius: 12px;
-  border: 1px solid var(--wise-border, #e2eaf5);
-  background: var(--wise-surface, #ffffff);
-  box-shadow: var(--wise-shadow-md, 0 16px 38px rgba(15, 23, 42, 0.14));
+  border: 1px solid var(--wise-border-strong, #cbd5e1);
+  background: var(--bg-dropdown, var(--wise-surface, #ffffff));
+  box-shadow: var(--wise-shadow-lg, 0 16px 38px rgba(15, 23, 42, 0.14));
   overflow: hidden;
   display: flex;
   flex-direction: column;
@@ -263,8 +263,8 @@
 }
 
 .removeBtn:hover {
-  background: rgba(239, 68, 68, 0.12);
-  color: #dc2626;
+  background: var(--wise-danger-bg);
+  color: var(--wise-danger-text);
 }
 
 .empty {

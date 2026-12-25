@@ -10,6 +10,7 @@ import {
 import type {
   EnabledCategoriesMap,
   ReminderPreferencesMap,
+  StudentSyncConfig,
 } from '../calendar-sync.types';
 
 export class ConnectGoogleCalendarQueryDto {
@@ -97,6 +98,14 @@ export class UpdateCalendarSyncSettingsDto {
   @IsOptional()
   @IsObject()
   reminderPreferences?: ReminderPreferencesMap;
+
+  @ApiPropertyOptional({
+    description:
+      'Staff-only student academic synchronization scope (NONE | ALL_AUTHORIZED | SELECTED) and selectedStudentIds (validated server-side against caller authorization)',
+  })
+  @IsOptional()
+  @IsObject()
+  studentSyncConfig?: Partial<StudentSyncConfig>;
 }
 
 export class DisconnectGoogleCalendarQueryDto {

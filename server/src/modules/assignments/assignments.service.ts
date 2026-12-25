@@ -1429,7 +1429,7 @@ export class AssignmentsService {
       });
     });
 
-    this.googleCalendar?.triggerNonBlockingSyncForUsers([student.userId]);
+    this.googleCalendar?.triggerNonBlockingSyncForStudent(studentId);
     return createdAssignment;
   }
 
@@ -2203,10 +2203,16 @@ export class AssignmentsService {
       };
     });
 
-    const distributedUserIds = distributedResult.assignments
-      .map((a) => a.student?.userId)
-      .filter((id): id is string => Boolean(id));
-    this.googleCalendar?.triggerNonBlockingSyncForUsers(distributedUserIds);
+    const distributedStudentIds = Array.from(
+      new Set(
+        distributedResult.assignments
+          .map((a) => a.studentId)
+          .filter((id): id is string => Boolean(id)),
+      ),
+    );
+    for (const sid of distributedStudentIds) {
+      this.googleCalendar?.triggerNonBlockingSyncForStudent(sid);
+    }
     return distributedResult;
   }
 
@@ -2509,9 +2515,9 @@ export class AssignmentsService {
       });
     });
 
-    this.googleCalendar?.triggerNonBlockingSyncForUsers([
-      updatedAssignment.student?.userId,
-    ]);
+    this.googleCalendar?.triggerNonBlockingSyncForStudent(
+      updatedAssignment.studentId,
+    );
     return updatedAssignment;
   }
 
@@ -2738,9 +2744,9 @@ export class AssignmentsService {
       return archived;
     });
 
-    this.googleCalendar?.triggerNonBlockingSyncForUsers([
-      archivedAssignment.student?.userId,
-    ]);
+    this.googleCalendar?.triggerNonBlockingSyncForStudent(
+      archivedAssignment.studentId,
+    );
     return archivedAssignment;
   }
 
@@ -2780,9 +2786,9 @@ export class AssignmentsService {
       return restored;
     });
 
-    this.googleCalendar?.triggerNonBlockingSyncForUsers([
-      restoredAssignment.student?.userId,
-    ]);
+    this.googleCalendar?.triggerNonBlockingSyncForStudent(
+      restoredAssignment.studentId,
+    );
     return restoredAssignment;
   }
 
@@ -3152,9 +3158,9 @@ export class AssignmentsService {
       sendEmail: true,
     });
 
-    this.googleCalendar?.triggerNonBlockingSyncForUsers([
-      assignment.student.userId,
-    ]);
+    this.googleCalendar?.triggerNonBlockingSyncForStudent(
+      assignment.studentId,
+    );
 
     return result;
   }

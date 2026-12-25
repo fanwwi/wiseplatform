@@ -6,9 +6,11 @@ import test from 'node:test';
 const ROOT = process.cwd();
 const read = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
 
-test('googleCalendarApi supports returnPath, full settings payload, and disconnect removeSyncedEvents option', () => {
+test('googleCalendarApi supports returnPath, eligible-students, full settings payload, and disconnect removeSyncedEvents option', () => {
   const src = read('src/lib/services/googleCalendarApi.js');
   assert.match(src, /getStatus\(\)/);
+  assert.match(src, /getEligibleStudents\(\)/);
+  assert.match(src, /\/integrations\/google-calendar\/eligible-students/);
   assert.match(src, /getConnectUrl\(returnPath\)/);
   assert.match(src, /returnPath=\$\{encodeURIComponent\(returnPath\)\}/);
   assert.match(src, /updateSettings\(payload\)/);
@@ -18,7 +20,20 @@ test('googleCalendarApi supports returnPath, full settings payload, and disconne
   assert.match(src, /\/integrations\/google-calendar\/sync/);
 });
 
-test('GoogleCalendarSettings implements all 7 connection states, role categories, native reminders, and safe disconnect modal', () => {
+test('Shared useGoogleCalendarConnection hook shares state across pages and cleans OAuth callback params', () => {
+  const hook = read('src/components/google-calendar/useGoogleCalendarConnection.js');
+  assert.match(hook, /useSyncExternalStore/);
+  assert.match(hook, /googleCalendarApi\s*\.getStatus/);
+  assert.match(hook, /googleCalendarApi\.getConnectUrl/);
+  assert.match(hook, /googleCalendarApi\.syncNow/);
+  assert.match(hook, /googleCalendarApi\.updateSettings/);
+  assert.match(hook, /googleCalendarApi\.disconnect/);
+  assert.match(hook, /searchParams\.delete\("calendar"\)/);
+  assert.match(hook, /searchParams\.delete\("calendar_error"\)/);
+  assert.doesNotMatch(hook, /localStorage/);
+});
+
+test('GoogleCalendarSettings implements all 7 states, Student Academic Events scope + student picker, color legend, reminders, and safe disconnect modal', () => {
   const src = read(
     'src/components/integrations/GoogleCalendarSettings/GoogleCalendarSettings.jsx',
   );
@@ -26,7 +41,6 @@ test('GoogleCalendarSettings implements all 7 connection states, role categories
     'src/components/integrations/GoogleCalendarSettings/GoogleCalendarSettings.module.css',
   );
 
-  // All 7 UI states represented
   for (const state of [
     'DISCONNECTED',
     'CONNECTING',
@@ -39,7 +53,7 @@ test('GoogleCalendarSettings implements all 7 connection states, role categories
     assert.ok(src.includes(state), `Missing UI state: ${state}`);
   }
 
-  // Category toggles driven by backend-enforced allowedCategories
+  // Personal + Staff Student Academic Event categories
   assert.match(src, /status\?\.allowedCategories/);
   for (const cat of [
     'assignments',
@@ -51,9 +65,23 @@ test('GoogleCalendarSettings implements all 7 connection states, role categories
     'applications',
     'documents',
     'goalsMilestones',
+    'studentAssignments',
+    'studentDeadlines',
+    'studentExams',
+    'studentApplications',
+    'studentGoalsMilestones',
   ]) {
     assert.ok(src.includes(cat), `Missing category metadata: ${cat}`);
   }
+
+  // Student sync scope controls & multi-select picker
+  assert.match(src, /Student Academic Events/);
+  assert.match(src, /Учебные события студентов/);
+  assert.match(src, /ALL_AUTHORIZED/);
+  assert.match(src, /SELECTED/);
+  assert.match(src, /getEligibleStudents/);
+  assert.match(src, /selectAllStudents/);
+  assert.match(src, /clearSelectedStudents/);
 
   // Native Google Calendar reminders (popup & email, max 5)
   assert.match(src, /MAX_REMINDERS_PER_CATEGORY = 5/);
@@ -65,9 +93,6 @@ test('GoogleCalendarSettings implements all 7 connection states, role categories
   assert.match(src, /removeSyncedOnDisconnect/);
   assert.match(src, /preserved by default/i);
 
-  // Admin personal scope clarification
-  assert.match(src, /user\?\.role === "ADMIN"/);
-
   // Zero token handling in frontend
   assert.doesNotMatch(src, /localStorage/);
   assert.doesNotMatch(src, /refreshToken/);
@@ -78,39 +103,81 @@ test('GoogleCalendarSettings implements all 7 connection states, role categories
   assert.match(css, /@media \(max-width: 320px\)/);
 });
 
-test('GoogleCalendarSettings is mounted in Student, Curator, Mentor, and Admin profile/settings pages', () => {
+test('Shared GoogleCalendarConnectPanel is mounted across Deadlines, Assignments (all roles), and Meetings, and Settings across all 4 role profiles', () => {
+  const meetings = read('src/components/meetings/MeetingsWorkspace.jsx');
+  const deadlines = read('src/components/deadlines/DeadlinesWorkspace.jsx');
+  const card = read('src/components/meetings/GoogleCalendarConnectCard.jsx');
+  const panel = read('src/components/google-calendar/GoogleCalendarConnectPanel.jsx');
+  const adminAssignments = read(
+    'src/components/assignments/AdminAssignmentsWorkspace/AdminAssignmentsWorkspace.jsx',
+  );
+  const staffAssignments = read(
+    'src/components/assignments/StaffAssignmentsWorkspace/StaffAssignmentsWorkspace.jsx',
+  );
+  const studentAssignments = read('src/app/student/assignments/page.jsx');
   const studentProfile = read('src/app/student/profile/page.jsx');
   const curatorProfile = read('src/app/profile/curator/page.jsx');
   const mentorProfile = read('src/app/profile/mentor/page.jsx');
   const adminSettings = read('src/app/admin/settings/page.jsx');
 
-  assert.match(
-    studentProfile,
-    /<GoogleCalendarSettings returnPath="\/student\/profile" \/>/,
-  );
-  assert.match(
-    curatorProfile,
-    /<GoogleCalendarSettings returnPath="\/profile\/curator" \/>/,
-  );
-  assert.match(
-    mentorProfile,
-    /<GoogleCalendarSettings returnPath="\/profile\/mentor" \/>/,
-  );
-  assert.match(
-    adminSettings,
-    /<GoogleCalendarSettings returnPath="\/admin\/settings" \/>/,
-  );
-});
-
-test('WISE Meetings and Deadlines calendar views show subtle Google Calendar status bar with settings link', () => {
-  const meetings = read('src/components/meetings/MeetingsWorkspace.jsx');
-  const deadlines = read('src/components/deadlines/DeadlinesWorkspace.jsx');
-  const card = read('src/components/meetings/GoogleCalendarConnectCard.jsx');
-
+  assert.match(card, /GoogleCalendarConnectPanel/);
   assert.match(meetings, /<GoogleCalendarConnectCard \/>/);
   assert.match(deadlines, /<GoogleCalendarConnectCard \/>/);
-  assert.match(card, /getSettingsHrefForRole/);
-  assert.match(card, /REAUTH_REQUIRED/);
-  assert.match(card, /PARTIAL_ERROR/);
-  assert.match(card, /PAUSED/);
+  assert.match(adminAssignments, /<GoogleCalendarConnectPanel returnPath="\/admin\/assignments" \/>/);
+  assert.match(staffAssignments, /<GoogleCalendarConnectPanel returnPath=\{`\$\{basePath\}\/assignments`\} \/>/);
+  assert.match(studentAssignments, /<GoogleCalendarConnectPanel returnPath="\/student\/assignments" \/>/);
+
+  // Shared panel states, skeleton, and inline settings modal
+  assert.match(panel, /useGoogleCalendarConnection/);
+  assert.match(panel, /skeletonRow/);
+  assert.match(panel, /showSettingsModal/);
+  assert.match(panel, /Reconnect Google Calendar/);
+
+  // Mounted in all 4 profile/settings pages
+  assert.match(studentProfile, /<GoogleCalendarSettings returnPath="\/student\/profile" \/>/);
+  assert.match(curatorProfile, /<GoogleCalendarSettings returnPath="\/profile\/curator" \/>/);
+  assert.match(mentorProfile, /<GoogleCalendarSettings returnPath="\/profile\/mentor" \/>/);
+  assert.match(adminSettings, /<GoogleCalendarSettings returnPath="\/admin\/settings" \/>/);
+});
+
+test('Global Dark Theme system prevents white flash, themes native controls/dropdowns/modals, and fixes hardcoded light styles', () => {
+  const layout = read('src/app/layout.jsx');
+  const globals = read('src/app/globals.css');
+  const wiseSelectCss = read('src/components/common/WiseSelect.module.css');
+  const countryCss = read('src/components/common/TargetCountryPicker.module.css');
+  const legalCss = read('src/components/legal/LegalDocumentPage.module.css');
+  const adminStudent = read('src/app/admin/students/[id]/page.jsx');
+  const curatorStudent = read('src/app/curator/students/[id]/page.jsx');
+  const charts = read(
+    'src/components/statistics/components/StatisticsCharts/StatisticsCharts.jsx',
+  );
+
+  // Anti-white-flash script in RootLayout without DOM XSS sinks
+  const themeInitScript = read('public/theme-init.js');
+  assert.match(layout, /suppressHydrationWarning/);
+  assert.match(layout, /\/theme-init\.js/);
+  assert.match(themeInitScript, /wise_theme/);
+  assert.match(themeInitScript, /data-theme/);
+
+  // Semantic tokens & dark native options / time pickers / scrollbars
+  assert.match(globals, /--bg-modal:/);
+  assert.match(globals, /--bg-dropdown:/);
+  assert.match(globals, /html\[data-theme="dark"\] select option/);
+  assert.match(globals, /input\[type="datetime-local"\]::-webkit-calendar-picker-indicator/);
+  assert.match(globals, /scrollbar-color:/);
+
+  // Elevated dropdown backgrounds
+  assert.match(wiseSelectCss, /var\(--bg-dropdown/);
+  assert.match(countryCss, /var\(--bg-dropdown/);
+
+  // Legal pages & dynamic student detail pages use theme variables instead of hardcoded light hexes
+  assert.match(legalCss, /--surface:\s*var\(--wise-surface/);
+  assert.match(legalCss, /\.sectionCard\s*\{[\s\S]*?background:\s*var\(--surface\);/);
+  assert.doesNotMatch(adminStudent, /"#fef2f2"/);
+  assert.doesNotMatch(adminStudent, /"#7d8ba0"/);
+  assert.doesNotMatch(curatorStudent, /"#f5f3ff"/);
+  assert.doesNotMatch(curatorStudent, /"#7d8ba0"/);
+
+  // Statistics charts avoid dark low-contrast #991b1b
+  assert.doesNotMatch(charts, /color="#991b1b"/);
 });

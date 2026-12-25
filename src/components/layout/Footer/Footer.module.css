@@ -11,6 +11,16 @@
   border-top: 1px solid #dce6f5;
 }
 
+:global(html[data-theme="dark"]) .footer {
+  --wise-surface-alt: #111c2e;
+  --wise-border: #26364d;
+  --wise-muted: #94a3b8;
+  --wise-navy: #f1f5f9;
+  --wise-accent-text: #93c5fd;
+  background: #080e1b;
+  border-top-color: #26364d;
+}
+
 .container {
   width: min(1240px, calc(100% - 64px));
   margin: 0 auto;

@@ -47,10 +47,24 @@ export class GoogleCalendarController {
   @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.MENTOR, UserRole.STUDENT)
   @ApiOperation({
     summary:
-      'Get Google Calendar connection status, category settings, and native reminder preferences (no tokens returned)',
+      'Get Google Calendar connection status, category settings, student sync scope, and native reminder preferences (no tokens returned)',
   })
   getStatus(@CurrentUser() user: AuthenticatedUser) {
     return this.calendarService.getConnectionStatus(user);
+  }
+
+  @Get('eligible-students')
+  @Header('Cache-Control', 'private, no-store, max-age=0')
+  @Header('Vary', 'Cookie, Authorization')
+  @ApiCookieAuth(AUTH_COOKIE_NAMES.ACCESS_TOKEN)
+  @ApiBearerAuth()
+  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.MENTOR)
+  @ApiOperation({
+    summary:
+      'List students authorized for this staff member to optionally synchronize into Google Calendar',
+  })
+  getEligibleStudents(@CurrentUser() user: AuthenticatedUser) {
+    return this.calendarService.getEligibleStudentsForCalendar(user);
   }
 
   @Get('connect')

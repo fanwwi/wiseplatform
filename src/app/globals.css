@@ -87,6 +87,39 @@
   --wise-skeleton-mid: #f7f9fb;
   --wise-skeleton-end: #eef2f6;
 
+  /* Unified semantic design tokens (Light) */
+  --bg-primary: var(--wise-bg);
+  --bg-secondary: var(--wise-surface);
+  --bg-tertiary: var(--wise-surface-alt);
+  --bg-elevated: #ffffff;
+  --bg-hover: var(--wise-surface-hover);
+  --bg-active: var(--wise-accent-light);
+  --bg-input: var(--wise-input-bg);
+  --bg-modal: #ffffff;
+  --bg-dropdown: #ffffff;
+  --text-primary: var(--wise-navy);
+  --text-secondary: var(--wise-text-secondary);
+  --text-muted: var(--wise-muted);
+  --text-disabled: var(--wise-disabled);
+  --text-inverse: #ffffff;
+  --border-primary: var(--wise-border);
+  --border-secondary: var(--wise-border-strong);
+  --border-focus: var(--wise-accent);
+  --accent-primary: var(--wise-accent);
+  --accent-hover: var(--wise-accent-hover);
+  --accent-soft: var(--wise-accent-soft);
+  --success: var(--wise-success-text);
+  --success-soft: var(--wise-success-bg);
+  --warning: var(--wise-warning-text);
+  --warning-soft: var(--wise-warning-bg);
+  --danger: var(--wise-danger-text);
+  --danger-soft: var(--wise-danger-bg);
+  --info: var(--wise-info-text);
+  --info-soft: var(--wise-info-bg);
+  --shadow-sm: var(--wise-shadow-sm);
+  --shadow-md: var(--wise-shadow-md);
+  --shadow-lg: var(--wise-shadow-lg);
+
   /* Shared aliases so Admin.module.css workspaces render identically inside Student/Curator/Admin shells */
   --blue: var(--wise-accent);
   --blue-dark: var(--wise-accent-hover);
@@ -199,6 +232,39 @@ html[data-theme="dark"] {
   --wise-skeleton-start: #111c2e;
   --wise-skeleton-mid: #1a2942;
   --wise-skeleton-end: #111c2e;
+
+  /* Unified semantic design tokens (Dark — layered surfaces for clear visual hierarchy) */
+  --bg-primary: #0b1120;
+  --bg-secondary: #111c2e;
+  --bg-tertiary: #17243a;
+  --bg-elevated: #162236;
+  --bg-hover: #1d2d47;
+  --bg-active: rgba(59, 130, 246, 0.2);
+  --bg-input: #0c1729;
+  --bg-modal: #132036;
+  --bg-dropdown: #172640;
+  --text-primary: #f1f5f9;
+  --text-secondary: #cbd5e1;
+  --text-muted: #94a3b8;
+  --text-disabled: #64748b;
+  --text-inverse: #0b1120;
+  --border-primary: #26364d;
+  --border-secondary: #334766;
+  --border-focus: #60a5fa;
+  --accent-primary: #3b82f6;
+  --accent-hover: #60a5fa;
+  --accent-soft: #17243a;
+  --success: #6ee7b7;
+  --success-soft: rgba(16, 185, 129, 0.14);
+  --warning: #fcd34d;
+  --warning-soft: rgba(245, 158, 11, 0.14);
+  --danger: #fca5a5;
+  --danger-soft: rgba(239, 68, 68, 0.15);
+  --info: #93c5fd;
+  --info-soft: rgba(59, 130, 246, 0.16);
+  --shadow-sm: var(--wise-shadow-sm);
+  --shadow-md: var(--wise-shadow-md);
+  --shadow-lg: var(--wise-shadow-lg);
   color-scheme: dark;
 }
 
@@ -335,6 +401,18 @@ html[data-theme="dark"] select {
   border-color: var(--wise-border);
 }
 
+html[data-theme="dark"] select option,
+html[data-theme="dark"] select optgroup {
+  background-color: var(--bg-dropdown);
+  color: var(--wise-text);
+}
+
+html[data-theme="dark"] input[type="checkbox"],
+html[data-theme="dark"] input[type="radio"] {
+  accent-color: var(--wise-accent);
+  color-scheme: dark;
+}
+
 html[data-theme="dark"] input:disabled,
 html[data-theme="dark"] textarea:disabled,
 html[data-theme="dark"] select:disabled {
@@ -348,8 +426,35 @@ html[data-theme="dark"] textarea::placeholder {
   color: var(--wise-muted-2);
 }
 
-html[data-theme="dark"] input[type="date"]::-webkit-calendar-picker-indicator {
+html[data-theme="dark"] input[type="date"]::-webkit-calendar-picker-indicator,
+html[data-theme="dark"] input[type="time"]::-webkit-calendar-picker-indicator,
+html[data-theme="dark"] input[type="datetime-local"]::-webkit-calendar-picker-indicator,
+html[data-theme="dark"] input[type="month"]::-webkit-calendar-picker-indicator,
+html[data-theme="dark"] input[type="week"]::-webkit-calendar-picker-indicator {
   filter: invert(0.88) hue-rotate(185deg);
+  cursor: pointer;
+}
+
+html[data-theme="dark"] {
+  scrollbar-color: #334766 #0b1120;
+}
+
+html[data-theme="dark"] ::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+html[data-theme="dark"] ::-webkit-scrollbar-track {
+  background: #0b1120;
+}
+
+html[data-theme="dark"] ::-webkit-scrollbar-thumb {
+  background: #334766;
+  border-radius: 999px;
+}
+
+html[data-theme="dark"] ::-webkit-scrollbar-thumb:hover {
+  background: #475f85;
 }
 
 html[data-theme="dark"] th {

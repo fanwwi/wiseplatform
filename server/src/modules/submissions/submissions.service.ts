@@ -531,7 +531,7 @@ export class SubmissionsService {
       );
     }
 
-    this.googleCalendar?.triggerNonBlockingSyncForUsers([actor.id]);
+    this.googleCalendar?.triggerNonBlockingSyncForStudent(assignment.studentId);
 
     return {
       submission: txResult.submission,
