@@ -134,6 +134,17 @@ export const requestsApi = {
     return mapStudentRequest(raw);
   },
 
+  async reassign(requestId, { targetRole, curatorId, mentorId, reason }) {
+    const body = cleanPayload({
+      targetRole,
+      curatorId: targetRole === "CURATOR" ? curatorId : undefined,
+      mentorId: targetRole === "MENTOR" ? mentorId : undefined,
+      reason: reason?.trim() || undefined,
+    });
+    const raw = await apiClient.patch(`/requests/${requestId}/reassign`, body);
+    return mapStudentRequest(raw);
+  },
+
   async archive(requestId) {
     return apiClient.delete(`/requests/${requestId}`);
   },

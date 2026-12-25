@@ -23,6 +23,7 @@ import {
   CreateStudentRequestDto,
   ListStudentRequestCategoriesQueryDto,
   ListStudentRequestsQueryDto,
+  ReassignStudentRequestDto,
   ResubmitStudentRequestDto,
   ReviewStudentRequestDto,
   StudentRequestReviewDecision,
@@ -1010,6 +1011,117 @@ export class RequestsService {
         sendEmail: true,
       });
     }
+
+    return this.serialize(updated, actor);
+  }
+
+  async reassign(
+    actor: AuthenticatedUser,
+    requestId: string,
+    dto: ReassignStudentRequestDto,
+  ) {
+    if (actor.role !== UserRole.ADMIN) {
+      throw new ForbiddenException(
+        'Only administrators can reassign student requests.',
+      );
+    }
+
+    if (
+      dto.targetRole !== UserRole.CURATOR &&
+      dto.targetRole !== UserRole.MENTOR
+    ) {
+      throw new BadRequestException(
+        'targetRole must be either CURATOR or MENTOR.',
+      );
+    }
+
+    const existing = await this.prisma.studentRequest.findFirst({
+      where: { id: requestId, archivedAt: null },
+      select: {
+        id: true,
+        studentId: true,
+        curatorId: true,
+        mentorId: true,
+        targetRole: true,
+        title: true,
+      },
+    });
+    if (!existing) {
+      throw new NotFoundException(`Request "${requestId}" not found.`);
+    }
+
+    let nextCuratorId: string | null = null;
+    let nextMentorId: string | null = null;
+    let assigneeName = '';
+
+    if (dto.targetRole === UserRole.CURATOR) {
+      if (!dto.curatorId) {
+        throw new BadRequestException(
+          'curatorId is required when reassigning a request to CURATOR.',
+        );
+      }
+      const curator = await this.prisma.curatorProfile.findFirst({
+        where: { id: dto.curatorId, archivedAt: null },
+        select: { id: true, user: { select: { fullName: true } } },
+      });
+      if (!curator) {
+        throw new NotFoundException('Target curator profile not found.');
+      }
+      nextCuratorId = curator.id;
+      assigneeName = curator.user?.fullName ?? curator.id;
+    } else {
+      if (!dto.mentorId) {
+        throw new BadRequestException(
+          'mentorId is required when reassigning a request to MENTOR.',
+        );
+      }
+      const mentor = await this.prisma.mentorProfile.findFirst({
+        where: { id: dto.mentorId, archivedAt: null },
+        select: { id: true, user: { select: { fullName: true } } },
+      });
+      if (!mentor) {
+        throw new NotFoundException('Target mentor profile not found.');
+      }
+      nextMentorId = mentor.id;
+      assigneeName = mentor.user?.fullName ?? mentor.id;
+    }
+
+    const updated = await this.prisma.$transaction(async (tx) => {
+      const req = await tx.studentRequest.update({
+        where: { id: requestId },
+        data: {
+          targetRole: dto.targetRole,
+          curatorId: nextCuratorId,
+          mentorId: nextMentorId,
+        },
+        include: REQUEST_INCLUDE,
+      });
+
+      await tx.activityLog.create({
+        data: {
+          actorUserId: actor.id,
+          studentId: existing.studentId,
+          curatorId: nextCuratorId,
+          mentorId: nextMentorId,
+          category: 'request',
+          actionType: 'STUDENT_REQUEST_REASSIGNED',
+          actionDescription: `${actor.fullName} reassigned request "${existing.title}" to ${dto.targetRole} (${assigneeName})${dto.reason ? `: ${dto.reason}` : ''}`,
+          entityType: 'student_request',
+          entityId: req.id,
+          metadata: {
+            previousTargetRole: existing.targetRole,
+            previousCuratorId: existing.curatorId,
+            previousMentorId: existing.mentorId,
+            targetRole: dto.targetRole,
+            curatorId: nextCuratorId,
+            mentorId: nextMentorId,
+            reason: dto.reason ?? null,
+          },
+        },
+      });
+
+      return req;
+    });
 
     return this.serialize(updated, actor);
   }

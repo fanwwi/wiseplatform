@@ -28,6 +28,7 @@ import {
   CreateStudentRequestDto,
   ListStudentRequestCategoriesQueryDto,
   ListStudentRequestsQueryDto,
+  ReassignStudentRequestDto,
   ResubmitStudentRequestDto,
   ReviewStudentRequestDto,
   UpdateStudentRequestCategoryDto,
@@ -146,6 +147,21 @@ export class RequestsController {
     @Body() dto: ReviewStudentRequestDto,
   ) {
     return this.requestsService.review(user, requestId, dto);
+  }
+
+  @Patch(':requestId/reassign')
+  @Roles(UserRole.ADMIN)
+  @ApiParam({ name: 'requestId', description: 'StudentRequest UUID' })
+  @ApiOperation({
+    summary:
+      'Reassign a Student Request to a specific Curator or Mentor (Admin only; keeps single source of truth)',
+  })
+  reassign(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('requestId', ParseUUIDPipe) requestId: string,
+    @Body() dto: ReassignStudentRequestDto,
+  ) {
+    return this.requestsService.reassign(user, requestId, dto);
   }
 
   @Delete(':requestId')

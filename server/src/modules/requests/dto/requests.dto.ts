@@ -300,3 +300,35 @@ export class ReviewStudentRequestDto {
   @MaxLength(4000)
   feedback?: string;
 }
+
+export class ReassignStudentRequestDto {
+  @ApiProperty({
+    enum: [UserRole.CURATOR, UserRole.MENTOR],
+    description: 'Target staff role (CURATOR or MENTOR) to own this Student Request',
+  })
+  @IsEnum(UserRole)
+  targetRole!: UserRole;
+
+  @ApiPropertyOptional({
+    format: 'uuid',
+    description: 'Target CuratorProfile UUID (required when targetRole is CURATOR)',
+  })
+  @IsOptional()
+  @IsUUID('4')
+  curatorId?: string;
+
+  @ApiPropertyOptional({
+    format: 'uuid',
+    description: 'Target MentorProfile UUID (required when targetRole is MENTOR)',
+  })
+  @IsOptional()
+  @IsUUID('4')
+  mentorId?: string;
+
+  @ApiPropertyOptional({ maxLength: 500 })
+  @IsOptional()
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
+  @IsString()
+  @MaxLength(500)
+  reason?: string;
+}

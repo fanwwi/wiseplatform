@@ -571,3 +571,161 @@ export class UpdateMeetingStaffTaskDto {
   @IsBoolean()
   isCompleted?: boolean;
 }
+
+export class ListAdminStaffTasksQueryDto extends PaginationQueryDto {
+  @ApiPropertyOptional({
+    format: 'uuid',
+    description: 'Filter tasks by specific staff owner User UUID',
+  })
+  @IsOptional()
+  @IsUUID('4')
+  ownerUserId?: string;
+
+  @ApiPropertyOptional({
+    format: 'uuid',
+    description: 'Filter Curator Tasks by CuratorProfile UUID',
+  })
+  @IsOptional()
+  @IsUUID('4')
+  curatorId?: string;
+
+  @ApiPropertyOptional({
+    format: 'uuid',
+    description: 'Filter Mentor Tasks by MentorProfile UUID',
+  })
+  @IsOptional()
+  @IsUUID('4')
+  mentorId?: string;
+
+  @ApiPropertyOptional({
+    enum: ['OPEN', 'PENDING', 'IN_PROGRESS', 'COMPLETED', 'OVERDUE', 'ALL'],
+    default: 'ALL',
+  })
+  @IsOptional()
+  @Transform(({ value }) =>
+    typeof value === 'string' ? value.trim().toUpperCase() : value,
+  )
+  @IsIn(['OPEN', 'PENDING', 'IN_PROGRESS', 'COMPLETED', 'OVERDUE', 'ALL'])
+  status?: 'OPEN' | 'PENDING' | 'IN_PROGRESS' | 'COMPLETED' | 'OVERDUE' | 'ALL';
+
+  @ApiPropertyOptional({ enum: PriorityLevel })
+  @IsOptional()
+  @IsEnum(PriorityLevel)
+  priority?: PriorityLevel;
+
+  @ApiPropertyOptional({
+    enum: ['ALL', 'STUDENT_REQUEST', 'MEETING_FOLLOW_UP', 'PERSONAL'],
+    default: 'ALL',
+  })
+  @IsOptional()
+  @Transform(({ value }) =>
+    typeof value === 'string' ? value.trim().toUpperCase() : value,
+  )
+  @IsIn(['ALL', 'STUDENT_REQUEST', 'MEETING_FOLLOW_UP', 'PERSONAL'])
+  source?: 'ALL' | 'STUDENT_REQUEST' | 'MEETING_FOLLOW_UP' | 'PERSONAL';
+
+  @ApiPropertyOptional({
+    description: 'Filter tasks with deadline on or after this date (ISO 8601 or YYYY-MM-DD)',
+  })
+  @IsOptional()
+  @IsDateString()
+  deadlineFrom?: string;
+
+  @ApiPropertyOptional({
+    description: 'Filter tasks with deadline on or before this date (ISO 8601 or YYYY-MM-DD)',
+  })
+  @IsOptional()
+  @IsDateString()
+  deadlineTo?: string;
+
+  @ApiPropertyOptional({ default: false })
+  @IsOptional()
+  @Transform(({ value }) => value === 'true' || value === true)
+  @IsBoolean()
+  overdueOnly?: boolean;
+
+  @ApiPropertyOptional({ maxLength: 150 })
+  @IsOptional()
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
+  @IsString()
+  @MaxLength(150)
+  search?: string;
+
+  @ApiPropertyOptional({
+    enum: ['deadline', 'createdAt', 'priority', 'status', 'ownerName'],
+    default: 'deadline',
+  })
+  @IsOptional()
+  @IsIn(['deadline', 'createdAt', 'priority', 'status', 'ownerName'])
+  sortBy?: 'deadline' | 'createdAt' | 'priority' | 'status' | 'ownerName';
+
+  @ApiPropertyOptional({ enum: ['asc', 'desc'], default: 'asc' })
+  @IsOptional()
+  @IsIn(['asc', 'desc'])
+  sortOrder?: 'asc' | 'desc';
+}
+
+export class AdminCreateStaffTaskDto {
+  @ApiProperty({
+    format: 'uuid',
+    description: 'Target staff owner User UUID (must belong to a CURATOR or MENTOR)',
+  })
+  @IsUUID('4')
+  ownerUserId!: string;
+
+  @ApiProperty({
+    enum: ['CURATOR', 'MENTOR'],
+    description: 'Explicit staff role for the task owner (CURATOR or MENTOR)',
+  })
+  @Transform(({ value }) =>
+    typeof value === 'string' ? value.trim().toUpperCase() : value,
+  )
+  @IsIn(['CURATOR', 'MENTOR'])
+  ownerRole!: 'CURATOR' | 'MENTOR';
+
+  @ApiProperty({ example: 'Review student university shortlist', maxLength: 200 })
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(200)
+  title!: string;
+
+  @ApiPropertyOptional({ maxLength: 5000 })
+  @IsOptional()
+  @IsString()
+  @MaxLength(5000)
+  description?: string;
+
+  @ApiPropertyOptional({ maxLength: 5000 })
+  @IsOptional()
+  @IsString()
+  @MaxLength(5000)
+  notes?: string;
+
+  @ApiPropertyOptional({ format: 'date-time' })
+  @IsOptional()
+  @IsDateString()
+  dueAt?: string;
+
+  @ApiPropertyOptional({ enum: PriorityLevel, default: PriorityLevel.MEDIUM })
+  @IsOptional()
+  @IsEnum(PriorityLevel)
+  priority?: PriorityLevel;
+
+  @ApiPropertyOptional({ enum: StaffTaskStatus, default: StaffTaskStatus.PENDING })
+  @IsOptional()
+  @IsEnum(StaffTaskStatus)
+  status?: StaffTaskStatus;
+
+  @ApiPropertyOptional({ format: 'uuid' })
+  @IsOptional()
+  @IsUUID('4')
+  studentId?: string;
+
+  @ApiPropertyOptional({ format: 'uuid' })
+  @IsOptional()
+  @IsUUID('4')
+  meetingId?: string;
+}
+
+export class AdminUpdateStaffTaskDto extends UpdateMeetingStaffTaskDto {}

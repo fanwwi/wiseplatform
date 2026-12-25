@@ -138,21 +138,37 @@ test("Curator, Mentor, and Admin dashboards include personal My Tasks workspace 
   assert.match(meetingModalSrc, /type="datetime-local"/);
 });
 
-test("Admin Panel Assignments page supports All/Curators/Mentors, individual Curator/Mentor/Student, deadline range, overdue filter, and displays creator role & creation date", () => {
-  const adminPage = fs.readFileSync(
-    path.join(repoRoot, "src/app/admin/assignments/page.jsx"),
+test("Admin Panel Assignments page supports separated Students/Curator Tasks/Mentor Tasks, creator role, curator/mentor/student filters, deadline range, overdue filter, and displays creator role & creation date", () => {
+  const adminWorkspace = fs.readFileSync(
+    path.join(
+      repoRoot,
+      "src/components/assignments/AdminAssignmentsWorkspace/AdminAssignmentsWorkspace.jsx",
+    ),
     "utf8",
   );
-  assert.match(adminPage, /setOwnerRoleFilter\("ALL"\)/);
-  assert.match(adminPage, /setOwnerRoleFilter\("CURATOR"\)/);
-  assert.match(adminPage, /setOwnerRoleFilter\("MENTOR"\)/);
-  assert.match(adminPage, /studentFilter/);
-  assert.match(adminPage, /deadlineFrom/);
-  assert.match(adminPage, /deadlineTo/);
-  assert.match(adminPage, /overdueOnlyFilter/);
-  assert.match(adminPage, /Creator & Role/);
-  assert.match(adminPage, /Created/);
-  assert.match(adminPage, /type="datetime-local"/);
+  const adminStudentsTab = fs.readFileSync(
+    path.join(
+      repoRoot,
+      "src/components/assignments/AdminAssignmentsWorkspace/components/AdminStudentsTab.jsx",
+    ),
+    "utf8",
+  );
+  const adminEditModal = fs.readFileSync(
+    path.join(
+      repoRoot,
+      "src/components/assignments/StaffAssignmentsWorkspace/components/AssignmentEditModal.jsx",
+    ),
+    "utf8",
+  );
+  assert.match(adminWorkspace, /ownerRoleFilter/);
+  assert.match(adminWorkspace, /studentFilter/);
+  assert.match(adminWorkspace, /deadlineFrom/);
+  assert.match(adminWorkspace, /deadlineTo/);
+  assert.match(adminWorkspace, /overdueOnlyFilter/);
+  assert.match(adminStudentsTab, /Creator & Role/);
+  assert.match(adminStudentsTab, /value="CURATOR"/);
+  assert.match(adminStudentsTab, /value="MENTOR"/);
+  assert.match(adminEditModal, /type="datetime-local"/);
 });
 
 test("Monthly Availability panel replaces single-interval+break UI with independent multi-slot editor, live overlap validation, full preview, and calendar chips", () => {

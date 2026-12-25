@@ -1,0 +1,903 @@
+/* WISE — Admin Assignments 3-Tab Separated Workspace
+ * Clean, minimal, compact operational SaaS layout using WISE light/dark tokens.
+ * Supports desktop, tablet, mobile, and narrow viewports (~280px).
+ */
+
+.workspace {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  min-width: 0;
+}
+
+/* =========================================================================
+   HEADER
+   ========================================================================= */
+.header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+
+.headerText {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.title {
+  font-size: 1.5rem;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  color: var(--wise-navy);
+  line-height: 1.25;
+  margin: 0;
+}
+
+.subtitle {
+  font-size: 0.9rem;
+  color: var(--wise-muted);
+  line-height: 1.45;
+  margin: 0;
+}
+
+.headerActions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.primaryBtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  height: 38px;
+  padding: 0 15px;
+  border-radius: 9px;
+  border: 1px solid transparent;
+  background: var(--wise-accent);
+  color: #ffffff;
+  font-size: 0.875rem;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color 0.16s ease, opacity 0.16s ease;
+}
+
+.primaryBtn:hover:not(:disabled) {
+  background: var(--wise-accent-hover);
+}
+
+.primaryBtn:focus-visible {
+  outline: 2px solid var(--wise-accent);
+  outline-offset: 2px;
+}
+
+.primaryBtn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.secondaryBtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 36px;
+  padding: 0 12px;
+  border-radius: 8px;
+  border: 1px solid var(--wise-border);
+  background: var(--wise-surface);
+  color: var(--wise-text);
+  font-size: 0.84rem;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color 0.15s ease, border-color 0.15s ease;
+}
+
+.secondaryBtn:hover:not(:disabled) {
+  background: var(--wise-surface-hover);
+  border-color: var(--wise-border-strong);
+}
+
+.secondaryBtn:focus-visible {
+  outline: 2px solid var(--wise-accent);
+  outline-offset: 2px;
+}
+
+.secondaryBtnActive {
+  background: var(--wise-accent-light);
+  border-color: var(--wise-accent-border);
+  color: var(--wise-accent-text);
+}
+
+.dangerBtn {
+  color: var(--wise-danger-text);
+  border-color: var(--wise-danger-border);
+}
+
+/* =========================================================================
+   FEEDBACK BANNER
+   ========================================================================= */
+.banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 14px;
+  border-radius: 10px;
+  font-size: 0.85rem;
+  line-height: 1.4;
+}
+
+.bannerSuccess {
+  background: var(--wise-success-bg);
+  border: 1px solid var(--wise-success-border);
+  color: var(--wise-success-text);
+}
+
+.bannerError {
+  background: var(--wise-danger-bg);
+  border: 1px solid var(--wise-danger-border);
+  color: var(--wise-danger-text);
+}
+
+.bannerClose {
+  background: none;
+  border: 0;
+  color: inherit;
+  padding: 2px;
+  display: inline-flex;
+  border-radius: 6px;
+  cursor: pointer;
+  opacity: 0.8;
+}
+
+/* =========================================================================
+   THREE NON-OVERLAPPING SUMMARY CARDS
+   ========================================================================= */
+.summaryGrid3 {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.summaryCard {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 14px 16px;
+  border-radius: 11px;
+  border: 1px solid var(--wise-border);
+  background: var(--wise-surface);
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+  min-width: 0;
+}
+
+.summaryCard:hover {
+  border-color: var(--wise-border-strong);
+}
+
+.summaryCard:focus-visible {
+  outline: 2px solid var(--wise-accent);
+  outline-offset: 2px;
+}
+
+.summaryCardActive {
+  border-color: var(--wise-accent-border);
+  background: var(--wise-accent-light);
+}
+
+.summaryTop {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.summaryLabel {
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: var(--wise-muted);
+}
+
+.summaryCount {
+  font-size: 1.4rem;
+  font-weight: 700;
+  color: var(--wise-navy);
+  line-height: 1.15;
+  font-variant-numeric: tabular-nums;
+}
+
+.summarySub {
+  font-size: 0.78rem;
+  color: var(--wise-muted);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.summaryDot {
+  opacity: 0.45;
+}
+
+.summaryWarn {
+  color: var(--wise-danger-text);
+  font-weight: 600;
+}
+
+/* =========================================================================
+   THREE PRIMARY TABS
+   ========================================================================= */
+.tabsBar {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  border-bottom: 1px solid var(--wise-border);
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.tabsBar::-webkit-scrollbar {
+  display: none;
+}
+
+.tabBtn {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 14px;
+  border: 0;
+  background: transparent;
+  color: var(--wise-muted);
+  font-size: 0.88rem;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: color 0.15s ease;
+}
+
+.tabBtn:hover {
+  color: var(--wise-text);
+}
+
+.tabBtn:focus-visible {
+  outline: 2px solid var(--wise-accent);
+  outline-offset: -2px;
+  border-radius: 6px;
+}
+
+.tabBtnActive {
+  color: var(--wise-navy);
+}
+
+.tabBtnActive::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -1px;
+  height: 2px;
+  background: var(--wise-accent);
+  border-radius: 2px 2px 0 0;
+}
+
+.tabBadge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 22px;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: 999px;
+  font-size: 0.74rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  background: var(--wise-surface-hover);
+  color: var(--wise-muted);
+}
+
+.tabBtnActive .tabBadge {
+  background: var(--wise-accent-light);
+  color: var(--wise-accent-text);
+}
+
+/* =========================================================================
+   PANEL & TOOLBAR / FILTERS
+   ========================================================================= */
+.panel {
+  border-radius: 12px;
+  border: 1px solid var(--wise-border);
+  background: var(--wise-surface);
+  overflow: visible;
+  min-width: 0;
+}
+
+.toolbar {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px 16px;
+  border-bottom: 1px solid var(--wise-border);
+}
+
+.toolbarRow {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.searchWrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+  flex: 1 1 220px;
+  min-width: 170px;
+}
+
+.searchIcon {
+  position: absolute;
+  left: 11px;
+  color: var(--wise-muted);
+  pointer-events: none;
+}
+
+.searchInput {
+  width: 100%;
+  height: 36px;
+  padding: 0 12px 0 34px;
+  border-radius: 8px;
+  border: 1px solid var(--wise-border);
+  background: var(--wise-bg, var(--wise-surface));
+  color: var(--wise-text);
+  font-size: 0.85rem;
+}
+
+.searchInput:focus {
+  outline: none;
+  border-color: var(--wise-accent);
+}
+
+.selectInput {
+  height: 36px;
+  padding: 0 10px;
+  border-radius: 8px;
+  border: 1px solid var(--wise-border);
+  background: var(--wise-bg, var(--wise-surface));
+  color: var(--wise-text);
+  font-size: 0.84rem;
+  min-width: 138px;
+  cursor: pointer;
+}
+
+.selectInput:focus {
+  outline: none;
+  border-color: var(--wise-accent);
+}
+
+.dateInput {
+  height: 36px;
+  padding: 0 9px;
+  border-radius: 8px;
+  border: 1px solid var(--wise-border);
+  background: var(--wise-bg, var(--wise-surface));
+  color: var(--wise-text);
+  font-size: 0.82rem;
+}
+
+.filterGroup {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.pillBtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 30px;
+  padding: 0 11px;
+  border-radius: 999px;
+  border: 1px solid var(--wise-border);
+  background: transparent;
+  color: var(--wise-muted);
+  font-size: 0.79rem;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background-color 0.14s ease, color 0.14s ease, border-color 0.14s ease;
+}
+
+.pillBtn:hover {
+  color: var(--wise-text);
+  border-color: var(--wise-border-strong);
+}
+
+.pillBtnActive {
+  background: var(--wise-accent-light);
+  border-color: var(--wise-accent-border);
+  color: var(--wise-accent-text);
+  font-weight: 600;
+}
+
+.advancedFilters {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding-top: 10px;
+  border-top: 1px dashed var(--wise-border);
+}
+
+.inlineLabel {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.8rem;
+  color: var(--wise-muted);
+}
+
+.checkboxLabel {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.82rem;
+  color: var(--wise-text);
+  cursor: pointer;
+}
+
+.clearBtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 30px;
+  padding: 0 10px;
+  border-radius: 7px;
+  border: 0;
+  background: transparent;
+  color: var(--wise-muted);
+  font-size: 0.8rem;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.clearBtn:hover {
+  color: var(--wise-text);
+  background: var(--wise-surface-hover);
+}
+
+/* =========================================================================
+   DESKTOP TABLE
+   ========================================================================= */
+.desktopList {
+  width: 100%;
+  overflow-x: auto;
+}
+
+.table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.table th {
+  text-align: left;
+  font-size: 0.74rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--wise-muted);
+  padding: 10px 16px;
+  border-bottom: 1px solid var(--wise-border);
+  white-space: nowrap;
+}
+
+.table td {
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--wise-border);
+  vertical-align: middle;
+  font-size: 0.86rem;
+  color: var(--wise-text);
+}
+
+.table tbody tr:last-child td {
+  border-bottom: 0;
+}
+
+.rowInteractive {
+  cursor: pointer;
+  transition: background-color 0.12s ease;
+}
+
+.rowInteractive:hover {
+  background: var(--wise-surface-hover);
+}
+
+.rowMuted {
+  opacity: 0.65;
+}
+
+.primaryCell {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.itemTitle {
+  font-weight: 600;
+  color: var(--wise-navy);
+  line-height: 1.35;
+}
+
+.itemTitleDone {
+  text-decoration: line-through;
+  color: var(--wise-muted);
+}
+
+.itemMeta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  font-size: 0.78rem;
+  color: var(--wise-muted);
+}
+
+.metaTag {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 7px;
+  border-radius: 5px;
+  font-size: 0.72rem;
+  font-weight: 500;
+  background: var(--wise-surface-hover);
+  color: var(--wise-muted);
+}
+
+.personCell {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.avatar {
+  width: 28px;
+  height: 28px;
+  border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.72rem;
+  font-weight: 700;
+  flex-shrink: 0;
+  background: var(--wise-accent-light);
+  color: var(--wise-accent-text);
+}
+
+.personInfo {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.personName {
+  font-weight: 600;
+  font-size: 0.84rem;
+  color: var(--wise-text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.personLink {
+  font-weight: 600;
+  font-size: 0.84rem;
+  color: var(--wise-accent-text);
+  text-decoration: none;
+}
+
+.personLink:hover {
+  text-decoration: underline;
+}
+
+.personSub {
+  font-size: 0.75rem;
+  color: var(--wise-muted);
+}
+
+.deadlineText {
+  font-size: 0.83rem;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.deadlineOverdue {
+  color: var(--wise-danger-text);
+  font-weight: 600;
+}
+
+.deadlineUpcoming {
+  color: var(--wise-warning-text);
+  font-weight: 600;
+}
+
+.priorityTag {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 0.72rem;
+  font-weight: 600;
+}
+
+.priorityHigh {
+  background: var(--wise-danger-bg);
+  color: var(--wise-danger-text);
+}
+
+.priorityMedium {
+  background: var(--wise-warning-bg);
+  color: var(--wise-warning-text);
+}
+
+.priorityLow {
+  background: var(--wise-surface-hover);
+  color: var(--wise-muted);
+}
+
+.actionsCell {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+.checkBtn {
+  width: 20px;
+  height: 20px;
+  border-radius: 999px;
+  border: 1.5px solid var(--wise-border-strong);
+  background: transparent;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  cursor: pointer;
+  color: transparent;
+  transition: background-color 0.14s ease, border-color 0.14s ease;
+}
+
+.checkBtn:hover:not(:disabled) {
+  border-color: var(--wise-accent);
+}
+
+.checkBtnDone {
+  background: var(--wise-success-text);
+  border-color: var(--wise-success-text);
+  color: #ffffff;
+}
+
+/* =========================================================================
+   MOBILE CARD LIST
+   ========================================================================= */
+.mobileList {
+  display: none;
+}
+
+.mobileCard {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 13px 14px;
+  border-bottom: 1px solid var(--wise-border);
+}
+
+.mobileCard:last-child {
+  border-bottom: 0;
+}
+
+.mobileCardTop {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.mobileCardFooter {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+/* =========================================================================
+   EMPTY / ERROR / PAGINATION
+   ========================================================================= */
+.emptyState {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  gap: 6px;
+  padding: 42px 20px;
+  color: var(--wise-muted);
+}
+
+.emptyTitle {
+  font-size: 0.96rem;
+  font-weight: 600;
+  color: var(--wise-navy);
+  margin: 4px 0 0;
+}
+
+.emptyBody {
+  font-size: 0.84rem;
+  color: var(--wise-muted);
+  margin: 0;
+  max-width: 380px;
+}
+
+.paginationBar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 12px 16px;
+  border-top: 1px solid var(--wise-border);
+  font-size: 0.82rem;
+  color: var(--wise-muted);
+}
+
+.paginationBtns {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+/* =========================================================================
+   MODAL FORMS & DETAILS
+   ========================================================================= */
+.modalForm {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.field label {
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: var(--wise-text);
+}
+
+.field input,
+.field select,
+.field textarea {
+  width: 100%;
+  padding: 8px 11px;
+  border-radius: 8px;
+  border: 1px solid var(--wise-border);
+  background: var(--wise-bg, var(--wise-surface));
+  color: var(--wise-text);
+  font-size: 0.86rem;
+  font-family: inherit;
+}
+
+.field textarea {
+  resize: vertical;
+  min-height: 78px;
+  line-height: 1.45;
+}
+
+.fieldRow {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.detailMetaStrip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 10px 12px;
+  border-radius: 9px;
+  background: var(--wise-surface-hover);
+  font-size: 0.82rem;
+}
+
+.detailDescription {
+  white-space: pre-wrap;
+  line-height: 1.5;
+  font-size: 0.88rem;
+  color: var(--wise-text);
+  padding: 10px 12px;
+  border-radius: 9px;
+  border: 1px solid var(--wise-border);
+}
+
+.modalFooter {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding-top: 6px;
+}
+
+/* =========================================================================
+   RESPONSIVE BREAKPOINTS (TABLET, MOBILE, NARROW ~280px)
+   ========================================================================= */
+@media (max-width: 900px) {
+  .summaryGrid3 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 768px) {
+  .desktopList {
+    display: none;
+  }
+
+  .mobileList {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .fieldRow {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 560px) {
+  .summaryGrid3 {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 340px) {
+  .title {
+    font-size: 1.25rem;
+  }
+
+  .primaryBtn,
+  .secondaryBtn {
+    width: 100%;
+    padding: 0 10px;
+  }
+
+  .toolbar {
+    padding: 10px 10px;
+  }
+
+  .tabBtn {
+    padding: 9px 10px;
+    font-size: 0.82rem;
+  }
+
+  .selectInput {
+    min-width: 0;
+    width: 100%;
+  }
+}

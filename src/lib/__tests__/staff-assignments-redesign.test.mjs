@@ -172,11 +172,21 @@ test("Meeting Details includes '+ Add to My Tasks' integration and Admin central
   assert.match(meetingModalSrc, /Add to My Tasks/);
   assert.match(meetingModalSrc, /Добавить в «Мои задачи»/);
 
-  const adminPageSrc = fs.readFileSync(
-    path.join(ROOT, "src/app/admin/assignments/page.jsx"),
+  const adminWorkspaceSrc = fs.readFileSync(
+    path.join(
+      ROOT,
+      "src/components/assignments/AdminAssignmentsWorkspace/AdminAssignmentsWorkspace.jsx",
+    ),
     "utf8",
   );
-  assert.match(adminPageSrc, /curatorFilter/);
-  assert.match(adminPageSrc, /mentorFilter/);
-  assert.match(adminPageSrc, /Shared Assignment Bank/);
+  const adminModalsSrc = fs.readFileSync(
+    path.join(
+      ROOT,
+      "src/components/assignments/AdminAssignmentsWorkspace/components/AdminBankAndHistoryModals.jsx",
+    ),
+    "utf8",
+  );
+  assert.match(adminWorkspaceSrc, /curatorFilter/);
+  assert.match(adminWorkspaceSrc, /mentorFilter/);
+  assert.match(adminModalsSrc, /Shared Assignment Bank/);
 });

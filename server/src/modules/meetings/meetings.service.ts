@@ -30,12 +30,15 @@ import { NotificationsService } from '../notifications/notifications.service';
 import { formatUtcSlotInTimezone, normalizeTimezone } from './availability-time.util';
 import { AvailabilityService } from './availability.service';
 import {
+  AdminCreateStaffTaskDto,
+  AdminUpdateStaffTaskDto,
   CancelMeetingDto,
   CreateFollowUpTaskDto,
   CreateMeetingDto,
   CreateMeetingHomeworkDto,
   CreateMeetingStaffTaskDto,
   GetAvailabilityQueryDto,
+  ListAdminStaffTasksQueryDto,
   ListMeetingsQueryDto,
   ListStaffTasksQueryDto,
   SaveMeetingNotesDto,
@@ -1827,14 +1830,6 @@ export class MeetingsService {
     const { curatorProfileId, mentorProfileId } =
       await this.resolveStaffProfileIds(actor);
 
-    const accessibleStudentIds =
-      (actor.role === UserRole.CURATOR || actor.role === UserRole.MENTOR) &&
-      typeof this.ownershipService?.getAccessibleStudentIds === 'function'
-        ? await this.ownershipService.getAccessibleStudentIds(actor, false)
-        : null;
-    const accessibleStudentIdSet =
-      Array.isArray(accessibleStudentIds) ? new Set(accessibleStudentIds) : null;
-
     const personalTasksPromise = this.prisma.meetingStaffTask.findMany({
       where: {
         archivedAt: null,
@@ -1868,7 +1863,8 @@ export class MeetingsService {
     });
 
     // Query ONLY Student Requests explicitly assigned to THIS authenticated staff member.
-    // Never aggregate other staff members' requests into an individual employee's workspace.
+    // Never aggregate other staff members' requests into an individual employee's workspace,
+    // and keep Curator vs Mentor classification strictly non-overlapping.
     let requestWhere: Prisma.StudentRequestWhereInput | null = null;
     if (actor.role === UserRole.CURATOR) {
       if (curatorProfileId) {
@@ -1883,7 +1879,10 @@ export class MeetingsService {
         requestWhere = {
           archivedAt: null,
           mentorId: mentorProfileId,
-          OR: [{ targetRole: UserRole.MENTOR }, { targetRole: null }],
+          OR: [
+            { targetRole: UserRole.MENTOR },
+            { targetRole: null, curatorId: null },
+          ],
         };
       }
     } else if (actor.role === UserRole.ADMIN) {
@@ -1923,17 +1922,10 @@ export class MeetingsService {
           })
         : Promise.resolve([]);
 
-    const [rawPersonalTasks, fetchedStudentRequests] = await Promise.all([
+    const [rawPersonalTasks, rawStudentRequests] = await Promise.all([
       personalTasksPromise,
       studentRequestsPromise,
     ]);
-
-    const rawStudentRequests =
-      accessibleStudentIdSet !== null
-        ? fetchedStudentRequests.filter((req) =>
-            accessibleStudentIdSet.has(req.studentId),
-          )
-        : fetchedStudentRequests;
 
     const roleBasePath =
       actor.role === UserRole.CURATOR
@@ -2505,6 +2497,924 @@ export class MeetingsService {
     await this.prisma.meetingStaffTask.update({
       where: { id: taskId },
       data: { archivedAt: new Date() },
+    });
+
+    return { deleted: true, id: taskId };
+  }
+
+  // -------------------------------------------------------------------------
+  // CENTRALIZED ADMIN STAFF TASKS (CURATOR TASKS & MENTOR TASKS TABS)
+  // Strictly separate from Student Assignments (student_assignments) and
+  // Admin private personal tasks. Strictly ADMIN-only.
+  // -------------------------------------------------------------------------
+
+  private assertAdminActor(actor: AuthenticatedUser) {
+    if (actor.role !== UserRole.ADMIN) {
+      throw new ForbiddenException(
+        'Only administrators can access centralized staff operational tasks.',
+      );
+    }
+  }
+
+  private buildAdminRoleRequestWhere(
+    targetRole: 'CURATOR' | 'MENTOR',
+    filter?: { ownerUserId?: string; profileId?: string },
+  ): Prisma.StudentRequestWhereInput {
+    // Deterministic, strictly non-overlapping ownership rule:
+    // - CURATOR: targetRole = CURATOR (with curatorId) OR legacy targetRole = null (with curatorId)
+    // - MENTOR:  targetRole = MENTOR (with mentorId) OR legacy targetRole = null with curatorId = null (with mentorId)
+    if (targetRole === UserRole.CURATOR) {
+      const curatorFilter: Prisma.StudentRequestWhereInput = filter?.profileId
+        ? { curatorId: filter.profileId }
+        : filter?.ownerUserId
+          ? { curator: { userId: filter.ownerUserId } }
+          : { curatorId: { not: null } };
+      return {
+        archivedAt: null,
+        AND: [
+          curatorFilter,
+          { OR: [{ targetRole: UserRole.CURATOR }, { targetRole: null }] },
+        ],
+      };
+    }
+
+    const mentorFilter: Prisma.StudentRequestWhereInput = filter?.profileId
+      ? { mentorId: filter.profileId }
+      : filter?.ownerUserId
+        ? { mentor: { userId: filter.ownerUserId } }
+        : { mentorId: { not: null } };
+    return {
+      archivedAt: null,
+      AND: [
+        mentorFilter,
+        {
+          OR: [
+            { targetRole: UserRole.MENTOR },
+            { targetRole: null, curatorId: null },
+          ],
+        },
+      ],
+    };
+  }
+
+  private async fetchNormalizedAdminStaffTasks(
+    targetRole: 'CURATOR' | 'MENTOR',
+    ownerFilter?: { ownerUserId?: string; profileId?: string },
+  ) {
+    const now = new Date();
+    const upcomingThresholdMs = 72 * 60 * 60 * 1000;
+    const weekAheadMs = 7 * 24 * 60 * 60 * 1000;
+
+    // Resolve profileId -> userId when curatorId or mentorId filter is supplied
+    let resolvedOwnerUserId = ownerFilter?.ownerUserId ?? undefined;
+    let resolvedProfileId = ownerFilter?.profileId ?? undefined;
+
+    if (resolvedProfileId && !resolvedOwnerUserId) {
+      if (
+        targetRole === UserRole.CURATOR &&
+        typeof this.prisma.curatorProfile?.findFirst === 'function'
+      ) {
+        const cp = await this.prisma.curatorProfile.findFirst({
+          where: { id: resolvedProfileId },
+          select: { id: true, userId: true },
+        });
+        if (!cp) {
+          return { items: [], summary: this.buildEmptyAdminStaffTaskSummary() };
+        }
+        resolvedOwnerUserId = cp.userId;
+      } else if (
+        targetRole === UserRole.MENTOR &&
+        typeof this.prisma.mentorProfile?.findFirst === 'function'
+      ) {
+        const mp = await this.prisma.mentorProfile.findFirst({
+          where: { id: resolvedProfileId },
+          select: { id: true, userId: true },
+        });
+        if (!mp) {
+          return { items: [], summary: this.buildEmptyAdminStaffTaskSummary() };
+        }
+        resolvedOwnerUserId = mp.userId;
+      }
+    } else if (resolvedOwnerUserId && !resolvedProfileId) {
+      if (
+        targetRole === UserRole.CURATOR &&
+        typeof this.prisma.curatorProfile?.findFirst === 'function'
+      ) {
+        const cp = await this.prisma.curatorProfile.findFirst({
+          where: { userId: resolvedOwnerUserId },
+          select: { id: true },
+        });
+        resolvedProfileId = cp?.id ?? undefined;
+      } else if (
+        targetRole === UserRole.MENTOR &&
+        typeof this.prisma.mentorProfile?.findFirst === 'function'
+      ) {
+        const mp = await this.prisma.mentorProfile.findFirst({
+          where: { userId: resolvedOwnerUserId },
+          select: { id: true },
+        });
+        resolvedProfileId = mp?.id ?? undefined;
+      }
+    }
+
+    const staffTaskWhere: Prisma.MeetingStaffTaskWhereInput = {
+      archivedAt: null,
+      ownerUser: { role: targetRole },
+      ...(resolvedOwnerUserId ? { ownerUserId: resolvedOwnerUserId } : {}),
+    };
+
+    const requestWhere = this.buildAdminRoleRequestWhere(targetRole, {
+      ownerUserId: resolvedOwnerUserId,
+      profileId: resolvedProfileId,
+    });
+
+    const [rawStaffTasks, rawRequests] = await Promise.all([
+      this.prisma.meetingStaffTask.findMany({
+        where: staffTaskWhere,
+        orderBy: [{ isCompleted: 'asc' }, { dueAt: 'asc' }, { createdAt: 'desc' }],
+        include: {
+          ownerUser: {
+            select: {
+              ...SAFE_USER_SELECT,
+              curatorProfile: { select: { id: true } },
+              mentorProfile: { select: { id: true } },
+            },
+          },
+          meeting: {
+            select: {
+              id: true,
+              title: true,
+              scheduledStartAt: true,
+              status: true,
+              student: {
+                select: {
+                  id: true,
+                  user: { select: SAFE_USER_SELECT },
+                },
+              },
+            },
+          },
+          student: {
+            select: {
+              id: true,
+              user: { select: SAFE_USER_SELECT },
+            },
+          },
+        },
+      }),
+      typeof this.prisma.studentRequest?.findMany === 'function'
+        ? this.prisma.studentRequest.findMany({
+            where: requestWhere,
+            orderBy: [{ deadlineAt: 'asc' }, { createdAt: 'desc' }],
+            include: {
+              student: {
+                select: {
+                  id: true,
+                  user: { select: SAFE_USER_SELECT },
+                },
+              },
+              curator: {
+                select: {
+                  id: true,
+                  userId: true,
+                  user: { select: SAFE_USER_SELECT },
+                },
+              },
+              mentor: {
+                select: {
+                  id: true,
+                  userId: true,
+                  user: { select: SAFE_USER_SELECT },
+                },
+              },
+              category: {
+                select: {
+                  id: true,
+                  nameEn: true,
+                  nameRu: true,
+                  color: true,
+                },
+              },
+              reviewedBy: { select: SAFE_USER_SELECT },
+            },
+          })
+        : Promise.resolve([]),
+    ]);
+
+    type AdminStaffTaskItem = {
+      id: string;
+      sourceType: 'PERSONAL' | 'MEETING_FOLLOW_UP' | 'STUDENT_REQUEST';
+      sourceId: string;
+      taskId: string | null;
+      requestId: string | null;
+      title: string;
+      description: string | null;
+      notes: string | null;
+      ownerUserId: string;
+      ownerProfileId: string | null;
+      ownerName: string;
+      ownerInitials: string | null;
+      ownerEmail: string | null;
+      ownerRole: 'CURATOR' | 'MENTOR';
+      relatedStudentId: string | null;
+      studentId: string | null;
+      studentName: string | null;
+      studentEmail: string | null;
+      relatedMeetingId: string | null;
+      meetingId: string | null;
+      meetingTitle: string | null;
+      meetingStartAt: string | null;
+      deadline: string | null;
+      deadlineAt: string | null;
+      priority: PriorityLevel;
+      status: StaffTaskStatus;
+      rawStatus: string;
+      isCompleted: boolean;
+      isOverdue: boolean;
+      isUpcoming: boolean;
+      requestType: string | null;
+      requestCategoryName: string | null;
+      requestCategoryNameRu: string | null;
+      requestCategoryColor: string | null;
+      requestLinks: Array<{ title?: string; url: string }>;
+      requestFeedback: string | null;
+      revisionCount: number;
+      requestHref: string | null;
+      canEdit: boolean;
+      canDelete: boolean;
+      canReviewRequest: boolean;
+      createdAt: string;
+      updatedAt: string;
+      completedAt: string | null;
+    };
+
+    const items: AdminStaffTaskItem[] = [];
+    const seenIds = new Set<string>();
+
+    for (const task of rawStaffTasks) {
+      // Defensive role guard (protects against in-memory mock misses or Admin tasks)
+      if (task.ownerUser?.role && task.ownerUser.role !== targetRole) {
+        continue;
+      }
+      const stableId = `task:${task.id}`;
+      if (seenIds.has(stableId)) continue;
+      seenIds.add(stableId);
+
+      const effectiveStatus = this.resolveStaffTaskStatus(task);
+      const isCompleted = effectiveStatus === StaffTaskStatus.COMPLETED;
+      const dueMs = task.dueAt ? task.dueAt.getTime() : null;
+      const isOverdue = !isCompleted && dueMs !== null && dueMs < now.getTime();
+      const isUpcoming =
+        !isCompleted &&
+        !isOverdue &&
+        dueMs !== null &&
+        dueMs - now.getTime() <= upcomingThresholdMs;
+
+      const studentId = task.studentId ?? task.meeting?.student?.id ?? null;
+      const studentUser = task.student?.user ?? task.meeting?.student?.user ?? null;
+      const ownerProfileId =
+        targetRole === UserRole.CURATOR
+          ? ((task.ownerUser as { curatorProfile?: { id: string } | null })?.curatorProfile?.id ?? null)
+          : ((task.ownerUser as { mentorProfile?: { id: string } | null })?.mentorProfile?.id ?? null);
+      const isoDue = task.dueAt ? task.dueAt.toISOString() : null;
+
+      items.push({
+        id: stableId,
+        sourceType: task.meetingId ? 'MEETING_FOLLOW_UP' : 'PERSONAL',
+        sourceId: task.id,
+        taskId: task.id,
+        requestId: null,
+        title: task.title,
+        description: task.description ?? null,
+        notes: task.notes ?? null,
+        ownerUserId: task.ownerUserId,
+        ownerProfileId,
+        ownerName: task.ownerUser?.fullName ?? (targetRole === UserRole.CURATOR ? 'Curator' : 'Mentor'),
+        ownerInitials: task.ownerUser?.initials ?? null,
+        ownerEmail: task.ownerUser?.email ?? null,
+        ownerRole: targetRole,
+        relatedStudentId: studentId,
+        studentId,
+        studentName: studentUser?.fullName ?? null,
+        studentEmail: studentUser?.email ?? null,
+        relatedMeetingId: task.meetingId ?? null,
+        meetingId: task.meetingId ?? null,
+        meetingTitle: task.meeting?.title ?? null,
+        meetingStartAt: task.meeting?.scheduledStartAt
+          ? task.meeting.scheduledStartAt.toISOString()
+          : null,
+        deadline: isoDue,
+        deadlineAt: isoDue,
+        priority: task.priority ?? PriorityLevel.MEDIUM,
+        status: effectiveStatus,
+        rawStatus: effectiveStatus,
+        isCompleted,
+        isOverdue,
+        isUpcoming,
+        requestType: null,
+        requestCategoryName: null,
+        requestCategoryNameRu: null,
+        requestCategoryColor: null,
+        requestLinks: [],
+        requestFeedback: null,
+        revisionCount: 0,
+        requestHref: null,
+        canEdit: true,
+        canDelete: true,
+        canReviewRequest: false,
+        createdAt: task.createdAt.toISOString(),
+        updatedAt: task.updatedAt.toISOString(),
+        completedAt: task.completedAt ? task.completedAt.toISOString() : null,
+      });
+    }
+
+    for (const req of rawRequests) {
+      // Defensive non-overlapping ownership check
+      if (targetRole === UserRole.CURATOR) {
+        if (!req.curatorId) continue;
+        if (req.targetRole && req.targetRole !== UserRole.CURATOR) continue;
+      } else {
+        if (!req.mentorId) continue;
+        if (req.targetRole && req.targetRole !== UserRole.MENTOR) continue;
+        if (!req.targetRole && req.curatorId) continue;
+      }
+
+      const ownerProfile =
+        targetRole === UserRole.CURATOR ? req.curator : req.mentor;
+      const ownerUserId = ownerProfile?.userId ?? ownerProfile?.user?.id ?? null;
+      if (!ownerUserId) continue;
+      if (resolvedOwnerUserId && ownerUserId !== resolvedOwnerUserId) continue;
+
+      const stableId = `request:${req.id}`;
+      if (seenIds.has(stableId)) continue;
+      seenIds.add(stableId);
+
+      const mappedStatus = this.mapStudentRequestStatusToTaskStatus(req.status);
+      const isCompleted = mappedStatus === StaffTaskStatus.COMPLETED;
+      const dueMs = req.deadlineAt ? req.deadlineAt.getTime() : null;
+      const isOverdue = !isCompleted && dueMs !== null && dueMs < now.getTime();
+      const isUpcoming =
+        !isCompleted &&
+        !isOverdue &&
+        dueMs !== null &&
+        dueMs - now.getTime() <= upcomingThresholdMs;
+      const derivedPriority =
+        isOverdue || isUpcoming ? PriorityLevel.HIGH : PriorityLevel.MEDIUM;
+      const isoDue = req.deadlineAt ? req.deadlineAt.toISOString() : null;
+
+      items.push({
+        id: stableId,
+        sourceType: 'STUDENT_REQUEST',
+        sourceId: req.id,
+        taskId: null,
+        requestId: req.id,
+        title: req.title,
+        description: req.description ?? null,
+        notes: req.feedback ?? null,
+        ownerUserId,
+        ownerProfileId: ownerProfile?.id ?? null,
+        ownerName:
+          ownerProfile?.user?.fullName ??
+          (targetRole === UserRole.CURATOR ? 'Curator' : 'Mentor'),
+        ownerInitials: ownerProfile?.user?.initials ?? null,
+        ownerEmail: ownerProfile?.user?.email ?? null,
+        ownerRole: targetRole,
+        relatedStudentId: req.studentId,
+        studentId: req.studentId,
+        studentName: req.student?.user?.fullName ?? null,
+        studentEmail: req.student?.user?.email ?? null,
+        relatedMeetingId: null,
+        meetingId: null,
+        meetingTitle: null,
+        meetingStartAt: null,
+        deadline: isoDue,
+        deadlineAt: isoDue,
+        priority: derivedPriority,
+        status: mappedStatus,
+        rawStatus: req.status,
+        isCompleted,
+        isOverdue,
+        isUpcoming,
+        requestType: req.requestType ?? null,
+        requestCategoryName: req.category?.nameEn ?? null,
+        requestCategoryNameRu: req.category?.nameRu ?? null,
+        requestCategoryColor: req.category?.color ?? null,
+        requestLinks: Array.isArray(req.links)
+          ? (req.links as Array<{ title?: string; url: string }>)
+          : [],
+        requestFeedback: req.feedback ?? null,
+        revisionCount: Number(req.revisionCount ?? 0),
+        requestHref: `/admin/students/${req.studentId}?tab=requests`,
+        canEdit: false,
+        canDelete: false,
+        canReviewRequest: req.status !== StudentRequestStatus.APPROVED,
+        createdAt: req.createdAt.toISOString(),
+        updatedAt: req.updatedAt.toISOString(),
+        completedAt:
+          isCompleted && req.reviewedAt ? req.reviewedAt.toISOString() : null,
+      });
+    }
+
+    const summary = {
+      total: items.length,
+      open: items.filter((i) => !i.isCompleted).length,
+      overdue: items.filter((i) => i.isOverdue).length,
+      upcoming: items.filter((i) => i.isUpcoming).length,
+      dueThisWeek: items.filter((i) => {
+        if (i.isCompleted || i.isOverdue || !i.deadlineAt) return false;
+        const ms = new Date(i.deadlineAt).getTime();
+        return ms >= now.getTime() && ms - now.getTime() <= weekAheadMs;
+      }).length,
+      bySource: {
+        STUDENT_REQUEST: items.filter((i) => i.sourceType === 'STUDENT_REQUEST')
+          .length,
+        MEETING_FOLLOW_UP: items.filter(
+          (i) => i.sourceType === 'MEETING_FOLLOW_UP',
+        ).length,
+        PERSONAL: items.filter((i) => i.sourceType === 'PERSONAL').length,
+      },
+      byStatus: {
+        PENDING: items.filter((i) => i.status === StaffTaskStatus.PENDING)
+          .length,
+        IN_PROGRESS: items.filter(
+          (i) => i.status === StaffTaskStatus.IN_PROGRESS,
+        ).length,
+        COMPLETED: items.filter((i) => i.status === StaffTaskStatus.COMPLETED)
+          .length,
+        OVERDUE: items.filter((i) => i.isOverdue).length,
+      },
+    };
+
+    return { items, summary };
+  }
+
+  private buildEmptyAdminStaffTaskSummary() {
+    return {
+      total: 0,
+      open: 0,
+      overdue: 0,
+      upcoming: 0,
+      dueThisWeek: 0,
+      bySource: { STUDENT_REQUEST: 0, MEETING_FOLLOW_UP: 0, PERSONAL: 0 },
+      byStatus: { PENDING: 0, IN_PROGRESS: 0, COMPLETED: 0, OVERDUE: 0 },
+    };
+  }
+
+  async getAdminAssignmentsSummary(actor: AuthenticatedUser) {
+    this.assertAdminActor(actor);
+
+    const [studentAssignmentsCount, curatorData, mentorData] =
+      await Promise.all([
+        typeof this.prisma.studentAssignment?.count === 'function'
+          ? this.prisma.studentAssignment.count({
+              where: { archivedAt: null },
+            })
+          : Promise.resolve(0),
+        this.fetchNormalizedAdminStaffTasks(UserRole.CURATOR),
+        this.fetchNormalizedAdminStaffTasks(UserRole.MENTOR),
+      ]);
+
+    return {
+      students: studentAssignmentsCount,
+      curatorTasks: curatorData.summary,
+      mentorTasks: mentorData.summary,
+    };
+  }
+
+  async listAdminStaffTasks(
+    actor: AuthenticatedUser,
+    targetRole: 'CURATOR' | 'MENTOR',
+    query: ListAdminStaffTasksQueryDto = {} as ListAdminStaffTasksQueryDto,
+  ) {
+    this.assertAdminActor(actor);
+
+    const profileId =
+      targetRole === UserRole.CURATOR ? query.curatorId : query.mentorId;
+    const { items, summary } = await this.fetchNormalizedAdminStaffTasks(
+      targetRole,
+      {
+        ownerUserId: query.ownerUserId,
+        profileId,
+      },
+    );
+
+    const sourceFilter = query.source ?? 'ALL';
+    const statusFilter = query.status ?? 'ALL';
+    const priorityFilter = query.priority;
+    const overdueOnly = Boolean(query.overdueOnly) || statusFilter === 'OVERDUE';
+    const searchTerm = (query.search ?? '').trim().toLowerCase();
+
+    let fromMs: number | null = null;
+    if (query.deadlineFrom) {
+      const raw = query.deadlineFrom.trim();
+      const parsed = /^\d{4}-\d{2}-\d{2}$/.test(raw)
+        ? new Date(`${raw}T00:00:00.000Z`)
+        : new Date(raw);
+      if (!Number.isNaN(parsed.getTime())) fromMs = parsed.getTime();
+    }
+    let toMs: number | null = null;
+    if (query.deadlineTo) {
+      const raw = query.deadlineTo.trim();
+      const parsed = /^\d{4}-\d{2}-\d{2}$/.test(raw)
+        ? new Date(`${raw}T23:59:59.999Z`)
+        : new Date(raw);
+      if (!Number.isNaN(parsed.getTime())) toMs = parsed.getTime();
+    }
+
+    const filtered = items.filter((item) => {
+      if (sourceFilter !== 'ALL' && item.sourceType !== sourceFilter) {
+        return false;
+      }
+      if (priorityFilter && item.priority !== priorityFilter) {
+        return false;
+      }
+      if (overdueOnly && !item.isOverdue) {
+        return false;
+      }
+      if (statusFilter === 'OPEN' && item.isCompleted) return false;
+      if (statusFilter === 'PENDING' && item.status !== StaffTaskStatus.PENDING) {
+        return false;
+      }
+      if (
+        statusFilter === 'IN_PROGRESS' &&
+        item.status !== StaffTaskStatus.IN_PROGRESS
+      ) {
+        return false;
+      }
+      if (
+        statusFilter === 'COMPLETED' &&
+        item.status !== StaffTaskStatus.COMPLETED
+      ) {
+        return false;
+      }
+      if (fromMs !== null || toMs !== null) {
+        if (!item.deadlineAt) return false;
+        const ms = new Date(item.deadlineAt).getTime();
+        if (fromMs !== null && ms < fromMs) return false;
+        if (toMs !== null && ms > toMs) return false;
+      }
+      if (searchTerm) {
+        const hay = [
+          item.title,
+          item.description,
+          item.notes,
+          item.ownerName,
+          item.ownerEmail,
+          item.studentName,
+          item.meetingTitle,
+          item.requestCategoryName,
+          item.requestCategoryNameRu,
+          item.requestType,
+        ]
+          .filter(Boolean)
+          .join(' ')
+          .toLowerCase();
+        if (!hay.includes(searchTerm)) return false;
+      }
+      return true;
+    });
+
+    const priorityRank: Record<string, number> = {
+      HIGH: 0,
+      MEDIUM: 1,
+      LOW: 2,
+    };
+    const statusRank: Record<string, number> = {
+      IN_PROGRESS: 0,
+      PENDING: 1,
+      COMPLETED: 2,
+    };
+    const sortBy = query.sortBy ?? 'deadline';
+    const sortDir = query.sortOrder === 'desc' ? -1 : 1;
+
+    filtered.sort((a, b) => {
+      if (sortBy === 'ownerName') {
+        return a.ownerName.localeCompare(b.ownerName) * sortDir;
+      }
+      if (sortBy === 'status') {
+        const sr = (statusRank[a.status] ?? 1) - (statusRank[b.status] ?? 1);
+        if (sr !== 0) return sr * sortDir;
+      }
+      if (a.isCompleted !== b.isCompleted && sortBy === 'deadline') {
+        return a.isCompleted ? 1 : -1;
+      }
+      if (sortBy === 'priority') {
+        const pr =
+          (priorityRank[a.priority] ?? 1) - (priorityRank[b.priority] ?? 1);
+        if (pr !== 0) return pr * sortDir;
+      }
+      if (sortBy === 'createdAt') {
+        return (
+          (new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime()) *
+          sortDir
+        );
+      }
+      const aDue = a.deadlineAt
+        ? new Date(a.deadlineAt).getTime()
+        : Number.MAX_SAFE_INTEGER;
+      const bDue = b.deadlineAt
+        ? new Date(b.deadlineAt).getTime()
+        : Number.MAX_SAFE_INTEGER;
+      if (aDue !== bDue) return (aDue - bDue) * sortDir;
+      return new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime();
+    });
+
+    const page = query.page ?? 1;
+    const limit = query.limit ?? 20;
+    const total = filtered.length;
+    const start = (page - 1) * limit;
+    const paged = filtered.slice(start, start + limit);
+
+    return {
+      ...buildPaginatedResponse(paged, total, page, limit),
+      summary,
+    };
+  }
+
+  async getAdminStaffTaskById(actor: AuthenticatedUser, taskId: string) {
+    this.assertAdminActor(actor);
+
+    const existing = await this.prisma.meetingStaffTask.findFirst({
+      where: { id: taskId, archivedAt: null },
+      include: {
+        ownerUser: { select: SAFE_USER_SELECT },
+        meeting: {
+          select: {
+            id: true,
+            title: true,
+            scheduledStartAt: true,
+            status: true,
+          },
+        },
+        student: {
+          select: {
+            id: true,
+            user: { select: SAFE_USER_SELECT },
+          },
+        },
+      },
+    });
+    if (!existing) {
+      throw new NotFoundException('Staff operational task not found.');
+    }
+    if (
+      existing.ownerUser?.role !== UserRole.CURATOR &&
+      existing.ownerUser?.role !== UserRole.MENTOR
+    ) {
+      throw new ForbiddenException(
+        'Only Curator and Mentor operational tasks are managed here.',
+      );
+    }
+    return { task: existing };
+  }
+
+  async createAdminStaffTask(
+    actor: AuthenticatedUser,
+    dto: AdminCreateStaffTaskDto,
+  ) {
+    this.assertAdminActor(actor);
+
+    const targetOwner = await this.prisma.user.findFirst({
+      where: { id: dto.ownerUserId, archivedAt: null },
+      select: { id: true, fullName: true, role: true },
+    });
+    if (!targetOwner) {
+      throw new NotFoundException('Target staff user not found.');
+    }
+    if (targetOwner.role !== dto.ownerRole) {
+      throw new BadRequestException(
+        `Selected user does not have the ${dto.ownerRole} role.`,
+      );
+    }
+
+    let resolvedStudentId: string | null = dto.studentId ?? null;
+    let resolvedMeetingId: string | null = null;
+    if (dto.meetingId) {
+      const meeting = await this.prisma.meeting.findFirst({
+        where: { id: dto.meetingId, archivedAt: null },
+        select: { id: true, studentId: true },
+      });
+      if (!meeting) {
+        throw new NotFoundException('Related meeting not found.');
+      }
+      resolvedMeetingId = meeting.id;
+      resolvedStudentId = resolvedStudentId ?? meeting.studentId;
+    } else if (resolvedStudentId) {
+      const student = await this.prisma.studentProfile.findFirst({
+        where: { id: resolvedStudentId, archivedAt: null },
+        select: { id: true },
+      });
+      if (!student) {
+        throw new NotFoundException('Related student not found.');
+      }
+    }
+
+    const dueAt = dto.dueAt ? new Date(dto.dueAt) : null;
+    if (dueAt && Number.isNaN(dueAt.getTime())) {
+      throw new BadRequestException('Invalid due date for staff task.');
+    }
+
+    const resolvedStatus = dto.status ?? StaffTaskStatus.PENDING;
+    const isCompleted = resolvedStatus === StaffTaskStatus.COMPLETED;
+    const now = new Date();
+
+    const created = await this.prisma.$transaction(async (tx) => {
+      const task = await tx.meetingStaffTask.create({
+        data: {
+          meetingId: resolvedMeetingId,
+          ownerUserId: targetOwner.id,
+          studentId: resolvedStudentId,
+          title: dto.title.trim(),
+          description: normalizeNullableText(dto.description),
+          notes: normalizeNullableText(dto.notes),
+          dueAt,
+          priority: dto.priority ?? PriorityLevel.MEDIUM,
+          status: resolvedStatus,
+          isCompleted,
+          completedAt: isCompleted ? now : null,
+        },
+        include: {
+          ownerUser: { select: SAFE_USER_SELECT },
+          meeting: {
+            select: {
+              id: true,
+              title: true,
+              scheduledStartAt: true,
+              status: true,
+            },
+          },
+          student: {
+            select: {
+              id: true,
+              user: { select: SAFE_USER_SELECT },
+            },
+          },
+        },
+      });
+
+      await tx.activityLog.create({
+        data: {
+          actorUserId: actor.id,
+          studentId: resolvedStudentId,
+          category: 'meeting',
+          actionType: 'ADMIN_STAFF_TASK_CREATED',
+          actionDescription: `${actor.fullName} created ${targetOwner.role.toLowerCase()} task "${task.title}" for ${targetOwner.fullName}`,
+          entityType: 'meeting_staff_task',
+          entityId: task.id,
+        },
+      });
+
+      return task;
+    });
+
+    return { task: created };
+  }
+
+  async updateAdminStaffTask(
+    actor: AuthenticatedUser,
+    taskId: string,
+    dto: AdminUpdateStaffTaskDto,
+  ) {
+    this.assertAdminActor(actor);
+
+    const existing = await this.prisma.meetingStaffTask.findFirst({
+      where: { id: taskId, archivedAt: null },
+      include: { ownerUser: { select: { id: true, fullName: true, role: true } } },
+    });
+    if (!existing) {
+      throw new NotFoundException('Staff operational task not found.');
+    }
+    if (
+      existing.ownerUser?.role !== UserRole.CURATOR &&
+      existing.ownerUser?.role !== UserRole.MENTOR
+    ) {
+      throw new ForbiddenException(
+        'Only Curator and Mentor operational tasks can be updated from this endpoint.',
+      );
+    }
+
+    const nextDueAt =
+      dto.dueAt === undefined
+        ? existing.dueAt
+        : dto.dueAt === null
+          ? null
+          : new Date(dto.dueAt);
+    if (nextDueAt && Number.isNaN(nextDueAt.getTime())) {
+      throw new BadRequestException('Invalid due date for staff task.');
+    }
+
+    const now = new Date();
+    let statusPatch: {
+      status?: StaffTaskStatus;
+      isCompleted?: boolean;
+      completedAt?: Date | null;
+    } = {};
+
+    if (dto.status !== undefined) {
+      const done = dto.status === StaffTaskStatus.COMPLETED;
+      statusPatch = {
+        status: dto.status,
+        isCompleted: done,
+        completedAt: done ? (existing.completedAt ?? now) : null,
+      };
+    } else if (dto.isCompleted !== undefined) {
+      statusPatch = {
+        status: dto.isCompleted
+          ? StaffTaskStatus.COMPLETED
+          : StaffTaskStatus.PENDING,
+        isCompleted: dto.isCompleted,
+        completedAt: dto.isCompleted ? now : null,
+      };
+    }
+
+    const updated = await this.prisma.$transaction(async (tx) => {
+      const task = await tx.meetingStaffTask.update({
+        where: { id: taskId },
+        data: {
+          ...(dto.title !== undefined ? { title: dto.title.trim() } : {}),
+          ...(dto.description !== undefined
+            ? { description: normalizeNullableText(dto.description) }
+            : {}),
+          ...(dto.notes !== undefined
+            ? { notes: normalizeNullableText(dto.notes) }
+            : {}),
+          ...(dto.dueAt !== undefined ? { dueAt: nextDueAt } : {}),
+          ...(dto.studentId !== undefined ? { studentId: dto.studentId } : {}),
+          ...(dto.priority !== undefined ? { priority: dto.priority } : {}),
+          ...statusPatch,
+        },
+        include: {
+          ownerUser: { select: SAFE_USER_SELECT },
+          meeting: {
+            select: {
+              id: true,
+              title: true,
+              scheduledStartAt: true,
+              status: true,
+            },
+          },
+          student: {
+            select: {
+              id: true,
+              user: { select: SAFE_USER_SELECT },
+            },
+          },
+        },
+      });
+
+      await tx.activityLog.create({
+        data: {
+          actorUserId: actor.id,
+          studentId: task.studentId,
+          category: 'meeting',
+          actionType: 'ADMIN_STAFF_TASK_UPDATED',
+          actionDescription: `${actor.fullName} updated staff task "${task.title}" (${existing.ownerUser?.fullName ?? existing.ownerUserId})`,
+          entityType: 'meeting_staff_task',
+          entityId: task.id,
+        },
+      });
+
+      return task;
+    });
+
+    return { task: updated };
+  }
+
+  async deleteAdminStaffTask(actor: AuthenticatedUser, taskId: string) {
+    this.assertAdminActor(actor);
+
+    const existing = await this.prisma.meetingStaffTask.findFirst({
+      where: { id: taskId, archivedAt: null },
+      include: { ownerUser: { select: { id: true, fullName: true, role: true } } },
+    });
+    if (!existing) {
+      throw new NotFoundException('Staff operational task not found.');
+    }
+    if (
+      existing.ownerUser?.role !== UserRole.CURATOR &&
+      existing.ownerUser?.role !== UserRole.MENTOR
+    ) {
+      throw new ForbiddenException(
+        'Only Curator and Mentor operational tasks can be archived from this endpoint.',
+      );
+    }
+
+    await this.prisma.$transaction(async (tx) => {
+      await tx.meetingStaffTask.update({
+        where: { id: taskId },
+        data: { archivedAt: new Date() },
+      });
+      await tx.activityLog.create({
+        data: {
+          actorUserId: actor.id,
+          studentId: existing.studentId,
+          category: 'meeting',
+          actionType: 'ADMIN_STAFF_TASK_DELETED',
+          actionDescription: `${actor.fullName} archived staff task "${existing.title}" (${existing.ownerUser?.fullName ?? existing.ownerUserId})`,
+          entityType: 'meeting_staff_task',
+          entityId: taskId,
+        },
+      });
     });
 
     return { deleted: true, id: taskId };
