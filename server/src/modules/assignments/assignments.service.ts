@@ -248,6 +248,43 @@ export class AssignmentsService {
     return null;
   }
 
+  private sanitizeAssignmentForActor<T extends Record<string, any>>(
+    actor: AuthenticatedUser,
+    row: T,
+  ): T {
+    if (actor.role !== UserRole.CURATOR && actor.role !== UserRole.MENTOR) {
+      return row;
+    }
+    const sanitized: Record<string, any> = { ...row };
+    if (sanitized.student && typeof sanitized.student === 'object') {
+      const studentCopy: Record<string, any> = { ...sanitized.student };
+      if (actor.role === UserRole.CURATOR) {
+        studentCopy.mentorAssignments = [];
+        if (Array.isArray(studentCopy.curatorAssignments)) {
+          studentCopy.curatorAssignments = studentCopy.curatorAssignments.filter(
+            (ca: any) =>
+              !actor.curatorProfileId || ca.curatorId === actor.curatorProfileId,
+          );
+        }
+      } else if (actor.role === UserRole.MENTOR) {
+        studentCopy.curatorAssignments = [];
+        if (Array.isArray(studentCopy.mentorAssignments)) {
+          studentCopy.mentorAssignments = studentCopy.mentorAssignments.filter(
+            (ma: any) =>
+              !actor.mentorProfileId || ma.mentorId === actor.mentorProfileId,
+          );
+        }
+      }
+      sanitized.student = studentCopy;
+    }
+    if (actor.role === UserRole.CURATOR) {
+      sanitized.mentor = null;
+    } else if (actor.role === UserRole.MENTOR) {
+      sanitized.curator = null;
+    }
+    return sanitized as T;
+  }
+
   private enrichAssignmentRow<
     T extends {
       studentId: string;
@@ -272,9 +309,10 @@ export class AssignmentsService {
       isAssignedMentor,
     });
     const overdue = isAssignmentOverdue(row.status, row.currentDeadlineAt);
+    const sanitizedRow = this.sanitizeAssignmentForActor(actor, row);
 
     return {
-      ...row,
+      ...sanitizedRow,
       creatorRole: ownerRole,
       ownerRole,
       assignmentRole: curatorRole,
@@ -286,7 +324,53 @@ export class AssignmentsService {
     };
   }
 
-  private buildEmptySummary() {
+  private buildEmptySummary(includeByRole = true): {
+    total: number;
+    assigned: number;
+    inProgress: number;
+    requiresCheck: number;
+    submitted: number;
+    underReview: number;
+    revisionRequired: number;
+    pendingReview: number;
+    approved: number;
+    notAccepted: number;
+    overdue: number;
+    dueThisWeek: number;
+    missedDeadlines: number;
+    byRole?: {
+      CURATOR: {
+        total: number;
+        pending: number;
+        inReview: number;
+        revisionRequired: number;
+        accepted: number;
+        notAccepted: number;
+        overdue: number;
+        missedDeadlines: number;
+      };
+      MENTOR: {
+        total: number;
+        pending: number;
+        inReview: number;
+        revisionRequired: number;
+        accepted: number;
+        notAccepted: number;
+        overdue: number;
+        missedDeadlines: number;
+      };
+      ADMIN: {
+        total: number;
+        pending: number;
+        inReview: number;
+        revisionRequired: number;
+        accepted: number;
+        notAccepted: number;
+        overdue: number;
+        missedDeadlines: number;
+      };
+    };
+  } {
     const emptyBucket = () => ({
       total: 0,
       pending: 0,
@@ -297,7 +381,7 @@ export class AssignmentsService {
       overdue: 0,
       missedDeadlines: 0,
     });
-    return {
+    const base = {
       total: 0,
       assigned: 0,
       inProgress: 0,
@@ -309,7 +393,14 @@ export class AssignmentsService {
       approved: 0,
       notAccepted: 0,
       overdue: 0,
+      dueThisWeek: 0,
       missedDeadlines: 0,
+    };
+    if (!includeByRole) {
+      return base;
+    }
+    return {
+      ...base,
       byRole: {
         CURATOR: emptyBucket(),
         MENTOR: emptyBucket(),
@@ -322,121 +413,74 @@ export class AssignmentsService {
   // ASSIGNMENTS DIRECTORY, DETAIL & CREATION
   // ===========================================================================
 
-  async findAll(actor: AuthenticatedUser, query: ListAssignmentsQueryDto) {
+  async findAll(
+    actor: AuthenticatedUser,
+    query: ListAssignmentsQueryDto,
+    options?: { personalOnly?: boolean },
+  ) {
+    const isStaffPersonalScope =
+      actor.role === UserRole.CURATOR || actor.role === UserRole.MENTOR;
     const includeArchived =
-      actor.role === UserRole.ADMIN ? Boolean(query.includeArchived) : false;
+      actor.role === UserRole.ADMIN && !options?.personalOnly
+        ? Boolean(query.includeArchived)
+        : false;
 
-    let curatorRoleMap: Map<string, CuratorAssignmentRole> | null = null;
-    let mentorAssignedSet: Set<string> | null = null;
-    const scopeWhere: Prisma.StudentAssignmentWhereInput = {};
+    const accessScope =
+      await this.ownershipService.getAccessibleStudentAssignmentScope(actor, {
+        studentId: query.studentId,
+        personalOnly: options?.personalOnly,
+      });
 
-    if (actor.role === UserRole.STUDENT) {
-      if (!actor.studentProfileId) {
-        return {
-          ...buildPaginatedResponse([], 0, query.page ?? 1, query.limit ?? 20),
-          summary: this.buildEmptySummary(),
-        };
-      }
-      scopeWhere.studentId = actor.studentProfileId;
-    } else if (actor.role === UserRole.CURATOR) {
-      if (!actor.curatorProfileId) {
-        return {
-          ...buildPaginatedResponse([], 0, query.page ?? 1, query.limit ?? 20),
-          summary: this.buildEmptySummary(),
-        };
-      }
-      curatorRoleMap = await this.ownershipService.getAssignedStudentRoleMap(
-        actor.curatorProfileId,
-      );
-      const assignedIds = Array.from(curatorRoleMap.keys());
-      if (assignedIds.length === 0) {
-        return {
-          ...buildPaginatedResponse([], 0, query.page ?? 1, query.limit ?? 20),
-          summary: this.buildEmptySummary(),
-        };
-      }
-      if (query.studentId) {
-        if (!curatorRoleMap.has(query.studentId)) {
-          throw new ForbiddenException(
-            'You do not have permission to access assignments for this student.',
-          );
-        }
-        scopeWhere.studentId = query.studentId;
-      } else {
-        scopeWhere.studentId = { in: assignedIds };
-      }
-    } else if (actor.role === UserRole.MENTOR) {
-      if (!actor.mentorProfileId) {
-        return {
-          ...buildPaginatedResponse([], 0, query.page ?? 1, query.limit ?? 20),
-          summary: this.buildEmptySummary(),
-        };
-      }
-      const assignedIds = await this.ownershipService.getMentorAssignedStudentIds(
-        actor.mentorProfileId,
-      );
-      mentorAssignedSet = new Set(assignedIds);
-      if (assignedIds.length === 0) {
-        return {
-          ...buildPaginatedResponse([], 0, query.page ?? 1, query.limit ?? 20),
-          summary: this.buildEmptySummary(),
-        };
-      }
-      if (query.studentId) {
-        if (!assignedIds.includes(query.studentId)) {
-          throw new ForbiddenException(
-            'You do not have permission to access assignments for this student.',
-          );
-        }
-        scopeWhere.studentId = query.studentId;
-      } else {
-        scopeWhere.studentId = { in: assignedIds };
-      }
-    } else if (query.studentId) {
-      scopeWhere.studentId = query.studentId;
+    if (accessScope.isEmpty || !accessScope.assignmentWhere) {
+      return {
+        ...buildPaginatedResponse([], 0, query.page ?? 1, query.limit ?? 20),
+        summary: this.buildEmptySummary(!isStaffPersonalScope),
+      };
     }
 
-    const baseWhere: Prisma.StudentAssignmentWhereInput = {
-      ...scopeWhere,
-      ...(includeArchived ? {} : { archivedAt: null }),
-    };
+    const curatorRoleMap =
+      actor.role === UserRole.CURATOR ? accessScope.curatorRoleMap : null;
+    const mentorAssignedSet =
+      actor.role === UserRole.MENTOR ? accessScope.mentorAssignedSet : null;
+
+    const baseAnd: Prisma.StudentAssignmentWhereInput[] = [
+      accessScope.assignmentWhere,
+    ];
+    if (!includeArchived) {
+      baseAnd.push({ archivedAt: null });
+    }
 
     const now = new Date();
+    const weekAheadMs = now.getTime() + 7 * 24 * 60 * 60 * 1000;
     const isOverdueFilter =
       Boolean(query.overdueOnly) || query.status === AssignmentStatus.OVERDUE;
-    const andClauses: Prisma.StudentAssignmentWhereInput[] = [];
+    const andClauses: Prisma.StudentAssignmentWhereInput[] = [...baseAnd];
 
+    // Role filtering applies to ADMIN centralized management and STUDENT role tabs.
+    // For CURATOR and MENTOR, strict staff-specific ownership isolation is ALWAYS enforced by accessScope;
+    // requesting another role yields an empty set rather than exposing another staff member's workspace.
     const requestedOwnerRole = query.ownerRole ?? query.creatorRole;
-    const ownerRoleWhere = this.buildOwnerRoleWhere(requestedOwnerRole);
-    if (ownerRoleWhere) {
-      andClauses.push(ownerRoleWhere);
-    }
-
-    if (query.scope === 'MINE') {
-      if (actor.role === UserRole.CURATOR) {
-        andClauses.push({
-          OR: [
-            { responsibleReviewerId: actor.id },
-            { assignedById: actor.id },
-            ...(actor.curatorProfileId
-              ? [{ curatorId: actor.curatorProfileId }]
-              : []),
-          ],
-        });
-      } else if (actor.role === UserRole.MENTOR) {
-        andClauses.push({
-          OR: [
-            { responsibleReviewerId: actor.id },
-            { assignedById: actor.id },
-            ...(actor.mentorProfileId
-              ? [{ mentorId: actor.mentorProfileId }]
-              : []),
-          ],
-        });
+    if (requestedOwnerRole) {
+      const normalizedRole = requestedOwnerRole.toUpperCase();
+      if (
+        isStaffPersonalScope &&
+        normalizedRole !== 'ALL' &&
+        normalizedRole !== actor.role
+      ) {
+        return {
+          ...buildPaginatedResponse([], 0, query.page ?? 1, query.limit ?? 20),
+          summary: this.buildEmptySummary(false),
+        };
+      }
+      if (!isStaffPersonalScope) {
+        const ownerRoleWhere = this.buildOwnerRoleWhere(requestedOwnerRole);
+        if (ownerRoleWhere) {
+          andClauses.push(ownerRoleWhere);
+        }
       }
     }
 
-    if (actor.role === UserRole.ADMIN) {
+    if (actor.role === UserRole.ADMIN && !options?.personalOnly) {
       if (query.curatorId) {
         andClauses.push({
           OR: [
@@ -574,7 +618,9 @@ export class AssignmentsService {
           { description: { contains: term, mode: 'insensitive' } },
           { personalInstruction: { contains: term, mode: 'insensitive' } },
           { category: { name: { contains: term, mode: 'insensitive' } } },
-          { assignedBy: { fullName: { contains: term, mode: 'insensitive' } } },
+          ...(!isStaffPersonalScope
+            ? [{ assignedBy: { fullName: { contains: term, mode: 'insensitive' as const } } }]
+            : []),
           {
             student: {
               user: { fullName: { contains: term, mode: 'insensitive' } },
@@ -585,12 +631,11 @@ export class AssignmentsService {
     }
 
     const filterWhere: Prisma.StudentAssignmentWhereInput = {
-      ...baseWhere,
       ...(query.priority ? { priority: query.priority } : {}),
       ...(query.categoryId ? { categoryId: query.categoryId } : {}),
       ...(query.goalId ? { goalId: query.goalId } : {}),
       ...(query.milestoneId ? { milestoneId: query.milestoneId } : {}),
-      ...(andClauses.length > 0 ? { AND: andClauses } : {}),
+      AND: andClauses,
     };
 
     const page = query.page ?? 1;
@@ -604,30 +649,7 @@ export class AssignmentsService {
     ];
 
     const summaryBaseWhere: Prisma.StudentAssignmentWhereInput = {
-      ...scopeWhere,
-      archivedAt: null,
-      ...(query.scope === 'MINE'
-        ? {
-            OR:
-              actor.role === UserRole.CURATOR
-                ? [
-                    { responsibleReviewerId: actor.id },
-                    { assignedById: actor.id },
-                    ...(actor.curatorProfileId
-                      ? [{ curatorId: actor.curatorProfileId }]
-                      : []),
-                  ]
-                : actor.role === UserRole.MENTOR
-                  ? [
-                      { responsibleReviewerId: actor.id },
-                      { assignedById: actor.id },
-                      ...(actor.mentorProfileId
-                        ? [{ mentorId: actor.mentorProfileId }]
-                        : []),
-                    ]
-                  : undefined,
-          }
-        : {}),
+      AND: [accessScope.assignmentWhere, { archivedAt: null }],
     };
 
     const [rows, total, summaryRows] = await Promise.all([
@@ -653,15 +675,16 @@ export class AssignmentsService {
       }),
     ]);
 
-    const summary = this.buildEmptySummary();
+    const summary = this.buildEmptySummary(true);
+    const byRole = summary.byRole!;
     for (const s of summaryRows) {
       const roleKey = resolveAssignmentOwnerRole(s);
       const bucket =
         roleKey === UserRole.CURATOR
-          ? summary.byRole.CURATOR
+          ? byRole.CURATOR
           : roleKey === UserRole.MENTOR
-            ? summary.byRole.MENTOR
-            : summary.byRole.ADMIN;
+            ? byRole.MENTOR
+            : byRole.ADMIN;
 
       summary.total += 1;
       bucket.total += 1;
@@ -670,6 +693,14 @@ export class AssignmentsService {
       if (overdue) {
         summary.overdue += 1;
         bucket.overdue += 1;
+      } else if (
+        s.status !== AssignmentStatus.APPROVED &&
+        s.status !== AssignmentStatus.NOT_ACCEPTED &&
+        s.currentDeadlineAt &&
+        s.currentDeadlineAt.getTime() >= now.getTime() &&
+        s.currentDeadlineAt.getTime() <= weekAheadMs
+      ) {
+        summary.dueThisWeek += 1;
       }
 
       const missed = Math.max(
@@ -730,9 +761,28 @@ export class AssignmentsService {
       ),
     );
 
+    const finalSummary: ReturnType<AssignmentsService['buildEmptySummary']> =
+      isStaffPersonalScope
+        ? {
+            total: summary.total,
+            assigned: summary.assigned,
+            inProgress: summary.inProgress,
+            requiresCheck: summary.requiresCheck,
+            submitted: summary.submitted,
+            underReview: summary.underReview,
+            revisionRequired: summary.revisionRequired,
+            pendingReview: summary.pendingReview,
+            approved: summary.approved,
+            notAccepted: summary.notAccepted,
+            overdue: summary.overdue,
+            dueThisWeek: summary.dueThisWeek,
+            missedDeadlines: summary.missedDeadlines,
+          }
+        : summary;
+
     return {
       ...buildPaginatedResponse(enrichedRows, total, page, limit),
-      summary,
+      summary: finalSummary,
     };
   }
 
@@ -742,6 +792,17 @@ export class AssignmentsService {
     query?: ListAssignmentsQueryDto,
   ) {
     await this.ownershipService.assertCanReadStudent(actor, studentId);
+    const isStaffPersonalScope =
+      actor.role === UserRole.CURATOR || actor.role === UserRole.MENTOR;
+    const accessScope = isStaffPersonalScope
+      ? await this.ownershipService.getAccessibleStudentAssignmentScope(actor, {
+          studentId,
+        })
+      : null;
+    if (accessScope && (accessScope.isEmpty || !accessScope.assignmentWhere)) {
+      return [];
+    }
+
     const [assignmentRole, isAssignedMentor] = await Promise.all([
       actor.role === UserRole.CURATOR && actor.curatorProfileId
         ? this.ownershipService.getActiveCuratorAssignmentRole(
@@ -759,11 +820,25 @@ export class AssignmentsService {
 
     const now = new Date();
     const andClauses: Prisma.StudentAssignmentWhereInput[] = [];
-    const ownerRoleWhere = this.buildOwnerRoleWhere(
-      query?.ownerRole ?? query?.creatorRole,
-    );
-    if (ownerRoleWhere) {
-      andClauses.push(ownerRoleWhere);
+    if (accessScope?.assignmentWhere) {
+      andClauses.push(accessScope.assignmentWhere);
+    }
+    const requestedOwnerRole = query?.ownerRole ?? query?.creatorRole;
+    if (requestedOwnerRole) {
+      const normalizedRole = requestedOwnerRole.toUpperCase();
+      if (
+        isStaffPersonalScope &&
+        normalizedRole !== 'ALL' &&
+        normalizedRole !== actor.role
+      ) {
+        return [];
+      }
+      if (!isStaffPersonalScope) {
+        const ownerRoleWhere = this.buildOwnerRoleWhere(requestedOwnerRole);
+        if (ownerRoleWhere) {
+          andClauses.push(ownerRoleWhere);
+        }
+      }
     }
     const isOverdueFilter =
       Boolean(query?.overdueOnly) || query?.status === AssignmentStatus.OVERDUE;
@@ -2155,11 +2230,9 @@ export class AssignmentsService {
         false,
       );
       curatorAssignedSet = new Set(assignedIds);
+      // Strict staff isolation: curators and mentors only see distribution batches they created
       where = {
-        OR: [
-          { assignedById: actor.id },
-          { assignments: { some: { studentId: { in: assignedIds } } } },
-        ],
+        assignedById: actor.id,
       };
     }
 

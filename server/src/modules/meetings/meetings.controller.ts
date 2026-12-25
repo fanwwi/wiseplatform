@@ -3,6 +3,7 @@ import {
   Controller,
   Delete,
   Get,
+  Header,
   HttpCode,
   HttpStatus,
   Param,
@@ -72,6 +73,8 @@ export class MeetingsController {
   }
 
   @Get('staff-tasks/workspace')
+  @Header('Cache-Control', 'private, no-store, max-age=0')
+  @Header('Vary', 'Cookie, Authorization')
   @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.MENTOR)
   @ApiOperation({
     summary:
@@ -85,6 +88,8 @@ export class MeetingsController {
   }
 
   @Get('staff-tasks')
+  @Header('Cache-Control', 'private, no-store, max-age=0')
+  @Header('Vary', 'Cookie, Authorization')
   @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.MENTOR)
   @ApiOperation({
     summary:
@@ -98,6 +103,8 @@ export class MeetingsController {
   }
 
   @Get('staff-tasks/:taskId')
+  @Header('Cache-Control', 'private, no-store, max-age=0')
+  @Header('Vary', 'Cookie, Authorization')
   @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.MENTOR)
   @ApiOperation({
     summary: 'Get a single private personal staff task (owner only)',

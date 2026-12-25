@@ -2170,7 +2170,9 @@ model MeetingStaffTask {
 
   @@index([ownerUserId, isCompleted, archivedAt])
   @@index([ownerUserId, status, archivedAt])
+  @@index([ownerUserId, dueAt])
   @@index([meetingId, archivedAt])
+  @@index([studentId, archivedAt])
   @@map("meeting_staff_tasks")
 }
 

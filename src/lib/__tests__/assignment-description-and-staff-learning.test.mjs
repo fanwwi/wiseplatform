@@ -114,8 +114,7 @@ test("UI components include description editing in Admin, Curator, Mentor, and S
   const editFiles = [
     "src/components/assignments/StudentAssignmentsPanel.jsx",
     "src/app/admin/assignments/page.jsx",
-    "src/app/curator/assignments/page.jsx",
-    "src/app/mentor/assignments/page.jsx",
+    "src/components/assignments/StaffAssignmentsWorkspace/components/AssignmentEditModal.jsx",
   ];
 
   for (const rel of editFiles) {

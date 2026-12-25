@@ -237,14 +237,22 @@ test("Mentor UI terminology, privacy labels, EN/RU translations, and mapMeeting 
   assert.match(badgeSrc, /Visible only to curator, mentor & admin/);
   assert.match(badgeSrc, /Видно только куратору, ментору и администратору/);
 
-  // Mentor assignments page passes role="MENTOR" and mode="mentor", never role="CURATOR"
+  // Mentor assignments page delegates to StaffAssignmentsWorkspace with role="MENTOR" (never role="CURATOR"),
+  // and StaffAssignmentsWorkspace passes mode="mentor" to AssignmentDistributionWizard for mentors
   const mentorAssignments = fs.readFileSync(
     path.join(root, "src/app/mentor/assignments/page.jsx"),
     "utf8",
   );
   assert.match(mentorAssignments, /role="MENTOR"/);
-  assert.match(mentorAssignments, /mode="mentor"/);
   assert.doesNotMatch(mentorAssignments, /role="CURATOR"/);
+  const staffAssignmentsWorkspace = fs.readFileSync(
+    path.join(
+      root,
+      "src/components/assignments/StaffAssignmentsWorkspace/StaffAssignmentsWorkspace.jsx",
+    ),
+    "utf8",
+  );
+  assert.match(staffAssignmentsWorkspace, /mode=\{isMentor\s*\?\s*"mentor"\s*:\s*"curator"\}/);
 
   // GoalsWorkspace passes mode="mentor" to MilestoneDetailModal when in mentor mode
   const goalsWorkspace = fs.readFileSync(

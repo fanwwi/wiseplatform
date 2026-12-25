@@ -571,7 +571,7 @@ describe('Assignments — Admin Deadline & Role Filters + Non-Auto-Reject Overdu
 
     const service = new AssignmentsService(
       prismaMock,
-      {} as any,
+      new OwnershipService(prismaMock),
       { dispatch: jest.fn() } as any,
     );
 
@@ -587,8 +587,8 @@ describe('Assignments — Admin Deadline & Role Filters + Non-Auto-Reject Overdu
     });
 
     expect(adminRes.data).toHaveLength(2);
-    expect(adminRes.summary.byRole.CURATOR.total).toBe(1);
-    expect(adminRes.summary.byRole.MENTOR.total).toBe(1);
+    expect(adminRes.summary.byRole?.CURATOR.total).toBe(1);
+    expect(adminRes.summary.byRole?.MENTOR.total).toBe(1);
     expect(adminRes.summary.overdue).toBe(1);
 
     // Overdue assignment is flagged isOverdue=true while preserving status=ASSIGNED (NEVER auto-rejected to NOT_ACCEPTED!)
@@ -600,7 +600,10 @@ describe('Assignments — Admin Deadline & Role Filters + Non-Auto-Reject Overdu
 
     // Verify backend query included currentDeadlineAt range and studentId
     const filterWhere = capturedWheres[0];
-    expect(filterWhere.studentId).toBe(studentActor.studentProfileId);
+    const studentIdClause =
+      filterWhere.studentId ??
+      filterWhere.AND.find((c: any) => c.studentId)?.studentId;
+    expect(studentIdClause).toBe(studentActor.studentProfileId);
     const deadlineClause = filterWhere.AND.find((c: any) => c.currentDeadlineAt);
     expect(deadlineClause).toBeDefined();
     expect(deadlineClause.currentDeadlineAt.gte.toISOString()).toBe('2026-01-01T00:00:00.000Z');

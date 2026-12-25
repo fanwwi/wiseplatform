@@ -151,6 +151,18 @@ export class RequestsService {
             'This request is addressed to the student’s Mentor. Curators cannot approve or reject Mentor-targeted requests.',
         };
       }
+      if (
+        req.curatorId &&
+        actor.curatorProfileId &&
+        req.curatorId !== actor.curatorProfileId
+      ) {
+        return {
+          allowed: false,
+          isAdminOverride: false,
+          reason:
+            'This request is assigned to another curator.',
+        };
+      }
       return { allowed: true, isAdminOverride: false };
     }
     if (actor.role === UserRole.MENTOR) {
@@ -160,6 +172,18 @@ export class RequestsService {
           isAdminOverride: false,
           reason:
             'This request is addressed to the student’s Curator. Mentors cannot approve or reject Curator-targeted requests.',
+        };
+      }
+      if (
+        req.mentorId &&
+        actor.mentorProfileId &&
+        req.mentorId !== actor.mentorProfileId
+      ) {
+        return {
+          allowed: false,
+          isAdminOverride: false,
+          reason:
+            'This request is assigned to another mentor.',
         };
       }
       return { allowed: true, isAdminOverride: false };
@@ -402,6 +426,8 @@ export class RequestsService {
       archivedAt: null,
     };
 
+    const andClauses: Prisma.StudentRequestWhereInput[] = [];
+
     if (actor.role === UserRole.STUDENT) {
       if (!actor.studentProfileId) {
         return buildPaginatedResponse([], 0, page, limit);
@@ -431,6 +457,19 @@ export class RequestsService {
       } else {
         where.studentId = { in: assignedIds };
       }
+
+      // Strict staff-specific request ownership isolation: never expose another curator's or mentor's requests
+      if (actor.role === UserRole.CURATOR) {
+        andClauses.push({
+          curatorId: actor.curatorProfileId!,
+          OR: [{ targetRole: UserRole.CURATOR }, { targetRole: null }],
+        });
+      } else if (actor.role === UserRole.MENTOR) {
+        andClauses.push({
+          mentorId: actor.mentorProfileId!,
+          OR: [{ targetRole: UserRole.MENTOR }, { targetRole: null }],
+        });
+      }
     } else if (query.studentId) {
       where.studentId = query.studentId;
     }
@@ -439,15 +478,19 @@ export class RequestsService {
     if (query.categoryId) where.categoryId = query.categoryId;
     if (query.requestType) where.requestType = query.requestType;
     if (query.targetRole === UserRole.CURATOR) {
-      where.OR = [
-        { targetRole: UserRole.CURATOR },
-        { targetRole: null, curatorId: { not: null } },
-      ];
+      andClauses.push({
+        OR: [
+          { targetRole: UserRole.CURATOR },
+          { targetRole: null, curatorId: { not: null } },
+        ],
+      });
     } else if (query.targetRole === UserRole.MENTOR) {
-      where.OR = [
-        { targetRole: UserRole.MENTOR },
-        { targetRole: null, mentorId: { not: null } },
-      ];
+      andClauses.push({
+        OR: [
+          { targetRole: UserRole.MENTOR },
+          { targetRole: null, mentorId: { not: null } },
+        ],
+      });
     }
 
     if (query.dateFrom || query.dateTo) {
@@ -467,17 +510,23 @@ export class RequestsService {
 
     if (query.search) {
       const term = query.search.trim();
-      where.OR = [
-        { title: { contains: term, mode: 'insensitive' } },
-        { description: { contains: term, mode: 'insensitive' } },
-        {
-          student: {
-            user: { fullName: { contains: term, mode: 'insensitive' } },
+      andClauses.push({
+        OR: [
+          { title: { contains: term, mode: 'insensitive' } },
+          { description: { contains: term, mode: 'insensitive' } },
+          {
+            student: {
+              user: { fullName: { contains: term, mode: 'insensitive' } },
+            },
           },
-        },
-        { category: { nameEn: { contains: term, mode: 'insensitive' } } },
-        { category: { nameRu: { contains: term, mode: 'insensitive' } } },
-      ];
+          { category: { nameEn: { contains: term, mode: 'insensitive' } } },
+          { category: { nameRu: { contains: term, mode: 'insensitive' } } },
+        ],
+      });
+    }
+
+    if (andClauses.length > 0) {
+      where.AND = andClauses;
     }
 
     const [rows, total] = await Promise.all([

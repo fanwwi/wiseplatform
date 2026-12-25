@@ -223,3 +223,147 @@ export function evaluateAssignmentManagementAccess(
     reason: 'Access denied.',
   };
 }
+
+/**
+ * Strict read-scope predicate enforcing personal staff workspace isolation:
+ * - ADMIN: always permitted.
+ * - STUDENT: permitted when the assignment belongs to the student (checked by OwnershipService).
+ * - CURATOR: must be actively assigned to the student AND own the assignment
+ *   (created/owned by this curator or explicitly assigned as responsibleReviewerId).
+ *   Never exposes Mentor-owned assignments or another Curator's exclusive assignments.
+ * - MENTOR: must be actively assigned to the student AND own the assignment
+ *   (created/owned by this mentor or explicitly assigned as responsibleReviewerId).
+ *   Never exposes Curator-owned assignments or another Mentor's exclusive assignments.
+ */
+export function evaluateAssignmentReadAccess(
+  actor: AuthenticatedUser,
+  assignment: AssignmentOwnershipSubject,
+  options?: {
+    curatorAssignmentRole?: CuratorAssignmentRole | null;
+    isAssignedMentor?: boolean;
+  },
+): {
+  allowed: boolean;
+  ownerRole: UserRole;
+  reason?: string;
+} {
+  const ownerRole = resolveAssignmentOwnerRole(assignment);
+  const responsibleId =
+    assignment.responsibleReviewerId ?? assignment.assignedById ?? null;
+
+  if (actor.role === UserRole.ADMIN) {
+    return { allowed: true, ownerRole };
+  }
+
+  if (actor.role === UserRole.STUDENT) {
+    return { allowed: true, ownerRole };
+  }
+
+  if (actor.role === UserRole.CURATOR) {
+    if (!options?.curatorAssignmentRole) {
+      return {
+        allowed: false,
+        ownerRole,
+        reason: 'You are not actively assigned to this student.',
+      };
+    }
+
+    if (responsibleId && responsibleId === actor.id) {
+      return { allowed: true, ownerRole };
+    }
+
+    if (ownerRole === UserRole.MENTOR || Boolean(assignment.mentorId)) {
+      return {
+        allowed: false,
+        ownerRole,
+        reason: 'Curators cannot access Mentor-owned assignments.',
+      };
+    }
+
+    if (ownerRole === UserRole.ADMIN) {
+      return {
+        allowed: false,
+        ownerRole,
+        reason:
+          'Only the responsible reviewer or an Admin can access this Admin-owned assignment.',
+      };
+    }
+
+    const isOwnerCurator =
+      assignment.assignedById === actor.id ||
+      (Boolean(actor.curatorProfileId) &&
+        assignment.curatorId === actor.curatorProfileId);
+    if (
+      isOwnerCurator &&
+      (!assignment.responsibleReviewerId ||
+        assignment.responsibleReviewerId === actor.id ||
+        assignment.responsibleReviewerId === assignment.assignedById)
+    ) {
+      return { allowed: true, ownerRole };
+    }
+
+    return {
+      allowed: false,
+      ownerRole,
+      reason:
+        'You do not have permission to access another curator’s assignment.',
+    };
+  }
+
+  if (actor.role === UserRole.MENTOR) {
+    if (!options?.isAssignedMentor) {
+      return {
+        allowed: false,
+        ownerRole,
+        reason: 'You are not actively assigned as Mentor for this student.',
+      };
+    }
+
+    if (responsibleId && responsibleId === actor.id) {
+      return { allowed: true, ownerRole };
+    }
+
+    if (ownerRole === UserRole.CURATOR || Boolean(assignment.curatorId)) {
+      return {
+        allowed: false,
+        ownerRole,
+        reason: 'Mentors cannot access Curator-owned assignments.',
+      };
+    }
+
+    if (ownerRole === UserRole.ADMIN) {
+      return {
+        allowed: false,
+        ownerRole,
+        reason:
+          'Only the responsible reviewer or an Admin can access this Admin-owned assignment.',
+      };
+    }
+
+    const isOwnerMentor =
+      assignment.assignedById === actor.id ||
+      (Boolean(actor.mentorProfileId) &&
+        assignment.mentorId === actor.mentorProfileId);
+    if (
+      isOwnerMentor &&
+      (!assignment.responsibleReviewerId ||
+        assignment.responsibleReviewerId === actor.id ||
+        assignment.responsibleReviewerId === assignment.assignedById)
+    ) {
+      return { allowed: true, ownerRole };
+    }
+
+    return {
+      allowed: false,
+      ownerRole,
+      reason:
+        'You do not have permission to access another mentor’s assignment.',
+    };
+  }
+
+  return {
+    allowed: false,
+    ownerRole,
+    reason: 'Access denied.',
+  };
+}

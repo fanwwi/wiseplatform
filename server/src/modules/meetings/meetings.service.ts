@@ -1823,8 +1823,17 @@ export class MeetingsService {
 
     const now = new Date();
     const upcomingThresholdMs = 72 * 60 * 60 * 1000;
+    const weekAheadMs = 7 * 24 * 60 * 60 * 1000;
     const { curatorProfileId, mentorProfileId } =
       await this.resolveStaffProfileIds(actor);
+
+    const accessibleStudentIds =
+      (actor.role === UserRole.CURATOR || actor.role === UserRole.MENTOR) &&
+      typeof this.ownershipService?.getAccessibleStudentIds === 'function'
+        ? await this.ownershipService.getAccessibleStudentIds(actor, false)
+        : null;
+    const accessibleStudentIdSet =
+      Array.isArray(accessibleStudentIds) ? new Set(accessibleStudentIds) : null;
 
     const personalTasksPromise = this.prisma.meetingStaffTask.findMany({
       where: {
@@ -1914,10 +1923,17 @@ export class MeetingsService {
           })
         : Promise.resolve([]);
 
-    const [rawPersonalTasks, rawStudentRequests] = await Promise.all([
+    const [rawPersonalTasks, fetchedStudentRequests] = await Promise.all([
       personalTasksPromise,
       studentRequestsPromise,
     ]);
+
+    const rawStudentRequests =
+      accessibleStudentIdSet !== null
+        ? fetchedStudentRequests.filter((req) =>
+            accessibleStudentIdSet.has(req.studentId),
+          )
+        : fetchedStudentRequests;
 
     const roleBasePath =
       actor.role === UserRole.CURATOR
@@ -2081,6 +2097,7 @@ export class MeetingsService {
 
     const summary = {
       total: allItems.length,
+      open: allItems.filter((i) => !i.isCompleted).length,
       bySource: {
         STUDENT_REQUEST: allItems.filter((i) => i.sourceType === 'STUDENT_REQUEST')
           .length,
@@ -2100,6 +2117,11 @@ export class MeetingsService {
         OVERDUE: allItems.filter((i) => i.isOverdue).length,
       },
       upcoming: allItems.filter((i) => i.isUpcoming).length,
+      dueThisWeek: allItems.filter((i) => {
+        if (i.isCompleted || i.isOverdue || !i.deadlineAt) return false;
+        const ms = new Date(i.deadlineAt).getTime();
+        return ms >= now.getTime() && ms - now.getTime() <= weekAheadMs;
+      }).length,
     };
 
     const sourceFilter = query.source ?? 'ALL';

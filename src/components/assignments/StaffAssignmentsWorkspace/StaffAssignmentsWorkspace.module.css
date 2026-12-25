@@ -1,0 +1,1290 @@
+/* WISE — Clean Personal Staff Assignments & My Tasks Workspace
+ * Uses existing WISE theme tokens (light & dark) with minimal visual noise,
+ * progressive disclosure, and responsive support down to 280px viewports.
+ */
+
+.workspace {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  min-width: 0;
+}
+
+/* =========================================================================
+   HEADER
+   ========================================================================= */
+.header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+
+.headerText {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.title {
+  font-size: 1.5rem;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  color: var(--wise-navy);
+  line-height: 1.25;
+}
+
+.subtitle {
+  font-size: 0.9rem;
+  color: var(--wise-muted);
+  line-height: 1.45;
+}
+
+.primaryBtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  height: 38px;
+  padding: 0 15px;
+  border-radius: 9px;
+  border: 1px solid transparent;
+  background: var(--wise-accent);
+  color: #ffffff;
+  font-size: 0.875rem;
+  font-weight: 600;
+  white-space: nowrap;
+  transition: background-color 0.16s ease, opacity 0.16s ease;
+}
+
+.primaryBtn:hover:not(:disabled) {
+  background: var(--wise-accent-hover);
+}
+
+.primaryBtn:focus-visible {
+  outline: 2px solid var(--wise-accent);
+  outline-offset: 2px;
+}
+
+.primaryBtn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.secondaryBtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 36px;
+  padding: 0 12px;
+  border-radius: 8px;
+  border: 1px solid var(--wise-border);
+  background: var(--wise-surface);
+  color: var(--wise-text);
+  font-size: 0.84rem;
+  font-weight: 500;
+  white-space: nowrap;
+  transition: background-color 0.15s ease, border-color 0.15s ease;
+}
+
+.secondaryBtn:hover:not(:disabled) {
+  background: var(--wise-surface-hover);
+  border-color: var(--wise-border-strong);
+}
+
+.secondaryBtn:focus-visible {
+  outline: 2px solid var(--wise-accent);
+  outline-offset: 2px;
+}
+
+.secondaryBtnActive {
+  background: var(--wise-accent-light);
+  border-color: var(--wise-accent-border);
+  color: var(--wise-accent-text);
+}
+
+/* =========================================================================
+   FEEDBACK TOAST / INLINE BANNER
+   ========================================================================= */
+.banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 14px;
+  border-radius: 10px;
+  font-size: 0.85rem;
+  line-height: 1.4;
+}
+
+.bannerSuccess {
+  background: var(--wise-success-bg);
+  border: 1px solid var(--wise-success-border);
+  color: var(--wise-success-text);
+}
+
+.bannerError {
+  background: var(--wise-danger-bg);
+  border: 1px solid var(--wise-danger-border);
+  color: var(--wise-danger-text);
+}
+
+.bannerClose {
+  background: none;
+  border: 0;
+  color: inherit;
+  padding: 2px;
+  display: inline-flex;
+  border-radius: 6px;
+  opacity: 0.8;
+}
+
+.bannerClose:hover {
+  opacity: 1;
+}
+
+/* =========================================================================
+   TWO COMPACT SUMMARY CARDS
+   ========================================================================= */
+.summaryGrid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.summaryCard {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 14px 16px;
+  border-radius: 11px;
+  border: 1px solid var(--wise-border);
+  background: var(--wise-surface);
+  text-align: left;
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+  min-width: 0;
+}
+
+.summaryCard:hover {
+  border-color: var(--wise-border-strong);
+}
+
+.summaryCard:focus-visible {
+  outline: 2px solid var(--wise-accent);
+  outline-offset: 2px;
+}
+
+.summaryCardActive {
+  border-color: var(--wise-accent-border);
+  background: var(--wise-accent-soft);
+}
+
+.summaryTop {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.summaryLabel {
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: var(--wise-muted);
+}
+
+.summaryValue {
+  font-size: 1.35rem;
+  font-weight: 700;
+  color: var(--wise-navy);
+  font-variant-numeric: tabular-nums;
+  line-height: 1.2;
+}
+
+.summaryMeta {
+  font-size: 0.78rem;
+  color: var(--wise-muted);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.summaryHighlight {
+  color: var(--wise-warning-text);
+  font-weight: 600;
+}
+
+.summaryDanger {
+  color: var(--wise-danger-text);
+  font-weight: 600;
+}
+
+/* =========================================================================
+   UNDERSTATED TWO-TAB NAVIGATION
+   ========================================================================= */
+.tabsBar {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  border-bottom: 1px solid var(--wise-border);
+  min-width: 0;
+}
+
+.tabBtn {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 14px;
+  border: 0;
+  background: transparent;
+  color: var(--wise-muted);
+  font-size: 0.9rem;
+  font-weight: 500;
+  white-space: nowrap;
+  transition: color 0.15s ease;
+}
+
+.tabBtn:hover {
+  color: var(--wise-text);
+}
+
+.tabBtn:focus-visible {
+  outline: 2px solid var(--wise-accent);
+  outline-offset: -2px;
+  border-radius: 6px;
+}
+
+.tabBtnActive {
+  color: var(--wise-navy);
+  font-weight: 650;
+}
+
+.tabBtnActive::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -1px;
+  height: 2px;
+  background: var(--wise-accent);
+  border-radius: 2px 2px 0 0;
+}
+
+.tabCount {
+  font-size: 0.74rem;
+  font-weight: 600;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--wise-neutral-bg);
+  color: var(--wise-neutral-text);
+  font-variant-numeric: tabular-nums;
+}
+
+.tabBtnActive .tabCount {
+  background: var(--wise-accent-light);
+  color: var(--wise-accent-text);
+}
+
+/* =========================================================================
+   MAIN PANEL & TOOLBAR
+   ========================================================================= */
+.panel {
+  border-radius: 12px;
+  border: 1px solid var(--wise-border);
+  background: var(--wise-surface);
+  min-width: 0;
+}
+
+.toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 14px 16px;
+  border-bottom: 1px solid var(--wise-border-subtle);
+  flex-wrap: wrap;
+}
+
+.toolbarGroup {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+.searchWrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+  flex: 1 1 220px;
+  min-width: 160px;
+  max-width: 320px;
+}
+
+.searchIcon {
+  position: absolute;
+  left: 11px;
+  color: var(--wise-muted);
+  pointer-events: none;
+}
+
+.searchInput {
+  width: 100%;
+  height: 36px;
+  padding: 0 12px 0 34px;
+  border-radius: 8px;
+  border: 1px solid var(--wise-border);
+  background: var(--wise-input-bg);
+  color: var(--wise-text);
+  font-size: 0.85rem;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.searchInput::placeholder {
+  color: var(--wise-muted-2);
+}
+
+.searchInput:focus {
+  outline: none;
+  border-color: var(--wise-accent);
+  box-shadow: 0 0 0 3px var(--wise-focus-ring);
+}
+
+.selectInput {
+  height: 36px;
+  padding: 0 28px 0 10px;
+  border-radius: 8px;
+  border: 1px solid var(--wise-border);
+  background: var(--wise-input-bg);
+  color: var(--wise-text);
+  font-size: 0.84rem;
+  max-width: 100%;
+  cursor: pointer;
+}
+
+.selectInput:focus {
+  outline: none;
+  border-color: var(--wise-accent);
+  box-shadow: 0 0 0 3px var(--wise-focus-ring);
+}
+
+.expandableFilters {
+  display: flex;
+  align-items: flex-end;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 12px 16px;
+  background: var(--wise-surface-alt);
+  border-bottom: 1px solid var(--wise-border-subtle);
+}
+
+.filterField {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 150px;
+  flex: 1 1 160px;
+  max-width: 240px;
+}
+
+.filterLabel {
+  font-size: 0.74rem;
+  font-weight: 600;
+  color: var(--wise-muted);
+}
+
+.dateInput {
+  height: 34px;
+  padding: 0 10px;
+  border-radius: 8px;
+  border: 1px solid var(--wise-border);
+  background: var(--wise-input-bg);
+  color: var(--wise-text);
+  font-size: 0.82rem;
+}
+
+.dateInput:focus {
+  outline: none;
+  border-color: var(--wise-accent);
+  box-shadow: 0 0 0 3px var(--wise-focus-ring);
+}
+
+.clearFiltersBtn {
+  background: none;
+  border: 0;
+  color: var(--wise-accent-text);
+  font-size: 0.8rem;
+  font-weight: 600;
+  padding: 6px 8px;
+  border-radius: 6px;
+}
+
+.clearFiltersBtn:hover {
+  background: var(--wise-accent-light);
+}
+
+/* =========================================================================
+   SEGMENTED PILLS (MY TASKS STATUS)
+   ========================================================================= */
+.segmentedGroup {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+
+.segmentBtn {
+  height: 32px;
+  padding: 0 11px;
+  border-radius: 8px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--wise-muted);
+  font-size: 0.82rem;
+  font-weight: 500;
+  white-space: nowrap;
+  transition: background-color 0.14s ease, color 0.14s ease, border-color 0.14s ease;
+}
+
+.segmentBtn:hover {
+  background: var(--wise-surface-hover);
+  color: var(--wise-text);
+}
+
+.segmentBtn:focus-visible {
+  outline: 2px solid var(--wise-accent);
+  outline-offset: 1px;
+}
+
+.segmentBtnActive {
+  background: var(--wise-accent-light);
+  border-color: var(--wise-accent-border);
+  color: var(--wise-accent-text);
+  font-weight: 600;
+}
+
+/* =========================================================================
+   STUDENT ASSIGNMENTS — DESKTOP LIST TABLE
+   ========================================================================= */
+.desktopList {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.desktopList thead th {
+  padding: 10px 16px;
+  text-align: left;
+  font-size: 0.74rem;
+  font-weight: 600;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+  color: var(--wise-muted);
+  border-bottom: 1px solid var(--wise-border-subtle);
+  background: var(--wise-surface-alt);
+}
+
+.desktopList thead th:last-child {
+  text-align: right;
+  width: 96px;
+}
+
+.assignmentRow {
+  border-bottom: 1px solid var(--wise-border-subtle);
+  transition: background-color 0.12s ease;
+  cursor: pointer;
+}
+
+.assignmentRow:last-child {
+  border-bottom: 0;
+}
+
+.assignmentRow:hover {
+  background: var(--wise-surface-hover);
+}
+
+.assignmentRow td {
+  padding: 13px 16px;
+  vertical-align: middle;
+}
+
+.assignmentPrimary {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+}
+
+.assignmentTitleRow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.assignmentTitle {
+  font-size: 0.92rem;
+  font-weight: 600;
+  color: var(--wise-navy);
+  line-height: 1.35;
+}
+
+.categoryTag {
+  font-size: 0.72rem;
+  font-weight: 500;
+  color: var(--wise-muted);
+  background: var(--wise-neutral-bg);
+  border: 1px solid var(--wise-neutral-border);
+  border-radius: 6px;
+  padding: 1px 7px;
+  white-space: nowrap;
+}
+
+.studentMeta {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+}
+
+.avatar {
+  width: 22px;
+  height: 22px;
+  border-radius: 999px;
+  background: var(--wise-accent-light);
+  color: var(--wise-accent-text);
+  font-size: 0.68rem;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.studentName {
+  font-size: 0.82rem;
+  color: var(--wise-text-secondary);
+  font-weight: 500;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.studentName:hover {
+  color: var(--wise-accent-text);
+  text-decoration: underline;
+}
+
+.deadlineCell {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  white-space: nowrap;
+}
+
+.deadlineText {
+  font-size: 0.84rem;
+  color: var(--wise-text);
+  font-variant-numeric: tabular-nums;
+}
+
+.deadlineOverdue {
+  color: var(--wise-danger-text);
+  font-weight: 600;
+}
+
+.deadlineSoon {
+  color: var(--wise-warning-text);
+  font-weight: 600;
+}
+
+.deadlineHint {
+  font-size: 0.72rem;
+  color: var(--wise-muted);
+}
+
+.statusCell {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+}
+
+.submissionHint {
+  font-size: 0.74rem;
+  color: var(--wise-muted);
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.reviewCueDot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--wise-warning-dot);
+  flex-shrink: 0;
+}
+
+.actionCell {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 4px;
+}
+
+.iconBtn {
+  width: 30px;
+  height: 30px;
+  border-radius: 7px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--wise-muted);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: background-color 0.14s ease, color 0.14s ease;
+}
+
+.iconBtn:hover {
+  background: var(--wise-surface-alt);
+  border-color: var(--wise-border);
+  color: var(--wise-text);
+}
+
+.iconBtn:focus-visible {
+  outline: 2px solid var(--wise-accent);
+  outline-offset: 1px;
+}
+
+/* =========================================================================
+   SEMANTIC STATUS BADGES (SMALL, CONSISTENT, NEVER COLOR ALONE)
+   ========================================================================= */
+.statusBadge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 9px;
+  border-radius: 999px;
+  font-size: 0.75rem;
+  font-weight: 600;
+  line-height: 1.45;
+  white-space: nowrap;
+  border: 1px solid transparent;
+}
+
+.statusDot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+.toneNeutral {
+  background: var(--wise-neutral-bg);
+  border-color: var(--wise-neutral-border);
+  color: var(--wise-neutral-text);
+}
+.toneNeutral .statusDot {
+  background: var(--wise-neutral-dot);
+}
+
+.toneBlue {
+  background: var(--wise-info-bg);
+  border-color: var(--wise-info-border);
+  color: var(--wise-info-text);
+}
+.toneBlue .statusDot {
+  background: var(--wise-info-dot);
+}
+
+.toneAmber {
+  background: var(--wise-warning-bg);
+  border-color: var(--wise-warning-border);
+  color: var(--wise-warning-text);
+}
+.toneAmber .statusDot {
+  background: var(--wise-warning-dot);
+}
+
+.toneGreen {
+  background: var(--wise-success-bg);
+  border-color: var(--wise-success-border);
+  color: var(--wise-success-text);
+}
+.toneGreen .statusDot {
+  background: var(--wise-success-dot);
+}
+
+.toneOrange {
+  background: var(--wise-orange-bg);
+  border-color: var(--wise-orange-border);
+  color: var(--wise-orange-text);
+}
+.toneOrange .statusDot {
+  background: var(--wise-orange-dot);
+}
+
+.toneRed {
+  background: var(--wise-danger-bg);
+  border-color: var(--wise-danger-border);
+  color: var(--wise-danger-text);
+}
+.toneRed .statusDot {
+  background: var(--wise-danger-dot);
+}
+
+/* =========================================================================
+   CONTEXTUAL MENU POPOVER
+   ========================================================================= */
+.menuWrap {
+  position: relative;
+  display: inline-flex;
+}
+
+.menuPopover {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 4px);
+  min-width: 180px;
+  padding: 5px;
+  border-radius: 10px;
+  border: 1px solid var(--wise-border);
+  background: var(--wise-surface);
+  box-shadow: var(--wise-shadow-md);
+  z-index: 40;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.menuItem {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 7px 10px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--wise-text);
+  font-size: 0.82rem;
+  font-weight: 500;
+  text-align: left;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.menuItem:hover {
+  background: var(--wise-surface-hover);
+}
+
+.menuItem:focus-visible {
+  outline: 2px solid var(--wise-accent);
+  outline-offset: -2px;
+}
+
+.menuItemDanger {
+  color: var(--wise-danger-text);
+}
+
+.menuItemDanger:hover {
+  background: var(--wise-danger-bg);
+}
+
+.menuDivider {
+  height: 1px;
+  margin: 4px 6px;
+  background: var(--wise-border-subtle);
+}
+
+/* =========================================================================
+   MOBILE RESPONSIVE CARDS (STUDENT ASSIGNMENTS)
+   ========================================================================= */
+.mobileList {
+  display: none;
+  flex-direction: column;
+}
+
+.mobileCard {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 13px 14px;
+  border-bottom: 1px solid var(--wise-border-subtle);
+  cursor: pointer;
+}
+
+.mobileCard:last-child {
+  border-bottom: 0;
+}
+
+.mobileCardTop {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.mobileCardBottom {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+/* =========================================================================
+   MY TASKS OPERATIONAL LIST
+   ========================================================================= */
+.taskList {
+  display: flex;
+  flex-direction: column;
+}
+
+.taskRow {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 13px 16px;
+  border-bottom: 1px solid var(--wise-border-subtle);
+  transition: background-color 0.12s ease;
+}
+
+.taskRow:last-child {
+  border-bottom: 0;
+}
+
+.taskRow:hover {
+  background: var(--wise-surface-hover);
+}
+
+.taskRowCompleted {
+  opacity: 0.72;
+}
+
+.taskLeft {
+  display: flex;
+  align-items: flex-start;
+  gap: 11px;
+  min-width: 0;
+  flex: 1;
+}
+
+.taskCheckBtn {
+  margin-top: 2px;
+  width: 20px;
+  height: 20px;
+  border-radius: 999px;
+  border: 1.5px solid var(--wise-border-strong);
+  background: transparent;
+  color: transparent;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  transition: border-color 0.15s ease, background-color 0.15s ease, color 0.15s ease;
+}
+
+.taskCheckBtn:hover:not(:disabled) {
+  border-color: var(--wise-accent);
+}
+
+.taskCheckBtn:focus-visible {
+  outline: 2px solid var(--wise-accent);
+  outline-offset: 2px;
+}
+
+.taskCheckBtnDone {
+  background: var(--wise-success-dot);
+  border-color: var(--wise-success-dot);
+  color: #ffffff;
+}
+
+.taskRequestIndicator {
+  margin-top: 2px;
+  width: 20px;
+  height: 20px;
+  border-radius: 6px;
+  background: var(--wise-info-bg);
+  color: var(--wise-info-text);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.taskRequestIndicatorDone {
+  background: var(--wise-success-bg);
+  color: var(--wise-success-text);
+}
+
+.taskBody {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+  flex: 1;
+}
+
+.taskTitleBtn {
+  background: none;
+  border: 0;
+  padding: 0;
+  text-align: left;
+  font-size: 0.92rem;
+  font-weight: 600;
+  color: var(--wise-navy);
+  line-height: 1.35;
+  word-break: break-word;
+}
+
+.taskTitleBtn:hover {
+  color: var(--wise-accent-text);
+}
+
+.taskTitleDone {
+  text-decoration: line-through;
+  color: var(--wise-muted);
+}
+
+.taskSourceLine {
+  font-size: 0.8rem;
+  color: var(--wise-muted);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.sourceLabel {
+  font-weight: 600;
+  color: var(--wise-text-secondary);
+}
+
+.taskMetaLine {
+  font-size: 0.78rem;
+  color: var(--wise-muted);
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: wrap;
+}
+
+.priorityHigh {
+  color: var(--wise-danger-text);
+  font-weight: 600;
+}
+
+.priorityMedium {
+  color: var(--wise-warning-text);
+  font-weight: 500;
+}
+
+.priorityLow {
+  color: var(--wise-muted);
+}
+
+.inlineLink {
+  color: var(--wise-accent-text);
+  font-weight: 500;
+}
+
+.inlineLink:hover {
+  text-decoration: underline;
+}
+
+.taskRight {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+/* =========================================================================
+   EMPTY & ERROR STATES
+   ========================================================================= */
+.emptyState {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  gap: 8px;
+  padding: 44px 20px;
+}
+
+.emptyIcon {
+  width: 40px;
+  height: 40px;
+  border-radius: 10px;
+  background: var(--wise-surface-alt);
+  border: 1px solid var(--wise-border);
+  color: var(--wise-muted);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  margin-bottom: 4px;
+}
+
+.emptyTitle {
+  font-size: 0.98rem;
+  font-weight: 650;
+  color: var(--wise-navy);
+}
+
+.emptySubtitle {
+  font-size: 0.85rem;
+  color: var(--wise-muted);
+  max-width: 380px;
+}
+
+/* =========================================================================
+   SUBTLE SKELETON LOADING
+   ========================================================================= */
+.skeletonList {
+  display: flex;
+  flex-direction: column;
+}
+
+.skeletonRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 15px 16px;
+  border-bottom: 1px solid var(--wise-border-subtle);
+}
+
+.skeletonRow:last-child {
+  border-bottom: 0;
+}
+
+.skeletonCol {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  flex: 1;
+}
+
+.skeletonBar {
+  height: 12px;
+  border-radius: 6px;
+  background: linear-gradient(
+    90deg,
+    var(--wise-skeleton-start) 0%,
+    var(--wise-skeleton-mid) 50%,
+    var(--wise-skeleton-end) 100%
+  );
+  background-size: 200% 100%;
+  animation: shimmer 1.4s ease-in-out infinite;
+}
+
+@keyframes shimmer {
+  0% {
+    background-position: 200% 0;
+  }
+  100% {
+    background-position: -200% 0;
+  }
+}
+
+/* =========================================================================
+   PAGINATION
+   ========================================================================= */
+.pagination {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 16px;
+  border-top: 1px solid var(--wise-border-subtle);
+  flex-wrap: wrap;
+}
+
+.paginationInfo {
+  font-size: 0.8rem;
+  color: var(--wise-muted);
+}
+
+.paginationButtons {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+/* =========================================================================
+   DETAIL / TASK VIEW FORM HELPERS
+   ========================================================================= */
+.modalForm {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.field label {
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--wise-text-secondary);
+}
+
+.field input,
+.field select,
+.field textarea {
+  width: 100%;
+  padding: 9px 11px;
+  border-radius: 8px;
+  border: 1px solid var(--wise-border);
+  background: var(--wise-input-bg);
+  color: var(--wise-text);
+  font-size: 0.88rem;
+}
+
+.field textarea {
+  resize: vertical;
+  min-height: 84px;
+  line-height: 1.5;
+}
+
+.field input:focus,
+.field select:focus,
+.field textarea:focus {
+  outline: none;
+  border-color: var(--wise-accent);
+  box-shadow: 0 0 0 3px var(--wise-focus-ring);
+}
+
+.fieldRow2 {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.fieldHint {
+  font-size: 0.75rem;
+  color: var(--wise-muted);
+}
+
+.modalFooter {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--wise-border-subtle);
+  flex-wrap: wrap;
+}
+
+.detailMetaStrip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 10px 12px;
+  border-radius: 9px;
+  background: var(--wise-surface-alt);
+  border: 1px solid var(--wise-border-subtle);
+  font-size: 0.82rem;
+}
+
+.detailBlock {
+  padding: 12px;
+  border-radius: 9px;
+  border: 1px solid var(--wise-border-subtle);
+  background: var(--wise-surface-alt);
+  font-size: 0.86rem;
+  color: var(--wise-text);
+  white-space: pre-wrap;
+  line-height: 1.55;
+}
+
+/* =========================================================================
+   RESPONSIVE (TABLET, MOBILE, NARROW ~280px)
+   ========================================================================= */
+@media (max-width: 768px) {
+  .desktopList {
+    display: none;
+  }
+
+  .mobileList {
+    display: flex;
+  }
+
+  .toolbar {
+    padding: 12px;
+  }
+
+  .searchWrap {
+    max-width: none;
+    flex: 1 1 100%;
+  }
+
+  .fieldRow2 {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 480px) {
+  .summaryGrid {
+    grid-template-columns: 1fr;
+  }
+
+  .header {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .primaryBtn {
+    width: 100%;
+  }
+
+  .tabBtn {
+    padding: 9px 10px;
+    font-size: 0.84rem;
+  }
+}
+
+@media (max-width: 340px) {
+  .workspace {
+    gap: 14px;
+  }
+
+  .title {
+    font-size: 1.25rem;
+  }
+
+  .summaryCard {
+    padding: 11px 12px;
+  }
+
+  .tabBtn {
+    padding: 8px 8px;
+    font-size: 0.78rem;
+    gap: 5px;
+  }
+
+  .taskRow {
+    padding: 11px 10px;
+    gap: 8px;
+  }
+
+  .mobileCard {
+    padding: 11px 10px;
+  }
+
+  .selectInput {
+    width: 100%;
+  }
+}

@@ -7,14 +7,35 @@ import {
   CuratorAssignmentRole,
   CuratorStatus,
   MentorStatus,
+  Prisma,
   UserRole,
 } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import { AuthenticatedUser } from '../interfaces/authenticated-user.interface';
 import {
   evaluateAssignmentManagementAccess,
+  evaluateAssignmentReadAccess,
   resolveAssignmentOwnerRole,
 } from '../utils/overdue.util';
+
+export interface AccessibleStudentAssignmentScope {
+  userId: string;
+  role: UserRole;
+  curatorProfileId: string | null;
+  mentorProfileId: string | null;
+  studentProfileId: string | null;
+  assignedStudentIds: string[];
+  writableStudentIds: string[];
+  curatorRoleMap: Map<string, CuratorAssignmentRole>;
+  mentorAssignedSet: Set<string>;
+  /**
+   * Prisma where filter restricting student_assignments strictly to the
+   * authenticated user's authorized scope (student relationships + ownership/reviewer rules).
+   */
+  assignmentWhere: Prisma.StudentAssignmentWhereInput | null;
+  /** True when the authenticated user has zero accessible scope and queries can short-circuit. */
+  isEmpty: boolean;
+}
 
 /**
  * Central server-side ownership and role-capability enforcement service.
@@ -308,6 +329,293 @@ export class OwnershipService {
     return [];
   }
 
+  /**
+   * Reusable server-side authorization scope for the authenticated user's
+   * Student Assignments workspace. Enforces BOTH active student relationships
+   * AND staff-specific assignment ownership / responsible reviewer rules.
+   */
+  async getAccessibleStudentAssignmentScope(
+    actor: AuthenticatedUser,
+    options?: { studentId?: string; personalOnly?: boolean },
+  ): Promise<AccessibleStudentAssignmentScope> {
+    const curatorRoleMap = new Map<string, CuratorAssignmentRole>();
+    const mentorAssignedSet = new Set<string>();
+
+    if (actor.role === UserRole.ADMIN) {
+      const adminWhere: Prisma.StudentAssignmentWhereInput = {};
+      if (options?.studentId) {
+        adminWhere.studentId = options.studentId;
+      }
+      if (options?.personalOnly) {
+        adminWhere.OR = [
+          { responsibleReviewerId: actor.id },
+          { assignedById: actor.id },
+        ];
+      }
+      return {
+        userId: actor.id,
+        role: actor.role,
+        curatorProfileId: actor.curatorProfileId ?? null,
+        mentorProfileId: actor.mentorProfileId ?? null,
+        studentProfileId: actor.studentProfileId ?? null,
+        assignedStudentIds: [],
+        writableStudentIds: [],
+        curatorRoleMap,
+        mentorAssignedSet,
+        assignmentWhere: adminWhere,
+        isEmpty: false,
+      };
+    }
+
+    if (actor.role === UserRole.STUDENT) {
+      if (!actor.studentProfileId) {
+        return {
+          userId: actor.id,
+          role: actor.role,
+          curatorProfileId: null,
+          mentorProfileId: null,
+          studentProfileId: null,
+          assignedStudentIds: [],
+          writableStudentIds: [],
+          curatorRoleMap,
+          mentorAssignedSet,
+          assignmentWhere: null,
+          isEmpty: true,
+        };
+      }
+      if (options?.studentId && options.studentId !== actor.studentProfileId) {
+        throw new ForbiddenException(
+          'You do not have permission to access assignments for another student.',
+        );
+      }
+      return {
+        userId: actor.id,
+        role: actor.role,
+        curatorProfileId: null,
+        mentorProfileId: null,
+        studentProfileId: actor.studentProfileId,
+        assignedStudentIds: [actor.studentProfileId],
+        writableStudentIds: [],
+        curatorRoleMap,
+        mentorAssignedSet,
+        assignmentWhere: { studentId: actor.studentProfileId },
+        isEmpty: false,
+      };
+    }
+
+    if (actor.role === UserRole.CURATOR) {
+      if (!actor.curatorProfileId) {
+        return {
+          userId: actor.id,
+          role: actor.role,
+          curatorProfileId: null,
+          mentorProfileId: null,
+          studentProfileId: null,
+          assignedStudentIds: [],
+          writableStudentIds: [],
+          curatorRoleMap,
+          mentorAssignedSet,
+          assignmentWhere: null,
+          isEmpty: true,
+        };
+      }
+      const roleMap = await this.getAssignedStudentRoleMap(
+        actor.curatorProfileId,
+      );
+      for (const [sid, role] of roleMap.entries()) {
+        curatorRoleMap.set(sid, role);
+      }
+      const assignedStudentIds = Array.from(curatorRoleMap.keys());
+      const writableStudentIds = assignedStudentIds.filter(
+        (sid) => curatorRoleMap.get(sid) === CuratorAssignmentRole.PRIMARY,
+      );
+
+      if (options?.studentId && !curatorRoleMap.has(options.studentId)) {
+        throw new ForbiddenException(
+          'You do not have permission to access assignments for this student.',
+        );
+      }
+      if (assignedStudentIds.length === 0) {
+        return {
+          userId: actor.id,
+          role: actor.role,
+          curatorProfileId: actor.curatorProfileId,
+          mentorProfileId: null,
+          studentProfileId: null,
+          assignedStudentIds: [],
+          writableStudentIds: [],
+          curatorRoleMap,
+          mentorAssignedSet,
+          assignmentWhere: null,
+          isEmpty: true,
+        };
+      }
+
+      const ownershipWhere: Prisma.StudentAssignmentWhereInput = {
+        OR: [
+          { responsibleReviewerId: actor.id },
+          {
+            AND: [
+              {
+                OR: [
+                  { assignedById: actor.id },
+                  { curatorId: actor.curatorProfileId },
+                ],
+              },
+              { mentorId: null },
+              {
+                OR: [
+                  { creatorRole: UserRole.CURATOR },
+                  { creatorRole: null },
+                ],
+              },
+              {
+                OR: [
+                  { responsibleReviewerId: null },
+                  { responsibleReviewerId: actor.id },
+                ],
+              },
+            ],
+          },
+        ],
+      };
+
+      return {
+        userId: actor.id,
+        role: actor.role,
+        curatorProfileId: actor.curatorProfileId,
+        mentorProfileId: null,
+        studentProfileId: null,
+        assignedStudentIds,
+        writableStudentIds,
+        curatorRoleMap,
+        mentorAssignedSet,
+        assignmentWhere: {
+          AND: [
+            {
+              studentId: options?.studentId
+                ? options.studentId
+                : { in: assignedStudentIds },
+            },
+            ownershipWhere,
+          ],
+        },
+        isEmpty: false,
+      };
+    }
+
+    if (actor.role === UserRole.MENTOR) {
+      if (!actor.mentorProfileId) {
+        return {
+          userId: actor.id,
+          role: actor.role,
+          curatorProfileId: null,
+          mentorProfileId: null,
+          studentProfileId: null,
+          assignedStudentIds: [],
+          writableStudentIds: [],
+          curatorRoleMap,
+          mentorAssignedSet,
+          assignmentWhere: null,
+          isEmpty: true,
+        };
+      }
+      const assignedStudentIds = await this.getMentorAssignedStudentIds(
+        actor.mentorProfileId,
+      );
+      for (const sid of assignedStudentIds) {
+        mentorAssignedSet.add(sid);
+      }
+
+      if (options?.studentId && !mentorAssignedSet.has(options.studentId)) {
+        throw new ForbiddenException(
+          'You do not have permission to access assignments for this student.',
+        );
+      }
+      if (assignedStudentIds.length === 0) {
+        return {
+          userId: actor.id,
+          role: actor.role,
+          curatorProfileId: null,
+          mentorProfileId: actor.mentorProfileId,
+          studentProfileId: null,
+          assignedStudentIds: [],
+          writableStudentIds: [],
+          curatorRoleMap,
+          mentorAssignedSet,
+          assignmentWhere: null,
+          isEmpty: true,
+        };
+      }
+
+      const ownershipWhere: Prisma.StudentAssignmentWhereInput = {
+        OR: [
+          { responsibleReviewerId: actor.id },
+          {
+            AND: [
+              {
+                OR: [
+                  { assignedById: actor.id },
+                  { mentorId: actor.mentorProfileId },
+                ],
+              },
+              { curatorId: null },
+              {
+                OR: [
+                  { creatorRole: UserRole.MENTOR },
+                  { creatorRole: null },
+                ],
+              },
+              {
+                OR: [
+                  { responsibleReviewerId: null },
+                  { responsibleReviewerId: actor.id },
+                ],
+              },
+            ],
+          },
+        ],
+      };
+
+      return {
+        userId: actor.id,
+        role: actor.role,
+        curatorProfileId: null,
+        mentorProfileId: actor.mentorProfileId,
+        studentProfileId: null,
+        assignedStudentIds,
+        writableStudentIds: assignedStudentIds,
+        curatorRoleMap,
+        mentorAssignedSet,
+        assignmentWhere: {
+          AND: [
+            {
+              studentId: options?.studentId
+                ? options.studentId
+                : { in: assignedStudentIds },
+            },
+            ownershipWhere,
+          ],
+        },
+        isEmpty: false,
+      };
+    }
+
+    return {
+      userId: actor.id,
+      role: actor.role,
+      curatorProfileId: null,
+      mentorProfileId: null,
+      studentProfileId: null,
+      assignedStudentIds: [],
+      writableStudentIds: [],
+      curatorRoleMap,
+      mentorAssignedSet,
+      assignmentWhere: null,
+      isEmpty: true,
+    };
+  }
+
   async canAccessStudent(
     actor: AuthenticatedUser,
     studentId: string,
@@ -557,6 +865,33 @@ export class OwnershipService {
       }
     } else {
       await this.assertCanReadStudent(actor, assignment.studentId);
+      if (actor.role === UserRole.CURATOR || actor.role === UserRole.MENTOR) {
+        const curatorRole =
+          actor.role === UserRole.CURATOR && actor.curatorProfileId
+            ? await this.getActiveCuratorAssignmentRole(
+                actor.curatorProfileId,
+                assignment.studentId,
+              )
+            : null;
+        const isAssignedMentor =
+          actor.role === UserRole.MENTOR && actor.mentorProfileId
+            ? await this.hasActiveMentorAssignment(
+                actor.mentorProfileId,
+                assignment.studentId,
+              )
+            : false;
+
+        const readEval = evaluateAssignmentReadAccess(actor, assignment, {
+          curatorAssignmentRole: curatorRole,
+          isAssignedMentor,
+        });
+        if (!readEval.allowed) {
+          throw new ForbiddenException(
+            readEval.reason ||
+              'You do not have permission to access this assignment.',
+          );
+        }
+      }
     }
 
     if (
@@ -599,7 +934,12 @@ export class OwnershipService {
       throw new NotFoundException(`Submission "${submissionId}" not found.`);
     }
 
-    await this.assertCanReadStudent(actor, submission.studentId);
+    await this.assertCanAccessAssignment(
+      actor,
+      submission.assignmentId,
+      false,
+      { allowArchived: actor.role === UserRole.ADMIN },
+    );
 
     if (submission.assignment.archivedAt && actor.role !== UserRole.ADMIN) {
       throw new NotFoundException(`Submission "${submissionId}" not found.`);

@@ -544,6 +544,25 @@ export default function MeetingDetailsModal({
               {formatDateTime(meeting.createdAt, lang, userTz)}
             </span>
           )}
+          {!isStudent && (
+            <button
+              type="button"
+              className={adminStyles.smallButton}
+              onClick={() => {
+                setActiveTab("staff-tasks");
+                setStaffTaskForm({
+                  title: "",
+                  description: "",
+                  notes: "",
+                  dueAtLocal: "",
+                  priority: "MEDIUM",
+                  status: "PENDING",
+                });
+              }}
+            >
+              <Plus size={13} /> {tr("Add to My Tasks", "Добавить в «Мои задачи»")}
+            </button>
+          )}
         </div>
 
         {/* 4-Tab Meeting Navigation */}
@@ -1500,7 +1519,7 @@ export default function MeetingDetailsModal({
                     })
                   }
                 >
-                  <Plus size={14} /> {tr("Add Personal Task", "Добавить личную задачу")}
+                  <Plus size={14} /> {tr("Add to My Tasks", "Добавить в «Мои задачи»")}
                 </button>
               )}
             </div>

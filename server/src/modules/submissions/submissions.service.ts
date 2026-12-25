@@ -76,12 +76,31 @@ export class SubmissionsService {
 
   async findByStudent(actor: AuthenticatedUser, studentId: string) {
     await this.ownershipService.assertCanReadStudent(actor, studentId);
+
+    let assignmentWhere: Prisma.StudentAssignmentWhereInput | undefined;
+    if (
+      (actor.role === UserRole.CURATOR || actor.role === UserRole.MENTOR) &&
+      typeof this.ownershipService.getAccessibleStudentAssignmentScope ===
+        'function'
+    ) {
+      const scope =
+        await this.ownershipService.getAccessibleStudentAssignmentScope(actor, {
+          studentId,
+        });
+      if (scope.isEmpty || !scope.assignmentWhere) {
+        return [];
+      }
+      assignmentWhere = {
+        AND: [scope.assignmentWhere, { archivedAt: null }],
+      };
+    } else if (actor.role !== UserRole.ADMIN) {
+      assignmentWhere = { archivedAt: null };
+    }
+
     return this.prisma.assignmentSubmission.findMany({
       where: {
         studentId,
-        ...(actor.role === UserRole.ADMIN
-          ? {}
-          : { assignment: { archivedAt: null } }),
+        ...(assignmentWhere ? { assignment: assignmentWhere } : {}),
       },
       include: SUBMISSION_INCLUDE,
       orderBy: [{ submittedAt: 'desc' }],

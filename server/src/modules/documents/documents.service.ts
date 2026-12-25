@@ -1267,6 +1267,13 @@ export class DocumentsService {
     const doc = await this.prisma.document.findFirst({
       where: { id: documentId, archivedAt: null },
       include: {
+        submissionAttachments: {
+          select: {
+            submission: {
+              select: { assignmentId: true },
+            },
+          },
+        },
         resources: {
           where: {
             archivedAt: null,
@@ -1288,6 +1295,40 @@ export class DocumentsService {
 
     if (doc.studentId) {
       await this.ownershipService.assertCanReadStudent(actor, doc.studentId);
+      // If this document is an assignment submission attachment, enforce assignment-level isolation
+      // so a Curator cannot download attachments submitted exclusively to a Mentor's assignment (and vice versa).
+      const linkedAssignmentIds = Array.from(
+        new Set(
+          (doc.submissionAttachments ?? [])
+            .map((a) => a.submission?.assignmentId)
+            .filter((id): id is string => Boolean(id)),
+        ),
+      );
+      if (
+        linkedAssignmentIds.length > 0 &&
+        (actor.role === UserRole.CURATOR || actor.role === UserRole.MENTOR) &&
+        typeof this.ownershipService.assertCanAccessAssignment === 'function'
+      ) {
+        let canAccessAnyLinkedAssignment = false;
+        for (const linkedId of linkedAssignmentIds) {
+          try {
+            await this.ownershipService.assertCanAccessAssignment(
+              actor,
+              linkedId,
+              false,
+            );
+            canAccessAnyLinkedAssignment = true;
+            break;
+          } catch {
+            // Try remaining linked assignments if shared across multiple
+          }
+        }
+        if (!canAccessAnyLinkedAssignment) {
+          throw new ForbiddenException(
+            'You do not have permission to download attachments for this assignment.',
+          );
+        }
+      }
     } else if (actor.role !== UserRole.ADMIN) {
       let hasResourceAccess = false;
       if (actor.role === UserRole.CURATOR || actor.role === UserRole.MENTOR) {

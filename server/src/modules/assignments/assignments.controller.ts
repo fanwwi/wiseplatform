@@ -3,6 +3,7 @@ import {
   Controller,
   Delete,
   Get,
+  Header,
   HttpCode,
   HttpStatus,
   Param,
@@ -67,16 +68,48 @@ export class AssignmentsController {
   // ===========================================================================
 
   @Get()
+  @Header('Cache-Control', 'private, no-store, max-age=0')
+  @Header('Vary', 'Cookie, Authorization')
   @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.MENTOR, UserRole.STUDENT)
   @ApiOperation({
     summary:
-      'List role-scoped assignments with pagination, filtering, sorting, and summary counts',
+      'List role-scoped assignments with pagination, filtering, sorting, and summary counts (strictly isolated per Curator/Mentor; centralized global view for Admin)',
   })
   findAll(
     @CurrentUser() user: AuthenticatedUser,
     @Query() query: ListAssignmentsQueryDto,
   ) {
     return this.assignmentsService.findAll(user, query);
+  }
+
+  @Get('student-workspace')
+  @Header('Cache-Control', 'private, no-store, max-age=0')
+  @Header('Vary', 'Cookie, Authorization')
+  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.MENTOR)
+  @ApiOperation({
+    summary:
+      'Personal staff Student Assignments workspace strictly scoped to the authenticated staff member (separate from Admin centralized management)',
+  })
+  findStudentWorkspace(
+    @CurrentUser() user: AuthenticatedUser,
+    @Query() query: ListAssignmentsQueryDto,
+  ) {
+    return this.assignmentsService.findAll(user, query, { personalOnly: true });
+  }
+
+  @Get('student-workspace/:assignmentId')
+  @Header('Cache-Control', 'private, no-store, max-age=0')
+  @Header('Vary', 'Cookie, Authorization')
+  @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.MENTOR)
+  @ApiOperation({
+    summary:
+      'Get single assignment detail within the authenticated staff member’s personal workspace',
+  })
+  findStudentWorkspaceById(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('assignmentId', ParseUUIDPipe) assignmentId: string,
+  ) {
+    return this.assignmentsService.findById(user, assignmentId);
   }
 
   // ===========================================================================
@@ -299,6 +332,8 @@ export class AssignmentsController {
   // ===========================================================================
 
   @Get(':assignmentId')
+  @Header('Cache-Control', 'private, no-store, max-age=0')
+  @Header('Vary', 'Cookie, Authorization')
   @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.MENTOR, UserRole.STUDENT)
   @ApiOperation({
     summary: 'Get full assignment detail with submissions, reviews, comments, and deadline history',

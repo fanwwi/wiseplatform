@@ -74,8 +74,53 @@ export const assignmentsApi = {
         approved: 0,
         notAccepted: 0,
         overdue: 0,
+        dueThisWeek: 0,
         missedDeadlines: 0,
         byRole: null,
+      },
+    };
+  },
+
+  async listStudentWorkspace(params = {}, options = {}) {
+    const response = await apiClient.get("/assignments/student-workspace", {
+      signal: options.signal,
+      query: {
+        page: params.page,
+        limit: params.limit,
+        search: params.search?.trim() || undefined,
+        status: params.status || undefined,
+        priority: params.priority || undefined,
+        categoryId: params.categoryId || undefined,
+        studentId: params.studentId || undefined,
+        goalId: params.goalId || undefined,
+        milestoneId: params.milestoneId || undefined,
+        overdueOnly:
+          params.overdueOnly !== undefined
+            ? Boolean(params.overdueOnly)
+            : undefined,
+        deadlineFrom: params.deadlineFrom || undefined,
+        deadlineTo: params.deadlineTo || undefined,
+        sortBy: params.sortBy || undefined,
+        sortOrder: params.sortOrder || undefined,
+      },
+    });
+    const normalized = normalizePaginatedResponse(response, mapAssignment);
+    return {
+      ...normalized,
+      summary: response?.summary || {
+        total: normalized.meta.total,
+        assigned: 0,
+        inProgress: 0,
+        requiresCheck: 0,
+        submitted: 0,
+        underReview: 0,
+        revisionRequired: 0,
+        pendingReview: 0,
+        approved: 0,
+        notAccepted: 0,
+        overdue: 0,
+        dueThisWeek: 0,
+        missedDeadlines: 0,
       },
     };
   },

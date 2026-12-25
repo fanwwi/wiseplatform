@@ -14,6 +14,7 @@ import {
   MentorStatus,
   NotificationEventType,
   Prisma,
+  StudentRequestStatus,
   StudentStatus,
   SupportedLocale,
   UserRole,
@@ -1836,6 +1837,19 @@ export class StudentsService {
           });
         }
 
+        // Keep open Curator-targeted Student Requests synchronized with the new Primary Curator
+        if (tx.studentRequest?.updateMany) {
+          await tx.studentRequest.updateMany({
+            where: {
+              studentId,
+              archivedAt: null,
+              status: { not: StudentRequestStatus.APPROVED },
+              OR: [{ targetRole: UserRole.CURATOR }, { targetRole: null }],
+            },
+            data: { curatorId: dto.curatorId },
+          });
+        }
+
         await tx.activityLog.create({
           data: {
             actorUserId: actor.id,
@@ -2199,6 +2213,19 @@ export class StudentsService {
             },
           },
         });
+
+        // Keep open Mentor-targeted Student Requests synchronized with the new Mentor
+        if (tx.studentRequest?.updateMany) {
+          await tx.studentRequest.updateMany({
+            where: {
+              studentId,
+              archivedAt: null,
+              status: { not: StudentRequestStatus.APPROVED },
+              OR: [{ targetRole: UserRole.MENTOR }, { targetRole: null }],
+            },
+            data: { mentorId: dto.mentorId },
+          });
+        }
 
         await tx.activityLog.create({
           data: {

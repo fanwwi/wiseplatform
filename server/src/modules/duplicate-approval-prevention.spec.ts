@@ -245,6 +245,19 @@ describe('Duplicate Approvals & Concurrent Status Transition Protection', () => 
         getAssignedStudentRoleMap: jest
           .fn()
           .mockResolvedValue(new Map([['stu-prof-1', 'PRIMARY']])),
+        getAccessibleStudentAssignmentScope: jest.fn().mockResolvedValue({
+          userId: curatorActor.id,
+          role: curatorActor.role,
+          curatorProfileId: curatorActor.curatorProfileId,
+          mentorProfileId: null,
+          studentProfileId: null,
+          assignedStudentIds: ['stu-prof-1'],
+          writableStudentIds: ['stu-prof-1'],
+          curatorRoleMap: new Map([['stu-prof-1', 'PRIMARY']]),
+          mentorAssignedSet: new Set(),
+          assignmentWhere: { studentId: { in: ['stu-prof-1'] } },
+          isEmpty: false,
+        }),
       };
       const service = new AssignmentsService(
         prismaMock as any,

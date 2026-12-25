@@ -352,9 +352,11 @@ export const meetingsApi = {
       items: Array.isArray(res?.items) ? res.items : [],
       summary: res?.summary || {
         total: 0,
+        open: 0,
         bySource: { STUDENT_REQUEST: 0, MEETING_FOLLOW_UP: 0, PERSONAL: 0 },
         byStatus: { PENDING: 0, IN_PROGRESS: 0, COMPLETED: 0, OVERDUE: 0 },
         upcoming: 0,
+        dueThisWeek: 0,
       },
     };
   },

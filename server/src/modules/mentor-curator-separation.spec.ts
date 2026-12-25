@@ -539,8 +539,8 @@ describe('WISE — Complete Mentor & Curator Separation, Ownership, Rejection & 
     });
     expect(studentAll.data).toHaveLength(2);
     expect(studentAll.summary.total).toBe(2);
-    expect(studentAll.summary.byRole.CURATOR.total).toBe(1);
-    expect(studentAll.summary.byRole.MENTOR.total).toBe(1);
+    expect(studentAll.summary.byRole?.CURATOR.total).toBe(1);
+    expect(studentAll.summary.byRole?.MENTOR.total).toBe(1);
 
     // Scenario 8: Correct creator name & role on each assignment
     const mappedCurator = studentAll.data.find((a) => a.id === curatorTask.id)!;
