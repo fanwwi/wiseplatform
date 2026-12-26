@@ -272,21 +272,8 @@ export default function StudentAvailableSlotsPanel({
   const [mentorSlotsData, setMentorSlotsData] = useState(null);
 
   const tzOptions = useMemo(
-    () =>
-      getTimezoneOptions(
-        [
-          viewerTimezone,
-          curatorSlotsData?.host?.timezone,
-          mentorSlotsData?.host?.timezone,
-        ],
-        locale,
-      ),
-    [
-      viewerTimezone,
-      curatorSlotsData?.host?.timezone,
-      mentorSlotsData?.host?.timezone,
-      locale,
-    ],
+    () => getTimezoneOptions([viewerTimezone], locale),
+    [viewerTimezone, locale],
   );
 
   // Sync when returning to tab so another student's booking never stays stale green

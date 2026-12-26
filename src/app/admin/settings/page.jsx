@@ -29,10 +29,15 @@ import { resourcesApi } from "../../../lib/services/resourcesApi";
 import { assignmentsApi } from "../../../lib/services/assignmentsApi";
 import { universitiesApi } from "../../../lib/services/universitiesApi";
 import WiseSelect from "../../../components/common/WiseSelect";
+import AccountTimezoneCard from "../../../components/common/AccountTimezoneCard";
 import GoogleCalendarSettings from "../../../components/integrations/GoogleCalendarSettings/GoogleCalendarSettings";
+import {
+  getTimezoneOptions,
+  resolveDefaultTimezone,
+} from "../../../lib/timezoneUtils";
 
 export default function AdminSettingsPage() {
-  const { tr } = useLanguage();
+  const { tr, locale } = useLanguage();
 
   const [data, setData] = useState(null);
   const [form, setForm] = useState(null);
@@ -76,7 +81,7 @@ export default function AdminSettingsPage() {
         setForm({
           platformName: res?.settings?.platformName || "WISE Admissions Platform",
           defaultCycleId: res?.settings?.defaultCycleId || "",
-          defaultTimezone: res?.settings?.defaultTimezone || "UTC",
+          defaultTimezone: resolveDefaultTimezone(res?.settings?.defaultTimezone),
           autoDeadlineReminders: Boolean(res?.settings?.autoDeadlineReminders),
           deadlineReminderDaysBefore: Number(res?.settings?.deadlineReminderDaysBefore ?? 3),
           escalateOverdueTasks: Boolean(res?.settings?.escalateOverdueTasks),
@@ -370,8 +375,9 @@ export default function AdminSettingsPage() {
         </div>
       </section>
 
-      {/* Personal Admin Google Calendar Integration */}
-      <div style={{ marginBottom: 18 }}>
+      {/* Personal Admin Time Zone & Google Calendar Integration */}
+      <div style={{ display: "flex", flexDirection: "column", gap: 18, marginBottom: 18 }}>
+        <AccountTimezoneCard />
         <GoogleCalendarSettings returnPath="/admin/settings" />
       </div>
 
@@ -418,13 +424,12 @@ export default function AdminSettingsPage() {
                 </div>
 
                 <div className={styles.formGroup}>
-                  <label>{tr("Default IANA Timezone", "Часовой пояс (IANA)")}</label>
-                  <input
-                    type="text"
-                    required
+                  <label>{tr("Default Time Zone", "Часовой пояс по умолчанию")}</label>
+                  <WiseSelect
+                    ariaLabel={tr("Default Time Zone", "Часовой пояс по умолчанию")}
                     value={form.defaultTimezone}
-                    onChange={(e) => setForm((f) => ({ ...f, defaultTimezone: e.target.value }))}
-                    placeholder="Asia/Almaty or UTC"
+                    onChange={(val) => setForm((f) => ({ ...f, defaultTimezone: val }))}
+                    options={getTimezoneOptions([form.defaultTimezone], locale)}
                   />
                 </div>
               </div>

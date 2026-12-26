@@ -20,7 +20,11 @@ import {
 import adminStyles from "../../../../app/admin/Admin.module.css";
 import { useLanguage } from "../../../../i18n/LanguageContext";
 import { meetingsApi } from "../../../../lib/services/meetingsApi";
-import { getTimezoneOptions } from "../../../../lib/timezoneUtils";
+import {
+  DEFAULT_TIMEZONE,
+  getTimezoneOptions,
+  resolveDefaultTimezone,
+} from "../../../../lib/timezoneUtils";
 import styles from "./MonthlyAvailabilityPanel.module.css";
 
 const WEEKDAYS_MON_FIRST = [
@@ -322,7 +326,7 @@ export default function MonthlyAvailabilityPanel({
   curatorId,
   mentorId,
   isAdmin = false,
-  hostTimezone = "UTC",
+  hostTimezone = DEFAULT_TIMEZONE,
   reloadKey = 0,
   onAddSlotForDate,
   onEditSlot,
@@ -334,7 +338,9 @@ export default function MonthlyAvailabilityPanel({
   const initialDate = useMemo(() => new Date(), []);
   const [year, setYear] = useState(initialDate.getFullYear());
   const [month, setMonth] = useState(initialDate.getMonth() + 1); // 1..12
-  const [timezone, setTimezone] = useState(hostTimezone || "UTC");
+  const [timezone, setTimezone] = useState(() =>
+    resolveDefaultTimezone(hostTimezone),
+  );
   const [weeklySchedule, setWeeklySchedule] = useState(buildDefaultWeeklySchedule);
   const [unavailableDates, setUnavailableDates] = useState([]);
   const [replaceUnbookedFutureSlots, setReplaceUnbookedFutureSlots] = useState(false);
@@ -357,8 +363,8 @@ export default function MonthlyAvailabilityPanel({
   const [preview, setPreview] = useState(null);
 
   const tzOptions = useMemo(
-    () => getTimezoneOptions([timezone, hostTimezone, "Asia/Bishkek", "UTC"], lang),
-    [hostTimezone, lang, timezone],
+    () => getTimezoneOptions([timezone], lang),
+    [lang, timezone],
   );
 
   const validation = useMemo(
@@ -369,9 +375,9 @@ export default function MonthlyAvailabilityPanel({
   const applyMonthlyResponse = useCallback(
     (res) => {
       if (res?.schedule?.timezone) {
-        setTimezone(res.schedule.timezone);
+        setTimezone(resolveDefaultTimezone(res.schedule.timezone));
       } else if (res?.timezone) {
-        setTimezone(res.timezone);
+        setTimezone(resolveDefaultTimezone(res.timezone));
       }
       if (
         res?.schedule?.weeklySchedule &&

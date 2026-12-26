@@ -74,7 +74,7 @@ export class CuratorsService {
       throw new ForbiddenException('Only Admin can create curator accounts.');
     }
 
-    const timezone = dto.timezone || 'UTC';
+    const timezone = dto.timezone || 'Asia/Bishkek';
     if (!isValidIanaTimezone(timezone)) {
       throw new BadRequestException(`Invalid IANA timezone "${timezone}".`);
     }

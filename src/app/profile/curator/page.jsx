@@ -28,12 +28,18 @@ import adminStyles from "../../admin/Admin.module.css";
 import { Modal, StatusBadge } from "../../admin/components/AdminUI";
 import PresenceBadge from "../../../components/common/PresenceBadge";
 import WiseSelect from "../../../components/common/WiseSelect";
+import AccountTimezoneCard from "../../../components/common/AccountTimezoneCard";
 import ResourcesWorkspace from "../../../components/resources/ResourcesWorkspace";
 import GoogleCalendarSettings from "../../../components/integrations/GoogleCalendarSettings/GoogleCalendarSettings";
 import { useAuth } from "../../providers/AuthProvider";
 import { useLanguage } from "../../../i18n/LanguageContext";
 import { curatorsApi } from "../../../lib/services/curatorsApi";
 import { reportsApi } from "../../../lib/services/reportsApi";
+import {
+  DEFAULT_TIMEZONE,
+  getTimezoneOptions,
+  resolveDefaultTimezone,
+} from "../../../lib/timezoneUtils";
 import { toSafeExternalUrl } from "../../../lib/urlSafety";
 
 const curatorTabs = [
@@ -82,7 +88,7 @@ export default function CuratorProfilePage() {
     specialization: "",
     region: "",
     bio: "",
-    timezone: "UTC",
+    timezone: DEFAULT_TIMEZONE,
     locale: "EN",
   });
 
@@ -156,7 +162,7 @@ export default function CuratorProfilePage() {
       specialization: curator.specialization || "",
       region: curator.region || "",
       bio: curator.bio || "",
-      timezone: curator.timezone || "UTC",
+      timezone: resolveDefaultTimezone(curator.timezone),
       locale: curator.locale || "EN",
     });
     setShowEditModal(true);
@@ -624,6 +630,8 @@ export default function CuratorProfilePage() {
       {/* TAB: SETTINGS */}
       {activeTab === "settings" && (
         <div style={{ display: "flex", flexDirection: "column", gap: 18 }}>
+          <AccountTimezoneCard onSaved={reload} />
+
           <GoogleCalendarSettings returnPath="/profile/curator" />
 
           <section className={adminStyles.panel}>
@@ -708,13 +716,14 @@ export default function CuratorProfilePage() {
                 />
               </div>
               <div className={adminStyles.formField}>
-                <label>{tr("Timezone (IANA)", "Часовой пояс")}</label>
-                <input
+                <label>{tr("Time Zone", "Часовой пояс")}</label>
+                <WiseSelect
+                  ariaLabel={tr("Time Zone", "Часовой пояс")}
                   value={profileForm.timezone}
-                  onChange={(e) =>
-                    setProfileForm((p) => ({ ...p, timezone: e.target.value }))
+                  onChange={(val) =>
+                    setProfileForm((p) => ({ ...p, timezone: val }))
                   }
-                  placeholder="UTC"
+                  options={getTimezoneOptions([profileForm.timezone], lang)}
                 />
               </div>
               <div className={adminStyles.formField}>

@@ -71,7 +71,7 @@ export class MentorsService {
       throw new ForbiddenException('Only Admin can create mentor accounts.');
     }
 
-    const timezone = dto.timezone || 'UTC';
+    const timezone = dto.timezone || 'Asia/Bishkek';
     if (!isValidIanaTimezone(timezone)) {
       throw new BadRequestException(`Invalid IANA timezone "${timezone}".`);
     }

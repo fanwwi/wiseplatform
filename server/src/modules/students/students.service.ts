@@ -195,7 +195,7 @@ export class StudentsService {
       resolvedPrimaryCuratorId = null;
     }
 
-    const timezone = dto.timezone || 'UTC';
+    const timezone = dto.timezone || 'Asia/Bishkek';
     if (!isValidIanaTimezone(timezone)) {
       throw new BadRequestException(`Invalid IANA timezone "${timezone}".`);
     }

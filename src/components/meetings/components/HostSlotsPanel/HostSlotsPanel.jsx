@@ -19,6 +19,7 @@ import { useLanguage } from "../../../../i18n/LanguageContext";
 import { formatDateTime } from "../../../../lib/formatters";
 import { meetingsApi } from "../../../../lib/services/meetingsApi";
 import {
+  DEFAULT_TIMEZONE,
   formatDateKeyFriendly,
   formatShortTimezoneLabel,
 } from "../../../../lib/timezoneUtils";
@@ -52,7 +53,7 @@ function statusMeta(status, tr) {
 export default function HostSlotsPanel({
   authReady = true,
   role = "CURATOR",
-  viewerTimezone = "UTC",
+  viewerTimezone = DEFAULT_TIMEZONE,
   reloadKey = 0,
   onAddSlot,
   onEditSlot,

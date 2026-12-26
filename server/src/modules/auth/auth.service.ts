@@ -18,7 +18,10 @@ import {
   JwtRefreshPayload,
 } from '../../common/interfaces/authenticated-user.interface';
 import { SecurityRateLimiter } from '../../common/security/security-rate-limiter.service';
-import { parseDurationToMs } from '../../common/utils/date-time.util';
+import {
+  isValidIanaTimezone,
+  parseDurationToMs,
+} from '../../common/utils/date-time.util';
 import {
   hashPasswordArgon2id,
   verifyPasswordArgon2id,
@@ -761,8 +764,14 @@ export class AuthService {
   async updateMyPreferences(userId: string, dto: UpdateMyPreferencesDto) {
     const data: { locale?: UpdateMyPreferencesDto['locale']; timezone?: string } = {};
     if (dto.locale !== undefined) data.locale = dto.locale;
-    if (dto.timezone !== undefined && dto.timezone.trim()) {
-      data.timezone = dto.timezone.trim();
+    if (dto.timezone !== undefined) {
+      const trimmedTz = dto.timezone.trim();
+      if (trimmedTz) {
+        if (!isValidIanaTimezone(trimmedTz)) {
+          throw new BadRequestException(`Invalid IANA timezone "${trimmedTz}".`);
+        }
+        data.timezone = trimmedTz;
+      }
     }
     if (Object.keys(data).length > 0) {
       await this.prisma.user.update({

@@ -28,6 +28,7 @@ import StudentApplicationsPanel from "../../../components/applications/StudentAp
 import StudentAssignmentsPanel from "../../../components/assignments/StudentAssignmentsPanel";
 import StudentSupportTeamCard from "../../../components/common/StudentSupportTeamCard";
 import { RoadmapStatusBadge } from "../../../components/common/RoadmapBadge";
+import AccountTimezoneCard from "../../../components/common/AccountTimezoneCard";
 import GoogleCalendarSettings from "../../../components/integrations/GoogleCalendarSettings/GoogleCalendarSettings";
 
 const tabs = [
@@ -188,6 +189,7 @@ function StudentProfileContent() {
               {activeTab === "overview" && (
                 <>
                   <StudentSupportTeamCard student={student} viewerRole="STUDENT" />
+                  <AccountTimezoneCard onSaved={reload} />
                   <AcademicProfilePanel
                     studentId={student.id}
                     mode="student"
@@ -225,7 +227,10 @@ function StudentProfileContent() {
               )}
 
               {activeTab === "integrations" && (
-                <GoogleCalendarSettings returnPath="/student/profile" />
+                <div style={{ display: "flex", flexDirection: "column", gap: 18 }}>
+                  <AccountTimezoneCard onSaved={reload} />
+                  <GoogleCalendarSettings returnPath="/student/profile" />
+                </div>
               )}
 
               {activeTab === "history" && (

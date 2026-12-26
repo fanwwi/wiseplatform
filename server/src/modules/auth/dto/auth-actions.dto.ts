@@ -16,7 +16,7 @@ export class UpdateMyPreferencesDto {
   @IsEnum(SupportedLocale)
   locale?: SupportedLocale;
 
-  @ApiPropertyOptional({ example: 'Asia/Almaty', maxLength: 64 })
+  @ApiPropertyOptional({ example: 'Asia/Bishkek', maxLength: 64 })
   @IsOptional()
   @IsString()
   @MaxLength(64)

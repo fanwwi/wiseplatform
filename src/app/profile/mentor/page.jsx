@@ -22,11 +22,19 @@ import { useLanguage } from "../../../i18n/LanguageContext";
 import { mentorsApi } from "../../../lib/services/mentorsApi";
 import { reportsApi } from "../../../lib/services/reportsApi";
 import { RoadmapStatusBadge } from "../../../components/common/RoadmapBadge";
+import AccountTimezoneCard from "../../../components/common/AccountTimezoneCard";
+import WiseSelect from "../../../components/common/WiseSelect";
 import GoogleCalendarSettings from "../../../components/integrations/GoogleCalendarSettings/GoogleCalendarSettings";
+import {
+  DEFAULT_TIMEZONE,
+  formatTimezoneLabel,
+  getTimezoneOptions,
+  resolveDefaultTimezone,
+} from "../../../lib/timezoneUtils";
 
 export default function MentorSelfProfilePage() {
   const { user, isLoading: authLoading, getCurrentUser } = useAuth();
-  const { tr } = useLanguage();
+  const { tr, locale } = useLanguage();
   const mentorId = user?.mentorProfileId || null;
 
   const [mentor, setMentor] = useState(null);
@@ -46,6 +54,7 @@ export default function MentorSelfProfilePage() {
     phone: "",
     specialization: "",
     region: "",
+    timezone: DEFAULT_TIMEZONE,
     bio: "",
   });
 
@@ -102,6 +111,7 @@ export default function MentorSelfProfilePage() {
       phone: mentor.phone || "",
       specialization: mentor.specialization || "",
       region: mentor.region || "",
+      timezone: resolveDefaultTimezone(mentor.timezone),
       bio: mentor.bio || "",
     });
     setShowEditModal(true);
@@ -119,6 +129,7 @@ export default function MentorSelfProfilePage() {
         phone: editForm.phone,
         specialization: editForm.specialization,
         region: editForm.region,
+        timezone: editForm.timezone,
         bio: editForm.bio,
       });
       setShowEditModal(false);
@@ -247,7 +258,7 @@ export default function MentorSelfProfilePage() {
             <div className={adminStyles.listRow}>
               <span>{tr("Timezone / Locale", "Часовой пояс / язык")}</span>
               <strong>
-                {mentor.timezone} · {mentor.locale}
+                {formatTimezoneLabel(resolveDefaultTimezone(mentor.timezone), locale)} · {mentor.locale}
               </strong>
             </div>
             <div className={adminStyles.listRow}>
@@ -316,6 +327,9 @@ export default function MentorSelfProfilePage() {
           )}
         </section>
       </div>
+
+      {/* Account Time Zone */}
+      <AccountTimezoneCard onSaved={reload} />
 
       {/* Google Calendar Integration */}
       <GoogleCalendarSettings returnPath="/profile/mentor" />
@@ -394,6 +408,15 @@ export default function MentorSelfProfilePage() {
               <input
                 value={editForm.specialization}
                 onChange={(e) => setEditForm((p) => ({ ...p, specialization: e.target.value }))}
+              />
+            </div>
+            <div className={adminStyles.formField}>
+              <label>{tr("Time Zone", "Часовой пояс")}</label>
+              <WiseSelect
+                ariaLabel={tr("Time Zone", "Часовой пояс")}
+                value={editForm.timezone}
+                onChange={(val) => setEditForm((p) => ({ ...p, timezone: val }))}
+                options={getTimezoneOptions([editForm.timezone], locale)}
               />
             </div>
             <div className={adminStyles.formField}>

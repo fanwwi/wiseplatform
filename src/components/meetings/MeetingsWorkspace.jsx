@@ -34,8 +34,10 @@ import { useAuth } from "../../app/providers/AuthProvider";
 import { useLanguage } from "../../i18n/LanguageContext";
 import { formatDateTime } from "../../lib/formatters";
 import {
-  detectBrowserTimezone,
+  DEFAULT_TIMEZONE,
   formatDateKeyFriendly,
+  getTodayDateKeyInTimezone,
+  resolveDefaultTimezone,
 } from "../../lib/timezoneUtils";
 import { curatorsApi } from "../../lib/services/curatorsApi";
 import { mentorsApi } from "../../lib/services/mentorsApi";
@@ -90,7 +92,7 @@ export default function MeetingsWorkspace({ role = "STUDENT" }) {
 
   const [customTimezone, setCustomTimezone] = useState(null);
   const viewerTimezone =
-    customTimezone || user?.timezone || detectBrowserTimezone();
+    customTimezone || resolveDefaultTimezone(user?.timezone);
 
   const todayIso = useMemo(
     () => getDateIsoInTimezone(new Date(), viewerTimezone),
@@ -109,7 +111,7 @@ export default function MeetingsWorkspace({ role = "STUDENT" }) {
   }); // "calendar" | "slots" | "list" | "availability" | "advisor-tasks"
   const [openAdvisorTasksCount, setOpenAdvisorTasksCount] = useState(0);
   const [selectedDateIso, setSelectedDateIso] = useState(() =>
-    new Date().toISOString().slice(0, 10),
+    getTodayDateKeyInTimezone(DEFAULT_TIMEZONE),
   );
 
   const [meetings, setMeetings] = useState([]);

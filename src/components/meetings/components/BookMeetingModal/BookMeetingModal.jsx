@@ -23,6 +23,7 @@ import {
   formatDateKeyFull,
   formatShortTimezoneLabel,
   getTimezoneOptions,
+  resolveDefaultTimezone,
 } from "../../../../lib/timezoneUtils";
 import localStyles from "./BookMeetingModal.module.css";
 
@@ -115,24 +116,11 @@ export default function BookMeetingModal({
   const [busy, setBusy] = useState(false);
   const [modalError, setModalError] = useState("");
 
+  const safeViewerTimezone = resolveDefaultTimezone(viewerTimezone);
+
   const tzOptions = useMemo(
-    () =>
-      getTimezoneOptions(
-        [
-          viewerTimezone,
-          availabilityInfo?.curator?.timezone,
-          availabilityInfo?.mentor?.timezone,
-          slotsData?.host?.timezone,
-        ],
-        locale,
-      ),
-    [
-      viewerTimezone,
-      availabilityInfo?.curator?.timezone,
-      availabilityInfo?.mentor?.timezone,
-      slotsData?.host?.timezone,
-      locale,
-    ],
+    () => getTimezoneOptions([safeViewerTimezone], locale),
+    [safeViewerTimezone, locale],
   );
 
   const editingMeetingId = editingMeeting?.id || undefined;
@@ -601,7 +589,7 @@ export default function BookMeetingModal({
           <div className={styles.formField}>
             <label>{tr("Time Zone", "Часовой пояс")}</label>
             <WiseSelect
-              value={viewerTimezone}
+              value={safeViewerTimezone}
               onChange={(tz) => onChangeTimezone(tz)}
               options={tzOptions}
             />

@@ -5,29 +5,74 @@ import test from "node:test";
 import { mapMeeting } from "../apiMappers.js";
 import {
   CURATED_TIMEZONES,
+  DEFAULT_TIMEZONE,
   formatShortTimezoneLabel,
   getTimezoneOptions,
+  resolveDefaultTimezone,
 } from "../timezoneUtils.js";
 
-test("Curated timezone options include Central Asia and major US states", () => {
-  const values = CURATED_TIMEZONES.map((t) => t.value);
-  assert.ok(values.includes("Asia/Bishkek"));
-  assert.ok(values.includes("Asia/Almaty"));
-  assert.ok(values.includes("Asia/Tashkent"));
-  assert.ok(values.includes("Asia/Dushanbe"));
-  assert.ok(values.includes("America/New_York"));
-  assert.ok(values.includes("America/Chicago"));
-  assert.ok(values.includes("America/Los_Angeles"));
+test("Curated timezone options default to Bishkek (+6) and cover Kazakhstan, Uzbekistan, and major US hubs", () => {
+  assert.equal(DEFAULT_TIMEZONE, "Asia/Bishkek");
 
-  const ruOptions = getTimezoneOptions([], "ru");
+  const values = CURATED_TIMEZONES.map((t) => t.value);
+  assert.equal(values[0], "Asia/Bishkek");
+  assert.deepEqual(values, [
+    "Asia/Bishkek",
+    "Asia/Almaty",
+    "Asia/Tashkent",
+    "America/New_York",
+    "America/Chicago",
+    "America/Denver",
+    "America/Phoenix",
+    "America/Los_Angeles",
+  ]);
+
+  assert.equal(resolveDefaultTimezone(undefined), "Asia/Bishkek");
+  assert.equal(resolveDefaultTimezone(""), "Asia/Bishkek");
+  assert.equal(resolveDefaultTimezone("UTC"), "Asia/Bishkek");
+  assert.equal(resolveDefaultTimezone("Invalid/Zone"), "Asia/Bishkek");
+  assert.equal(resolveDefaultTimezone("America/Chicago"), "America/Chicago");
+
+  const ruOptions = getTimezoneOptions(["UTC"], "ru");
+  assert.equal(ruOptions[0].value, "Asia/Bishkek");
+  assert.ok(!ruOptions.some((o) => o.value === "UTC"));
+
   const nyRu = ruOptions.find((o) => o.value === "America/New_York");
   assert.ok(nyRu.label.includes("Нью-Йорк"));
   assert.ok(nyRu.label.includes("Вашингтон"));
   assert.ok(nyRu.label.includes("Массачусетс"));
   assert.ok(nyRu.label.includes("Огайо"));
 
+  const chiRu = ruOptions.find((o) => o.value === "America/Chicago");
+  assert.ok(chiRu.label.includes("Чикаго"));
+  assert.ok(chiRu.label.includes("Иллинойс"));
+
+  const kzRu = ruOptions.find((o) => o.value === "Asia/Almaty");
+  assert.ok(kzRu.label.includes("Алматы"));
+  assert.ok(kzRu.label.includes("Астана"));
+
+  const uzRu = ruOptions.find((o) => o.value === "Asia/Tashkent");
+  assert.ok(uzRu.label.includes("Узбекистан"));
+
   const bishkekShort = formatShortTimezoneLabel("Asia/Bishkek", "ru");
   assert.ok(bishkekShort.includes("Бишкек"));
+});
+
+test("Account timezone editor is available for Student, Curator, Mentor, and Admin accounts", () => {
+  const rolePages = [
+    "src/app/student/profile/page.jsx",
+    "src/app/student/page.jsx",
+    "src/app/profile/curator/page.jsx",
+    "src/app/profile/mentor/page.jsx",
+    "src/app/admin/settings/page.jsx",
+  ];
+  for (const relPath of rolePages) {
+    const src = readFileSync(resolve(relPath), "utf8");
+    assert.ok(
+      src.includes("AccountTimezoneCard"),
+      `${relPath} must render AccountTimezoneCard`,
+    );
+  }
 });
 
 test("mapMeeting preserves slotId, slotTimezone, hostRole, and cancelledReason", () => {

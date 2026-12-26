@@ -8,9 +8,11 @@ import WiseSelect from "../../../common/WiseSelect";
 import { useLanguage } from "../../../../i18n/LanguageContext";
 import { meetingsApi } from "../../../../lib/services/meetingsApi";
 import {
+  DEFAULT_TIMEZONE,
   addDaysToDateKey,
   getTodayDateKeyInTimezone,
   getTimezoneOptions,
+  resolveDefaultTimezone,
 } from "../../../../lib/timezoneUtils";
 
 export default function AddTimeSlotModal({
@@ -20,14 +22,16 @@ export default function AddTimeSlotModal({
   curatorId,
   mentorId,
   isAdmin = false,
-  timezone = "UTC",
+  timezone = DEFAULT_TIMEZONE,
   onClose,
   onSaved,
   onBookedConflict,
 }) {
   const { tr, locale } = useLanguage();
 
-  const initialTz = editingSlot?.hostTimezone || timezone || "UTC";
+  const initialTz = resolveDefaultTimezone(
+    editingSlot?.hostTimezone || timezone,
+  );
   const defaultDate = editingSlot
     ? editingSlot.hostDate || editingSlot.date
     : addDaysToDateKey(getTodayDateKeyInTimezone(initialTz), 1);
@@ -44,8 +48,8 @@ export default function AddTimeSlotModal({
   const [error, setError] = useState("");
 
   const tzOptions = useMemo(
-    () => getTimezoneOptions([slotTimezone, timezone], locale),
-    [slotTimezone, timezone, locale],
+    () => getTimezoneOptions([slotTimezone], locale),
+    [slotTimezone, locale],
   );
 
   if (!open) return null;

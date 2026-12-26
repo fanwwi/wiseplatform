@@ -36,6 +36,7 @@ import {
 } from "../../components/common/RoadmapBadge";
 import StudentRoadmapSection from "../../components/common/StudentRoadmapSection";
 import StudentSupportTeamCard from "../../components/common/StudentSupportTeamCard";
+import AccountTimezoneCard from "../../components/common/AccountTimezoneCard";
 import AcademicProfilePanel from "../../components/academic-profile/AcademicProfilePanel";
 import StudentGoalsPanel from "../../components/goals/StudentGoalsPanel";
 import StudentApplicationsPanel from "../../components/applications/StudentApplicationsPanel";
@@ -447,6 +448,8 @@ export default function StudentSelfProfilePage() {
               </section>
 
               <StudentSupportTeamCard student={student} viewerRole="STUDENT" />
+
+              <AccountTimezoneCard onSaved={reload} />
 
               <StudentRoadmapSection
                 student={student}

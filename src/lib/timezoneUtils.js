@@ -1,11 +1,13 @@
+export const DEFAULT_TIMEZONE = "Asia/Bishkek";
+
 export const CURATED_TIMEZONES = [
-  // Central Asia & CIS
+  // Central Asia
   {
     value: "Asia/Bishkek",
     en: "Kyrgyzstan — Bishkek",
     ru: "Кыргызстан — Бишкек",
-    subEn: "Asia/Bishkek",
-    subRu: "Бишкек, КР · Asia/Bishkek",
+    subEn: "Bishkek, Kyrgyzstan · UTC+6 · Asia/Bishkek",
+    subRu: "Бишкек, Кыргызстан · UTC+6 · Asia/Bishkek",
     shortEn: "Bishkek",
     shortRu: "Бишкек",
   },
@@ -27,261 +29,51 @@ export const CURATED_TIMEZONES = [
     shortEn: "Tashkent",
     shortRu: "Ташкент",
   },
-  {
-    value: "Asia/Dushanbe",
-    en: "Tajikistan — Dushanbe",
-    ru: "Таджикистан — Душанбе",
-    subEn: "Dushanbe · Asia/Dushanbe",
-    subRu: "Душанбе · Asia/Dushanbe",
-    shortEn: "Dushanbe",
-    shortRu: "Душанбе",
-  },
-  {
-    value: "Asia/Ashgabat",
-    en: "Turkmenistan — Ashgabat",
-    ru: "Туркменистан — Ашхабад",
-    subEn: "Ashgabat · Asia/Ashgabat",
-    subRu: "Ашхабад · Asia/Ashgabat",
-    shortEn: "Ashgabat",
-    shortRu: "Ашхабад",
-  },
-  {
-    value: "Asia/Baku",
-    en: "Azerbaijan — Baku",
-    ru: "Азербайджан — Баку",
-    subEn: "Asia/Baku",
-    subRu: "Баку · Asia/Baku",
-    shortEn: "Baku",
-    shortRu: "Баку",
-  },
-  {
-    value: "Asia/Tbilisi",
-    en: "Georgia — Tbilisi",
-    ru: "Грузия — Тбилиси",
-    subEn: "Asia/Tbilisi",
-    subRu: "Тбилиси · Asia/Tbilisi",
-    shortEn: "Tbilisi",
-    shortRu: "Тбилиси",
-  },
-  {
-    value: "Europe/Moscow",
-    en: "Russia — Moscow",
-    ru: "Россия — Москва",
-    subEn: "Moscow, Saint Petersburg · Europe/Moscow",
-    subRu: "Москва, Санкт-Петербург · Europe/Moscow",
-    shortEn: "Moscow",
-    shortRu: "Москва",
-  },
-  // United States — Major States & Regions
+  // United States — Major States & Cities
   {
     value: "America/New_York",
-    en: "USA Eastern — New York, Washington DC, Massachusetts, Ohio",
-    ru: "США (Восточное, ET) — Нью-Йорк, Вашингтон DC, Массачусетс, Огайо",
-    subEn: "NY, DC, MA (Boston), OH, PA, FL, GA, NJ, VA, NC · America/New_York",
-    subRu: "Нью-Йорк, Вашингтон DC, Массачусетс (Бостон), Огайо, Флорида, Пенсильвания",
-    shortEn: "US Eastern (NY/DC/MA/OH)",
-    shortRu: "США ET (Нью-Йорк/DC/MA/OH)",
+    en: "USA Eastern — New York, Massachusetts (Boston), Ohio, Washington DC",
+    ru: "США (Восточное, ET) — Нью-Йорк, Массачусетс (Бостон), Огайо, Вашингтон DC",
+    subEn: "New York, Boston (MA), Columbus (OH), Washington DC, Miami, Philadelphia, Atlanta",
+    subRu: "Нью-Йорк, Бостон (Массачусетс), Колумбус (Огайо), Вашингтон DC, Майами, Филадельфия, Атланта",
+    shortEn: "US Eastern (NY/MA/OH)",
+    shortRu: "США ET (Нью-Йорк/MA/Огайо)",
   },
   {
     value: "America/Chicago",
-    en: "USA Central — Chicago, Texas, Illinois",
-    ru: "США (Центральное, CT) — Чикаго, Техас, Иллинойс",
-    subEn: "IL (Chicago), TX (Dallas/Houston/Austin), MN, WI, MO · America/Chicago",
-    subRu: "Чикаго (Иллинойс), Техас (Даллас/Хьюстон), Миннесота, Висконсин",
-    shortEn: "US Central (Chicago/TX)",
-    shortRu: "США CT (Чикаго/Техас)",
+    en: "USA Central — Chicago, Illinois, Dallas, Houston",
+    ru: "США (Центральное, CT) — Чикаго, Иллинойс, Даллас, Хьюстон",
+    subEn: "Chicago (Illinois), Dallas, Houston, Austin, Minneapolis · America/Chicago",
+    subRu: "Чикаго (Иллинойс), Даллас, Хьюстон, Остин, Миннеаполис · America/Chicago",
+    shortEn: "US Central (Chicago/IL)",
+    shortRu: "США CT (Чикаго/Иллинойс)",
   },
   {
     value: "America/Denver",
-    en: "USA Mountain — Colorado, Utah",
-    ru: "США (Горное, MT) — Колорадо, Юта",
-    subEn: "CO (Denver), UT (Salt Lake City), NM, WY · America/Denver",
-    subRu: "Денвер (Колорадо), Юта, Нью-Мексико · America/Denver",
+    en: "USA Mountain — Denver, Salt Lake City",
+    ru: "США (Горное, MT) — Денвер, Солт-Лейк-Сити",
+    subEn: "Denver (Colorado), Salt Lake City (Utah) · America/Denver",
+    subRu: "Денвер (Колорадо), Солт-Лейк-Сити (Юта) · America/Denver",
     shortEn: "US Mountain (Denver)",
     shortRu: "США MT (Денвер)",
   },
   {
     value: "America/Phoenix",
     en: "USA Arizona — Phoenix",
-    ru: "США — Аризона (Финикс)",
-    subEn: "AZ (Phoenix, no DST) · America/Phoenix",
-    subRu: "Аризона (Финикс, без перехода на летнее время)",
+    ru: "США (Аризона) — Финикс",
+    subEn: "Phoenix, Tucson (AZ, no DST) · America/Phoenix",
+    subRu: "Финикс, Тусон (Аризона, без перехода на летнее время)",
     shortEn: "Arizona (Phoenix)",
     shortRu: "Аризона (Финикс)",
   },
   {
     value: "America/Los_Angeles",
-    en: "USA Pacific — California, Washington State",
-    ru: "США (Тихоокеанское, PT) — Калифорния, штат Вашингтон",
-    subEn: "CA (Los Angeles, San Francisco), WA (Seattle), OR, NV · America/Los_Angeles",
-    subRu: "Калифорния (Лос-Анджелес, Сан-Франциско), штат Вашингтон (Сиэтл), Орегон",
-    shortEn: "US Pacific (CA/WA)",
-    shortRu: "США PT (Калифорния/Сиэтл)",
-  },
-  {
-    value: "America/Anchorage",
-    en: "USA — Alaska (Anchorage)",
-    ru: "США — Аляска (Анкоридж)",
-    subEn: "AK · America/Anchorage",
-    subRu: "Аляска · America/Anchorage",
-    shortEn: "Alaska",
-    shortRu: "Аляска",
-  },
-  {
-    value: "Pacific/Honolulu",
-    en: "USA — Hawaii (Honolulu)",
-    ru: "США — Гавайи (Гонолулу)",
-    subEn: "HI · Pacific/Honolulu",
-    subRu: "Гавайи · Pacific/Honolulu",
-    shortEn: "Hawaii",
-    shortRu: "Гавайи",
-  },
-  // Canada
-  {
-    value: "America/Toronto",
-    en: "Canada — Toronto, Ottawa",
-    ru: "Канада — Торонто, Оттава",
-    subEn: "Ontario, Quebec · America/Toronto",
-    subRu: "Онтарио, Квебек · America/Toronto",
-    shortEn: "Toronto",
-    shortRu: "Торонто",
-  },
-  {
-    value: "America/Vancouver",
-    en: "Canada — Vancouver",
-    ru: "Канада — Ванкувер",
-    subEn: "British Columbia · America/Vancouver",
-    subRu: "Британская Колумбия · America/Vancouver",
-    shortEn: "Vancouver",
-    shortRu: "Ванкувер",
-  },
-  // Europe & Middle East
-  {
-    value: "Europe/London",
-    en: "UK — London",
-    ru: "Великобритания — Лондон",
-    subEn: "GMT / BST · Europe/London",
-    subRu: "Лондон · Europe/London",
-    shortEn: "London",
-    shortRu: "Лондон",
-  },
-  {
-    value: "Europe/Berlin",
-    en: "Germany — Berlin, Munich",
-    ru: "Германия — Берлин, Мюнхен",
-    subEn: "CET / CEST · Europe/Berlin",
-    subRu: "Берлин, Мюнхен · Europe/Berlin",
-    shortEn: "Berlin",
-    shortRu: "Берлин",
-  },
-  {
-    value: "Europe/Paris",
-    en: "France — Paris",
-    ru: "Франция — Париж",
-    subEn: "CET / CEST · Europe/Paris",
-    subRu: "Париж · Europe/Paris",
-    shortEn: "Paris",
-    shortRu: "Париж",
-  },
-  {
-    value: "Europe/Warsaw",
-    en: "Poland — Warsaw",
-    ru: "Польша — Варшава",
-    subEn: "Europe/Warsaw",
-    subRu: "Варшава · Europe/Warsaw",
-    shortEn: "Warsaw",
-    shortRu: "Варшава",
-  },
-  {
-    value: "Europe/Kyiv",
-    en: "Ukraine — Kyiv",
-    ru: "Украина — Киев",
-    subEn: "Europe/Kyiv",
-    subRu: "Киев · Europe/Kyiv",
-    shortEn: "Kyiv",
-    shortRu: "Киев",
-  },
-  {
-    value: "Europe/Istanbul",
-    en: "Turkey — Istanbul, Ankara",
-    ru: "Турция — Стамбул, Анкара",
-    subEn: "Europe/Istanbul",
-    subRu: "Стамбул, Анкара · Europe/Istanbul",
-    shortEn: "Istanbul",
-    shortRu: "Стамбул",
-  },
-  {
-    value: "Asia/Dubai",
-    en: "UAE — Dubai, Abu Dhabi",
-    ru: "ОАЭ — Дубай, Абу-Даби",
-    subEn: "Asia/Dubai",
-    subRu: "Дубай, Абу-Даби · Asia/Dubai",
-    shortEn: "Dubai",
-    shortRu: "Дубай",
-  },
-  // East & South Asia + Australia
-  {
-    value: "Asia/Kolkata",
-    en: "India — New Delhi, Mumbai",
-    ru: "Индия — Дели, Мумбаи",
-    subEn: "Asia/Kolkata",
-    subRu: "Дели, Мумбаи · Asia/Kolkata",
-    shortEn: "India",
-    shortRu: "Индия",
-  },
-  {
-    value: "Asia/Shanghai",
-    en: "China — Beijing, Shanghai",
-    ru: "Китай — Пекин, Шанхай",
-    subEn: "Asia/Shanghai",
-    subRu: "Пекин, Шанхай · Asia/Shanghai",
-    shortEn: "Beijing / Shanghai",
-    shortRu: "Пекин / Шанхай",
-  },
-  {
-    value: "Asia/Singapore",
-    en: "Singapore",
-    ru: "Сингапур",
-    subEn: "Asia/Singapore",
-    subRu: "Сингапур · Asia/Singapore",
-    shortEn: "Singapore",
-    shortRu: "Сингапур",
-  },
-  {
-    value: "Asia/Seoul",
-    en: "South Korea — Seoul",
-    ru: "Южная Корея — Сеул",
-    subEn: "Asia/Seoul",
-    subRu: "Сеул · Asia/Seoul",
-    shortEn: "Seoul",
-    shortRu: "Сеул",
-  },
-  {
-    value: "Asia/Tokyo",
-    en: "Japan — Tokyo",
-    ru: "Япония — Токио",
-    subEn: "Asia/Tokyo",
-    subRu: "Токио · Asia/Tokyo",
-    shortEn: "Tokyo",
-    shortRu: "Токио",
-  },
-  {
-    value: "Australia/Sydney",
-    en: "Australia — Sydney, Melbourne",
-    ru: "Австралия — Сидней, Мельбурн",
-    subEn: "Australia/Sydney",
-    subRu: "Сидней, Мельбурн · Australia/Sydney",
-    shortEn: "Sydney",
-    shortRu: "Сидней",
-  },
-  {
-    value: "UTC",
-    en: "UTC — Coordinated Universal Time",
-    ru: "UTC — Всемирное координированное время",
-    subEn: "GMT+0",
-    subRu: "GMT+0",
-    shortEn: "UTC",
-    shortRu: "UTC",
+    en: "USA Pacific — Los Angeles, San Francisco, Seattle",
+    ru: "США (Тихоокеанское, PT) — Лос-Анджелес, Сан-Франциско, Сиэтл",
+    subEn: "Los Angeles, San Francisco, San Diego (CA), Seattle (WA), Las Vegas",
+    subRu: "Лос-Анджелес, Сан-Франциско, Сан-Диего (Калифорния), Сиэтл, Лас-Вегас",
+    shortEn: "US Pacific (LA/SF/Seattle)",
+    shortRu: "США PT (ЛА/СФ/Сиэтл)",
   },
 ];
 
@@ -289,15 +81,7 @@ const CURATED_BY_VALUE = new Map(CURATED_TIMEZONES.map((t) => [t.value, t]));
 
 export const COMMON_TIMEZONES = CURATED_TIMEZONES.map((t) => t.value);
 
-export function detectBrowserTimezone() {
-  try {
-    const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
-    if (tz && isValidTimezone(tz)) return tz;
-  } catch {
-    // ignore
-  }
-  return "UTC";
-}
+const LEGACY_DEFAULT_TZ_SET = new Set(["UTC", "Etc/UTC", "GMT", "Etc/GMT"]);
 
 export function isValidTimezone(tz) {
   if (!tz || typeof tz !== "string") return false;
@@ -309,11 +93,34 @@ export function isValidTimezone(tz) {
   }
 }
 
+export function detectBrowserTimezone() {
+  try {
+    const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    if (tz && isValidTimezone(tz)) return tz;
+  } catch {
+    // ignore
+  }
+  return DEFAULT_TIMEZONE;
+}
+
+/**
+ * Resolves the effective timezone for meetings and account defaults.
+ * Legacy unset or UTC values fall back to Kyrgyzstan — Bishkek (Asia/Bishkek, UTC+6).
+ */
+export function resolveDefaultTimezone(preferredTimezone) {
+  const trimmed =
+    typeof preferredTimezone === "string" ? preferredTimezone.trim() : "";
+  if (!trimmed || LEGACY_DEFAULT_TZ_SET.has(trimmed)) {
+    return DEFAULT_TIMEZONE;
+  }
+  return isValidTimezone(trimmed) ? trimmed : DEFAULT_TIMEZONE;
+}
+
 export function getTimezoneOffsetLabel(tz) {
-  if (!tz) return "UTC";
+  const target = tz || DEFAULT_TIMEZONE;
   try {
     const parts = new Intl.DateTimeFormat("en-US", {
-      timeZone: tz,
+      timeZone: target,
       timeZoneName: "shortOffset",
     }).formatToParts(new Date());
     return parts.find((p) => p.type === "timeZoneName")?.value || "";
@@ -323,25 +130,25 @@ export function getTimezoneOffsetLabel(tz) {
 }
 
 export function formatTimezoneLabel(tz, locale = "en") {
-  if (!tz) return "UTC";
-  const offset = getTimezoneOffsetLabel(tz);
-  const meta = CURATED_BY_VALUE.get(tz);
+  const target = tz || DEFAULT_TIMEZONE;
+  const offset = getTimezoneOffsetLabel(target);
+  const meta = CURATED_BY_VALUE.get(target);
   if (meta) {
     const base = locale === "ru" ? meta.ru : meta.en;
     return offset ? `${base} (${offset})` : base;
   }
-  return offset ? `${tz} (${offset})` : tz;
+  return offset ? `${target} (${offset})` : target;
 }
 
 export function formatShortTimezoneLabel(tz, locale = "en") {
-  if (!tz) return "UTC";
-  const offset = getTimezoneOffsetLabel(tz);
-  const meta = CURATED_BY_VALUE.get(tz);
+  const target = tz || DEFAULT_TIMEZONE;
+  const offset = getTimezoneOffsetLabel(target);
+  const meta = CURATED_BY_VALUE.get(target);
   if (meta) {
     const base = locale === "ru" ? meta.shortRu : meta.shortEn;
     return offset ? `${base} (${offset})` : base;
   }
-  return offset ? `${tz} (${offset})` : tz;
+  return offset ? `${target} (${offset})` : target;
 }
 
 export function getTimezoneOptions(extraTimezones = [], locale = "en") {
@@ -359,14 +166,19 @@ export function getTimezoneOptions(extraTimezones = [], locale = "en") {
     });
   }
 
-  const extras = [detectBrowserTimezone(), ...extraTimezones];
-  for (const tz of extras) {
-    if (tz && isValidTimezone(tz) && !seen.has(tz)) {
-      seen.add(tz);
-      list.unshift({
-        value: tz,
-        label: formatTimezoneLabel(tz, locale),
-        sublabel: tz,
+  for (const tz of extraTimezones) {
+    const trimmed = typeof tz === "string" ? tz.trim() : "";
+    if (
+      trimmed &&
+      !LEGACY_DEFAULT_TZ_SET.has(trimmed) &&
+      isValidTimezone(trimmed) &&
+      !seen.has(trimmed)
+    ) {
+      seen.add(trimmed);
+      list.push({
+        value: trimmed,
+        label: formatTimezoneLabel(trimmed, locale),
+        sublabel: trimmed,
       });
     }
   }
@@ -388,7 +200,7 @@ export function timeStrToMinute(str) {
 }
 
 export function getTodayDateKeyInTimezone(tz) {
-  const safeTz = isValidTimezone(tz) ? tz : "UTC";
+  const safeTz = isValidTimezone(tz) ? tz : DEFAULT_TIMEZONE;
   try {
     const parts = new Intl.DateTimeFormat("en-US", {
       timeZone: safeTz,

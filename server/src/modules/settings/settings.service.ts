@@ -235,7 +235,7 @@ export class SettingsService {
     return {
       platformName: settings?.platformName ?? 'WISE Admissions Platform',
       defaultCycleId: settings?.defaultCycleId ?? null,
-      defaultTimezone: settings?.defaultTimezone ?? 'UTC',
+      defaultTimezone: settings?.defaultTimezone ?? 'Asia/Bishkek',
       cycles,
       groups,
       assignmentCategories,
@@ -276,7 +276,7 @@ export class SettingsService {
           id: 'default',
           platformName: dto.platformName ?? 'WISE Admissions Platform',
           defaultCycleId: dto.defaultCycleId ?? null,
-          defaultTimezone: dto.defaultTimezone ?? 'UTC',
+          defaultTimezone: dto.defaultTimezone ?? 'Asia/Bishkek',
           autoDeadlineReminders: dto.autoDeadlineReminders ?? true,
           deadlineReminderDaysBefore: dto.deadlineReminderDaysBefore ?? 3,
           escalateOverdueTasks: dto.escalateOverdueTasks ?? true,

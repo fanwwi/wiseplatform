@@ -25,11 +25,13 @@ import { useLanguage } from "../../../../i18n/LanguageContext";
 import { formatDateTime } from "../../../../lib/formatters";
 import { meetingsApi } from "../../../../lib/services/meetingsApi";
 import {
+  DEFAULT_TIMEZONE,
   addDaysToDateKey,
   formatDateKeyFriendly,
   formatShortTimezoneLabel,
   getTodayDateKeyInTimezone,
   getTimezoneOptions,
+  resolveDefaultTimezone,
 } from "../../../../lib/timezoneUtils";
 import MonthlyAvailabilityPanel from "../MonthlyAvailabilityPanel/MonthlyAvailabilityPanel";
 import localStyles from "./AvailabilityManager.module.css";
@@ -78,7 +80,7 @@ export default function AvailabilityManager({
   const [notice, setNotice] = useState("");
 
   const [hostInfo, setHostInfo] = useState(null);
-  const [viewerTimezone, setViewerTimezone] = useState("UTC");
+  const [viewerTimezone, setViewerTimezone] = useState(DEFAULT_TIMEZONE);
   const [counts, setCounts] = useState({
     total: 0,
     available: 0,
@@ -102,11 +104,11 @@ export default function AvailabilityManager({
   const [editingSlot, setEditingSlot] = useState(null);
   const [slotModalError, setSlotModalError] = useState("");
   const [slotForm, setSlotForm] = useState({
-    date: addDaysToDateKey(getTodayDateKeyInTimezone("UTC"), 1),
+    date: addDaysToDateKey(getTodayDateKeyInTimezone(DEFAULT_TIMEZONE), 1),
     startTime: "10:00",
     endTime: "11:00",
     durationMinutes: "",
-    timezone: "UTC",
+    timezone: DEFAULT_TIMEZONE,
     description: "",
   });
 
@@ -117,12 +119,8 @@ export default function AvailabilityManager({
   const [bookedGuard, setBookedGuard] = useState(null);
 
   const tzOptions = useMemo(
-    () =>
-      getTimezoneOptions(
-        [viewerTimezone, hostInfo?.timezone, slotForm.timezone],
-        lang,
-      ),
-    [viewerTimezone, hostInfo?.timezone, slotForm.timezone, lang],
+    () => getTimezoneOptions([slotForm.timezone], lang),
+    [slotForm.timezone, lang],
   );
 
   const triggerReload = useCallback(() => {
@@ -149,7 +147,9 @@ export default function AvailabilityManager({
       .then((res) => {
         if (!active) return;
         setHostInfo(res?.host || null);
-        setViewerTimezone(res?.viewerTimezone || res?.host?.timezone || "UTC");
+        setViewerTimezone(
+          resolveDefaultTimezone(res?.viewerTimezone || res?.host?.timezone),
+        );
         setCounts(
           res?.counts || {
             total: 0,
@@ -192,7 +192,9 @@ export default function AvailabilityManager({
   ]);
 
   function openAddSlotModal(presetDate) {
-    const defaultTz = hostInfo?.timezone || viewerTimezone || "UTC";
+    const defaultTz = resolveDefaultTimezone(
+      hostInfo?.timezone || viewerTimezone,
+    );
     const defaultDate =
       presetDate ||
       dateFilter ||
@@ -230,7 +232,7 @@ export default function AvailabilityManager({
       startTime: slot.hostStartTime || slot.startTime,
       endTime: slot.hostEndTime || slot.endTime,
       durationMinutes: String(slot.durationMinutes || ""),
-      timezone: slot.hostTimezone || slot.timezone || "UTC",
+      timezone: resolveDefaultTimezone(slot.hostTimezone || slot.timezone),
       description: slot.description || "",
     });
     setShowSlotModal(true);
@@ -505,7 +507,9 @@ export default function AvailabilityManager({
           curatorId={curatorId}
           mentorId={mentorId}
           isAdmin={isAdmin}
-          hostTimezone={hostInfo?.timezone || viewerTimezone || "UTC"}
+          hostTimezone={resolveDefaultTimezone(
+            hostInfo?.timezone || viewerTimezone,
+          )}
           reloadKey={reloadTick}
           onAddSlotForDate={(dateKey) => openAddSlotModal(dateKey)}
           onEditSlot={(slot) => openEditSlotModal(slot)}
