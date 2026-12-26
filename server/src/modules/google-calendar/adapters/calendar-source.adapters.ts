@@ -620,7 +620,7 @@ export const examsAdapter: CalendarSourceAdapter = {
 
     const deepLink = buildWiseDeepLink(
       ctx.frontendOrigin,
-      '/student/profile?tab=academics',
+      '/student/profile?tab=overview',
     );
     const out: SyncCandidateEvent[] = [];
 

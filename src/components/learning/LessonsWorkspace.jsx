@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Archive, BookOpen, Layers, PlayCircle, Plus, RefreshCw, ShieldCheck, Users } from "lucide-react";
 import adminStyles from "../../app/admin/Admin.module.css";
 import { useAuth } from "../../app/providers/AuthProvider";
@@ -72,6 +72,10 @@ export default function LessonsWorkspace({ role = "STUDENT" }) {
   const [lessonModal, setLessonModal] = useState(null);
   const [quizModal, setQuizModal] = useState(null);
 
+  const curriculumReqRef = useRef(0);
+  const reportsReqRef = useRef(0);
+  const archivedReqRef = useRef(0);
+
   useEffect(() => {
     if (!notice) return;
     const t = setTimeout(() => setNotice(""), 5500);
@@ -79,11 +83,13 @@ export default function LessonsWorkspace({ role = "STUDENT" }) {
   }, [notice]);
 
   const fetchCurriculum = useCallback(async () => {
+    const reqId = ++curriculumReqRef.current;
     try {
       const [modRes, progRes] = await Promise.all([
         learningApi.getModules({ includeArchived: isAdmin && includeArchived }),
         isStudent ? learningApi.getMyProgress() : Promise.resolve(null),
       ]);
+      if (curriculumReqRef.current !== reqId) return;
       const modList = modRes?.modules || [];
       setError("");
       setModules(modList);
@@ -135,16 +141,18 @@ export default function LessonsWorkspace({ role = "STUDENT" }) {
         setActiveLessonDetail(null);
       }
     } catch (err) {
+      if (curriculumReqRef.current !== reqId) return;
       setError(
         err?.message || tr("Failed to load learning library.", "Не удалось загрузить видеоуроки."),
       );
     } finally {
-      setLoading(false);
+      if (curriculumReqRef.current === reqId) setLoading(false);
     }
   }, [includeArchived, isAdmin, isStudent, tr]);
 
   const fetchReports = useCallback(async () => {
     if (!isStaff) return;
+    const reqId = ++reportsReqRef.current;
     try {
       const [data, curRes] = await Promise.all([
         learningApi.getReports({
@@ -160,15 +168,17 @@ export default function LessonsWorkspace({ role = "STUDENT" }) {
           ? curatorsApi.list({ limit: 100 }).catch(() => ({ data: [] }))
           : Promise.resolve(null),
       ]);
+      if (reportsReqRef.current !== reqId) return;
       setError("");
       setReports(data);
       if (curRes?.data) setCurators(curRes.data);
     } catch (err) {
+      if (reportsReqRef.current !== reqId) return;
       setError(
         err?.message || tr("Failed to load learning reports.", "Не удалось загрузить отчёты."),
       );
     } finally {
-      setLoading(false);
+      if (reportsReqRef.current === reqId) setLoading(false);
     }
   }, [
     curators.length,
@@ -184,9 +194,11 @@ export default function LessonsWorkspace({ role = "STUDENT" }) {
 
   const fetchArchivedModules = useCallback(async () => {
     if (!isStaff) return;
+    const reqId = ++archivedReqRef.current;
     setLoading(true);
     try {
       const res = await learningApi.getModules({ archivedOnly: true });
+      if (archivedReqRef.current !== reqId) return;
       const list = res?.modules || [];
       setArchivedModules(list);
       setArchivedModulesCount(
@@ -196,12 +208,13 @@ export default function LessonsWorkspace({ role = "STUDENT" }) {
       );
       setError("");
     } catch (err) {
+      if (archivedReqRef.current !== reqId) return;
       setError(
         err?.message ||
           tr("Failed to load archived modules.", "Не удалось загрузить архивированные модули."),
       );
     } finally {
-      setLoading(false);
+      if (archivedReqRef.current === reqId) setLoading(false);
     }
   }, [isStaff, tr]);
 
@@ -1061,23 +1074,40 @@ export default function LessonsWorkspace({ role = "STUDENT" }) {
       <DeleteModuleModal
         moduleTarget={deleteModuleTarget}
         busy={busy}
+        externalError={error}
         onConfirmDelete={handleConfirmDeleteModule}
-        onClose={() => setDeleteModuleTarget(null)}
+        onClose={() => {
+          setError("");
+          setDeleteModuleTarget(null);
+        }}
       />
 
       <AuthoringModals
         moduleModal={moduleModal}
-        setModuleModal={setModuleModal}
+        setModuleModal={(val) => {
+          if (!val) setError("");
+          setModuleModal(val);
+        }}
         onSaveModule={handleSaveModule}
         stageModal={stageModal}
-        setStageModal={setStageModal}
+        setStageModal={(val) => {
+          if (!val) setError("");
+          setStageModal(val);
+        }}
         onSaveStage={handleSaveStage}
         lessonModal={lessonModal}
-        setLessonModal={setLessonModal}
+        setLessonModal={(val) => {
+          if (!val) setError("");
+          setLessonModal(val);
+        }}
         onSaveLesson={handleSaveLesson}
         quizModal={quizModal}
-        setQuizModal={setQuizModal}
+        setQuizModal={(val) => {
+          if (!val) setError("");
+          setQuizModal(val);
+        }}
         onSaveQuiz={handleSaveQuiz}
+        error={error}
         busy={busy}
       />
     </div>

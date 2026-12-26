@@ -64,6 +64,7 @@ export default function AdminDashboardPage() {
   const [assignModalStudent, setAssignModalStudent] = useState(null);
   const [selectedCuratorId, setSelectedCuratorId] = useState("");
   const [assignBusy, setAssignBusy] = useState(false);
+  const [assignError, setAssignError] = useState("");
   const [feedback, setFeedback] = useState(null);
 
   useEffect(() => {
@@ -193,6 +194,7 @@ export default function AdminDashboardPage() {
     e.preventDefault();
     if (!assignModalStudent || !selectedCuratorId) return;
     setAssignBusy(true);
+    setAssignError("");
     try {
       await studentsApi.assignPrimaryCurator(assignModalStudent.id, {
         curatorId: selectedCuratorId,
@@ -204,10 +206,9 @@ export default function AdminDashboardPage() {
       });
       reload();
     } catch (err) {
-      setFeedback({
-        type: "error",
-        text: err instanceof Error ? err.message : "Failed.",
-      });
+      setAssignError(
+        err instanceof Error ? err.message : tr("Failed to assign curator.", "Не удалось назначить куратора."),
+      );
     } finally {
       setAssignBusy(false);
     }
@@ -522,9 +523,17 @@ export default function AdminDashboardPage() {
       {assignModalStudent && (
         <Modal
           title={`${tr("Assign Curator", "Назначить куратора")}: ${assignModalStudent.name}`}
-          onClose={() => setAssignModalStudent(null)}
+          onClose={() => {
+            setAssignError("");
+            setAssignModalStudent(null);
+          }}
         >
           <form className={styles.formStack} onSubmit={handleQuickAssign}>
+            {assignError && (
+              <div role="alert" style={{ padding: "8px 12px", borderRadius: 8, background: "var(--wise-danger-bg)", border: "1px solid var(--wise-danger-border)", color: "var(--wise-danger-text)", fontSize: 13 }}>
+                {assignError}
+              </div>
+            )}
             <div className={styles.formField}>
               <label>{tr("Select Curator", "Выберите куратора")}</label>
               <WiseSelect
@@ -540,14 +549,17 @@ export default function AdminDashboardPage() {
               <button
                 type="button"
                 className={styles.secondaryButton}
-                onClick={() => setAssignModalStudent(null)}
+                onClick={() => {
+                  setAssignError("");
+                  setAssignModalStudent(null);
+                }}
               >
                 {tr("Cancel", "Отмена")}
               </button>
               <button
                 type="submit"
                 className={styles.primaryButton}
-                disabled={assignBusy}
+                disabled={assignBusy || !selectedCuratorId}
               >
                 {assignBusy ? tr("Assigning...", "Назначение...") : tr("Assign", "Назначить")}
               </button>

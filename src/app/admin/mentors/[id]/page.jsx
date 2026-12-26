@@ -83,12 +83,14 @@ export default function AdminMentorProfilePage() {
   const [selectedStudentIds, setSelectedStudentIds] = useState([]);
   const [assignReason, setAssignReason] = useState("");
   const [assignBusy, setAssignBusy] = useState(false);
+  const [assignError, setAssignError] = useState("");
 
   // Reassign student modal
   const [reassignTarget, setReassignTarget] = useState(null);
   const [reassignMentorId, setReassignMentorId] = useState("");
   const [reassignReason, setReassignReason] = useState("");
   const [reassignBusy, setReassignBusy] = useState(false);
+  const [reassignError, setReassignError] = useState("");
 
   // Remove student confirm & credentials
   const [removeTarget, setRemoveTarget] = useState(null);
@@ -228,6 +230,7 @@ export default function AdminMentorProfilePage() {
     e.preventDefault();
     if (!mentor || selectedStudentIds.length === 0) return;
     setAssignBusy(true);
+    setAssignError("");
     try {
       const res = await mentorsApi.assignStudents(mentor.id, {
         studentIds: selectedStudentIds,
@@ -245,13 +248,11 @@ export default function AdminMentorProfilePage() {
       });
       reload();
     } catch (err) {
-      setFeedback({
-        type: "error",
-        text:
-          err instanceof Error
-            ? err.message
-            : tr("Could not assign students.", "Не удалось назначить студентов."),
-      });
+      setAssignError(
+        err instanceof Error
+          ? err.message
+          : tr("Could not assign students.", "Не удалось назначить студентов."),
+      );
     } finally {
       setAssignBusy(false);
     }
@@ -290,6 +291,7 @@ export default function AdminMentorProfilePage() {
     e.preventDefault();
     if (!reassignTarget || !reassignMentorId) return;
     setReassignBusy(true);
+    setReassignError("");
     try {
       await studentsApi.assignMentor(reassignTarget.id, {
         mentorId: reassignMentorId,
@@ -307,13 +309,11 @@ export default function AdminMentorProfilePage() {
       });
       reload();
     } catch (err) {
-      setFeedback({
-        type: "error",
-        text:
-          err instanceof Error
-            ? err.message
-            : tr("Could not reassign student.", "Не удалось переназначить студента."),
-      });
+      setReassignError(
+        err instanceof Error
+          ? err.message
+          : tr("Could not reassign student.", "Не удалось переназначить студента."),
+      );
     } finally {
       setReassignBusy(false);
     }
@@ -973,9 +973,17 @@ export default function AdminMentorProfilePage() {
       {showAssignModal && (
         <Modal
           title={tr(`Assign Students to ${mentor.name}`, `Назначить студентов — ${mentor.name}`)}
-          onClose={() => setShowAssignModal(false)}
+          onClose={() => {
+            setAssignError("");
+            setShowAssignModal(false);
+          }}
         >
           <form onSubmit={handleAssignStudents}>
+            {assignError && (
+              <div role="alert" style={{ marginBottom: 12, padding: "8px 12px", borderRadius: 8, background: "var(--wise-danger-bg)", border: "1px solid var(--wise-danger-border)", color: "var(--wise-danger-text)", fontSize: 13 }}>
+                {assignError}
+              </div>
+            )}
             <div
               style={{
                 maxHeight: 260,
@@ -1064,9 +1072,17 @@ export default function AdminMentorProfilePage() {
             "Select the new Mentor for this student. The previous Mentor will immediately lose access.",
             "Выберите нового ментора. Предыдущий ментор сразу потеряет доступ к этому студенту.",
           )}
-          onClose={() => setReassignTarget(null)}
+          onClose={() => {
+            setReassignError("");
+            setReassignTarget(null);
+          }}
         >
           <form onSubmit={handleReassignStudent}>
+            {reassignError && (
+              <div role="alert" style={{ marginBottom: 12, padding: "8px 12px", borderRadius: 8, background: "var(--wise-danger-bg)", border: "1px solid var(--wise-danger-border)", color: "var(--wise-danger-text)", fontSize: 13 }}>
+                {reassignError}
+              </div>
+            )}
             <div className={styles.formField}>
               <label>{tr("New Mentor *", "Новый ментор *")}</label>
               <WiseSelect

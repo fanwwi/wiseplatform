@@ -57,6 +57,7 @@ export default function DeadlinesWorkspace({ role = "ADMIN" }) {
   const [search, setSearch] = useState("");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [modalError, setModalError] = useState("");
   const [busy, setBusy] = useState(false);
 
   // Calendar month cursor
@@ -178,16 +179,20 @@ export default function DeadlinesWorkspace({ role = "ADMIN" }) {
 
   const handleCreate = async (e) => {
     e.preventDefault();
-    if (!form.studentId || !form.title.trim() || !form.dueAt) return;
+    if (!form.studentId) {
+      setModalError(tr("Please select a student.", "Выберите студента."));
+      return;
+    }
+    if (!form.title.trim() || !form.dueAt) return;
     setBusy(true);
-    setError("");
+    setModalError("");
     try {
       await deadlinesApi.create(form);
       setShowAdd(false);
       setForm({ studentId: "", title: "", category: "Application", dueAt: "", isUrgent: false, notes: "" });
       await load();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed.");
+      setModalError(err instanceof Error ? err.message : tr("Failed to create deadline.", "Не удалось создать дедлайн."));
     } finally {
       setBusy(false);
     }
@@ -209,14 +214,14 @@ export default function DeadlinesWorkspace({ role = "ADMIN" }) {
     e.preventDefault();
     if (!rescheduleTarget || !newDueAt || !reason.trim()) return;
     setBusy(true);
-    setError("");
+    setModalError("");
     try {
       await deadlinesApi.reschedule(rescheduleTarget.id, { newDueAt, reason });
       setRescheduleTarget(null);
       setReason("");
       await load();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed.");
+      setModalError(err instanceof Error ? err.message : tr("Failed to reschedule deadline.", "Не удалось перенести дедлайн."));
     } finally {
       setBusy(false);
     }
@@ -965,8 +970,20 @@ export default function DeadlinesWorkspace({ role = "ADMIN" }) {
       </section>
 
       {showAdd && (
-        <Modal title={tr("Create Deadline", "Новый дедлайн")} onClose={() => setShowAdd(false)} maxWidth={500}>
+        <Modal
+          title={tr("Create Deadline", "Новый дедлайн")}
+          onClose={() => {
+            setModalError("");
+            setShowAdd(false);
+          }}
+          maxWidth={500}
+        >
           <form onSubmit={handleCreate} style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+            {modalError && (
+              <div role="alert" style={{ padding: "8px 12px", borderRadius: 8, background: "var(--wise-danger-bg)", border: "1px solid var(--wise-danger-border)", color: "var(--wise-danger-text)", fontSize: 13 }}>
+                {modalError}
+              </div>
+            )}
             <div className={styles.formGroup}>
               <label>{tr("Student *", "Студент *")}</label>
               <WiseSelect
@@ -1039,10 +1056,18 @@ export default function DeadlinesWorkspace({ role = "ADMIN" }) {
       {rescheduleTarget && (
         <Modal
           title={`${tr("Reschedule Deadline", "Перенос дедлайна")}: ${rescheduleTarget.title}`}
-          onClose={() => setRescheduleTarget(null)}
+          onClose={() => {
+            setModalError("");
+            setRescheduleTarget(null);
+          }}
           maxWidth={480}
         >
           <form onSubmit={handleReschedule} style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+            {modalError && (
+              <div role="alert" style={{ padding: "8px 12px", borderRadius: 8, background: "var(--wise-danger-bg)", border: "1px solid var(--wise-danger-border)", color: "var(--wise-danger-text)", fontSize: 13 }}>
+                {modalError}
+              </div>
+            )}
             <div style={{ fontSize: 12.5, color: "var(--wise-text-secondary)" }}>
               {tr("Current due", "Текущий")}: <strong>{rescheduleTarget.date}</strong> ·{" "}
               {tr("Initial", "Исходный")}: <strong>{rescheduleTarget.initialDate}</strong>

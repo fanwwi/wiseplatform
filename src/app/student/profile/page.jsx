@@ -61,13 +61,12 @@ function StudentProfileContent() {
   const studentId = user?.studentProfileId || null;
 
   const [sidebarOpen, setSidebarOpen] = useState(false);
-  const [activeTab, setActiveTab] = useState(
-    tabs.some((t) => t.id === tabParam)
-      ? tabParam
-      : calendarCallbackParam
-        ? "integrations"
-        : "overview",
-  );
+  const resolvedTabFromUrl = tabs.some((t) => t.id === tabParam)
+    ? tabParam
+    : calendarCallbackParam
+      ? "integrations"
+      : "overview";
+  const activeTab = resolvedTabFromUrl;
   const [student, setStudent] = useState(null);
   const [activities, setActivities] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -87,7 +86,7 @@ function StudentProfileContent() {
       try {
         const [detail, logs] = await Promise.all([
           studentsApi.getById(studentId),
-          reportsApi.listActivityLogs({ limit: 25 }),
+          reportsApi.listActivityLogs({ limit: 25 }).catch(() => []),
         ]);
         if (!active) return;
         setStudent(detail);
@@ -112,7 +111,6 @@ function StudentProfileContent() {
   }, [authLoading, studentId, reloadTick, tr]);
 
   function changeTab(tab) {
-    setActiveTab(tab);
     const url = tab === "overview" ? "/student/profile" : `/student/profile?tab=${tab}`;
     router.replace(url, { scroll: false });
   }

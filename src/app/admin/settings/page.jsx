@@ -48,6 +48,8 @@ export default function AdminSettingsPage() {
 
   const [newAssignCat, setNewAssignCat] = useState("");
   const [newResCat, setNewResCat] = useState("");
+  const [actionBusy, setActionBusy] = useState(false);
+  const [cycleError, setCycleError] = useState("");
 
   // Admission Cycles CRUD state
   const [showCycleModal, setShowCycleModal] = useState(false);
@@ -123,39 +125,53 @@ export default function AdminSettingsPage() {
 
   const handleAddAssignCategory = async (e) => {
     e.preventDefault();
-    if (!newAssignCat.trim()) return;
+    if (!newAssignCat.trim() || actionBusy) return;
+    setActionBusy(true);
+    setError("");
     try {
       await assignmentsApi.createCategory({ name: newAssignCat });
       setNewAssignCat("");
       await load();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed.");
+    } finally {
+      setActionBusy(false);
     }
   };
 
   const handleAddResourceCategory = async (e) => {
     e.preventDefault();
-    if (!newResCat.trim()) return;
+    if (!newResCat.trim() || actionBusy) return;
+    setActionBusy(true);
+    setError("");
     try {
       await resourcesApi.createCategory(newResCat);
       setNewResCat("");
       await load();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed.");
+    } finally {
+      setActionBusy(false);
     }
   };
 
   const handleArchiveResourceCategory = async (id) => {
+    if (actionBusy) return;
+    setActionBusy(true);
+    setError("");
     try {
       await resourcesApi.archiveCategory(id);
       await load();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed.");
+    } finally {
+      setActionBusy(false);
     }
   };
 
   const openCreateCycleModal = () => {
     setEditCycleTarget(null);
+    setCycleError("");
     setCycleForm({
       name: "",
       startDate: "",
@@ -170,6 +186,7 @@ export default function AdminSettingsPage() {
 
   const openEditCycleModal = (cycle) => {
     setEditCycleTarget(cycle);
+    setCycleError("");
     setCycleForm({
       name: cycle.name || "",
       startDate: cycle.startDate ? String(cycle.startDate).slice(0, 10) : "",
@@ -186,7 +203,7 @@ export default function AdminSettingsPage() {
     e.preventDefault();
     if (!cycleForm.name.trim()) return;
     setCycleSaving(true);
-    setError("");
+    setCycleError("");
     setNotice("");
     try {
       if (editCycleTarget) {
@@ -199,13 +216,15 @@ export default function AdminSettingsPage() {
       setShowCycleModal(false);
       await load();
     } catch (err) {
-      setError(err instanceof Error ? err.message : tr("Failed to save admission cycle.", "Не удалось сохранить цикл."));
+      setCycleError(err instanceof Error ? err.message : tr("Failed to save admission cycle.", "Не удалось сохранить цикл."));
     } finally {
       setCycleSaving(false);
     }
   };
 
   const handleActivateCycle = async (cycle, setAsDefault = false) => {
+    if (actionBusy) return;
+    setActionBusy(true);
     setError("");
     setNotice("");
     try {
@@ -218,10 +237,14 @@ export default function AdminSettingsPage() {
       await load();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed.");
+    } finally {
+      setActionBusy(false);
     }
   };
 
   const handleDeactivateCycle = async (cycle) => {
+    if (actionBusy) return;
+    setActionBusy(true);
     setError("");
     setNotice("");
     try {
@@ -230,10 +253,14 @@ export default function AdminSettingsPage() {
       await load();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed.");
+    } finally {
+      setActionBusy(false);
     }
   };
 
   const handleArchiveCycle = async (cycle) => {
+    if (actionBusy) return;
+    setActionBusy(true);
     setError("");
     setNotice("");
     try {
@@ -242,10 +269,14 @@ export default function AdminSettingsPage() {
       await load();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed.");
+    } finally {
+      setActionBusy(false);
     }
   };
 
   const handleRestoreCycle = async (cycle) => {
+    if (actionBusy) return;
+    setActionBusy(true);
     setError("");
     setNotice("");
     try {
@@ -254,6 +285,8 @@ export default function AdminSettingsPage() {
       await load();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed.");
+    } finally {
+      setActionBusy(false);
     }
   };
 
@@ -551,7 +584,7 @@ export default function AdminSettingsPage() {
                   value={newAssignCat}
                   onChange={(e) => setNewAssignCat(e.target.value)}
                 />
-                <button type="submit" className={styles.primaryButton} disabled={!newAssignCat.trim()}>
+                <button type="submit" className={styles.primaryButton} disabled={actionBusy || !newAssignCat.trim()}>
                   <Plus size={14} />
                 </button>
               </form>
@@ -580,7 +613,7 @@ export default function AdminSettingsPage() {
                   value={newResCat}
                   onChange={(e) => setNewResCat(e.target.value)}
                 />
-                <button type="submit" className={styles.primaryButton} disabled={!newResCat.trim()}>
+                <button type="submit" className={styles.primaryButton} disabled={actionBusy || !newResCat.trim()}>
                   <Plus size={14} />
                 </button>
               </form>
@@ -779,9 +812,17 @@ export default function AdminSettingsPage() {
               ? tr(`Edit Cycle — ${editCycleTarget.name}`, `Редактировать цикл — ${editCycleTarget.name}`)
               : tr("Create Admission Cycle", "Создать цикл поступления")
           }
-          onClose={() => setShowCycleModal(false)}
+          onClose={() => {
+            setCycleError("");
+            setShowCycleModal(false);
+          }}
         >
           <form onSubmit={handleSaveCycle} className={styles.formStack}>
+            {cycleError && (
+              <div role="alert" style={{ padding: "8px 12px", borderRadius: 8, background: "var(--wise-danger-bg)", border: "1px solid var(--wise-danger-border)", color: "var(--wise-danger-text)", fontSize: 13 }}>
+                {cycleError}
+              </div>
+            )}
             <div className={styles.formField}>
               <label>{tr("Cycle Name *", "Название цикла *")}</label>
               <input

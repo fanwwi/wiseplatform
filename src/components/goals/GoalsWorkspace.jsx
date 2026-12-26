@@ -397,7 +397,8 @@ export default function GoalsWorkspace({ mode = "admin" }) {
   }
 
   async function handleToggleMilestone(goal, milestone) {
-    if (!canEditGoal(goal) || goal.rawStatus === "COMPLETED") return;
+    if (!canEditGoal(goal) || goal.rawStatus === "COMPLETED" || busy) return;
+    setBusy(true);
     try {
       await goalsApi.updateMilestone(goal.id, milestone.id, {
         isCompleted: !milestone.isCompleted,
@@ -405,16 +406,21 @@ export default function GoalsWorkspace({ mode = "admin" }) {
       await refreshViewGoal(goal);
     } catch (err) {
       setFeedback({ type: "error", text: err instanceof Error ? err.message : "Failed." });
+    } finally {
+      setBusy(false);
     }
   }
 
   async function handleArchiveMilestone(goal, milestone) {
-    if (!canEditGoal(goal)) return;
+    if (!canEditGoal(goal) || busy) return;
+    setBusy(true);
     try {
       await goalsApi.archiveMilestone(goal.id, milestone.id);
       await refreshViewGoal(goal);
     } catch (err) {
       setFeedback({ type: "error", text: err instanceof Error ? err.message : "Failed." });
+    } finally {
+      setBusy(false);
     }
   }
 
@@ -423,15 +429,21 @@ export default function GoalsWorkspace({ mode = "admin" }) {
     try {
       const items = await goalsApi.getHistory(goal.id);
       setHistoryModal({ goal, items, loading: false });
-    } catch {
+    } catch (err) {
       setHistoryModal({ goal, items: [], loading: false });
+      setFeedback({
+        type: "error",
+        text: err instanceof Error ? err.message : tr("Failed to load history.", "Не удалось загрузить историю."),
+      });
     }
   }
 
   async function handleArchive(goal) {
-    if (!canEditGoal(goal)) return;
+    if (!canEditGoal(goal) || busy) return;
+    setBusy(true);
     try {
       await goalsApi.archive(goal.id);
+      setViewGoal((prev) => (prev?.id === goal.id ? null : prev));
       setFeedback({
         type: "success",
         text: tr(`Archived goal "${goal.title}".`, `Цель «${goal.title}» архивирована.`),
@@ -439,6 +451,8 @@ export default function GoalsWorkspace({ mode = "admin" }) {
       reload();
     } catch (err) {
       setFeedback({ type: "error", text: err instanceof Error ? err.message : "Failed." });
+    } finally {
+      setBusy(false);
     }
   }
 

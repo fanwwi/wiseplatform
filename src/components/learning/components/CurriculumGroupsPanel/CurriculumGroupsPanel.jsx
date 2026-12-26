@@ -77,7 +77,7 @@ export default function CurriculumGroupsPanel({ role = "ADMIN", onAccessChanged 
     let active = true;
     Promise.all([
       studentsApi.listGroups(),
-      studentsApi.list({ status: "ACTIVE", limit: 200 }).catch(() => ({ data: [] })),
+      studentsApi.list({ status: "ACTIVE", limit: 100 }),
     ])
       .then(([grpList, stuRes]) => {
         if (!active) return;
@@ -113,7 +113,9 @@ export default function CurriculumGroupsPanel({ role = "ADMIN", onAccessChanged 
   }, []);
 
   useEffect(() => {
-    if (!selectedGroupId) return;
+    if (!selectedGroupId) {
+      return;
+    }
     let active = true;
     learningApi
       .getGroupAccess(selectedGroupId)

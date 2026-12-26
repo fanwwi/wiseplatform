@@ -113,7 +113,7 @@ export default function CuratorProfilePage() {
           curatorsApi.getById(curatorId),
           curatorsApi.getMyWorkload(),
           curatorsApi.getMyStudents({ page: 1, limit: 100 }),
-          reportsApi.listActivityLogs({ limit: 25 }),
+          reportsApi.listActivityLogs({ limit: 25 }).catch(() => []),
         ]);
         if (!active) return;
         setCurator(profileData);

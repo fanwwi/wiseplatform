@@ -483,7 +483,9 @@ export default function StudentAssignmentsPanel({
     setReviewLoading(true);
     try {
       const detail = await assignmentsApi.getById(item.id);
-      setReviewTarget(detail);
+      if (detail) {
+        setReviewTarget((prev) => (prev?.id === item.id ? detail : prev));
+      }
     } catch {
       // keep list snapshot if detail fetch fails
     } finally {

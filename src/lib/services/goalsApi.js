@@ -236,7 +236,6 @@ export const goalsApi = {
         payload.isCompleted !== undefined
           ? Boolean(payload.isCompleted)
           : undefined,
-      status: payload.status || undefined,
       dueAt: toIsoDate(payload.dueAt || payload.dueDate),
       sortOrder:
         payload.sortOrder !== undefined ? Number(payload.sortOrder) : undefined,

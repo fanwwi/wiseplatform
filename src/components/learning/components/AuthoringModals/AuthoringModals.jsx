@@ -33,11 +33,27 @@ export default function AuthoringModals({
   quizModal,
   setQuizModal,
   onSaveQuiz,
+  error = "",
   busy,
 }) {
   const { tr } = useLanguage();
   const [dragIndex, setDragIndex] = useState(null);
   const [dragOverIndex, setDragOverIndex] = useState(null);
+  const errorBanner = error ? (
+    <div
+      role="alert"
+      style={{
+        padding: "9px 12px",
+        borderRadius: 10,
+        background: "var(--wise-danger-bg)",
+        border: "1px solid var(--wise-danger-border)",
+        color: "var(--wise-danger-text)",
+        fontSize: 13,
+      }}
+    >
+      {error}
+    </div>
+  ) : null;
 
   const updateLessonVideo = (index, patch) => {
     setLessonModal((prev) => {
@@ -92,6 +108,7 @@ export default function AuthoringModals({
           maxWidth={620}
         >
           <form onSubmit={onSaveModule} className={styles.form}>
+            {errorBanner}
             <div className={styles.field}>
               <label className={styles.label}>{tr("Module Title *", "Название модуля *")}</label>
               <input
@@ -175,6 +192,7 @@ export default function AuthoringModals({
           maxWidth={460}
         >
           <form onSubmit={onSaveStage} className={styles.form}>
+            {errorBanner}
             <div className={styles.field}>
               <label className={styles.label}>{tr("Stage Title *", "Название раздела *")}</label>
               <input
@@ -226,6 +244,7 @@ export default function AuthoringModals({
           maxWidth={640}
         >
           <form onSubmit={onSaveLesson} className={styles.form}>
+            {errorBanner}
             <div className={styles.field}>
               <label className={styles.label}>{tr("Lesson Title *", "Название урока *")}</label>
               <input
@@ -548,6 +567,7 @@ export default function AuthoringModals({
           maxWidth={680}
         >
           <form onSubmit={onSaveQuiz} className={styles.form}>
+            {errorBanner}
             <div className={styles.field}>
               <label className={styles.label}>{tr("Quiz Title *", "Название квиза *")}</label>
               <input

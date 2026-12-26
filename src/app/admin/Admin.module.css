@@ -1379,6 +1379,7 @@
 }
 
 .modal {
+  position: relative;
   width: 100%;
   max-width: 520px;
   max-height: 90vh;
@@ -1411,6 +1412,11 @@
   margin-bottom: 18px;
 }
 
+.modalHeader > div {
+  min-width: 0;
+  flex: 1;
+}
+
 .modalHeader h2 {
   margin: 0;
   color: var(--navy);
@@ -1425,8 +1431,13 @@
 }
 
 .modalClose {
-  width: 34px;
-  height: 34px;
+  width: 36px;
+  height: 36px;
+  min-width: 36px;
+  min-height: 36px;
+  flex-shrink: 0;
+  position: relative;
+  z-index: 2;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -1435,6 +1446,13 @@
   background: var(--surface-alt);
   color: var(--muted);
   cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+
+.modalClose:hover {
+  background: var(--wise-surface-hover, var(--surface-alt));
+  color: var(--navy);
+  border-color: var(--wise-border-strong, var(--border));
 }
 
 .formStack {

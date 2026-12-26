@@ -234,7 +234,9 @@ export default function StudentAssignmentsPage() {
       setActiveTask(task);
       try {
         const detail = await assignmentsApi.getById(task.id);
-        setActiveTask(detail);
+        if (detail) {
+          setActiveTask((prev) => (prev?.id === task.id ? detail : prev));
+        }
       } catch {
         // keep snapshot
       }

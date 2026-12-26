@@ -233,11 +233,10 @@ export const studentsApi = {
 
   // --- Student Groups ---
 
-  async listGroups({ includeArchived = false, mainGroupId, color, search } = {}, options = {}) {
+  async listGroups({ mainGroupId, color, search } = {}, options = {}) {
     const list = await apiClient.get("/students/groups", {
       signal: options.signal,
       query: {
-        ...(includeArchived ? { includeArchived: true } : {}),
         ...(mainGroupId ? { mainGroupId } : {}),
         ...(color ? { color } : {}),
         ...(search?.trim() ? { search: search.trim() } : {}),

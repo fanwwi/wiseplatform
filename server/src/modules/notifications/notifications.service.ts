@@ -567,7 +567,9 @@ export class NotificationsService implements OnModuleInit, OnModuleDestroy {
     const defaultTargetHref =
       dto.recipientScope === NotificationRecipientScope.ALL_CURATORS
         ? '/curator/notifications'
-        : '/student/notifications';
+        : dto.recipientScope === NotificationRecipientScope.ALL_MENTORS
+          ? '/mentor/notifications'
+          : '/student/notifications';
 
     for (const uid of uniqueUserIds) {
       await this.dispatch({

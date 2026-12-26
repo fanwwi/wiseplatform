@@ -292,6 +292,7 @@ export default function NotificationCenterWorkspace({ role = "ADMIN" }) {
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [modalError, setModalError] = useState("");
   const [notice, setNotice] = useState("");
   const [reloadTick, setReloadTick] = useState(0);
 
@@ -502,7 +503,7 @@ export default function NotificationCenterWorkspace({ role = "ADMIN" }) {
     e.preventDefault();
     if (!broadcastForm.title.trim() || !broadcastForm.message.trim()) return;
     setBusy(true);
-    setError("");
+    setModalError("");
     try {
       const res = await notificationsApi.createBroadcast(broadcastForm);
       setShowCompose(false);
@@ -523,7 +524,7 @@ export default function NotificationCenterWorkspace({ role = "ADMIN" }) {
       await loadBroadcasts();
       loadInbox();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed.");
+      setModalError(err instanceof Error ? err.message : tr("Failed to send announcement.", "Не удалось отправить объявление."));
     } finally {
       setBusy(false);
     }
@@ -947,10 +948,18 @@ export default function NotificationCenterWorkspace({ role = "ADMIN" }) {
                   "Отправьте объявление вашим студентам, группе или конкретному студенту.",
                 )
           }
-          onClose={() => setShowCompose(false)}
+          onClose={() => {
+            setModalError("");
+            setShowCompose(false);
+          }}
           maxWidth={540}
         >
           <form onSubmit={handleSendBroadcast} className={localStyles.composeForm}>
+            {modalError && (
+              <div role="alert" style={{ padding: "8px 12px", borderRadius: 8, background: "var(--wise-danger-bg)", border: "1px solid var(--wise-danger-border)", color: "var(--wise-danger-text)", fontSize: 13 }}>
+                {modalError}
+              </div>
+            )}
             <div className={styles.formGroup}>
               <label>{tr("Recipients", "Получатели")}</label>
               <WiseSelect

@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { BarChart3, UserCheck, Users } from "lucide-react";
 import { useAuth } from "../../app/providers/AuthProvider";
 import { useLanguage } from "../../i18n/LanguageContext";
@@ -61,7 +61,10 @@ export default function StatisticsWorkspace({ role = "STUDENT" }) {
     return params;
   }, [curatorViewMode, fromDate, isAdmin, isCurator, selectedCurator, selectedMentor, selectedStudent, toDate]);
 
+  const statsReqRef = useRef(0);
+
   const fetchStats = useCallback(async () => {
+    const reqId = ++statsReqRef.current;
     if (!hasTarget) {
       setStats(null);
       setLoading(false);
@@ -71,15 +74,17 @@ export default function StatisticsWorkspace({ role = "STUDENT" }) {
     setLoading(true);
     try {
       const data = await statisticsApi.get(buildQueryParams());
+      if (statsReqRef.current !== reqId) return;
       setStats(data);
       setError("");
     } catch (err) {
+      if (statsReqRef.current !== reqId) return;
       setError(
         err?.message || tr("Failed to load statistics.", "Не удалось загрузить статистику."),
       );
       setStats(null);
     } finally {
-      setLoading(false);
+      if (statsReqRef.current === reqId) setLoading(false);
     }
   }, [buildQueryParams, hasTarget, tr]);
 

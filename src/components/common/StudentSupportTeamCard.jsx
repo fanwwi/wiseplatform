@@ -323,7 +323,7 @@ export default function StudentSupportTeamCard({
           assignedAt: curator?.assignedAt || null,
           profileHref:
             isAdmin && curator?.curatorId
-              ? `/admin/curators/${curator.curatorId}`
+              ? "/admin/curators"
               : null,
           stats: curatorStats,
           accentBg: "var(--wise-info-bg)",

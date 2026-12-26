@@ -214,6 +214,36 @@ export default function AdminBankAndHistoryModals({
     }
   }
 
+  async function handleQuickCreateCategory() {
+    if (!inlineCategoryName.trim()) return;
+    setBusy(true);
+    setModalError("");
+    try {
+      const created = await assignmentsApi.createCategory({
+        name: inlineCategoryName.trim(),
+      });
+      setInlineCategoryName("");
+      if (created?.id) {
+        setTemplateForm((prev) => ({ ...prev, categoryId: created.id }));
+      }
+      onFeedback?.({ type: "success", text: tr("Category created.", "Категория создана.") });
+      onCategoriesChanged?.();
+    } catch (err) {
+      setModalError(err instanceof Error ? err.message : "Failed.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function handleCloseAll() {
+    setModalError("");
+    setNewCategoryName("");
+    setInlineCategoryName("");
+    setTemplateEditor(null);
+    setConfirmTplAction(null);
+    onClose?.();
+  }
+
   if (!activeModal) return null;
 
   return (
@@ -222,7 +252,7 @@ export default function AdminBankAndHistoryModals({
         <Modal
           title={tr("Assignment Categories", "Категории заданий")}
           subtitle={tr("Organize student assignment templates and homework.", "Управляйте категориями заданий для студентов.")}
-          onClose={onClose}
+          onClose={handleCloseAll}
           maxWidth={480}
         >
           <div className={styles.modalForm}>
@@ -455,11 +485,10 @@ export default function AdminBankAndHistoryModals({
             <CategoryQuickCreateRow
               value={inlineCategoryName}
               onChange={setInlineCategoryName}
-              onCreated={(cat) => {
-                setTemplateForm((prev) => ({ ...prev, categoryId: cat.id }));
-                onCategoriesChanged?.();
-              }}
-              tr={tr}
+              onAdd={handleQuickCreateCategory}
+              disabled={busy}
+              placeholder={tr("Quick add category...", "Быстро добавить категорию...")}
+              addLabel={tr("Add", "Добавить")}
             />
             <div className={styles.fieldRow}>
               <div className={styles.field}>

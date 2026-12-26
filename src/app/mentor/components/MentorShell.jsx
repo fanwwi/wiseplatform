@@ -128,12 +128,15 @@ function MentorShellContent({ children }) {
     return (
       <div
         className={styles.modalOverlay}
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="mentor-activation-title"
         style={{ zIndex: 1200 }}
       >
-        <div className={styles.modal} style={{ maxWidth: 500 }}>
+        <div
+          className={styles.modal}
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="mentor-activation-title"
+          style={{ maxWidth: 500 }}
+        >
           <div className={styles.modalHeader}>
             <div>
               <h2 id="mentor-activation-title">

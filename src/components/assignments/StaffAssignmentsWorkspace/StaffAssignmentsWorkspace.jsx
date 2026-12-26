@@ -421,7 +421,9 @@ export default function StaffAssignmentsWorkspace({ role = "CURATOR" }) {
     setDetailRefreshing(true);
     try {
       const fresh = await assignmentsApi.getById(item.id);
-      setDetailTarget(fresh);
+      if (fresh) {
+        setDetailTarget((prev) => (prev?.id === item.id ? fresh : prev));
+      }
     } catch {
       // keep existing row snapshot
     } finally {

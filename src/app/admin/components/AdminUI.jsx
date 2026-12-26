@@ -1,26 +1,43 @@
 "use client";
 
-import { useEffect } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { AlertTriangle, X } from "lucide-react";
 import styles from "../Admin.module.css";
 import uiStyles from "./AdminUI.module.css";
 import { useLanguage } from "../../../i18n/LanguageContext";
 import { getSemanticColorForStatus } from "../../../lib/semanticColors";
 
+// Tracks mounted modal order so Escape always dismisses only the topmost modal.
+const activeModalStack = [];
+
 export function Modal({ title, subtitle, onClose, maxWidth = 540, children }) {
+  const modalId = useId();
+  const onCloseRef = useRef(onClose);
   useEffect(() => {
+    onCloseRef.current = onClose;
+  }, [onClose]);
+
+  useEffect(() => {
+    activeModalStack.push(modalId);
     const onKeyDown = (e) => {
-      if (e.key === "Escape") onClose();
+      if (e.key !== "Escape" || e.defaultPrevented) return;
+      if (activeModalStack[activeModalStack.length - 1] !== modalId) return;
+      e.preventDefault();
+      onCloseRef.current?.();
     };
     window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [onClose]);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+      const idx = activeModalStack.lastIndexOf(modalId);
+      if (idx !== -1) activeModalStack.splice(idx, 1);
+    };
+  }, [modalId]);
 
   return (
     <div
       className={styles.modalOverlay}
       onMouseDown={(e) => {
-        if (e.target === e.currentTarget) onClose();
+        if (e.target === e.currentTarget) onClose?.();
       }}
     >
       <div
@@ -38,7 +55,7 @@ export function Modal({ title, subtitle, onClose, maxWidth = 540, children }) {
           <button
             type="button"
             className={styles.modalClose}
-            onClick={onClose}
+            onClick={() => onClose?.()}
             aria-label="Close modal"
           >
             <X size={18} />
@@ -55,12 +72,35 @@ export function ConfirmDialog({
   message,
   confirmLabel = "Confirm",
   danger = false,
+  busy = false,
   onConfirm,
   onCancel,
 }) {
   const { t } = useLanguage();
+  const [submitting, setSubmitting] = useState(false);
+  const inFlightRef = useRef(false);
+  const isBusy = Boolean(busy || submitting);
+
+  async function handleConfirm() {
+    if (isBusy || inFlightRef.current) return;
+    inFlightRef.current = true;
+    setSubmitting(true);
+    try {
+      await onConfirm?.();
+    } finally {
+      inFlightRef.current = false;
+      setSubmitting(false);
+    }
+  }
+
   return (
-    <Modal title={title} onClose={onCancel} maxWidth={420}>
+    <Modal
+      title={title}
+      onClose={() => {
+        if (!isBusy) onCancel?.();
+      }}
+      maxWidth={420}
+    >
       <div
         className={`${uiStyles.confirmCallout} ${
           danger ? uiStyles.confirmCalloutDanger : ""
@@ -79,13 +119,15 @@ export function ConfirmDialog({
           type="button"
           className={styles.secondaryButton}
           onClick={onCancel}
+          disabled={isBusy}
         >
           {t("common.cancel")}
         </button>
         <button
           type="button"
           className={`${styles.primaryButton} ${danger ? uiStyles.dangerButton : ""}`}
-          onClick={onConfirm}
+          onClick={handleConfirm}
+          disabled={isBusy}
         >
           {confirmLabel}
         </button>

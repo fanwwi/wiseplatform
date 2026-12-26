@@ -325,7 +325,9 @@ export default function AdminAssignmentsWorkspace() {
     setReviewTarget(item);
     try {
       const fresh = await assignmentsApi.getById(item.id);
-      if (fresh) setReviewTarget(fresh);
+      if (fresh) {
+        setReviewTarget((prev) => (prev?.id === item.id ? fresh : prev));
+      }
     } catch {
       // keep existing row snapshot
     }
@@ -388,7 +390,7 @@ export default function AdminAssignmentsWorkspace() {
       title: item.title || "",
       description: item.description || "",
       personalInstruction: item.personalInstruction || "",
-      priority: item.priority || "MEDIUM",
+      priority: item.rawPriority || "MEDIUM",
       status: item.rawStatus || "ASSIGNED",
       currentDeadlineAt: item.currentDeadlineAt
         ? isoToDateTimeLocal(item.currentDeadlineAt, viewerTimezone)

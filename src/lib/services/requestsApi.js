@@ -113,7 +113,6 @@ export const requestsApi = {
 
   async resubmit(requestId, payload = {}) {
     const body = cleanPayload({
-      title: payload.title?.trim(),
       categoryId: payload.categoryId || undefined,
       description: payload.description?.trim(),
       deadlineAt: toIsoDate(payload.deadlineAt || payload.deadline),

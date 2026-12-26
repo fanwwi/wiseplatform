@@ -127,6 +127,8 @@ export default function TargetCountryPicker({
     };
     const handleKey = (e) => {
       if (e.key === "Escape") {
+        e.preventDefault();
+        e.stopPropagation();
         setOpen(false);
         setAddingMode(false);
         setNewCountryName("");

@@ -15,6 +15,7 @@ import { learningApi } from "../../../../lib/services/learningApi";
 export default function DeleteModuleModal({
   moduleTarget,
   busy = false,
+  externalError = "",
   onConfirmDelete,
   onClose,
 }) {
@@ -24,7 +25,8 @@ export default function DeleteModuleModal({
     impact: null,
     error: "",
   });
-  const [confirmed, setConfirmed] = useState(false);
+  const [confirmedModuleId, setConfirmedModuleId] = useState(null);
+  const confirmed = Boolean(moduleTarget?.id && confirmedModuleId === moduleTarget.id);
 
   useEffect(() => {
     if (!moduleTarget?.id) return;
@@ -95,8 +97,20 @@ export default function DeleteModuleModal({
           </div>
         </div>
 
-        {error && (
-          <div style={{ color: "var(--wise-danger-text)", fontSize: 13 }}>{error}</div>
+        {(externalError || error) && (
+          <div
+            role="alert"
+            style={{
+              padding: "10px 12px",
+              borderRadius: 10,
+              background: "var(--wise-danger-bg)",
+              border: "1px solid var(--wise-danger-border)",
+              color: "var(--wise-danger-text)",
+              fontSize: 13,
+            }}
+          >
+            {externalError || error}
+          </div>
         )}
 
         {loading ? (
@@ -166,7 +180,9 @@ export default function DeleteModuleModal({
           <input
             type="checkbox"
             checked={confirmed}
-            onChange={(e) => setConfirmed(e.target.checked)}
+            onChange={(e) =>
+              setConfirmedModuleId(e.target.checked ? moduleTarget.id : null)
+            }
             style={{ marginTop: 2 }}
           />
           <span>

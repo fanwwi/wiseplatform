@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   Calendar,
   CalendarCheck,
@@ -35,7 +35,10 @@ export default function AdminAvailabilityOverview({
 
   const [editingTarget, setEditingTarget] = useState(null);
 
+  const reqIdRef = useRef(0);
+
   const loadOverview = useCallback(async () => {
+    const reqId = ++reqIdRef.current;
     setLoading(true);
     setError("");
     try {
@@ -43,8 +46,10 @@ export default function AdminAvailabilityOverview({
         hostRole: roleFilter,
         search,
       });
+      if (reqIdRef.current !== reqId) return;
       setOverview(res);
     } catch (err) {
+      if (reqIdRef.current !== reqId) return;
       setError(
         err instanceof Error
           ? err.message
@@ -54,7 +59,7 @@ export default function AdminAvailabilityOverview({
             ),
       );
     } finally {
-      setLoading(false);
+      if (reqIdRef.current === reqId) setLoading(false);
     }
   }, [roleFilter, search, tr]);
 

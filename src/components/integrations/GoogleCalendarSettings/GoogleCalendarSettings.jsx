@@ -1335,7 +1335,10 @@ export default function GoogleCalendarSettings({
         <Modal
           title={tr("Disconnect Google Calendar", "Отключить Google Календарь")}
           onClose={() => {
-            if (!disconnecting) setShowDisconnectModal(false);
+            if (!disconnecting) {
+              setShowDisconnectModal(false);
+              setRemoveSyncedOnDisconnect(false);
+            }
           }}
         >
           <div className={styles.disconnectBox}>
@@ -1368,7 +1371,10 @@ export default function GoogleCalendarSettings({
                 type="button"
                 className={adminStyles.secondaryButton}
                 disabled={disconnecting}
-                onClick={() => setShowDisconnectModal(false)}
+                onClick={() => {
+                  setShowDisconnectModal(false);
+                  setRemoveSyncedOnDisconnect(false);
+                }}
               >
                 {tr("Cancel", "Отмена")}
               </button>

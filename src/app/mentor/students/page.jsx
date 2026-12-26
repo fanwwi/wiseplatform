@@ -789,9 +789,9 @@ export default function MentorStudentsPage() {
             <div className={styles.formField}>
               <label>{tr("Target Countries", "Целевые страны")}</label>
               <TargetCountryPicker
-                value={form.targetCountries}
+                values={form.targetCountries}
                 onChange={(vals) => setForm((f) => ({ ...f, targetCountries: vals }))}
-                availableCountries={targetCountries}
+                extraCountries={targetCountries}
               />
             </div>
 

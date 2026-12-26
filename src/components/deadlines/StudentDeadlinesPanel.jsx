@@ -10,7 +10,8 @@ import {
 } from "lucide-react";
 
 import styles from "../../app/admin/Admin.module.css";
-import { Modal, StatusBadge } from "../../app/admin/components/AdminUI";
+import { ConfirmDialog, Modal, StatusBadge } from "../../app/admin/components/AdminUI";
+import { useAuth } from "../../app/providers/AuthProvider";
 import { useLanguage } from "../../i18n/LanguageContext";
 import { deadlinesApi } from "../../lib/services/deadlinesApi";
 
@@ -19,10 +20,13 @@ export default function StudentDeadlinesPanel({
   readOnly = false,
   onMutated,
 }) {
+  const { user } = useAuth();
   const { tr } = useLanguage();
+  const effectiveRole = user?.role || "";
   const [items, setItems] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [modalError, setModalError] = useState("");
   const [busy, setBusy] = useState(false);
 
   const [showAdd, setShowAdd] = useState(false);
@@ -38,6 +42,15 @@ export default function StudentDeadlinesPanel({
   const [newDueAt, setNewDueAt] = useState("");
   const [reason, setReason] = useState("");
   const [historyTarget, setHistoryTarget] = useState(null);
+  const [archiveTarget, setArchiveTarget] = useState(null);
+
+  const canManageDeadline = (dl) => {
+    if (readOnly) return false;
+    if (effectiveRole === "ADMIN") return true;
+    if (effectiveRole === "CURATOR") return dl.ownerRole !== "MENTOR";
+    if (effectiveRole === "MENTOR") return dl.ownerRole !== "CURATOR";
+    return false;
+  };
 
   const [reloadTick, setReloadTick] = useState(0);
   const load = useCallback(() => {
@@ -71,7 +84,7 @@ export default function StudentDeadlinesPanel({
     e.preventDefault();
     if (!form.title.trim() || !form.dueAt) return;
     setBusy(true);
-    setError("");
+    setModalError("");
     try {
       await deadlinesApi.create({ ...form, studentId });
       setShowAdd(false);
@@ -79,21 +92,22 @@ export default function StudentDeadlinesPanel({
       await load();
       onMutated?.();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed.");
+      setModalError(err instanceof Error ? err.message : tr("Failed to create deadline.", "Не удалось создать дедлайн."));
     } finally {
       setBusy(false);
     }
   };
 
   const handleToggleComplete = async (dl) => {
-    if (readOnly) return;
+    if (!canManageDeadline(dl)) return;
     setBusy(true);
+    setError("");
     try {
       await deadlinesApi.update(dl.id, { isCompleted: !dl.isCompleted });
       await load();
       onMutated?.();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed.");
+      setError(err instanceof Error ? err.message : tr("Failed to update deadline.", "Не удалось обновить дедлайн."));
     } finally {
       setBusy(false);
     }
@@ -103,7 +117,7 @@ export default function StudentDeadlinesPanel({
     e.preventDefault();
     if (!rescheduleTarget || !newDueAt || !reason.trim()) return;
     setBusy(true);
-    setError("");
+    setModalError("");
     try {
       await deadlinesApi.reschedule(rescheduleTarget.id, { newDueAt, reason });
       setRescheduleTarget(null);
@@ -112,21 +126,24 @@ export default function StudentDeadlinesPanel({
       await load();
       onMutated?.();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed.");
+      setModalError(err instanceof Error ? err.message : tr("Failed to reschedule deadline.", "Не удалось перенести дедлайн."));
     } finally {
       setBusy(false);
     }
   };
 
-  const handleArchive = async (dl) => {
-    if (readOnly) return;
+  const handleConfirmArchive = async () => {
+    if (!archiveTarget || !canManageDeadline(archiveTarget)) return;
     setBusy(true);
+    setError("");
     try {
-      await deadlinesApi.archive(dl.id);
+      await deadlinesApi.archive(archiveTarget.id);
+      setArchiveTarget(null);
       await load();
       onMutated?.();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed.");
+      setArchiveTarget(null);
+      setError(err instanceof Error ? err.message : tr("Failed to archive deadline.", "Не удалось архивировать дедлайн."));
     } finally {
       setBusy(false);
     }
@@ -147,7 +164,14 @@ export default function StudentDeadlinesPanel({
           </p>
         </div>
         {!readOnly && (
-          <button type="button" className={styles.primaryButton} onClick={() => setShowAdd(true)}>
+          <button
+            type="button"
+            className={styles.primaryButton}
+            onClick={() => {
+              setModalError("");
+              setShowAdd(true);
+            }}
+          >
             <Plus size={14} />
             {tr("Add Deadline", "Добавить дедлайн")}
           </button>
@@ -222,7 +246,7 @@ export default function StudentDeadlinesPanel({
                           <History size={13} /> {dl.history.length}
                         </button>
                       )}
-                      {!readOnly && (
+                      {canManageDeadline(dl) && (
                         <>
                           <button
                             type="button"
@@ -238,6 +262,7 @@ export default function StudentDeadlinesPanel({
                             className={styles.smallButton}
                             disabled={busy}
                             onClick={() => {
+                              setModalError("");
                               setRescheduleTarget(dl);
                               setNewDueAt(dl.date || "");
                               setReason("");
@@ -250,7 +275,7 @@ export default function StudentDeadlinesPanel({
                             type="button"
                             className={styles.smallButton}
                             disabled={busy}
-                            onClick={() => handleArchive(dl)}
+                            onClick={() => setArchiveTarget(dl)}
                             title={tr("Archive", "Архив")}
                           >
                             <Archive size={13} />
@@ -269,10 +294,18 @@ export default function StudentDeadlinesPanel({
       {showAdd && (
         <Modal
           title={tr("Add Student Deadline", "Добавить дедлайн")}
-          onClose={() => setShowAdd(false)}
+          onClose={() => {
+            setModalError("");
+            setShowAdd(false);
+          }}
           maxWidth={500}
         >
           <form onSubmit={handleCreate} style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+            {modalError && (
+              <div role="alert" style={{ padding: "8px 12px", borderRadius: 8, background: "var(--wise-danger-bg)", border: "1px solid var(--wise-danger-border)", color: "var(--wise-danger-text)", fontSize: 13 }}>
+                {modalError}
+              </div>
+            )}
             <div className={styles.formGroup}>
               <label>{tr("Title *", "Название *")}</label>
               <input
@@ -332,10 +365,18 @@ export default function StudentDeadlinesPanel({
       {rescheduleTarget && (
         <Modal
           title={`${tr("Reschedule Deadline", "Перенести дедлайн")}: ${rescheduleTarget.title}`}
-          onClose={() => setRescheduleTarget(null)}
+          onClose={() => {
+            setModalError("");
+            setRescheduleTarget(null);
+          }}
           maxWidth={480}
         >
           <form onSubmit={handleReschedule} style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+            {modalError && (
+              <div role="alert" style={{ padding: "8px 12px", borderRadius: 8, background: "var(--wise-danger-bg)", border: "1px solid var(--wise-danger-border)", color: "var(--wise-danger-text)", fontSize: 13 }}>
+                {modalError}
+              </div>
+            )}
             <div style={{ fontSize: 12.5, color: "var(--wise-text-secondary)" }}>
               {tr("Current due date", "Текущий срок")}: <strong>{rescheduleTarget.date}</strong> ·{" "}
               {tr("Initial", "Исходный")}: <strong>{rescheduleTarget.initialDate}</strong>
@@ -401,6 +442,21 @@ export default function StudentDeadlinesPanel({
             ))}
           </div>
         </Modal>
+      )}
+
+      {archiveTarget && (
+        <ConfirmDialog
+          title={tr("Archive Deadline", "Архивировать дедлайн")}
+          message={tr(
+            `Archive "${archiveTarget.title}"?`,
+            `Архивировать дедлайн «${archiveTarget.title}»?`,
+          )}
+          confirmLabel={tr("Archive", "Архивировать")}
+          danger
+          busy={busy}
+          onConfirm={handleConfirmArchive}
+          onCancel={() => setArchiveTarget(null)}
+        />
       )}
     </div>
   );

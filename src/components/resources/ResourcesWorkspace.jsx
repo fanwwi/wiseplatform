@@ -584,6 +584,7 @@ export default function ResourcesWorkspace({ role = "ADMIN" }) {
                 <button
                   type="button"
                   className={styles.secondaryButton}
+                  disabled={busy}
                   onClick={() => handleToggleBookmark(readerTarget)}
                 >
                   <Bookmark size={14} />
@@ -594,6 +595,7 @@ export default function ResourcesWorkspace({ role = "ADMIN" }) {
                 <button
                   type="button"
                   className={styles.primaryButton}
+                  disabled={busy}
                   onClick={() => handleMarkComplete(readerTarget)}
                 >
                   <CheckCircle2 size={14} />
@@ -790,16 +792,34 @@ export default function ResourcesWorkspace({ role = "ADMIN" }) {
             "Add or archive categories used to organize the Knowledge Base.",
             "Добавляйте и управляйте категориями для базы знаний.",
           )}
-          onClose={() => setShowCatModal(false)}
+          onClose={() => {
+            setModalError("");
+            setShowCatModal(false);
+          }}
           maxWidth={480}
         >
           <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+            {modalError && (
+              <div
+                role="alert"
+                style={{
+                  padding: "10px 12px",
+                  borderRadius: 10,
+                  background: "var(--wise-danger-bg)",
+                  border: "1px solid var(--wise-danger-border)",
+                  color: "var(--wise-danger-text)",
+                  fontSize: 13,
+                }}
+              >
+                {modalError}
+              </div>
+            )}
             <form
               onSubmit={async (e) => {
                 e.preventDefault();
                 if (!newCategoryName.trim()) return;
                 setBusy(true);
-                setError("");
+                setModalError("");
                 try {
                   const createdCat = await resourcesApi.createCategory(newCategoryName.trim());
                   setNewCategoryName("");
@@ -812,7 +832,7 @@ export default function ResourcesWorkspace({ role = "ADMIN" }) {
                   }
                   load();
                 } catch (err) {
-                  setModalError(err instanceof Error ? err.message : "Failed.");
+                  setModalError(err instanceof Error ? err.message : tr("Failed to add category.", "Не удалось добавить категорию."));
                 } finally {
                   setBusy(false);
                 }
@@ -858,9 +878,16 @@ export default function ResourcesWorkspace({ role = "ADMIN" }) {
                     disabled={busy}
                     onClick={async () => {
                       setBusy(true);
+                      setModalError("");
                       try {
                         await resourcesApi.archiveCategory(c.id);
                         load();
+                      } catch (err) {
+                        setModalError(
+                          err instanceof Error
+                            ? err.message
+                            : tr("Failed to archive category.", "Не удалось архивировать категорию."),
+                        );
                       } finally {
                         setBusy(false);
                       }

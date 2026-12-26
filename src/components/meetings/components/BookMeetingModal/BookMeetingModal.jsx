@@ -110,8 +110,8 @@ export default function BookMeetingModal({
   );
   const [notes, setNotes] = useState(() => editingMeeting?.notes || "");
 
-  const [slotsLoading, setSlotsLoading] = useState(!isDirectStudentSlotBooking);
   const [slotsData, setSlotsData] = useState(null);
+  const [loadedFetchKey, setLoadedFetchKey] = useState("");
   const [slotsReloadTick, setSlotsReloadTick] = useState(0);
   const [busy, setBusy] = useState(false);
   const [modalError, setModalError] = useState("");
@@ -124,11 +124,19 @@ export default function BookMeetingModal({
   );
 
   const editingMeetingId = editingMeeting?.id || undefined;
+  const missingAdminHost =
+    isAdmin &&
+    ((hostRole === "CURATOR" && !curatorId) ||
+      (hostRole === "MENTOR" && !mentorId));
+  const currentFetchKey = `${hostRole}:${curatorId}:${mentorId}:${studentId}:${viewerTimezone}:${editingMeetingId || ""}:${slotsReloadTick}`;
+  const slotsLoading =
+    open &&
+    !isDirectStudentSlotBooking &&
+    !missingAdminHost &&
+    loadedFetchKey !== currentFetchKey;
 
   useEffect(() => {
-    if (!open || isDirectStudentSlotBooking) return;
-    if (isAdmin && hostRole === "CURATOR" && !curatorId) return;
-    if (isAdmin && hostRole === "MENTOR" && !mentorId) return;
+    if (!open || isDirectStudentSlotBooking || missingAdminHost) return;
 
     let active = true;
     const controller = new AbortController();
@@ -169,7 +177,7 @@ export default function BookMeetingModal({
         setSlotsData(null);
       })
       .finally(() => {
-        if (active) setSlotsLoading(false);
+        if (active) setLoadedFetchKey(currentFetchKey);
       });
 
     return () => {
@@ -179,6 +187,8 @@ export default function BookMeetingModal({
   }, [
     open,
     isDirectStudentSlotBooking,
+    missingAdminHost,
+    currentFetchKey,
     isAdmin,
     isStudent,
     hostRole,

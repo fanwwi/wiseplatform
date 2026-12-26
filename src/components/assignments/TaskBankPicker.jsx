@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   BookOpen,
   Check,
@@ -72,8 +72,11 @@ export default function TaskBankPicker({
     };
   }, [open]);
 
+  const reqIdRef = useRef(0);
+
   const loadTemplates = useCallback(async () => {
     if (!open) return;
+    const reqId = ++reqIdRef.current;
     setLoading(true);
     setError("");
     try {
@@ -85,6 +88,7 @@ export default function TaskBankPicker({
         page,
         limit: 8,
       });
+      if (reqIdRef.current !== reqId) return;
       setTemplates(res?.data || []);
       setMeta({
         page: res?.meta?.page || page,
@@ -92,13 +96,14 @@ export default function TaskBankPicker({
         total: res?.meta?.total || (res?.data || []).length,
       });
     } catch (err) {
+      if (reqIdRef.current !== reqId) return;
       setError(
         err instanceof Error
           ? err.message
           : tr("Could not load Task Bank.", "Не удалось загрузить банк заданий."),
       );
     } finally {
-      setLoading(false);
+      if (reqIdRef.current === reqId) setLoading(false);
     }
   }, [open, search, categoryId, assignmentType, priority, page, tr]);
 

@@ -78,8 +78,7 @@ function DirectAssignModalInner({
   const [studentSearch, setStudentSearch] = useState("");
 
   // Single-student Goal & Milestone linkage
-  const [studentGoals, setStudentGoals] = useState([]);
-  const [loadingGoals, setLoadingGoals] = useState(false);
+  const [goalsState, setGoalsState] = useState({ studentId: null, goals: [] });
   const [linkMode, setLinkMode] = useState("none"); // "none" | "goal" | "milestone" | "new_milestone"
   const [goalId, setGoalId] = useState("");
   const [milestoneId, setMilestoneId] = useState("");
@@ -143,19 +142,31 @@ function DirectAssignModalInner({
       ? selectedStudentIds[0]
       : null;
 
+  const studentGoals =
+    singleSelectedStudentId && goalsState.studentId === singleSelectedStudentId
+      ? goalsState.goals
+      : [];
+  const loadingGoals = Boolean(
+    singleSelectedStudentId && goalsState.studentId !== singleSelectedStudentId,
+  );
+
   useEffect(() => {
     if (!singleSelectedStudentId) return;
     let active = true;
     goalsApi
       .listByStudent(singleSelectedStudentId)
       .then((res) => {
-        if (active) setStudentGoals(res?.goals || []);
+        if (active) {
+          setGoalsState({
+            studentId: singleSelectedStudentId,
+            goals: res?.goals || [],
+          });
+        }
       })
       .catch(() => {
-        if (active) setStudentGoals([]);
-      })
-      .finally(() => {
-        if (active) setLoadingGoals(false);
+        if (active) {
+          setGoalsState({ studentId: singleSelectedStudentId, goals: [] });
+        }
       });
     return () => {
       active = false;
@@ -199,7 +210,15 @@ function DirectAssignModalInner({
     );
   }, [activeStudents, studentSearch]);
 
+  const resetGoalLinkage = () => {
+    setLinkMode("none");
+    setGoalId("");
+    setMilestoneId("");
+    setNewMilestone({ title: "", description: "", dueAt: "" });
+  };
+
   const toggleStudent = (id) => {
+    resetGoalLinkage();
     setSelectedStudentIds((prev) =>
       prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id],
     );

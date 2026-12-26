@@ -131,12 +131,15 @@ function CuratorShellContent({ children }) {
     return (
       <div
         className={styles.modalOverlay}
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="curator-activation-title"
         style={{ zIndex: 1200 }}
       >
-        <div className={styles.modal} style={{ maxWidth: 500 }}>
+        <div
+          className={styles.modal}
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="curator-activation-title"
+          style={{ maxWidth: 500 }}
+        >
           <div className={styles.modalHeader}>
             <div>
               <h2 id="curator-activation-title">
