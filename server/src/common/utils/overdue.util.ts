@@ -1,16 +1,26 @@
 import { AssignmentStatus, CuratorAssignmentRole, UserRole } from '@prisma/client';
 import { AuthenticatedUser } from '../interfaces/authenticated-user.interface';
 
+export const NON_OVERDUE_ASSIGNMENT_STATUSES: readonly AssignmentStatus[] = [
+  AssignmentStatus.APPROVED,
+  AssignmentStatus.NOT_ACCEPTED,
+  AssignmentStatus.REQUIRES_CHECK,
+  AssignmentStatus.SUBMITTED,
+  AssignmentStatus.UNDER_REVIEW,
+];
+
 /**
- * Canonical overdue status predicate: an assignment is overdue only when
- * it is NOT approved, NOT explicitly rejected (NOT_ACCEPTED), and NOT submitted/under review,
- * and either is marked OVERDUE or past currentDeadlineAt.
+ * Canonical overdue status predicate:
+ * - Never overdue once submitted for review, approved, or explicitly rejected (NOT_ACCEPTED).
+ * - Never overdue if currentDeadlineAt is in the future (even if a stale OVERDUE status remained).
+ * - Never overdue in REVISION_REQUIRED if the student already submitted on time before currentDeadlineAt.
  * Overdue and Not Accepted remain strictly distinct states.
  */
 export function isAssignmentOverdue(
   status: AssignmentStatus,
   currentDeadlineAt: Date,
   now = new Date(),
+  actualSubmittedAt?: Date | null,
 ): boolean {
   if (
     status === AssignmentStatus.APPROVED ||
@@ -21,9 +31,24 @@ export function isAssignmentOverdue(
   ) {
     return false;
   }
-  return (
-    status === AssignmentStatus.OVERDUE || currentDeadlineAt.getTime() < now.getTime()
-  );
+
+  const deadlineMs = currentDeadlineAt.getTime();
+  // If deadline was rescheduled to the future, assignment is not currently overdue
+  if (deadlineMs >= now.getTime()) {
+    return false;
+  }
+
+  // If student already submitted before the deadline and reviewer later requested revisions
+  // without extending the deadline, do not falsely brand the student as overdue.
+  if (
+    status === AssignmentStatus.REVISION_REQUIRED &&
+    actualSubmittedAt &&
+    actualSubmittedAt.getTime() <= deadlineMs
+  ) {
+    return false;
+  }
+
+  return status === AssignmentStatus.OVERDUE || deadlineMs < now.getTime();
 }
 
 export interface AssignmentOwnershipSubject {

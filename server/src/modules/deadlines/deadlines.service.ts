@@ -6,6 +6,7 @@ import {
   Optional,
 } from '@nestjs/common';
 import {
+  AssignmentStatus,
   CuratorAssignmentRole,
   NotificationEventType,
   Prisma,
@@ -15,7 +16,10 @@ import {
 import { AuthenticatedUser } from '../../common/interfaces/authenticated-user.interface';
 import { OwnershipService } from '../../common/services/ownership.service';
 import { computeDaysLateUtc } from '../../common/utils/date-time.util';
-import { resolveAssignmentOwnerRole } from '../../common/utils/overdue.util';
+import {
+  NON_OVERDUE_ASSIGNMENT_STATUSES,
+  resolveAssignmentOwnerRole,
+} from '../../common/utils/overdue.util';
 import { buildPaginatedResponse } from '../../common/utils/pagination.util';
 import { PrismaService } from '../../prisma/prisma.service';
 import { GoogleCalendarService } from '../google-calendar/google-calendar.service';
@@ -270,9 +274,27 @@ export class DeadlinesService {
       });
     }
 
+    const notSubmittedAssignmentClause: Prisma.DeadlineWhereInput = {
+      OR: [
+        { assignmentId: null },
+        {
+          assignment: {
+            status: { notIn: [...NON_OVERDUE_ASSIGNMENT_STATUSES] },
+          },
+        },
+      ],
+    };
+
     const filterWhere: Prisma.DeadlineWhereInput = {
       ...scopeWhere,
-      ...(andClauses.length > 0 ? { AND: andClauses } : {}),
+      ...(andClauses.length > 0 || query.overdueOnly
+        ? {
+            AND: [
+              ...andClauses,
+              ...(query.overdueOnly ? [notSubmittedAssignmentClause] : []),
+            ],
+          }
+        : {}),
       ...(query.category
         ? { category: { equals: query.category, mode: 'insensitive' } }
         : {}),
@@ -341,7 +363,12 @@ export class DeadlinesService {
       this.prisma.deadline.count({ where: filterWhere }),
       this.prisma.deadline.count({ where: scopeWhere }),
       this.prisma.deadline.count({
-        where: { ...scopeWhere, isCompleted: false, currentDueAt: { lt: now } },
+        where: {
+          ...scopeWhere,
+          isCompleted: false,
+          currentDueAt: { lt: now },
+          AND: [notSubmittedAssignmentClause],
+        },
       }),
       this.prisma.deadline.count({
         where: { ...scopeWhere, isCompleted: false, currentDueAt: { gte: now } },
@@ -594,7 +621,10 @@ export class DeadlinesService {
   ) {
     const existing = await this.prisma.deadline.findUnique({
       where: { id: deadlineId },
-      include: { student: { select: { userId: true } } },
+      include: {
+        student: { select: { userId: true } },
+        assignment: { select: { status: true } },
+      },
     });
     if (!existing || existing.archivedAt) {
       throw new NotFoundException(`Deadline "${deadlineId}" not found.`);
@@ -616,8 +646,16 @@ export class DeadlinesService {
 
     const newDueAt = new Date(dto.newDueAt);
     const reason = dto.reason.trim();
+    const linkedSubmitted = Boolean(
+      existing.assignment?.status &&
+        NON_OVERDUE_ASSIGNMENT_STATUSES.includes(
+          existing.assignment.status as AssignmentStatus,
+        ),
+    );
     const wasOverdue =
-      !existing.isCompleted && existing.currentDueAt.getTime() < Date.now();
+      !existing.isCompleted &&
+      !linkedSubmitted &&
+      existing.currentDueAt.getTime() < Date.now();
 
     const updated = await this.prisma.$transaction(async (tx) => {
       await tx.deadlineHistory.create({
@@ -702,7 +740,10 @@ export class DeadlinesService {
   async archive(actor: AuthenticatedUser, deadlineId: string) {
     const existing = await this.prisma.deadline.findUnique({
       where: { id: deadlineId },
-      include: { student: { select: { userId: true } } },
+      include: {
+        student: { select: { userId: true } },
+        assignment: { select: { status: true } },
+      },
     });
     if (!existing || existing.archivedAt) {
       throw new NotFoundException(`Deadline "${deadlineId}" not found.`);

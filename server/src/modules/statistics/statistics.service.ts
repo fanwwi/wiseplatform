@@ -651,12 +651,21 @@ export class StatisticsService {
     let totalMissedDeadlines = 0;
     const assignmentDetails = (detailedAssignments || []).map((a: any) => {
       const ownerRole = resolveAssignmentOwnerRole(a);
-      const overdueNow = isAssignmentOverdue(a.status, a.currentDeadlineAt, now);
+      const overdueNow = isAssignmentOverdue(
+        a.status,
+        a.currentDeadlineAt,
+        now,
+        a.actualSubmittedAt,
+      );
       const latestSub = a.submissions?.[0] ?? null;
+      const firstSub =
+        Array.isArray(a.submissions) && a.submissions.length > 0
+          ? a.submissions[a.submissions.length - 1]
+          : null;
       const latestRev = a.reviews?.[0] ?? null;
       const missed = Math.max(
         Number(a.missedDeadlineCount ?? 0),
-        overdueNow || latestSub?.isLate ? 1 : 0,
+        overdueNow || firstSub?.isLate ? 1 : 0,
       );
       totalMissedDeadlines += missed;
 

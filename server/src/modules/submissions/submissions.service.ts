@@ -333,8 +333,7 @@ export class SubmissionsService {
     }
 
     const now = new Date();
-    const daysLate = computeDaysLateUtc(assignment.currentDeadlineAt, now);
-    const isLate = daysLate > 0;
+    const rawDaysLate = computeDaysLateUtc(assignment.currentDeadlineAt, now);
 
     const txResult = await this.prisma.$transaction(async (tx) => {
       // Lock assignment row to prevent concurrent submission races & allowResubmission bypass
@@ -342,7 +341,13 @@ export class SubmissionsService {
 
       const freshAssignment = await tx.studentAssignment.findUnique({
         where: { id: assignment.id },
-        select: { status: true, allowResubmission: true, missedDeadlineCount: true },
+        select: {
+          status: true,
+          allowResubmission: true,
+          missedDeadlineCount: true,
+          currentDeadlineAt: true,
+          actualSubmittedAt: true,
+        },
       });
       if (
         !freshAssignment ||
@@ -356,12 +361,20 @@ export class SubmissionsService {
         );
       }
 
-      // Re-read max attemptNumber inside locked transaction to guarantee monotonic uniqueness
-      const latest = await tx.assignmentSubmission.findFirst({
-        where: { assignmentId: assignment.id },
-        orderBy: { attemptNumber: 'desc' },
-        select: { attemptNumber: true },
-      });
+      // Re-read attempts inside locked transaction to guarantee monotonic uniqueness
+      // and preserve on-time status if the student's first submission was on time.
+      const [latest, firstAttempt] = await Promise.all([
+        tx.assignmentSubmission.findFirst({
+          where: { assignmentId: assignment.id },
+          orderBy: { attemptNumber: 'desc' },
+          select: { attemptNumber: true },
+        }),
+        tx.assignmentSubmission.findFirst({
+          where: { assignmentId: assignment.id },
+          orderBy: { attemptNumber: 'asc' },
+          select: { isLate: true, submittedAt: true },
+        }),
+      ]);
       const latestAttempt = latest?.attemptNumber ?? 0;
       const lockedIsResubmission = latestAttempt > 0;
       if (lockedIsResubmission && !freshAssignment.allowResubmission) {
@@ -371,6 +384,19 @@ export class SubmissionsService {
       }
       const nextAttemptNumber = latestAttempt + 1;
       const isFirstSubmission = !lockedIsResubmission;
+
+      const effectiveDeadline =
+        freshAssignment.currentDeadlineAt ?? assignment.currentDeadlineAt;
+      const firstWasOnTime =
+        lockedIsResubmission &&
+        ((firstAttempt && !firstAttempt.isLate) ||
+          (Boolean(freshAssignment.actualSubmittedAt) &&
+            freshAssignment.actualSubmittedAt!.getTime() <=
+              effectiveDeadline.getTime()));
+      const daysLate = firstWasOnTime
+        ? 0
+        : computeDaysLateUtc(effectiveDeadline, now) ?? rawDaysLate;
+      const isLate = daysLate > 0;
 
       const attachmentsToCreate: Prisma.SubmissionAttachmentCreateWithoutSubmissionInput[] =
         [
@@ -414,7 +440,9 @@ export class SubmissionsService {
       });
 
       const shouldRecordMissedDeadline =
-        isLate && (freshAssignment.missedDeadlineCount ?? 0) === 0;
+        isFirstSubmission &&
+        isLate &&
+        (freshAssignment.missedDeadlineCount ?? 0) === 0;
 
       const updatedAssignment = await tx.studentAssignment.update({
         where: { id: assignment.id },
@@ -422,11 +450,14 @@ export class SubmissionsService {
           status: isFirstSubmission
             ? AssignmentStatus.REQUIRES_CHECK
             : AssignmentStatus.SUBMITTED,
-          actualSubmittedAt: now,
+          // Preserve original on-time submission timestamp when resubmitting revisions
+          ...(isFirstSubmission || !freshAssignment.actualSubmittedAt
+            ? { actualSubmittedAt: now }
+            : {}),
           ...(shouldRecordMissedDeadline
             ? {
                 missedDeadlineCount: { increment: 1 },
-                lastMissedDeadlineAt: assignment.currentDeadlineAt,
+                lastMissedDeadlineAt: effectiveDeadline,
               }
             : {}),
         },

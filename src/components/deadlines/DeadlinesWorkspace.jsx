@@ -853,6 +853,16 @@ export default function DeadlinesWorkspace({ role = "ADMIN" }) {
                         <td>
                           {dl.isCompleted ? (
                             <StatusBadge value="Completed" />
+                          ) : dl.isSubmittedAwaitingReview ? (
+                            <StatusBadge
+                              value={
+                                dl.assignmentStatus === "UNDER_REVIEW"
+                                  ? "Under Review"
+                                  : dl.assignmentStatus === "REQUIRES_CHECK"
+                                    ? "Requires Check"
+                                    : "Submitted"
+                              }
+                            />
                           ) : dl.isOverdue ? (
                             <StatusBadge value="Overdue" />
                           ) : dl.isUrgent ? (

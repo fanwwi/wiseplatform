@@ -1171,16 +1171,21 @@ export class StudentsService {
 
     const totalWithDeadlines = assignments.length;
     const currentOverdueCount = assignments.filter((a) =>
-      isAssignmentOverdue(a.status, a.currentDeadlineAt, now),
+      isAssignmentOverdue(a.status, a.currentDeadlineAt, now, a.actualSubmittedAt),
     ).length;
     const notAcceptedCount = assignments.filter(
       (a) => a.status === 'NOT_ACCEPTED',
     ).length;
 
+    const firstSubByAssignment = new Map<string, (typeof submissions)[number]>();
     const latestSubByAssignment = new Map<string, (typeof submissions)[number]>();
     for (const sub of submissions) {
-      const prev = latestSubByAssignment.get(sub.assignmentId);
-      if (!prev || sub.attemptNumber > prev.attemptNumber) {
+      const prevFirst = firstSubByAssignment.get(sub.assignmentId);
+      if (!prevFirst || sub.attemptNumber < prevFirst.attemptNumber) {
+        firstSubByAssignment.set(sub.assignmentId, sub);
+      }
+      const prevLatest = latestSubByAssignment.get(sub.assignmentId);
+      if (!prevLatest || sub.attemptNumber > prevLatest.attemptNumber) {
         latestSubByAssignment.set(sub.assignmentId, sub);
       }
     }
@@ -1188,7 +1193,7 @@ export class StudentsService {
     let onTimeCount = 0;
     let lateCount = 0;
     let totalDelayDays = 0;
-    for (const sub of latestSubByAssignment.values()) {
+    for (const sub of firstSubByAssignment.values()) {
       if (sub.isLate || sub.daysLate > 0) {
         lateCount += 1;
         totalDelayDays += Math.max(0, sub.daysLate);
@@ -1198,10 +1203,15 @@ export class StudentsService {
     }
 
     const missedDeadlineCount = assignments.reduce((sum, a) => {
-      const overdueNow = isAssignmentOverdue(a.status, a.currentDeadlineAt, now);
-      const latest = latestSubByAssignment.get(a.id);
+      const overdueNow = isAssignmentOverdue(
+        a.status,
+        a.currentDeadlineAt,
+        now,
+        a.actualSubmittedAt,
+      );
+      const firstSub = firstSubByAssignment.get(a.id);
       const recorded = Number(a.missedDeadlineCount ?? 0);
-      const inferred = overdueNow || latest?.isLate ? 1 : 0;
+      const inferred = overdueNow || firstSub?.isLate ? 1 : 0;
       return sum + Math.max(recorded, inferred);
     }, 0);
 
@@ -1226,13 +1236,18 @@ export class StudentsService {
             ? mentorStats
             : null;
       if (!target) continue;
-      const overdueNow = isAssignmentOverdue(a.status, a.currentDeadlineAt, now);
-      const latest = latestSubByAssignment.get(a.id);
+      const overdueNow = isAssignmentOverdue(
+        a.status,
+        a.currentDeadlineAt,
+        now,
+        a.actualSubmittedAt,
+      );
+      const firstSub = firstSubByAssignment.get(a.id);
       target.total += 1;
       if (overdueNow) target.overdue += 1;
       target.missedDeadlines += Math.max(
         Number(a.missedDeadlineCount ?? 0),
-        overdueNow || latest?.isLate ? 1 : 0,
+        overdueNow || firstSub?.isLate ? 1 : 0,
       );
       if (a.status === 'APPROVED') target.accepted += 1;
       else if (a.status === 'NOT_ACCEPTED') target.notAccepted += 1;

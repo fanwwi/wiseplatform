@@ -295,6 +295,7 @@ export class AssignmentsService {
       responsibleReviewerId?: string | null;
       status: AssignmentStatus;
       currentDeadlineAt: Date;
+      actualSubmittedAt?: Date | null;
       assignedBy?: { id?: string; role?: UserRole | null } | null;
     },
   >(
@@ -308,7 +309,12 @@ export class AssignmentsService {
       curatorAssignmentRole: curatorRole,
       isAssignedMentor,
     });
-    const overdue = isAssignmentOverdue(row.status, row.currentDeadlineAt);
+    const overdue = isAssignmentOverdue(
+      row.status,
+      row.currentDeadlineAt,
+      new Date(),
+      row.actualSubmittedAt,
+    );
     const sanitizedRow = this.sanitizeAssignmentForActor(actor, row);
 
     return {
@@ -595,19 +601,15 @@ export class AssignmentsService {
     }
     if (isOverdueFilter) {
       andClauses.push({
-        OR: [
-          { status: AssignmentStatus.OVERDUE },
-          {
-            currentDeadlineAt: { lt: now },
-            status: {
-              in: [
-                AssignmentStatus.ASSIGNED,
-                AssignmentStatus.IN_PROGRESS,
-                AssignmentStatus.REVISION_REQUIRED,
-              ],
-            },
-          },
-        ],
+        currentDeadlineAt: { lt: now },
+        status: {
+          in: [
+            AssignmentStatus.OVERDUE,
+            AssignmentStatus.ASSIGNED,
+            AssignmentStatus.IN_PROGRESS,
+            AssignmentStatus.REVISION_REQUIRED,
+          ],
+        },
       });
     }
     if (query.search?.trim()) {
@@ -666,6 +668,7 @@ export class AssignmentsService {
         select: {
           status: true,
           currentDeadlineAt: true,
+          actualSubmittedAt: true,
           missedDeadlineCount: true,
           creatorRole: true,
           curatorId: true,
@@ -689,7 +692,12 @@ export class AssignmentsService {
       summary.total += 1;
       bucket.total += 1;
 
-      const overdue = isAssignmentOverdue(s.status, s.currentDeadlineAt, now);
+      const overdue = isAssignmentOverdue(
+        s.status,
+        s.currentDeadlineAt,
+        now,
+        s.actualSubmittedAt,
+      );
       if (overdue) {
         summary.overdue += 1;
         bucket.overdue += 1;
@@ -871,19 +879,15 @@ export class AssignmentsService {
     }
     if (isOverdueFilter) {
       andClauses.push({
-        OR: [
-          { status: AssignmentStatus.OVERDUE },
-          {
-            currentDeadlineAt: { lt: now },
-            status: {
-              in: [
-                AssignmentStatus.ASSIGNED,
-                AssignmentStatus.IN_PROGRESS,
-                AssignmentStatus.REVISION_REQUIRED,
-              ],
-            },
-          },
-        ],
+        currentDeadlineAt: { lt: now },
+        status: {
+          in: [
+            AssignmentStatus.OVERDUE,
+            AssignmentStatus.ASSIGNED,
+            AssignmentStatus.IN_PROGRESS,
+            AssignmentStatus.REVISION_REQUIRED,
+          ],
+        },
       });
     }
     if (query?.meetingId) {
@@ -2402,6 +2406,11 @@ export class AssignmentsService {
             ? {
                 currentDeadlineAt: nextDeadline,
                 rescheduleCount: { increment: 1 },
+                ...(dto.status === undefined &&
+                current.status === AssignmentStatus.OVERDUE &&
+                nextDeadline.getTime() > Date.now()
+                  ? { status: AssignmentStatus.IN_PROGRESS }
+                  : {}),
               }
             : {}),
         },

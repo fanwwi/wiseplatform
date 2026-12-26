@@ -11,6 +11,7 @@ import {
 import { escapeCsvCell } from '../../common/utils/csv.util';
 import {
   isAssignmentOverdue,
+  NON_OVERDUE_ASSIGNMENT_STATUSES,
   resolveAssignmentOwnerRole,
 } from '../../common/utils/overdue.util';
 import { PrismaService } from '../../prisma/prisma.service';
@@ -185,6 +186,7 @@ export class ReportsService {
                 isCompleted: true,
                 currentDueAt: true,
                 rescheduleCount: true,
+                assignment: { select: { status: true } },
               },
             })
           : [],
@@ -378,7 +380,13 @@ export class ReportsService {
     const totalDeadlines = deadlines.length;
     const completedDeadlines = deadlines.filter((d) => d.isCompleted).length;
     const overdueDeadlines = deadlines.filter(
-      (d) => !d.isCompleted && d.currentDueAt < now,
+      (d) =>
+        !d.isCompleted &&
+        !(
+          d.assignment?.status &&
+          NON_OVERDUE_ASSIGNMENT_STATUSES.includes(d.assignment.status)
+        ) &&
+        d.currentDueAt < now,
     ).length;
     const upcomingDeadlines7d = deadlines.filter(
       (d) => !d.isCompleted && d.currentDueAt >= now && d.currentDueAt <= inSevenDays,

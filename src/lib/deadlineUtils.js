@@ -220,11 +220,23 @@ export function getDeadlineUrgency(assignment, nowMs = Date.now(), upcomingWindo
     rawStatus === "UNDER_REVIEW" ||
     rawStatus === "REQUIRES_CHECK";
 
+  const actualSubmittedMs = assignment?.actualSubmittedAt
+    ? new Date(assignment.actualSubmittedAt).getTime()
+    : NaN;
+  const revisionAfterOnTimeSubmission =
+    rawStatus === "REVISION_REQUIRED" &&
+    Number.isFinite(actualSubmittedMs) &&
+    Number.isFinite(deadlineMs) &&
+    actualSubmittedMs <= deadlineMs;
+
   const isOverdue =
-    Boolean(assignment?.isOverdue) ||
-    (!NON_OVERDUE_STATUSES.has(rawStatus) &&
-      (rawStatus === "OVERDUE" ||
-        (Number.isFinite(deadlineMs) && deadlineMs < nowMs)));
+    NON_OVERDUE_STATUSES.has(rawStatus) || revisionAfterOnTimeSubmission
+      ? false
+      : Number.isFinite(deadlineMs) && deadlineMs >= nowMs
+        ? false
+        : Boolean(assignment?.isOverdue) ||
+          rawStatus === "OVERDUE" ||
+          (Number.isFinite(deadlineMs) && deadlineMs < nowMs);
 
   const hoursRemaining = Number.isFinite(deadlineMs)
     ? (deadlineMs - nowMs) / 3_600_000

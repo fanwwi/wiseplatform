@@ -340,6 +340,7 @@ describe('BackgroundEventService idempotency & concurrency', () => {
       },
       studentAssignment: {
         update: jest.fn().mockResolvedValue({}),
+        updateMany: jest.fn().mockResolvedValue({ count: 1 }),
       },
       studentIssue: {
         findFirst: jest.fn(async () => createdIssues[0] ?? null),

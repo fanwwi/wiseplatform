@@ -840,11 +840,28 @@ export function mapGoalMilestone(raw) {
               a.mentor?.user?.fullName ||
               a.curator?.user?.fullName ||
               "",
-            isOverdue:
-              a.status === "OVERDUE" ||
-              (["ASSIGNED", "IN_PROGRESS", "REVISION_REQUIRED"].includes(a.status) &&
-                Boolean(a.currentDeadlineAt) &&
-                new Date(a.currentDeadlineAt).getTime() < Date.now()),
+            isOverdue: (() => {
+              const nonOverdue = [
+                "APPROVED",
+                "NOT_ACCEPTED",
+                "SUBMITTED",
+                "UNDER_REVIEW",
+                "REQUIRES_CHECK",
+              ];
+              if (nonOverdue.includes(a.status)) return false;
+              const dlMs = a.currentDeadlineAt
+                ? new Date(a.currentDeadlineAt).getTime()
+                : NaN;
+              if (!Number.isFinite(dlMs) || dlMs >= Date.now()) return false;
+              if (
+                a.status === "REVISION_REQUIRED" &&
+                a.actualSubmittedAt &&
+                new Date(a.actualSubmittedAt).getTime() <= dlMs
+              ) {
+                return false;
+              }
+              return a.status === "OVERDUE" || dlMs < Date.now();
+            })(),
             checklistItems: Array.isArray(a.checklistItems)
               ? a.checklistItems.map(mapAssignmentChecklistItem).filter(Boolean)
               : [],
@@ -1402,13 +1419,29 @@ export function mapAssignment(raw) {
   const responsibleReviewerRole =
     raw.responsibleReviewer?.role || creatorRole;
 
-  const computedIsOverdue =
-    typeof raw.isOverdue === "boolean"
-      ? raw.isOverdue
-      : raw.status === "OVERDUE" ||
-        (["ASSIGNED", "IN_PROGRESS", "REVISION_REQUIRED"].includes(raw.status) &&
-          Boolean(raw.currentDeadlineAt) &&
-          new Date(raw.currentDeadlineAt).getTime() < Date.now());
+  const NON_OVERDUE_RAW_STATUSES = new Set([
+    "APPROVED",
+    "NOT_ACCEPTED",
+    "SUBMITTED",
+    "UNDER_REVIEW",
+    "REQUIRES_CHECK",
+  ]);
+  const computedIsOverdue = (() => {
+    if (NON_OVERDUE_RAW_STATUSES.has(raw.status)) return false;
+    if (typeof raw.isOverdue === "boolean") return raw.isOverdue;
+    const dlMs = raw.currentDeadlineAt
+      ? new Date(raw.currentDeadlineAt).getTime()
+      : NaN;
+    if (!Number.isFinite(dlMs) || dlMs >= Date.now()) return false;
+    if (
+      raw.status === "REVISION_REQUIRED" &&
+      raw.actualSubmittedAt &&
+      new Date(raw.actualSubmittedAt).getTime() <= dlMs
+    ) {
+      return false;
+    }
+    return raw.status === "OVERDUE" || dlMs < Date.now();
+  })();
 
   return {
     id: raw.id,
@@ -1868,7 +1901,19 @@ export function mapDeadline(raw) {
   const now = Date.now();
   const dueMs = currentDueAt ? new Date(currentDueAt).getTime() : null;
   const isCompleted = Boolean(raw.isCompleted || raw.actualCompletedAt);
-  const isOverdue = !isCompleted && dueMs !== null && dueMs < now;
+  const linkedStatus = raw.assignment?.status || null;
+  const isSubmittedAwaitingReview =
+    linkedStatus === "REQUIRES_CHECK" ||
+    linkedStatus === "SUBMITTED" ||
+    linkedStatus === "UNDER_REVIEW" ||
+    linkedStatus === "APPROVED" ||
+    linkedStatus === "NOT_ACCEPTED";
+  const isOverdue =
+    isCompleted || isSubmittedAwaitingReview
+      ? false
+      : typeof raw.isOverdue === "boolean"
+        ? raw.isOverdue
+        : dueMs !== null && dueMs < now;
   const studentName = raw.student?.user?.fullName || raw.studentName || "";
   const ownerRole =
     raw.ownerRole ||
@@ -1916,6 +1961,7 @@ export function mapDeadline(raw) {
     historicalOverdue: Boolean(raw.historicalOverdue),
     isUrgent: Boolean(raw.isUrgent),
     isCompleted,
+    isSubmittedAwaitingReview,
     isOverdue,
     notes: raw.notes || "",
     createdByName: raw.createdBy?.fullName || "",

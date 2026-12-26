@@ -746,6 +746,7 @@ export class NotificationsService implements OnModuleInit, OnModuleDestroy {
           select: {
             id: true,
             status: true,
+            actualSubmittedAt: true,
             creatorRole: true,
             assignedById: true,
             responsibleReviewerId: true,
@@ -765,15 +766,21 @@ export class NotificationsService implements OnModuleInit, OnModuleDestroy {
     let sentOverdue = 0;
 
     for (const dl of deadlines) {
-      // TZ §6.2: If student already submitted on time and work is awaiting review or approved,
-      // never falsely flag as overdue or fire reminders!
+      // TZ §6.2: If student already submitted on time and work is awaiting review, approved,
+      // or returned for revision after an on-time first submission, never falsely flag as overdue!
+      const submittedBeforeDue = Boolean(
+        dl.assignment?.actualSubmittedAt &&
+          dl.assignment.actualSubmittedAt.getTime() <= dl.currentDueAt.getTime(),
+      );
       if (
         dl.assignment &&
         (dl.assignment.status === AssignmentStatus.REQUIRES_CHECK ||
           dl.assignment.status === AssignmentStatus.SUBMITTED ||
           dl.assignment.status === AssignmentStatus.UNDER_REVIEW ||
           dl.assignment.status === AssignmentStatus.APPROVED ||
-          dl.assignment.status === AssignmentStatus.NOT_ACCEPTED)
+          dl.assignment.status === AssignmentStatus.NOT_ACCEPTED ||
+          (dl.assignment.status === AssignmentStatus.REVISION_REQUIRED &&
+            submittedBeforeDue))
       ) {
         continue;
       }
@@ -803,8 +810,20 @@ export class NotificationsService implements OnModuleInit, OnModuleDestroy {
             Boolean(dl.assignment.lastMissedDeadlineAt) &&
             dl.assignment.lastMissedDeadlineAt!.getTime() >=
               dl.currentDueAt.getTime();
-          await this.prisma.studentAssignment.update({
-            where: { id: dl.assignment.id },
+          // Atomic conditional update prevents racing with a concurrent on-time student submission
+          const escalated = await this.prisma.studentAssignment.updateMany({
+            where: {
+              id: dl.assignment.id,
+              actualSubmittedAt: null,
+              status: {
+                in: [
+                  AssignmentStatus.ASSIGNED,
+                  AssignmentStatus.IN_PROGRESS,
+                  AssignmentStatus.REVISION_REQUIRED,
+                  AssignmentStatus.OVERDUE,
+                ],
+              },
+            },
             data: {
               status: AssignmentStatus.OVERDUE,
               ...(!alreadyCountedForThisDeadline
@@ -815,6 +834,10 @@ export class NotificationsService implements OnModuleInit, OnModuleDestroy {
                 : {}),
             },
           });
+          if (escalated.count === 0) {
+            // Assignment was concurrently submitted before escalation executed — skip overdue alert
+            continue;
+          }
         }
 
         // Auto-create deduplicated OVERDUE_ESCALATION StudentIssue if enabled in SystemSetting
