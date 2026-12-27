@@ -844,7 +844,7 @@ export class StatisticsService {
     createdRange?: Prisma.DateTimeFilter,
   ) {
     const now = new Date();
-    const inactivityDays = Number(process.env.INACTIVITY_REMINDER_DAYS || 3);
+    const inactivityDays = Number(process.env.INACTIVITY_REMINDER_DAYS || 2);
     const inactivityCutoff = new Date(
       now.getTime() - inactivityDays * 86_400_000,
     );
@@ -1153,7 +1153,7 @@ export class StatisticsService {
     createdRange?: Prisma.DateTimeFilter,
   ) {
     const now = new Date();
-    const inactivityDays = Number(process.env.INACTIVITY_REMINDER_DAYS || 3);
+    const inactivityDays = Number(process.env.INACTIVITY_REMINDER_DAYS || 2);
     const inactivityCutoff = new Date(
       now.getTime() - inactivityDays * 86_400_000,
     );

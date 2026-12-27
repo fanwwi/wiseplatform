@@ -36,10 +36,11 @@ describe('Phase 2 — Student Fields, Inactivity Reminders, Test Links & Curator
           }),
         },
         user: {
+          findMany: jest.fn(async () => [{ id: 'user-admin-1' }]),
           findUnique: jest.fn(async ({ where }: any) => ({
             id: where.id,
             email: `${where.id}@wise.edu`,
-            fullName: `Curator ${where.id}`,
+            fullName: where.id === 'user-admin-1' ? 'Platform Admin' : `Curator ${where.id}`,
             isActive: true,
             archivedAt: null,
             notificationPreference: {
@@ -85,8 +86,8 @@ describe('Phase 2 — Student Fields, Inactivity Reminders, Test Links & Curator
       return { service, sentNotifications, updatedAssignments, processedEvents };
     }
 
-    it('does not send reminder before the 3-day threshold', async () => {
-      const twoDaysAgo = new Date(Date.now() - 2 * 24 * 60 * 60 * 1000);
+    it('does not send reminder within the 2-day threshold', async () => {
+      const oneDayAgo = new Date(Date.now() - 1 * 24 * 60 * 60 * 1000);
       const { service, sentNotifications } = makeNotificationHarness([
         {
           id: 'assign-1',
@@ -94,19 +95,20 @@ describe('Phase 2 — Student Fields, Inactivity Reminders, Test Links & Curator
           lastInactivityReminderAt: null,
           student: {
             id: 'stu-1',
-            lastCuratorActivityAt: twoDaysAgo,
+            lastCuratorActivityAt: oneDayAgo,
             user: { fullName: 'Amina Bekova' },
           },
-          curator: { id: 'cur-1', userId: 'user-cur-1' },
+          curator: { id: 'cur-1', userId: 'user-cur-1', user: { fullName: 'Curator One' } },
         },
       ]);
 
       const res = await service.runStudentInactivityReminders();
       expect(res.sentReminders).toBe(0);
+      expect(res.sentAdminReminders).toBe(0);
       expect(sentNotifications).toHaveLength(0);
     });
 
-    it('sends a single reminder after >=3 days, deduplicates repeat runs, stops after work, and handles reassignment', async () => {
+    it('sends reminders to both curator and admin after >2 days, deduplicates repeat runs, stops after work, and handles reassignment', async () => {
       const fiveDaysAgo = new Date(Date.now() - 5 * 24 * 60 * 60 * 1000);
       const assignments = [
         {
@@ -118,26 +120,36 @@ describe('Phase 2 — Student Fields, Inactivity Reminders, Test Links & Curator
             lastCuratorActivityAt: fiveDaysAgo,
             user: { fullName: 'Timur Aliev' },
           },
-          curator: { id: 'cur-1', userId: 'user-cur-1' },
+          curator: { id: 'cur-1', userId: 'user-cur-1', user: { fullName: 'Curator One' } },
         },
       ];
       const { service, sentNotifications } = makeNotificationHarness(assignments);
 
-      // 1st run -> sends reminder
+      // 1st run -> sends reminder to curator and admin
       const first = await service.runStudentInactivityReminders();
       expect(first.sentReminders).toBe(1);
-      expect(sentNotifications).toHaveLength(1);
+      expect(first.sentAdminReminders).toBe(1);
+      expect(sentNotifications).toHaveLength(2);
       expect(sentNotifications[0]).toMatchObject({
         recipientUserId: 'user-cur-1',
         eventType: NotificationEventType.STUDENT_INACTIVITY_REMINDER,
         relatedEntityId: 'stu-1',
         targetHref: '/curator/students/stu-1',
       });
+      expect(sentNotifications[1]).toMatchObject({
+        recipientUserId: 'user-admin-1',
+        eventType: NotificationEventType.STUDENT_INACTIVITY_REMINDER,
+        relatedEntityId: 'stu-1',
+        targetHref: '/admin/students/stu-1',
+      });
+      expect(sentNotifications[1].adminHref).toContain('/admin/notifications?compose=1');
+      expect(sentNotifications[1].adminHref).toContain('curatorId=cur-1');
 
       // 2nd immediate run -> deduplicated by cooldown & dedupeKey
       const second = await service.runStudentInactivityReminders();
       expect(second.sentReminders).toBe(0);
-      expect(sentNotifications).toHaveLength(1);
+      expect(second.sentAdminReminders).toBe(0);
+      expect(sentNotifications).toHaveLength(2);
 
       // Curator performs meaningful work -> stops reminders
       assignments[0].student.lastCuratorActivityAt = new Date();
@@ -154,11 +166,13 @@ describe('Phase 2 — Student Fields, Inactivity Reminders, Test Links & Curator
           lastCuratorActivityAt: new Date(Date.now() - 10 * 24 * 60 * 60 * 1000),
           user: { fullName: 'Timur Aliev' },
         },
-        curator: { id: 'cur-2', userId: 'user-cur-2' },
+        curator: { id: 'cur-2', userId: 'user-cur-2', user: { fullName: 'Curator Two' } },
       };
       const reassigned = await service.runStudentInactivityReminders();
       expect(reassigned.sentReminders).toBe(1);
-      expect(sentNotifications[1].recipientUserId).toBe('user-cur-2');
+      expect(reassigned.sentAdminReminders).toBe(1);
+      expect(sentNotifications[2].recipientUserId).toBe('user-cur-2');
+      expect(sentNotifications[3].recipientUserId).toBe('user-admin-1');
     });
   });
 

@@ -1,4 +1,5 @@
 import {
+  NotificationEventType,
   NotificationRecipientScope,
   UserRole,
 } from '@prisma/client';
@@ -81,5 +82,35 @@ describe('NotificationsService.createBroadcast — Role-Specific Default Target 
 
     expect(dispatched[0].targetHref).toBe('/curator/notifications');
     expect(dispatched[1].targetHref).toBe('/student/notifications');
+  });
+
+  it('filters targeted curator reminders when targetCuratorIds is provided', async () => {
+    const { service, dispatched } = buildService();
+    const prismaMock = (service as any).prisma;
+    prismaMock.curatorProfile.findMany.mockResolvedValueOnce([
+      { userId: 'u-curator-selected' },
+    ]);
+
+    await service.createBroadcast(adminActor, {
+      title: 'Reminder: Check in with Amina',
+      message: 'No work recorded in 3 days',
+      eventType: NotificationEventType.STUDENT_INACTIVITY_REMINDER,
+      recipientScope: NotificationRecipientScope.ALL_CURATORS,
+      targetCuratorIds: ['11111111-1111-4111-8111-111111111111'],
+    });
+
+    expect(prismaMock.curatorProfile.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          id: { in: ['11111111-1111-4111-8111-111111111111'] },
+        }),
+      }),
+    );
+    expect(dispatched).toHaveLength(1);
+    expect(dispatched[0].recipientUserId).toBe('u-curator-selected');
+    expect(dispatched[0].eventType).toBe(
+      NotificationEventType.STUDENT_INACTIVITY_REMINDER,
+    );
+    expect(dispatched[0].targetHref).toBe('/curator/notifications');
   });
 });

@@ -6,7 +6,9 @@ import {
   AlertCircle,
   Archive,
   ArrowUpRight,
+  BellRing,
   CheckCircle2,
+  Clock3,
   GraduationCap,
   RefreshCw,
   ShieldAlert,
@@ -22,6 +24,7 @@ import { Modal, StatusBadge } from "../components/AdminUI";
 import WiseSelect from "../../../components/common/WiseSelect";
 import MyStaffTasksWorkspace from "../../../components/tasks/MyStaffTasksWorkspace";
 import { useLanguage } from "../../../i18n/LanguageContext";
+import { formatShortDate } from "../../../lib/formatters";
 import { reportsApi } from "../../../lib/services/reportsApi";
 import { studentsApi } from "../../../lib/services/studentsApi";
 import { curatorsApi } from "../../../lib/services/curatorsApi";
@@ -31,7 +34,7 @@ import { goalsApi } from "../../../lib/services/goalsApi";
 import { applicationsApi } from "../../../lib/services/applicationsApi";
 
 export default function AdminDashboardPage() {
-  const { tr } = useLanguage();
+  const { tr, lang } = useLanguage();
 
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -41,6 +44,9 @@ export default function AdminDashboardPage() {
     activeStudents: 0,
     activeCurators: 0,
     overdueAssignments: 0,
+    inactiveStudentsThresholdDays: 2,
+    inactiveStudentsCount: 0,
+    inactiveStudents: [],
   });
   const [studentTotals, setStudentTotals] = useState({
     total: 0,
@@ -220,6 +226,23 @@ export default function AdminDashboardPage() {
   const attentionStudents = activeStudents.filter(
     (s) => !s.curatorId || Boolean(s.attentionReason),
   );
+  const inactivityThresholdDays = Number(overview.inactiveStudentsThresholdDays) || 2;
+  const inactiveStudents = Array.isArray(overview.inactiveStudents)
+    ? overview.inactiveStudents
+    : [];
+
+  function buildRemindHref(item) {
+    const params = new URLSearchParams({
+      compose: "1",
+      studentId: item.id,
+      studentName: item.name || "",
+      inactiveDays: String(item.inactiveDays ?? inactivityThresholdDays),
+    });
+    if (item.curatorId) {
+      params.set("curatorId", item.curatorId);
+    }
+    return `/admin/notifications?${params.toString()}`;
+  }
 
   const statCards = [
     {
@@ -277,6 +300,16 @@ export default function AdminDashboardPage() {
       icon: AlertCircle,
       tone: "danger",
       href: "/admin/assignments",
+    },
+    {
+      label: tr(
+        `No Work > ${inactivityThresholdDays}d`,
+        `Без работы > ${inactivityThresholdDays} дн.`,
+      ),
+      value: overview.inactiveStudentsCount ?? inactiveStudents.length,
+      icon: Clock3,
+      tone: (overview.inactiveStudentsCount ?? inactiveStudents.length) > 0 ? "warning" : "success",
+      href: "#inactive-students",
     },
   ];
 
@@ -377,6 +410,158 @@ export default function AdminDashboardPage() {
             </Link>
           );
         })}
+      </section>
+
+      {/* Students Without Activity (> 2 Days) */}
+      <section
+        id="inactive-students"
+        className={styles.panel}
+        style={{
+          marginTop: 18,
+          borderColor:
+            inactiveStudents.length > 0 ? "var(--wise-orange-border)" : undefined,
+        }}
+      >
+        <div className={styles.panelHeader}>
+          <div>
+            <h2 style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+              <Clock3 size={18} style={{ color: "var(--wise-orange-dot)" }} />
+              {tr(
+                `Students Without Work (> ${inactivityThresholdDays} Days)`,
+                `Ученики без работы больше ${inactivityThresholdDays} дней`,
+              )}
+              <span
+                style={{
+                  fontSize: 12,
+                  fontWeight: 700,
+                  padding: "2px 9px",
+                  borderRadius: 999,
+                  background:
+                    inactiveStudents.length > 0
+                      ? "var(--wise-orange-bg)"
+                      : "var(--wise-success-bg)",
+                  color:
+                    inactiveStudents.length > 0
+                      ? "var(--wise-orange-text)"
+                      : "var(--wise-success-text)",
+                  border: `1px solid ${
+                    inactiveStudents.length > 0
+                      ? "var(--wise-orange-border)"
+                      : "var(--wise-success-border)"
+                  }`,
+                }}
+              >
+                {inactiveStudents.length}
+              </span>
+            </h2>
+            <p>
+              {tr(
+                `Active students with no recorded curator work for more than ${inactivityThresholdDays} days. Click Remind to notify their curator.`,
+                `Активные ученики, по которым не велась работа более ${inactivityThresholdDays} дней. Нажмите «Напомнить», чтобы отправить напоминание куратору.`,
+              )}
+            </p>
+          </div>
+          <Link
+            href="/admin/notifications?compose=1&scope=SELECTED_CURATORS"
+            className={styles.smallButton}
+          >
+            <BellRing size={13} />
+            {tr("Notify Curators", "Напомнить кураторам")}
+          </Link>
+        </div>
+
+        {loading ? (
+          <p style={{ color: "var(--wise-muted)", fontSize: 13.5 }}>
+            {tr("Checking student activity...", "Проверяем активность по ученикам...")}
+          </p>
+        ) : inactiveStudents.length === 0 ? (
+          <p style={{ color: "var(--wise-success-text)", fontSize: 13.5, fontWeight: 600 }}>
+            {tr(
+              `Great! All active students have had recorded work within the last ${inactivityThresholdDays} days.`,
+              `Отлично! По всем активным ученикам велась работа за последние ${inactivityThresholdDays} дня.`,
+            )}
+          </p>
+        ) : (
+          <div className={styles.listStack}>
+            {inactiveStudents.map((s) => {
+              const isSevere = s.inactiveDays >= 5;
+              return (
+                <div
+                  key={s.id}
+                  className={styles.listRow}
+                  style={{
+                    borderLeft: `4px solid ${isSevere ? "#dc2626" : "#f97316"}`,
+                    paddingLeft: 12,
+                  }}
+                >
+                  <div style={{ minWidth: 0 }}>
+                    <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                      <Link
+                        href={`/admin/students/${s.id}`}
+                        style={{ fontWeight: 700, color: "var(--wise-accent-text)" }}
+                      >
+                        {s.name}
+                      </Link>
+                      <span
+                        style={{
+                          fontSize: 11.5,
+                          fontWeight: 700,
+                          padding: "2px 8px",
+                          borderRadius: 6,
+                          background: isSevere
+                            ? "var(--wise-danger-bg)"
+                            : "var(--wise-orange-bg)",
+                          color: isSevere
+                            ? "var(--wise-danger-text)"
+                            : "var(--wise-orange-text)",
+                          border: `1px solid ${
+                            isSevere
+                              ? "var(--wise-danger-border)"
+                              : "var(--wise-orange-border)"
+                          }`,
+                        }}
+                      >
+                        {tr(
+                          `${s.inactiveDays}d without work`,
+                          `${s.inactiveDays} дн. без работы`,
+                        )}
+                      </span>
+                    </div>
+                    <div style={{ fontSize: 12, color: "var(--wise-muted)", marginTop: 3 }}>
+                      {tr("Curator:", "Куратор:")}{" "}
+                      <strong>
+                        {s.curatorName || tr("Unassigned", "Не назначен")}
+                      </strong>
+                      {" · "}
+                      {s.lastActivityAt
+                        ? `${tr("Last work:", "Последняя работа:")} ${formatShortDate(s.lastActivityAt, lang)}`
+                        : tr("No recorded activity yet", "Активность ещё не зафиксирована")}
+                    </div>
+                  </div>
+
+                  <div style={{ display: "flex", alignItems: "center", gap: 8, flexShrink: 0, flexWrap: "wrap" }}>
+                    <Link
+                      href={buildRemindHref(s)}
+                      className={styles.smallButton}
+                      style={{
+                        background: "#ea580c",
+                        borderColor: "#c2410c",
+                        color: "#ffffff",
+                        fontWeight: 700,
+                      }}
+                    >
+                      <BellRing size={13} />
+                      {tr("Remind", "Напомнить")}
+                    </Link>
+                    <Link href={`/admin/students/${s.id}`} className={styles.smallButton}>
+                      {tr("Profile", "Профиль")}
+                    </Link>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
       </section>
 
       <div

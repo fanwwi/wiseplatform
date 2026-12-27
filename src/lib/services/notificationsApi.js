@@ -75,18 +75,31 @@ export const notificationsApi = {
   },
 
   async createBroadcast(payload) {
+    const isSelectedCurators = payload.recipientScope === "SELECTED_CURATORS";
+    const resolvedScope = isSelectedCurators
+      ? "ALL_CURATORS"
+      : payload.recipientScope || "ALL_STUDENTS";
+    const selectedCuratorIds =
+      isSelectedCurators && Array.isArray(payload.targetCuratorIds)
+        ? Array.from(new Set(payload.targetCuratorIds.filter(Boolean)))
+        : undefined;
+
     const body = cleanPayload({
       eventType: payload.eventType || "NEW_PLAN_VERSION",
       title: payload.title?.trim(),
       message: payload.message?.trim(),
-      recipientScope: payload.recipientScope || "ALL_STUDENTS",
+      recipientScope: resolvedScope,
       targetGroupId:
-        payload.recipientScope === "GROUP"
+        resolvedScope === "GROUP"
           ? payload.targetGroupId || undefined
           : undefined,
       targetStudentId:
-        payload.recipientScope === "INDIVIDUAL_STUDENT"
+        resolvedScope === "INDIVIDUAL_STUDENT"
           ? payload.targetStudentId || undefined
+          : undefined,
+      targetCuratorIds:
+        selectedCuratorIds && selectedCuratorIds.length > 0
+          ? selectedCuratorIds
           : undefined,
       targetHref: payload.targetHref?.trim(),
     });

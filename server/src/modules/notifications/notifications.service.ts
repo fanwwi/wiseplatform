@@ -446,10 +446,17 @@ export class NotificationsService implements OnModuleInit, OnModuleDestroy {
 
     if (dto.recipientScope === NotificationRecipientScope.ALL_CURATORS) {
       if (!isAdmin) {
-        throw new ForbiddenException('Only Admin can broadcast to all curators.');
+        throw new ForbiddenException('Only Admin can broadcast to curators.');
       }
+      const selectedIds = Array.isArray(dto.targetCuratorIds)
+        ? Array.from(new Set(dto.targetCuratorIds.filter(Boolean)))
+        : [];
       const curators = await this.prisma.curatorProfile.findMany({
-        where: { archivedAt: null, status: { not: CuratorStatus.INACTIVE } },
+        where: {
+          archivedAt: null,
+          status: { not: CuratorStatus.INACTIVE },
+          ...(selectedIds.length > 0 ? { id: { in: selectedIds } } : {}),
+        },
         select: { userId: true },
       });
       recipientUserIds = curators.map((c) => c.userId);
@@ -1104,7 +1111,7 @@ export class NotificationsService implements OnModuleInit, OnModuleDestroy {
   }
 
   // ===========================================================================
-  // STUDENT INACTIVITY REMINDERS FOR CURATORS (3+ DAYS WITHOUT MEANINGFUL WORK)
+  // STUDENT INACTIVITY REMINDERS FOR CURATORS & ADMINS (>2 DAYS WITHOUT WORK)
   // ===========================================================================
 
   async runStudentInactivityReminders() {
@@ -1120,7 +1127,12 @@ export class NotificationsService implements OnModuleInit, OnModuleDestroy {
     }
 
     if (!lockAcquired) {
-      return { skippedByLock: true, checkedAssignments: 0, sentReminders: 0 };
+      return {
+        skippedByLock: true,
+        checkedAssignments: 0,
+        sentReminders: 0,
+        sentAdminReminders: 0,
+      };
     }
 
     try {
@@ -1135,7 +1147,7 @@ export class NotificationsService implements OnModuleInit, OnModuleDestroy {
   private async runStudentInactivityRemindersLocked() {
     const thresholdDays = Math.max(
       1,
-      Number(this.configService.get<number>('INACTIVITY_REMINDER_DAYS', 3)) || 3,
+      Number(this.configService.get<number>('INACTIVITY_REMINDER_DAYS', 2)) || 2,
     );
     const cooldownHours = Math.max(
       12,
@@ -1174,12 +1186,25 @@ export class NotificationsService implements OnModuleInit, OnModuleDestroy {
           select: {
             id: true,
             userId: true,
+            user: { select: { fullName: true } },
           },
         },
       },
     });
 
+    const activeAdmins = this.prisma.user?.findMany
+      ? await this.prisma.user.findMany({
+          where: {
+            role: UserRole.ADMIN,
+            isActive: true,
+            archivedAt: null,
+          },
+          select: { id: true },
+        })
+      : [];
+
     let sentReminders = 0;
+    let sentAdminReminders = 0;
 
     for (const assignment of activeAssignments) {
       const lastWorkMs = Math.max(
@@ -1188,7 +1213,7 @@ export class NotificationsService implements OnModuleInit, OnModuleDestroy {
       );
       const inactiveMs = nowMs - lastWorkMs;
 
-      if (inactiveMs < thresholdMs) {
+      if (inactiveMs <= thresholdMs) {
         continue;
       }
 
@@ -1200,10 +1225,14 @@ export class NotificationsService implements OnModuleInit, OnModuleDestroy {
         continue;
       }
 
-      const inactiveDays = Math.floor(inactiveMs / (24 * 60 * 60 * 1000));
+      const inactiveDays = Math.max(
+        thresholdDays,
+        Math.floor(inactiveMs / (24 * 60 * 60 * 1000)),
+      );
       const baselineKey = new Date(lastWorkMs).toISOString().slice(0, 10);
       const bucket = Math.floor(inactiveMs / cooldownMs);
       const dedupeKey = `inactivity:${assignment.id}:${baselineKey}:${bucket}`;
+      const curatorName = assignment.curator.user?.fullName || 'Primary Curator';
 
       const dispatched = await this.dispatch({
         recipientUserId: assignment.curator.userId,
@@ -1218,8 +1247,37 @@ export class NotificationsService implements OnModuleInit, OnModuleDestroy {
         dedupeKey,
       });
 
-      if (dispatched) {
-        sentReminders += 1;
+      const remindQuery = new URLSearchParams({
+        compose: '1',
+        curatorId: assignment.curator.id,
+        studentId: assignment.student.id,
+        studentName: assignment.student.user.fullName,
+        inactiveDays: String(inactiveDays),
+      }).toString();
+
+      let adminDispatchedAny = false;
+      for (const admin of activeAdmins) {
+        if (admin.id === assignment.curator.userId) continue;
+        const adminNotif = await this.dispatch({
+          recipientUserId: admin.id,
+          eventType: NotificationEventType.STUDENT_INACTIVITY_REMINDER,
+          title: `No Activity (>2d): ${assignment.student.user.fullName}`,
+          message: `No work has been recorded for ${assignment.student.user.fullName} in ${inactiveDays} day(s). Curator: ${curatorName}. Click "Remind" to send a reminder to the curator.`,
+          relatedEntityType: 'StudentProfile',
+          relatedEntityId: assignment.student.id,
+          targetHref: `/admin/students/${assignment.student.id}`,
+          adminHref: `/admin/notifications?${remindQuery}`,
+          sendEmail: false,
+          dedupeKey: `inactivity-admin:${assignment.id}:${baselineKey}:${bucket}:${admin.id}`,
+        });
+        if (adminNotif) {
+          sentAdminReminders += 1;
+          adminDispatchedAny = true;
+        }
+      }
+
+      if (dispatched || adminDispatchedAny) {
+        if (dispatched) sentReminders += 1;
         await this.prisma.curatorStudentAssignment.update({
           where: { id: assignment.id },
           data: { lastInactivityReminderAt: now },
@@ -1231,6 +1289,7 @@ export class NotificationsService implements OnModuleInit, OnModuleDestroy {
       skippedByLock: false,
       checkedAssignments: activeAssignments.length,
       sentReminders,
+      sentAdminReminders,
     };
   }
 }

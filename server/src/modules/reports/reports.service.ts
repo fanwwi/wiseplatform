@@ -22,7 +22,15 @@ export class ReportsService {
   constructor(private readonly prisma: PrismaService) {}
 
   async getPlatformOverview() {
-    const [activeStudents, activeCurators, overdueAssignments] =
+    const now = new Date();
+    const nowMs = now.getTime();
+    const thresholdDays = Math.max(
+      1,
+      Number(process.env.INACTIVITY_REMINDER_DAYS || 2) || 2,
+    );
+    const thresholdMs = thresholdDays * 24 * 60 * 60 * 1000;
+
+    const [activeStudents, activeCurators, overdueAssignments, activeStudentRows] =
       await Promise.all([
         this.prisma.studentProfile.count({
           where: { status: StudentStatus.ACTIVE, archivedAt: null },
@@ -33,13 +41,71 @@ export class ReportsService {
         this.prisma.studentAssignment.count({
           where: { status: AssignmentStatus.OVERDUE, archivedAt: null },
         }),
+        this.prisma.studentProfile.findMany({
+          where: { status: StudentStatus.ACTIVE, archivedAt: null },
+          select: {
+            id: true,
+            lastCuratorActivityAt: true,
+            createdAt: true,
+            user: { select: { fullName: true, email: true } },
+            curatorAssignments: {
+              where: {
+                isActive: true,
+                assignmentRole: CuratorAssignmentRole.PRIMARY,
+              },
+              select: {
+                assignedAt: true,
+                curator: {
+                  select: {
+                    id: true,
+                    user: { select: { fullName: true } },
+                  },
+                },
+              },
+              take: 1,
+            },
+          },
+        }),
       ]);
+
+    const inactiveStudents = activeStudentRows
+      .map((s) => {
+        const primary = s.curatorAssignments[0] ?? null;
+        const lastActivityMs = s.lastCuratorActivityAt?.getTime() ?? 0;
+        const baselineMs = primary
+          ? Math.max(primary.assignedAt.getTime(), lastActivityMs)
+          : Math.max(lastActivityMs, s.createdAt.getTime());
+        const inactiveMs = Math.max(0, nowMs - baselineMs);
+        if (inactiveMs <= thresholdMs) {
+          return null;
+        }
+        return {
+          id: s.id,
+          name: s.user.fullName,
+          email: s.user.email,
+          curatorId: primary?.curator?.id ?? null,
+          curatorName: primary?.curator?.user?.fullName ?? null,
+          lastActivityAt: s.lastCuratorActivityAt
+            ? s.lastCuratorActivityAt.toISOString()
+            : null,
+          inactiveDays: Math.max(
+            thresholdDays,
+            Math.floor(inactiveMs / (24 * 60 * 60 * 1000)),
+          ),
+          inactiveHours: Math.floor(inactiveMs / (60 * 60 * 1000)),
+        };
+      })
+      .filter((item): item is NonNullable<typeof item> => Boolean(item))
+      .sort((a, b) => b.inactiveHours - a.inactiveHours);
 
     return {
       activeStudents,
       activeCurators,
       overdueAssignments,
-      generatedAt: new Date().toISOString(),
+      inactiveStudentsThresholdDays: thresholdDays,
+      inactiveStudentsCount: inactiveStudents.length,
+      inactiveStudents,
+      generatedAt: now.toISOString(),
     };
   }
 

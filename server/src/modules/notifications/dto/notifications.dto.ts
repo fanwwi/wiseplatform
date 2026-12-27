@@ -6,6 +6,8 @@ import {
 } from '@prisma/client';
 import { Transform } from 'class-transformer';
 import {
+  ArrayUnique,
+  IsArray,
   IsBoolean,
   IsEnum,
   IsNotEmpty,
@@ -125,6 +127,17 @@ export class CreateBroadcastDto {
   @IsOptional()
   @IsUUID('4')
   targetStudentId?: string;
+
+  @ApiPropertyOptional({
+    type: [String],
+    description:
+      'Optional list of CuratorProfile UUIDs when recipientScope is ALL_CURATORS to target specific selected curators',
+  })
+  @IsOptional()
+  @IsArray()
+  @ArrayUnique()
+  @IsUUID('4', { each: true })
+  targetCuratorIds?: string[];
 
   @ApiPropertyOptional({ maxLength: 300 })
   @IsOptional()

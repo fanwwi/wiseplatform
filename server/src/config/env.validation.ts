@@ -136,11 +136,11 @@ export class EnvironmentVariables {
   @Max(600)
   PRESENCE_DB_SYNC_INTERVAL_SECONDS = 60;
 
-  @Transform(toOptionalNumber(3))
+  @Transform(toOptionalNumber(2))
   @IsInt()
   @Min(1)
   @Max(30)
-  INACTIVITY_REMINDER_DAYS = 3;
+  INACTIVITY_REMINDER_DAYS = 2;
 
   @Transform(toOptionalNumber(72))
   @IsInt()

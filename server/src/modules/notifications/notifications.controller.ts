@@ -112,10 +112,19 @@ export class NotificationsController {
   @Roles(UserRole.ADMIN)
   @ApiOperation({
     summary:
-      'Trigger idempotent 3-day, 24-hour, and overdue deadline reminders (Admin only)',
+      'Trigger idempotent deadline, meeting, overdue, and >2-day student inactivity reminders (Admin only)',
   })
-  runReminders() {
-    return this.notificationsService.runDeadlineReminders();
+  async runReminders() {
+    const [deadlineRes, inactivityRes] = await Promise.all([
+      this.notificationsService.runDeadlineReminders(),
+      this.notificationsService.runStudentInactivityReminders(),
+    ]);
+    return {
+      ...deadlineRes,
+      sentInactivityReminders: inactivityRes.sentReminders,
+      sentAdminInactivityReminders: inactivityRes.sentAdminReminders ?? 0,
+      checkedInactivityAssignments: inactivityRes.checkedAssignments,
+    };
   }
 
   @Post('reminders/inactivity/run')
@@ -123,7 +132,7 @@ export class NotificationsController {
   @Roles(UserRole.ADMIN)
   @ApiOperation({
     summary:
-      'Trigger idempotent 3+ day student inactivity reminders for curators (Admin only)',
+      'Trigger idempotent >2-day student inactivity reminders for curators and admins (Admin only)',
   })
   runInactivityReminders() {
     return this.notificationsService.runStudentInactivityReminders();

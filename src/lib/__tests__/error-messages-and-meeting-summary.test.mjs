@@ -149,4 +149,17 @@ test("NotificationCenterWorkspace assigns distinct high-contrast tones and stand
   assert.match(css, /\.itemToneReminderGold/);
   assert.match(css, /\.itemToneReminderMagenta/);
   assert.match(css, /\.itemToneReminderOrange/);
+  assert.match(jsx, /SELECTED_CURATORS/);
+  assert.match(jsx, /handleRemindFromNotification/);
+});
+
+test("Admin Dashboard shows >2-day inactive students with Remind redirect to notifications", () => {
+  const dashPath = path.resolve(
+    process.cwd(),
+    "src/app/admin/dashboard/page.jsx",
+  );
+  const src = fs.readFileSync(dashPath, "utf8");
+  assert.match(src, /inactiveStudents/);
+  assert.match(src, /\/admin\/notifications\?/);
+  assert.match(src, /Напомнить/);
 });
