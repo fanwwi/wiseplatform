@@ -189,6 +189,30 @@
   gap: 6px;
 }
 
+.fieldLabelRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.charCount {
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--wise-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.charCountWarn {
+  color: var(--wise-warning-text);
+  font-weight: 600;
+}
+
+.charCountLimit {
+  color: var(--wise-danger-text);
+  font-weight: 650;
+}
+
 .input,
 .select,
 .textarea {

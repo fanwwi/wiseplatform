@@ -1,3 +1,8 @@
+import {
+  formatApiErrorMessage,
+  getDefaultMessageForStatus,
+} from "./errorMessages.js";
+
 function resolveApiBaseUrl() {
   const fallback =
     process.env.NODE_ENV === "production"
@@ -26,13 +31,17 @@ let activeRefreshPromise = null;
 let authFailureHandler = null;
 
 export class ApiError extends Error {
-  constructor(message, { status = 0, code = "API_ERROR", details = null, path = "" } = {}) {
+  constructor(
+    message,
+    { status = 0, code = "API_ERROR", details = null, path = "", rawMessage = "" } = {},
+  ) {
     super(message);
     this.name = "ApiError";
     this.status = status;
     this.code = code;
     this.details = details;
     this.path = path;
+    this.rawMessage = rawMessage || message;
   }
 }
 
@@ -61,7 +70,7 @@ function buildUrl(path, query) {
   return url.toString();
 }
 
-function normalizeErrorMessage(payload, fallback) {
+function extractRawErrorMessage(payload, fallback) {
   if (!payload) return fallback;
   if (typeof payload === "string") return payload;
   if (Array.isArray(payload.message)) {
@@ -185,8 +194,14 @@ export async function apiRequest(
       throw err;
     }
     throw new ApiError(
-      "Unable to reach the WISE server. Please check your connection and try again.",
-      { status: 0, code: "NETWORK_ERROR", path: normalizedPath },
+      getDefaultMessageForStatus(0, "NETWORK_ERROR"),
+      {
+        status: 0,
+        code: "NETWORK_ERROR",
+        path: normalizedPath,
+        rawMessage:
+          err instanceof Error && err.message ? err.message : "NETWORK_ERROR",
+      },
     );
   }
 
@@ -228,23 +243,26 @@ export async function apiRequest(
     authFailureHandler();
   }
 
-  throw new ApiError(
-    normalizeErrorMessage(
-      payload,
-      response.status === 401
-        ? "Your session has expired. Please sign in again."
-        : `Request failed with status ${response.status}.`,
-    ),
-    {
-      status: response.status,
-      code:
-        payload && typeof payload === "object" && payload.error
-          ? payload.error
-          : `HTTP_${response.status}`,
-      details: payload,
-      path: normalizedPath,
-    },
+  const errorCode =
+    payload && typeof payload === "object" && payload.error
+      ? payload.error
+      : `HTTP_${response.status}`;
+  const rawMessage = extractRawErrorMessage(
+    payload,
+    `HTTP_${response.status}`,
   );
+  const friendlyMessage = formatApiErrorMessage(payload, {
+    status: response.status,
+    code: errorCode,
+  });
+
+  throw new ApiError(friendlyMessage, {
+    status: response.status,
+    code: errorCode,
+    details: payload,
+    path: normalizedPath,
+    rawMessage,
+  });
 }
 
 export const apiClient = {

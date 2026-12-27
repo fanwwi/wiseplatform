@@ -31,10 +31,27 @@ import {
   getEffectiveTimezone,
   isoToDateTimeLocal,
 } from "../../../../lib/deadlineUtils";
+import { getFriendlyErrorMessage } from "../../../../lib/errorMessages";
 import { formatDateTime, formatShortDate } from "../../../../lib/formatters";
 import { meetingsApi } from "../../../../lib/services/meetingsApi";
 import { toSafeExternalUrl } from "../../../../lib/urlSafety";
 import styles from "./MeetingDetailsModal.module.css";
+
+const MEETING_SUMMARY_MAX_LENGTH = 10000;
+const MEETING_NOTE_FIELD_MAX_LENGTH = 5000;
+
+function formatCharCount(count, max, lang) {
+  const locale = lang === "ru" ? "ru-RU" : "en-US";
+  return `${count.toLocaleString(locale)} / ${max.toLocaleString(locale)}`;
+}
+
+function getCharCountClass(count, max) {
+  if (count >= max) return `${styles.charCount} ${styles.charCountLimit}`;
+  if (count >= Math.floor(max * 0.9)) {
+    return `${styles.charCount} ${styles.charCountWarn}`;
+  }
+  return styles.charCount;
+}
 
 function toDateInputValue(iso) {
   if (!iso) return "";
@@ -193,8 +210,11 @@ export default function MeetingDetailsModal({
       );
     } catch (err) {
       setLocalError(
-        err?.message ||
+        getFriendlyErrorMessage(
+          err,
           tr("Failed to save meeting notes.", "Не удалось сохранить заметки встречи."),
+          lang,
+        ),
       );
     } finally {
       setLocalBusy(false);
@@ -245,8 +265,11 @@ export default function MeetingDetailsModal({
       );
     } catch (err) {
       setLocalError(
-        err?.message ||
+        getFriendlyErrorMessage(
+          err,
           tr("Failed to publish meeting follow-up.", "Не удалось опубликовать материалы встречи."),
+          lang,
+        ),
       );
     } finally {
       setLocalBusy(false);
@@ -287,8 +310,11 @@ export default function MeetingDetailsModal({
       );
     } catch (err) {
       setLocalError(
-        err?.message ||
+        getFriendlyErrorMessage(
+          err,
           tr("Failed to save follow-up task.", "Не удалось сохранить задачу."),
+          lang,
+        ),
       );
     } finally {
       setLocalBusy(false);
@@ -306,8 +332,11 @@ export default function MeetingDetailsModal({
       await refreshMeeting();
     } catch (err) {
       setLocalError(
-        err?.message ||
+        getFriendlyErrorMessage(
+          err,
           tr("Failed to update task status.", "Не удалось обновить статус задачи."),
+          lang,
+        ),
       );
     } finally {
       setLocalBusy(false);
@@ -332,8 +361,11 @@ export default function MeetingDetailsModal({
       );
     } catch (err) {
       setLocalError(
-        err?.message ||
+        getFriendlyErrorMessage(
+          err,
           tr("Failed to publish task.", "Не удалось опубликовать задачу."),
+          lang,
+        ),
       );
     } finally {
       setLocalBusy(false);
@@ -351,8 +383,11 @@ export default function MeetingDetailsModal({
       setLocalNotice(tr("Follow-up task removed.", "Задача удалена."));
     } catch (err) {
       setLocalError(
-        err?.message ||
+        getFriendlyErrorMessage(
+          err,
           tr("Failed to delete follow-up task.", "Не удалось удалить задачу."),
+          lang,
+        ),
       );
     } finally {
       setLocalBusy(false);
@@ -401,8 +436,11 @@ export default function MeetingDetailsModal({
       await refreshMeeting();
     } catch (err) {
       setLocalError(
-        err?.message ||
+        getFriendlyErrorMessage(
+          err,
           tr("Failed to save personal follow-up task.", "Не удалось сохранить личную задачу."),
+          lang,
+        ),
       );
     } finally {
       setLocalBusy(false);
@@ -420,8 +458,11 @@ export default function MeetingDetailsModal({
       await refreshMeeting();
     } catch (err) {
       setLocalError(
-        err?.message ||
+        getFriendlyErrorMessage(
+          err,
           tr("Failed to update advisor task.", "Не удалось обновить задачу."),
+          lang,
+        ),
       );
     } finally {
       setLocalBusy(false);
@@ -439,8 +480,11 @@ export default function MeetingDetailsModal({
       setLocalNotice(tr("Advisor task removed.", "Личная задача удалена."));
     } catch (err) {
       setLocalError(
-        err?.message ||
+        getFriendlyErrorMessage(
+          err,
           tr("Failed to delete advisor task.", "Не удалось удалить задачу."),
+          lang,
+        ),
       );
     } finally {
       setLocalBusy(false);
@@ -491,8 +535,11 @@ export default function MeetingDetailsModal({
       await refreshMeeting();
     } catch (err) {
       setLocalError(
-        err?.message ||
+        getFriendlyErrorMessage(
+          err,
           tr("Failed to save homework.", "Не удалось сохранить домашнее задание."),
+          lang,
+        ),
       );
     } finally {
       setLocalBusy(false);
@@ -797,11 +844,26 @@ export default function MeetingDetailsModal({
             {canManageFollowUp ? (
               <div className={styles.formStack}>
                 <div className={styles.field}>
-                  <label className={styles.fieldLabel}>
-                    {tr("Meeting Summary", "Краткое резюме встречи")}
-                  </label>
+                  <div className={styles.fieldLabelRow}>
+                    <label className={styles.fieldLabel}>
+                      {tr("Meeting Summary", "Краткое резюме встречи")}
+                    </label>
+                    <span
+                      className={getCharCountClass(
+                        (notesForm.meetingSummary || "").length,
+                        MEETING_SUMMARY_MAX_LENGTH,
+                      )}
+                    >
+                      {formatCharCount(
+                        (notesForm.meetingSummary || "").length,
+                        MEETING_SUMMARY_MAX_LENGTH,
+                        lang,
+                      )}
+                    </span>
+                  </div>
                   <textarea
                     className={styles.textarea}
+                    maxLength={MEETING_SUMMARY_MAX_LENGTH}
                     value={notesForm.meetingSummary}
                     onChange={(e) =>
                       setNotesForm({ ...notesForm, meetingSummary: e.target.value })
@@ -814,11 +876,26 @@ export default function MeetingDetailsModal({
                 </div>
 
                 <div className={styles.field}>
-                  <label className={styles.fieldLabel}>
-                    {tr("Topics Discussed", "Обсуждённые темы")}
-                  </label>
+                  <div className={styles.fieldLabelRow}>
+                    <label className={styles.fieldLabel}>
+                      {tr("Topics Discussed", "Обсуждённые темы")}
+                    </label>
+                    <span
+                      className={getCharCountClass(
+                        (notesForm.topicsDiscussed || "").length,
+                        MEETING_NOTE_FIELD_MAX_LENGTH,
+                      )}
+                    >
+                      {formatCharCount(
+                        (notesForm.topicsDiscussed || "").length,
+                        MEETING_NOTE_FIELD_MAX_LENGTH,
+                        lang,
+                      )}
+                    </span>
+                  </div>
                   <textarea
                     className={styles.textarea}
+                    maxLength={MEETING_NOTE_FIELD_MAX_LENGTH}
                     value={notesForm.topicsDiscussed}
                     onChange={(e) =>
                       setNotesForm({ ...notesForm, topicsDiscussed: e.target.value })
@@ -831,11 +908,26 @@ export default function MeetingDetailsModal({
                 </div>
 
                 <div className={styles.field}>
-                  <label className={styles.fieldLabel}>
-                    {tr("Student Progress", "Прогресс студента")}
-                  </label>
+                  <div className={styles.fieldLabelRow}>
+                    <label className={styles.fieldLabel}>
+                      {tr("Student Progress", "Прогресс студента")}
+                    </label>
+                    <span
+                      className={getCharCountClass(
+                        (notesForm.studentProgress || "").length,
+                        MEETING_NOTE_FIELD_MAX_LENGTH,
+                      )}
+                    >
+                      {formatCharCount(
+                        (notesForm.studentProgress || "").length,
+                        MEETING_NOTE_FIELD_MAX_LENGTH,
+                        lang,
+                      )}
+                    </span>
+                  </div>
                   <textarea
                     className={styles.textarea}
+                    maxLength={MEETING_NOTE_FIELD_MAX_LENGTH}
                     value={notesForm.studentProgress}
                     onChange={(e) =>
                       setNotesForm({ ...notesForm, studentProgress: e.target.value })
@@ -848,11 +940,26 @@ export default function MeetingDetailsModal({
                 </div>
 
                 <div className={styles.field}>
-                  <label className={styles.fieldLabel}>
-                    {tr("Problems or Questions Discussed", "Проблемы и вопросы")}
-                  </label>
+                  <div className={styles.fieldLabelRow}>
+                    <label className={styles.fieldLabel}>
+                      {tr("Problems or Questions Discussed", "Проблемы и вопросы")}
+                    </label>
+                    <span
+                      className={getCharCountClass(
+                        (notesForm.problemsOrQuestions || "").length,
+                        MEETING_NOTE_FIELD_MAX_LENGTH,
+                      )}
+                    >
+                      {formatCharCount(
+                        (notesForm.problemsOrQuestions || "").length,
+                        MEETING_NOTE_FIELD_MAX_LENGTH,
+                        lang,
+                      )}
+                    </span>
+                  </div>
                   <textarea
                     className={styles.textarea}
+                    maxLength={MEETING_NOTE_FIELD_MAX_LENGTH}
                     value={notesForm.problemsOrQuestions}
                     onChange={(e) =>
                       setNotesForm({
@@ -868,11 +975,26 @@ export default function MeetingDetailsModal({
                 </div>
 
                 <div className={styles.field}>
-                  <label className={styles.fieldLabel}>
-                    {tr("Additional Comments", "Дополнительные комментарии")}
-                  </label>
+                  <div className={styles.fieldLabelRow}>
+                    <label className={styles.fieldLabel}>
+                      {tr("Additional Comments", "Дополнительные комментарии")}
+                    </label>
+                    <span
+                      className={getCharCountClass(
+                        (notesForm.additionalComments || "").length,
+                        MEETING_NOTE_FIELD_MAX_LENGTH,
+                      )}
+                    >
+                      {formatCharCount(
+                        (notesForm.additionalComments || "").length,
+                        MEETING_NOTE_FIELD_MAX_LENGTH,
+                        lang,
+                      )}
+                    </span>
+                  </div>
                   <textarea
                     className={styles.textarea}
+                    maxLength={MEETING_NOTE_FIELD_MAX_LENGTH}
                     value={notesForm.additionalComments}
                     onChange={(e) =>
                       setNotesForm({
@@ -888,15 +1010,30 @@ export default function MeetingDetailsModal({
                 </div>
 
                 <div className={styles.internalBox}>
-                  <label className={styles.fieldLabel}>
-                    <Lock size={13} />
-                    {tr(
-                      "Private Internal Staff Notes (Never visible to student)",
-                      "Внутренние заметки персонала (никогда не видны студенту)",
-                    )}
-                  </label>
+                  <div className={styles.fieldLabelRow}>
+                    <label className={styles.fieldLabel}>
+                      <Lock size={13} />
+                      {tr(
+                        "Private Internal Staff Notes (Never visible to student)",
+                        "Внутренние заметки персонала (никогда не видны студенту)",
+                      )}
+                    </label>
+                    <span
+                      className={getCharCountClass(
+                        (notesForm.internalStaffNotes || "").length,
+                        MEETING_NOTE_FIELD_MAX_LENGTH,
+                      )}
+                    >
+                      {formatCharCount(
+                        (notesForm.internalStaffNotes || "").length,
+                        MEETING_NOTE_FIELD_MAX_LENGTH,
+                        lang,
+                      )}
+                    </span>
+                  </div>
                   <textarea
                     className={styles.textarea}
+                    maxLength={MEETING_NOTE_FIELD_MAX_LENGTH}
                     value={notesForm.internalStaffNotes}
                     onChange={(e) =>
                       setNotesForm({

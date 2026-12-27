@@ -1,4 +1,5 @@
 import { API_BASE_URL, apiClient, refreshAuthSessionSingleFlight } from '../apiClient.js';
+import { formatApiErrorMessage } from '../errorMessages.js';
 
 export const statisticsApi = {
   get(params = {}) {
@@ -38,8 +39,12 @@ export const statisticsApi = {
       }
     }
     if (!res.ok) {
-      const errText = await res.text().catch(() => 'Export failed');
-      throw new Error(errText || `PDF export failed (${res.status})`);
+      const errText = await res.text().catch(() => '');
+      throw new Error(
+        formatApiErrorMessage(errText, {
+          status: res.status,
+        }),
+      );
     }
 
     const blob = await res.blob();

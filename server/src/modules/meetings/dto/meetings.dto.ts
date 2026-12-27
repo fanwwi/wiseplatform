@@ -232,10 +232,10 @@ export class CancelMeetingDto {
 }
 
 export class SaveMeetingNotesDto {
-  @ApiPropertyOptional({ maxLength: 5000 })
+  @ApiPropertyOptional({ maxLength: 10000 })
   @IsOptional()
   @IsString()
-  @MaxLength(5000)
+  @MaxLength(10000)
   meetingSummary?: string | null;
 
   @ApiPropertyOptional({ maxLength: 5000 })

@@ -19,6 +19,7 @@ import { Modal, StatusBadge } from "../../app/admin/components/AdminUI";
 import { useAuth } from "../../app/providers/AuthProvider";
 import WiseSelect from "../common/WiseSelect";
 import { useLanguage } from "../../i18n/LanguageContext";
+import { formatApiErrorMessage, getFriendlyErrorMessage } from "../../lib/errorMessages";
 import { documentsApi } from "../../lib/services/documentsApi";
 import { toSafeDownloadUrl, toSafeHttpsUrl } from "../../lib/urlSafety";
 
@@ -275,9 +276,11 @@ export default function StudentDocumentsPanel({
       onMutated?.();
     } catch (err) {
       setError(
-        err instanceof Error
-          ? err.message
-          : tr("Failed to re-upload file.", "Не удалось перезагрузить файл."),
+        getFriendlyErrorMessage(
+          err,
+          tr("Failed to re-upload file.", "Не удалось перезагрузить файл."),
+          lang,
+        ),
       );
     } finally {
       setReplacingId(null);
@@ -297,21 +300,23 @@ export default function StudentDocumentsPanel({
         }
         const res = await fetch(directUrl, { credentials: "include" });
         if (!res.ok) {
-          let message = tr(
+          const fallbackMessage = tr(
             "Unable to download document file. Please re-upload it.",
             "Не удалось скачать файл документа. Попробуйте загрузить его повторно.",
           );
+          let payload = null;
           try {
-            const payload = await res.json();
-            if (payload?.message) {
-              message = Array.isArray(payload.message)
-                ? payload.message.join("; ")
-                : String(payload.message);
-            }
+            payload = await res.json();
           } catch {
             // Keep fallback error message
           }
-          throw new Error(message);
+          throw new Error(
+            formatApiErrorMessage(payload, {
+              status: res.status,
+              fallback: fallbackMessage,
+              lang,
+            }),
+          );
         }
         const blob = await res.blob();
         const objectUrl = window.URL.createObjectURL(blob);
@@ -330,12 +335,14 @@ export default function StudentDocumentsPanel({
       }
     } catch (err) {
       setError(
-        err instanceof Error
-          ? err.message
-          : tr(
-              "Failed to download document file.",
-              "Не удалось скачать файл документа.",
-            ),
+        getFriendlyErrorMessage(
+          err,
+          tr(
+            "Failed to download document file.",
+            "Не удалось скачать файл документа.",
+          ),
+          lang,
+        ),
       );
     } finally {
       setDownloadingId(null);
