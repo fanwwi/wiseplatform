@@ -112,6 +112,8 @@
   color: var(--wise-text-secondary);
   line-height: 1.55;
   white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  word-break: break-word;
 }
 
 .meetingLink {
@@ -230,6 +232,11 @@
   min-height: 76px;
   resize: vertical;
   line-height: 1.5;
+}
+
+.summaryTextarea {
+  min-height: 150px;
+  max-height: 440px;
 }
 
 .row2 {

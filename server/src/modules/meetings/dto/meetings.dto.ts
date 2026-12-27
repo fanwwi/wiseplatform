@@ -231,44 +231,58 @@ export class CancelMeetingDto {
   reason?: string;
 }
 
+export const MEETING_SUMMARY_MAX_LENGTH = 20000;
+export const MEETING_NOTE_FIELD_MAX_LENGTH = 5000;
+
+function normalizeMeetingNoteInput(value: unknown): unknown {
+  if (typeof value !== 'string') return value;
+  return value.replace(/\r\n?/g, '\n').trim();
+}
+
 export class SaveMeetingNotesDto {
-  @ApiPropertyOptional({ maxLength: 20000 })
+  @ApiPropertyOptional({ maxLength: MEETING_SUMMARY_MAX_LENGTH })
   @IsOptional()
+  @Transform(({ value }) => normalizeMeetingNoteInput(value))
   @IsString()
-  @MaxLength(20000)
+  @MaxLength(MEETING_SUMMARY_MAX_LENGTH)
   meetingSummary?: string | null;
 
-  @ApiPropertyOptional({ maxLength: 5000 })
+  @ApiPropertyOptional({ maxLength: MEETING_NOTE_FIELD_MAX_LENGTH })
   @IsOptional()
+  @Transform(({ value }) => normalizeMeetingNoteInput(value))
   @IsString()
-  @MaxLength(5000)
+  @MaxLength(MEETING_NOTE_FIELD_MAX_LENGTH)
   topicsDiscussed?: string | null;
 
-  @ApiPropertyOptional({ maxLength: 5000 })
+  @ApiPropertyOptional({ maxLength: MEETING_NOTE_FIELD_MAX_LENGTH })
   @IsOptional()
+  @Transform(({ value }) => normalizeMeetingNoteInput(value))
   @IsString()
-  @MaxLength(5000)
+  @MaxLength(MEETING_NOTE_FIELD_MAX_LENGTH)
   studentProgress?: string | null;
 
-  @ApiPropertyOptional({ maxLength: 5000 })
+  @ApiPropertyOptional({ maxLength: MEETING_NOTE_FIELD_MAX_LENGTH })
   @IsOptional()
+  @Transform(({ value }) => normalizeMeetingNoteInput(value))
   @IsString()
-  @MaxLength(5000)
+  @MaxLength(MEETING_NOTE_FIELD_MAX_LENGTH)
   problemsOrQuestions?: string | null;
 
-  @ApiPropertyOptional({ maxLength: 5000 })
+  @ApiPropertyOptional({ maxLength: MEETING_NOTE_FIELD_MAX_LENGTH })
   @IsOptional()
+  @Transform(({ value }) => normalizeMeetingNoteInput(value))
   @IsString()
-  @MaxLength(5000)
+  @MaxLength(MEETING_NOTE_FIELD_MAX_LENGTH)
   additionalComments?: string | null;
 
   @ApiPropertyOptional({
-    maxLength: 5000,
+    maxLength: MEETING_NOTE_FIELD_MAX_LENGTH,
     description: 'Private internal staff notes (never exposed to students)',
   })
   @IsOptional()
+  @Transform(({ value }) => normalizeMeetingNoteInput(value))
   @IsString()
-  @MaxLength(5000)
+  @MaxLength(MEETING_NOTE_FIELD_MAX_LENGTH)
   internalStaffNotes?: string | null;
 
   @ApiPropertyOptional({

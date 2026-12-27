@@ -183,6 +183,14 @@ export default function MeetingDetailsModal({
       });
       if (res?.meeting) {
         setMeeting(res.meeting);
+        setNotesForm({
+          meetingSummary: res.meeting.meetingSummary || "",
+          topicsDiscussed: res.meeting.topicsDiscussed || "",
+          studentProgress: res.meeting.studentProgress || "",
+          problemsOrQuestions: res.meeting.problemsOrQuestions || "",
+          additionalComments: res.meeting.additionalComments || "",
+          internalStaffNotes: res.meeting.internalStaffNotes || "",
+        });
         onMeetingUpdated?.(res.meeting);
       } else {
         await refreshMeeting();
@@ -248,6 +256,14 @@ export default function MeetingDetailsModal({
       const res = await meetingsApi.publishWorkspace(meeting.id);
       if (res?.meeting) {
         setMeeting(res.meeting);
+        setNotesForm({
+          meetingSummary: res.meeting.meetingSummary || "",
+          topicsDiscussed: res.meeting.topicsDiscussed || "",
+          studentProgress: res.meeting.studentProgress || "",
+          problemsOrQuestions: res.meeting.problemsOrQuestions || "",
+          additionalComments: res.meeting.additionalComments || "",
+          internalStaffNotes: res.meeting.internalStaffNotes || "",
+        });
         onMeetingUpdated?.(res.meeting);
       } else {
         await refreshMeeting();
@@ -862,11 +878,16 @@ export default function MeetingDetailsModal({
                     </span>
                   </div>
                   <textarea
-                    className={styles.textarea}
+                    className={`${styles.textarea} ${styles.summaryTextarea}`}
                     maxLength={MEETING_SUMMARY_MAX_LENGTH}
                     value={notesForm.meetingSummary}
                     onChange={(e) =>
-                      setNotesForm({ ...notesForm, meetingSummary: e.target.value })
+                      setNotesForm({
+                        ...notesForm,
+                        meetingSummary: e.target.value
+                          .replace(/\r\n?/g, "\n")
+                          .slice(0, MEETING_SUMMARY_MAX_LENGTH),
+                      })
                     }
                     placeholder={tr(
                       "Key outcomes and overall summary of the session...",

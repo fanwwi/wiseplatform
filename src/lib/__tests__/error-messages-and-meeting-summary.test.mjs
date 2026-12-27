@@ -129,3 +129,24 @@ test("MeetingDetailsModal enforces 20,000-character limit and counter on meeting
   assert.match(src, /MEETING_SUMMARY_MAX_LENGTH\s*=\s*20000/);
   assert.match(src, /maxLength=\{MEETING_SUMMARY_MAX_LENGTH\}/);
 });
+
+test("NotificationCenterWorkspace assigns distinct high-contrast tones and standout reminder styles", () => {
+  const workspacePath = path.resolve(
+    process.cwd(),
+    "src/components/notifications/NotificationCenterWorkspace.jsx",
+  );
+  const cssPath = path.resolve(
+    process.cwd(),
+    "src/components/notifications/NotificationCenterWorkspace.module.css",
+  );
+  const jsx = fs.readFileSync(workspacePath, "utf8");
+  const css = fs.readFileSync(cssPath, "utf8");
+
+  assert.match(jsx, /REMINDER_GOLD/);
+  assert.match(jsx, /REMINDER_MAGENTA/);
+  assert.match(jsx, /REMINDER_ORANGE/);
+  assert.match(jsx, /id:\s*"reminders"/);
+  assert.match(css, /\.itemToneReminderGold/);
+  assert.match(css, /\.itemToneReminderMagenta/);
+  assert.match(css, /\.itemToneReminderOrange/);
+});

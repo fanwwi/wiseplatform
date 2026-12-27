@@ -3,9 +3,11 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import {
+  AlarmClock,
   AlertTriangle,
   Archive,
   Bell,
+  BellRing,
   CalendarClock,
   CalendarPlus,
   CalendarX,
@@ -43,14 +45,90 @@ import { curatorsApi } from "../../lib/services/curatorsApi";
 import { mentorsApi } from "../../lib/services/mentorsApi";
 
 const TONE_CLASS = {
-  GREEN: { item: localStyles.itemToneGreen, icon: localStyles.iconGreen, dot: "var(--wise-success-dot)" },
-  RED: { item: localStyles.itemToneRed, icon: localStyles.iconRed, dot: "var(--wise-danger-dot)" },
-  AMBER: { item: localStyles.itemToneAmber, icon: localStyles.iconAmber, dot: "var(--wise-warning-dot)" },
-  ORANGE: { item: localStyles.itemToneOrange, icon: localStyles.iconOrange, dot: "var(--wise-orange-dot)" },
-  BLUE: { item: localStyles.itemToneBlue, icon: localStyles.iconBlue, dot: "var(--wise-info-dot)" },
-  TEAL: { item: localStyles.itemToneTeal, icon: localStyles.iconTeal, dot: "var(--wise-teal-dot)" },
-  PURPLE: { item: localStyles.itemTonePurple, icon: localStyles.iconPurple, dot: "var(--wise-purple-dot)" },
-  GRAY: { item: localStyles.itemToneGray, icon: localStyles.iconGray, dot: "var(--wise-neutral-dot)" },
+  GREEN: {
+    item: localStyles.itemToneGreen,
+    icon: localStyles.iconGreen,
+    chip: localStyles.chipGreen,
+    dot: "#059669",
+  },
+  RED: {
+    item: localStyles.itemToneRed,
+    icon: localStyles.iconRed,
+    chip: localStyles.chipRed,
+    dot: "#dc2626",
+  },
+  AMBER: {
+    item: localStyles.itemToneAmber,
+    icon: localStyles.iconAmber,
+    chip: localStyles.chipAmber,
+    dot: "#d97706",
+  },
+  ORANGE: {
+    item: localStyles.itemToneOrange,
+    icon: localStyles.iconOrange,
+    chip: localStyles.chipOrange,
+    dot: "#ea580c",
+  },
+  BLUE: {
+    item: localStyles.itemToneBlue,
+    icon: localStyles.iconBlue,
+    chip: localStyles.chipBlue,
+    dot: "#2563eb",
+  },
+  SKY: {
+    item: localStyles.itemToneSky,
+    icon: localStyles.iconSky,
+    chip: localStyles.chipSky,
+    dot: "#0284c7",
+  },
+  CYAN: {
+    item: localStyles.itemToneCyan,
+    icon: localStyles.iconCyan,
+    chip: localStyles.chipCyan,
+    dot: "#0891b2",
+  },
+  INDIGO: {
+    item: localStyles.itemToneIndigo,
+    icon: localStyles.iconIndigo,
+    chip: localStyles.chipIndigo,
+    dot: "#4f46e5",
+  },
+  PURPLE: {
+    item: localStyles.itemTonePurple,
+    icon: localStyles.iconPurple,
+    chip: localStyles.chipPurple,
+    dot: "#7c3aed",
+  },
+  ROSE: {
+    item: localStyles.itemToneRose,
+    icon: localStyles.iconRose,
+    chip: localStyles.chipRose,
+    dot: "#e11d48",
+  },
+  REMINDER_GOLD: {
+    item: localStyles.itemToneReminderGold,
+    icon: localStyles.iconReminderGold,
+    chip: localStyles.chipReminderGold,
+    dot: "#ca8a04",
+  },
+  REMINDER_MAGENTA: {
+    item: localStyles.itemToneReminderMagenta,
+    icon: localStyles.iconReminderMagenta,
+    chip: localStyles.chipReminderMagenta,
+    dot: "#db2777",
+  },
+  REMINDER_ORANGE: {
+    item: localStyles.itemToneReminderOrange,
+    icon: localStyles.iconReminderOrange,
+    chip: localStyles.chipReminderOrange,
+    dot: "#ea580c",
+  },
+  GRAY: {
+    item: localStyles.itemToneGray,
+    icon: localStyles.iconGray,
+    chip: localStyles.chipGray,
+    dot: "#64748b",
+  },
 };
 
 function resolveNotificationMeta(n) {
@@ -62,6 +140,7 @@ function resolveNotificationMeta(n) {
       icon: AlertTriangle,
       tone: "RED",
       group: "deadlines",
+      isReminder: false,
       labelEn: "Overdue",
       labelRu: "Просрочка",
     };
@@ -71,6 +150,7 @@ function resolveNotificationMeta(n) {
       icon: CheckCircle2,
       tone: "GREEN",
       group: "tasks",
+      isReminder: false,
       labelEn: "Approved",
       labelRu: "Одобрено",
     };
@@ -80,6 +160,7 @@ function resolveNotificationMeta(n) {
       icon: RotateCcw,
       tone: "ORANGE",
       group: "tasks",
+      isReminder: false,
       labelEn: "Requires Revision",
       labelRu: "На доработку",
     };
@@ -87,17 +168,19 @@ function resolveNotificationMeta(n) {
   if (type === "STUDENT_INACTIVITY_REMINDER") {
     return {
       icon: UserRoundX,
-      tone: "ORANGE",
+      tone: "REMINDER_ORANGE",
       group: "attention",
-      labelEn: "Inactivity Alert",
-      labelRu: "Нет активности",
+      isReminder: true,
+      labelEn: "Inactivity Reminder",
+      labelRu: "Напоминание: нет активности",
     };
   }
   if (type === "MEETING_BOOKED") {
     return {
       icon: CalendarPlus,
-      tone: "TEAL",
+      tone: "CYAN",
       group: "meetings",
+      isReminder: false,
       labelEn: "Meeting Booked",
       labelRu: "Новая встреча",
     };
@@ -105,17 +188,19 @@ function resolveNotificationMeta(n) {
   if (type === "MEETING_UPDATED") {
     return {
       icon: CalendarClock,
-      tone: "TEAL",
+      tone: "CYAN",
       group: "meetings",
+      isReminder: false,
       labelEn: "Meeting Updated",
       labelRu: "Встреча изменена",
     };
   }
   if (type === "MEETING_REMINDER") {
     return {
-      icon: Clock3,
-      tone: "TEAL",
+      icon: BellRing,
+      tone: "REMINDER_MAGENTA",
       group: "meetings",
+      isReminder: true,
       labelEn: "Meeting Reminder",
       labelRu: "Напоминание о встрече",
     };
@@ -125,6 +210,7 @@ function resolveNotificationMeta(n) {
       icon: CalendarX,
       tone: "RED",
       group: "meetings",
+      isReminder: false,
       labelEn: "Meeting Cancelled",
       labelRu: "Встреча отменена",
     };
@@ -132,8 +218,9 @@ function resolveNotificationMeta(n) {
   if (type === "MEETING_NOTES_PUBLISHED") {
     return {
       icon: FileCheck2,
-      tone: "TEAL",
+      tone: "INDIGO",
       group: "meetings",
+      isReminder: false,
       labelEn: "Meeting Notes",
       labelRu: "Заметки встречи",
     };
@@ -141,26 +228,29 @@ function resolveNotificationMeta(n) {
   if (type === "MEETING_FOLLOWUP_CREATED") {
     return {
       icon: ClipboardList,
-      tone: "TEAL",
+      tone: "INDIGO",
       group: "meetings",
+      isReminder: false,
       labelEn: "Meeting Follow-up",
       labelRu: "Задача по встрече",
     };
   }
   if (type === "DEADLINE_REMINDER") {
     return {
-      icon: Clock3,
-      tone: "AMBER",
+      icon: AlarmClock,
+      tone: "REMINDER_GOLD",
       group: "deadlines",
-      labelEn: "Upcoming Deadline",
-      labelRu: "Скоро дедлайн",
+      isReminder: true,
+      labelEn: "Deadline Reminder",
+      labelRu: "Напоминание о дедлайне",
     };
   }
   if (type === "DEADLINE_CHANGED") {
     return {
       icon: CalendarClock,
-      tone: "AMBER",
+      tone: "SKY",
       group: "deadlines",
+      isReminder: false,
       labelEn: "Deadline Updated",
       labelRu: "Перенос срока",
     };
@@ -170,6 +260,7 @@ function resolveNotificationMeta(n) {
       icon: ClipboardList,
       tone: "BLUE",
       group: "tasks",
+      isReminder: false,
       labelEn: "New Task",
       labelRu: "Новое задание",
     };
@@ -179,17 +270,29 @@ function resolveNotificationMeta(n) {
       icon: Target,
       tone: "PURPLE",
       group: "goals",
+      isReminder: false,
       labelEn: type === "NEW_GOAL" ? "Goal Update" : "Plan Update",
       labelRu: type === "NEW_GOAL" ? "Цель" : "План",
     };
   }
 
   // Contextual sub-categories within NEW_FEEDBACK / system notices
+  if (titleLower.includes("reminder") || titleLower.includes("напоминан")) {
+    return {
+      icon: BellRing,
+      tone: "REMINDER_GOLD",
+      group: "deadlines",
+      isReminder: true,
+      labelEn: "Reminder",
+      labelRu: "Напоминание",
+    };
+  }
   if (titleLower.includes("requires check") || titleLower.includes("first submission")) {
     return {
       icon: ClipboardCheck,
       tone: "AMBER",
       group: "tasks",
+      isReminder: false,
       labelEn: "Requires Check",
       labelRu: "Требует проверки",
     };
@@ -199,6 +302,7 @@ function resolveNotificationMeta(n) {
       icon: ClipboardCheck,
       tone: "BLUE",
       group: "tasks",
+      isReminder: false,
       labelEn: "Submission",
       labelRu: "Сдача работы",
     };
@@ -208,6 +312,7 @@ function resolveNotificationMeta(n) {
       icon: UserCheck,
       tone: "GREEN",
       group: "system",
+      isReminder: false,
       labelEn: "Account",
       labelRu: "Аккаунт",
     };
@@ -217,6 +322,7 @@ function resolveNotificationMeta(n) {
       icon: FileCheck2,
       tone: "PURPLE",
       group: "tasks",
+      isReminder: false,
       labelEn: "Document",
       labelRu: "Документ",
     };
@@ -224,8 +330,9 @@ function resolveNotificationMeta(n) {
   if (n.broadcastId) {
     return {
       icon: Megaphone,
-      tone: "PURPLE",
+      tone: "ROSE",
       group: "system",
+      isReminder: false,
       labelEn: "Announcement",
       labelRu: "Объявление",
     };
@@ -235,6 +342,7 @@ function resolveNotificationMeta(n) {
     icon: MessageSquareText,
     tone: "BLUE",
     group: "tasks",
+    isReminder: false,
     labelEn: "Feedback",
     labelRu: "Обратная связь",
   };
@@ -258,12 +366,13 @@ function getDateBucket(isoStr, tr) {
 }
 
 const CATEGORY_FILTERS = [
-  { id: "ALL", en: "All", ru: "Все" },
-  { id: "tasks", en: "Tasks & Reviews", ru: "Задания и проверки" },
-  { id: "meetings", en: "Meetings", ru: "Встречи" },
-  { id: "deadlines", en: "Deadlines", ru: "Дедлайны" },
-  { id: "goals", en: "Goals & Plans", ru: "Цели и планы" },
-  { id: "attention", en: "Attention", ru: "Внимание" },
+  { id: "ALL", en: "All", ru: "Все", dot: null },
+  { id: "reminders", en: "Reminders", ru: "Напоминания", dot: "#db2777" },
+  { id: "tasks", en: "Tasks & Reviews", ru: "Задания и проверки", dot: "#2563eb" },
+  { id: "meetings", en: "Meetings", ru: "Встречи", dot: "#0891b2" },
+  { id: "deadlines", en: "Deadlines", ru: "Дедлайны", dot: "#dc2626" },
+  { id: "goals", en: "Goals & Plans", ru: "Цели и планы", dot: "#7c3aed" },
+  { id: "attention", en: "Attention", ru: "Внимание", dot: "#ea580c" },
 ];
 
 /**
@@ -430,8 +539,18 @@ export default function NotificationCenterWorkspace({ role = "ADMIN" }) {
       }
       if (categoryFilter === "ALL") return true;
       const meta = resolveNotificationMeta(n);
+      if (categoryFilter === "reminders") {
+        return Boolean(meta.isReminder);
+      }
       if (categoryFilter === "attention") {
-        return meta.tone === "RED" || meta.tone === "ORANGE" || meta.tone === "AMBER";
+        return (
+          meta.tone === "RED" ||
+          meta.tone === "ORANGE" ||
+          meta.tone === "AMBER" ||
+          meta.tone === "REMINDER_GOLD" ||
+          meta.tone === "REMINDER_ORANGE" ||
+          meta.tone === "REMINDER_MAGENTA"
+        );
       }
       return meta.group === categoryFilter;
     });
@@ -687,6 +806,15 @@ export default function NotificationCenterWorkspace({ role = "ADMIN" }) {
                     setCategoryFilter((prev) => (prev === cat.id ? "ALL" : cat.id))
                   }
                 >
+                  {cat.dot && (
+                    <span
+                      className={localStyles.filterDot}
+                      style={{
+                        background:
+                          categoryFilter === cat.id ? "#ffffff" : cat.dot,
+                      }}
+                    />
+                  )}
                   {lang === "ru" ? cat.ru : cat.en}
                 </button>
               ))}
@@ -763,11 +891,13 @@ export default function NotificationCenterWorkspace({ role = "ADMIN" }) {
                       return (
                         <article
                           key={n.id}
-                          className={`${localStyles.item} ${tone.item} ${!n.isRead ? localStyles.itemUnread : ""}`}
+                          className={`${localStyles.item} ${tone.item} ${
+                            meta.isReminder ? localStyles.itemReminder : ""
+                          } ${!n.isRead ? localStyles.itemUnread : localStyles.itemRead}`}
                         >
                           <div className={localStyles.itemMain}>
                             <div className={`${localStyles.iconBox} ${tone.icon}`}>
-                              <Icon size={16} />
+                              <Icon size={18} strokeWidth={2.2} />
                             </div>
 
                             <div className={localStyles.itemBody}>
@@ -776,11 +906,15 @@ export default function NotificationCenterWorkspace({ role = "ADMIN" }) {
                                   <span
                                     aria-label="Unread"
                                     className={localStyles.unreadDot}
-                                    style={{ background: tone.dot }}
+                                    style={{
+                                      background: tone.dot,
+                                      boxShadow: `0 0 0 3px ${tone.dot}33`,
+                                    }}
                                   />
                                 )}
                                 <span className={localStyles.itemTitle}>{n.title}</span>
-                                <span className={`${localStyles.categoryChip} ${tone.icon}`}>
+                                <span className={`${localStyles.categoryChip} ${tone.chip}`}>
+                                  {meta.isReminder && <BellRing size={11} strokeWidth={2.5} />}
                                   {lang === "ru" ? meta.labelRu : meta.labelEn}
                                 </span>
                                 {(n.senderRole === "MENTOR" ||

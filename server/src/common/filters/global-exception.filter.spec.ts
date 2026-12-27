@@ -5,11 +5,15 @@ import {
   HttpStatus,
   InternalServerErrorException,
   NotFoundException,
+  ValidationPipe,
 } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { plainToInstance } from 'class-transformer';
 import { validate } from 'class-validator';
-import { SaveMeetingNotesDto } from '../../modules/meetings/dto/meetings.dto';
+import {
+  MEETING_SUMMARY_MAX_LENGTH,
+  SaveMeetingNotesDto,
+} from '../../modules/meetings/dto/meetings.dto';
 import { GlobalExceptionFilter } from './global-exception.filter';
 
 function createMockHost(method = 'PATCH', url = '/api/v1/meetings/123/notes') {
@@ -31,6 +35,33 @@ describe('SaveMeetingNotesDto & GlobalExceptionFilter', () => {
   const filter = new GlobalExceptionFilter();
 
   it('accepts meetingSummary up to 20,000 characters and rejects 20,001 characters', async () => {
+    expect(MEETING_SUMMARY_MAX_LENGTH).toBe(20000);
+
+    const pipe = new ValidationPipe({
+      whitelist: true,
+      forbidNonWhitelisted: true,
+      transform: true,
+      transformOptions: {
+        enableImplicitConversion: false,
+      },
+    });
+
+    // Exact full payload shape sent by MeetingDetailsModal, including Cyrillic + CRLF line breaks
+    const fullValidPayload = {
+      meetingSummary: `${'Привет мир!\r\n'.repeat(1600)}${'а'.repeat(800)}`, // 19,200 + 800 = 20,000 after CRLF -> LF
+      topicsDiscussed: 'SAT & essays',
+      studentProgress: '',
+      problemsOrQuestions: '',
+      additionalComments: '',
+      internalStaffNotes: '',
+      publish: false,
+    };
+    const transformed = (await pipe.transform(fullValidPayload, {
+      type: 'body',
+      metatype: SaveMeetingNotesDto,
+    })) as SaveMeetingNotesDto;
+    expect(transformed.meetingSummary?.length).toBe(20000);
+
     const validDto = plainToInstance(SaveMeetingNotesDto, {
       meetingSummary: 'a'.repeat(20000),
     });
