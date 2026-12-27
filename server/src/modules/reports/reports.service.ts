@@ -64,6 +64,18 @@ export class ReportsService {
               },
               take: 1,
             },
+            mentorAssignments: {
+              where: { isActive: true },
+              select: {
+                mentor: {
+                  select: {
+                    id: true,
+                    user: { select: { fullName: true } },
+                  },
+                },
+              },
+              take: 1,
+            },
           },
         }),
       ]);
@@ -71,6 +83,7 @@ export class ReportsService {
     const inactiveStudents = activeStudentRows
       .map((s) => {
         const primary = s.curatorAssignments[0] ?? null;
+        const primaryMentor = s.mentorAssignments[0] ?? null;
         const lastActivityMs = s.lastCuratorActivityAt?.getTime() ?? 0;
         const baselineMs = primary
           ? Math.max(primary.assignedAt.getTime(), lastActivityMs)
@@ -85,6 +98,8 @@ export class ReportsService {
           email: s.user.email,
           curatorId: primary?.curator?.id ?? null,
           curatorName: primary?.curator?.user?.fullName ?? null,
+          mentorId: primaryMentor?.mentor?.id ?? null,
+          mentorName: primaryMentor?.mentor?.user?.fullName ?? null,
           lastActivityAt: s.lastCuratorActivityAt
             ? s.lastCuratorActivityAt.toISOString()
             : null,

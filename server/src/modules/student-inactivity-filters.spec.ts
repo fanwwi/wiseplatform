@@ -142,7 +142,7 @@ describe('Phase 2 — Student Fields, Inactivity Reminders, Test Links & Curator
         relatedEntityId: 'stu-1',
         targetHref: '/admin/students/stu-1',
       });
-      expect(sentNotifications[1].adminHref).toContain('/admin/notifications?compose=1');
+      expect(sentNotifications[1].adminHref).toContain('/admin/notifications?remind=1');
       expect(sentNotifications[1].adminHref).toContain('curatorId=cur-1');
 
       // 2nd immediate run -> deduplicated by cooldown & dedupeKey

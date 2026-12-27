@@ -27,6 +27,7 @@ import { AUTH_COOKIE_NAMES } from '../auth/auth.constants';
 import {
   CreateBroadcastDto,
   ListNotificationsQueryDto,
+  SendStaffReminderDto,
   UpdateNotificationPreferencesDto,
 } from './dto/notifications.dto';
 import { NotificationsService } from './notifications.service';
@@ -105,6 +106,20 @@ export class NotificationsController {
     @Body() dto: CreateBroadcastDto,
   ) {
     return this.notificationsService.createBroadcast(user, dto);
+  }
+
+  @Post('reminders/send')
+  @HttpCode(HttpStatus.OK)
+  @Roles(UserRole.ADMIN)
+  @ApiOperation({
+    summary:
+      'Send a direct reminder notification to selected curators and/or mentors (Admin only)',
+  })
+  sendStaffReminder(
+    @CurrentUser() user: AuthenticatedUser,
+    @Body() dto: SendStaffReminderDto,
+  ) {
+    return this.notificationsService.sendStaffReminder(user, dto);
   }
 
   @Post('reminders/run')

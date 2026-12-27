@@ -75,31 +75,18 @@ export const notificationsApi = {
   },
 
   async createBroadcast(payload) {
-    const isSelectedCurators = payload.recipientScope === "SELECTED_CURATORS";
-    const resolvedScope = isSelectedCurators
-      ? "ALL_CURATORS"
-      : payload.recipientScope || "ALL_STUDENTS";
-    const selectedCuratorIds =
-      isSelectedCurators && Array.isArray(payload.targetCuratorIds)
-        ? Array.from(new Set(payload.targetCuratorIds.filter(Boolean)))
-        : undefined;
-
     const body = cleanPayload({
       eventType: payload.eventType || "NEW_PLAN_VERSION",
       title: payload.title?.trim(),
       message: payload.message?.trim(),
-      recipientScope: resolvedScope,
+      recipientScope: payload.recipientScope || "ALL_STUDENTS",
       targetGroupId:
-        resolvedScope === "GROUP"
+        payload.recipientScope === "GROUP"
           ? payload.targetGroupId || undefined
           : undefined,
       targetStudentId:
-        resolvedScope === "INDIVIDUAL_STUDENT"
+        payload.recipientScope === "INDIVIDUAL_STUDENT"
           ? payload.targetStudentId || undefined
-          : undefined,
-      targetCuratorIds:
-        selectedCuratorIds && selectedCuratorIds.length > 0
-          ? selectedCuratorIds
           : undefined,
       targetHref: payload.targetHref?.trim(),
     });
@@ -107,6 +94,28 @@ export const notificationsApi = {
     return {
       broadcast: mapNotificationBroadcast(raw?.broadcast || raw),
       deliveredCount: Number(raw?.deliveredCount ?? raw?.totalRecipients ?? 0),
+    };
+  },
+
+  async sendStaffReminder(payload) {
+    const curatorIds = Array.isArray(payload.curatorIds)
+      ? Array.from(new Set(payload.curatorIds.filter(Boolean)))
+      : [];
+    const mentorIds = Array.isArray(payload.mentorIds)
+      ? Array.from(new Set(payload.mentorIds.filter(Boolean)))
+      : [];
+    const body = cleanPayload({
+      title: payload.title?.trim(),
+      message: payload.message?.trim(),
+      curatorIds: curatorIds.length > 0 ? curatorIds : undefined,
+      mentorIds: mentorIds.length > 0 ? mentorIds : undefined,
+      studentId: payload.studentId || undefined,
+    });
+    const raw = await apiClient.post("/notifications/reminders/send", body);
+    return {
+      deliveredCount: Number(raw?.deliveredCount ?? 0),
+      curatorCount: Number(raw?.curatorCount ?? 0),
+      mentorCount: Number(raw?.mentorCount ?? 0),
     };
   },
 

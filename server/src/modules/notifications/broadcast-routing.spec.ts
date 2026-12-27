@@ -84,33 +84,39 @@ describe('NotificationsService.createBroadcast — Role-Specific Default Target 
     expect(dispatched[1].targetHref).toBe('/student/notifications');
   });
 
-  it('filters targeted curator reminders when targetCuratorIds is provided', async () => {
+  it('sends direct staff reminders to selected curators and mentors via sendStaffReminder', async () => {
     const { service, dispatched } = buildService();
     const prismaMock = (service as any).prisma;
     prismaMock.curatorProfile.findMany.mockResolvedValueOnce([
-      { userId: 'u-curator-selected' },
+      { id: '11111111-1111-4111-8111-111111111111', userId: 'u-curator-selected' },
+    ]);
+    prismaMock.mentorProfile.findMany.mockResolvedValueOnce([
+      { id: '22222222-2222-4222-8222-222222222222', userId: 'u-mentor-selected' },
     ]);
 
-    await service.createBroadcast(adminActor, {
+    const res = await service.sendStaffReminder(adminActor, {
       title: 'Reminder: Check in with Amina',
       message: 'No work recorded in 3 days',
-      eventType: NotificationEventType.STUDENT_INACTIVITY_REMINDER,
-      recipientScope: NotificationRecipientScope.ALL_CURATORS,
-      targetCuratorIds: ['11111111-1111-4111-8111-111111111111'],
+      curatorIds: ['11111111-1111-4111-8111-111111111111'],
+      mentorIds: ['22222222-2222-4222-8222-222222222222'],
+      studentId: '33333333-3333-4333-8333-333333333333',
     });
 
-    expect(prismaMock.curatorProfile.findMany).toHaveBeenCalledWith(
-      expect.objectContaining({
-        where: expect.objectContaining({
-          id: { in: ['11111111-1111-4111-8111-111111111111'] },
-        }),
-      }),
-    );
-    expect(dispatched).toHaveLength(1);
-    expect(dispatched[0].recipientUserId).toBe('u-curator-selected');
-    expect(dispatched[0].eventType).toBe(
-      NotificationEventType.STUDENT_INACTIVITY_REMINDER,
-    );
-    expect(dispatched[0].targetHref).toBe('/curator/notifications');
+    expect(res).toEqual({
+      deliveredCount: 2,
+      curatorCount: 1,
+      mentorCount: 1,
+    });
+    expect(dispatched).toHaveLength(2);
+    expect(dispatched[0]).toMatchObject({
+      recipientUserId: 'u-curator-selected',
+      eventType: NotificationEventType.STUDENT_INACTIVITY_REMINDER,
+      targetHref: '/curator/students/33333333-3333-4333-8333-333333333333',
+    });
+    expect(dispatched[1]).toMatchObject({
+      recipientUserId: 'u-mentor-selected',
+      eventType: NotificationEventType.STUDENT_INACTIVITY_REMINDER,
+      targetHref: '/mentor/students/33333333-3333-4333-8333-333333333333',
+    });
   });
 });

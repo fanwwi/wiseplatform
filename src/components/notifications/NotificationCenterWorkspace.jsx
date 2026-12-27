@@ -398,12 +398,14 @@ export default function NotificationCenterWorkspace({ role = "ADMIN" }) {
   const [groups, setGroups] = useState([]);
   const [students, setStudents] = useState([]);
   const [curators, setCurators] = useState([]);
-  const [curatorSearch, setCuratorSearch] = useState("");
+  const [mentors, setMentors] = useState([]);
+  const [staffSearch, setStaffSearch] = useState("");
 
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [modalError, setModalError] = useState("");
+  const [reminderError, setReminderError] = useState("");
   const [notice, setNotice] = useState("");
   const [reloadTick, setReloadTick] = useState(0);
 
@@ -414,13 +416,26 @@ export default function NotificationCenterWorkspace({ role = "ADMIN" }) {
     recipientScope: "ALL_STUDENTS",
     targetGroupId: "",
     targetStudentId: "",
-    targetCuratorIds: [],
-    isReminder: false,
-    targetHref: "",
   });
 
-  const openCuratorReminderComposer = useCallback(
-    ({ curatorId = "", studentId = "", studentName = "", inactiveDays = "" } = {}) => {
+  const [showReminderModal, setShowReminderModal] = useState(false);
+  const [reminderForm, setReminderForm] = useState({
+    title: "",
+    message: "",
+    curatorIds: [],
+    mentorIds: [],
+    studentId: "",
+    studentName: "",
+  });
+
+  const openStaffReminderModal = useCallback(
+    ({
+      curatorId = "",
+      mentorId = "",
+      studentId = "",
+      studentName = "",
+      inactiveDays = "",
+    } = {}) => {
       const daysLabel = inactiveDays ? String(inactiveDays) : "2+";
       const safeName = studentName ? studentName.trim() : "";
       const defaultTitle = safeName
@@ -428,30 +443,25 @@ export default function NotificationCenterWorkspace({ role = "ADMIN" }) {
             `Reminder: No activity for ${safeName} (${daysLabel}d)`,
             `Напоминание: нет работы со студентом ${safeName} (${daysLabel} дн.)`,
           )
-        : tr("Reminder for Curator", "Напоминание куратору");
+        : "";
       const defaultMessage = safeName
         ? tr(
-            `No curator work has been recorded for ${safeName} for ${daysLabel} day(s). Please check in with the student, review their assignments, or update their plan.`,
+            `No work has been recorded for ${safeName} for ${daysLabel} day(s). Please check in with the student, review their assignments, or update their plan.`,
             `По студенту ${safeName} не велась работа уже ${daysLabel} дн. Пожалуйста, свяжитесь со студентом, проверьте задания или обновите план работы.`,
           )
-        : tr(
-            "Please review your assigned students and record recent work updates.",
-            "Пожалуйста, проверьте работу по вашим студентам и обновите статусы.",
-          );
+        : "";
 
-      setModalError("");
-      setCuratorSearch("");
-      setBroadcastForm({
+      setReminderError("");
+      setStaffSearch("");
+      setReminderForm({
         title: defaultTitle,
         message: defaultMessage,
-        recipientScope: "SELECTED_CURATORS",
-        targetGroupId: "",
-        targetStudentId: "",
-        targetCuratorIds: curatorId ? [curatorId] : [],
-        isReminder: true,
-        targetHref: studentId ? `/curator/students/${studentId}` : "",
+        curatorIds: curatorId ? [curatorId] : [],
+        mentorIds: mentorId ? [mentorId] : [],
+        studentId: studentId || "",
+        studentName: safeName,
       });
-      setShowCompose(true);
+      setShowReminderModal(true);
     },
     [tr],
   );
@@ -538,15 +548,21 @@ export default function NotificationCenterWorkspace({ role = "ADMIN" }) {
         const ref = await settingsApi.getReference();
         if (active) setGroups(ref?.groups || []);
         if (role === "ADMIN") {
-          const [st, cur] = await Promise.all([
+          const [st, cur, men] = await Promise.all([
             studentsApi.list({ limit: 100, status: "ACTIVE" }),
             curatorsApi.list({ limit: 100, includeArchived: false }),
+            mentorsApi.list({ limit: 100, includeArchived: false }),
           ]);
           if (active) {
             setStudents(st.data || []);
             setCurators(
               (cur.data || []).filter(
                 (c) => !c.isArchived && c.rawStatus !== "INACTIVE",
+              ),
+            );
+            setMentors(
+              (men.data || []).filter(
+                (m) => !m.isArchived && m.rawStatus !== "INACTIVE",
               ),
             );
           }
@@ -673,12 +689,15 @@ export default function NotificationCenterWorkspace({ role = "ADMIN" }) {
   useEffect(() => {
     if (!isAdmin || typeof window === "undefined") return undefined;
     const params = new URLSearchParams(window.location.search);
-    const shouldCompose =
-      params.get("compose") === "1" || Boolean(params.get("remindCuratorId"));
-    if (!shouldCompose) return undefined;
+    const shouldRemind =
+      params.get("remind") === "1" ||
+      params.get("compose") === "1" ||
+      Boolean(params.get("remindCuratorId"));
+    if (!shouldRemind) return undefined;
 
     const curatorId =
       params.get("curatorId") || params.get("remindCuratorId") || "";
+    const mentorId = params.get("mentorId") || "";
     const studentId = params.get("studentId") || "";
     const studentName = params.get("studentName") || "";
     const inactiveDays = params.get("inactiveDays") || "";
@@ -687,8 +706,9 @@ export default function NotificationCenterWorkspace({ role = "ADMIN" }) {
     window.history.replaceState({}, "", cleanUrl);
 
     const timer = setTimeout(() => {
-      openCuratorReminderComposer({
+      openStaffReminderModal({
         curatorId,
+        mentorId,
         studentId,
         studentName,
         inactiveDays,
@@ -696,12 +716,13 @@ export default function NotificationCenterWorkspace({ role = "ADMIN" }) {
     }, 0);
 
     return () => clearTimeout(timer);
-  }, [isAdmin, openCuratorReminderComposer]);
+  }, [isAdmin, openStaffReminderModal]);
 
   const handleRemindFromNotification = useCallback(
     (n) => {
       void handleMarkRead(n);
       let curatorId = "";
+      let mentorId = "";
       let studentId =
         n.relatedEntityType === "StudentProfile" ? n.relatedEntityId || "" : "";
       let studentName = "";
@@ -715,6 +736,7 @@ export default function NotificationCenterWorkspace({ role = "ADMIN" }) {
             parsed.searchParams.get("curatorId") ||
             parsed.searchParams.get("remindCuratorId") ||
             "";
+          mentorId = parsed.searchParams.get("mentorId") || "";
           studentId = parsed.searchParams.get("studentId") || studentId;
           studentName = parsed.searchParams.get("studentName") || "";
           inactiveDays = parsed.searchParams.get("inactiveDays") || "";
@@ -723,11 +745,14 @@ export default function NotificationCenterWorkspace({ role = "ADMIN" }) {
         }
       }
 
-      if (studentId && (!curatorId || !studentName)) {
+      if (studentId && (!curatorId || !mentorId || !studentName)) {
         const matchedStudent = students.find((s) => s.id === studentId);
         if (matchedStudent) {
           if (!curatorId && matchedStudent.curatorId) {
             curatorId = matchedStudent.curatorId;
+          }
+          if (!mentorId && matchedStudent.mentorId) {
+            mentorId = matchedStudent.mentorId;
           }
           if (!studentName && matchedStudent.name) {
             studentName = matchedStudent.name;
@@ -747,68 +772,38 @@ export default function NotificationCenterWorkspace({ role = "ADMIN" }) {
         if (match) inactiveDays = match[1];
       }
 
-      openCuratorReminderComposer({
+      openStaffReminderModal({
         curatorId,
+        mentorId,
         studentId,
         studentName,
         inactiveDays,
       });
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [students, openCuratorReminderComposer],
+    [students, openStaffReminderModal],
   );
 
   const handleSendBroadcast = async (e) => {
     e.preventDefault();
     if (!broadcastForm.title.trim() || !broadcastForm.message.trim()) return;
-    if (
-      broadcastForm.recipientScope === "SELECTED_CURATORS" &&
-      (!Array.isArray(broadcastForm.targetCuratorIds) ||
-        broadcastForm.targetCuratorIds.length === 0)
-    ) {
-      setModalError(
-        tr(
-          "Please select at least one curator using the checkboxes.",
-          "Выберите хотя бы одного куратора с помощью галочки.",
-        ),
-      );
-      return;
-    }
     setBusy(true);
     setModalError("");
     try {
-      const eventType = broadcastForm.isReminder
-        ? broadcastForm.recipientScope === "SELECTED_CURATORS" ||
-          broadcastForm.recipientScope === "ALL_CURATORS"
-          ? "STUDENT_INACTIVITY_REMINDER"
-          : "DEADLINE_REMINDER"
-        : "NEW_FEEDBACK";
-      const res = await notificationsApi.createBroadcast({
-        ...broadcastForm,
-        eventType,
-      });
+      const res = await notificationsApi.createBroadcast(broadcastForm);
       setShowCompose(false);
-      setCuratorSearch("");
       setBroadcastForm({
         title: "",
         message: "",
         recipientScope: "ALL_STUDENTS",
         targetGroupId: "",
         targetStudentId: "",
-        targetCuratorIds: [],
-        isReminder: false,
-        targetHref: "",
       });
       setNotice(
-        broadcastForm.isReminder
-          ? tr(
-              `Reminder sent to ${res.deliveredCount} recipient(s).`,
-              `Напоминание отправлено получателям: ${res.deliveredCount}.`,
-            )
-          : tr(
-              `Announcement sent to ${res.deliveredCount} recipient(s).`,
-              `Объявление отправлено получателям: ${res.deliveredCount}.`,
-            ),
+        tr(
+          `Announcement sent to ${res.deliveredCount} recipient(s).`,
+          `Объявление отправлено получателям: ${res.deliveredCount}.`,
+        ),
       );
       setActiveTab("broadcasts");
       await loadBroadcasts();
@@ -824,20 +819,49 @@ export default function NotificationCenterWorkspace({ role = "ADMIN" }) {
     }
   };
 
-  const handleRunReminders = async () => {
+  const handleSendStaffReminder = async (e) => {
+    e.preventDefault();
+    if (!reminderForm.title.trim() || !reminderForm.message.trim()) return;
+    const totalSelected =
+      (reminderForm.curatorIds?.length || 0) +
+      (reminderForm.mentorIds?.length || 0);
+    if (totalSelected === 0) {
+      setReminderError(
+        tr(
+          "Please select at least one curator or mentor.",
+          "Выберите хотя бы одного куратора или ментора.",
+        ),
+      );
+      return;
+    }
+
     setBusy(true);
-    setError("");
+    setReminderError("");
     try {
-      const res = await notificationsApi.runReminders();
+      const res = await notificationsApi.sendStaffReminder(reminderForm);
+      setShowReminderModal(false);
+      setStaffSearch("");
+      setReminderForm({
+        title: "",
+        message: "",
+        curatorIds: [],
+        mentorIds: [],
+        studentId: "",
+        studentName: "",
+      });
       setNotice(
         tr(
-          `Reminders checked: ${res?.sent3Day ?? 0} (3d), ${res?.sent24Hour ?? 0} (1d), ${res?.sent3Hour ?? 0} (3h), ${res?.sentMeetingReminders ?? 0} (meetings), ${res?.sentOverdue ?? 0} (overdue), ${res?.sentInactivityReminders ?? 0} (inactivity >2d).`,
-          `Напоминания проверены: 3д — ${res?.sent3Day ?? 0}, 1д — ${res?.sent24Hour ?? 0}, 3ч — ${res?.sent3Hour ?? 0}, встречи — ${res?.sentMeetingReminders ?? 0}, просрочки — ${res?.sentOverdue ?? 0}, без работы >2д — ${res?.sentInactivityReminders ?? 0}.`,
+          `Reminder sent to ${res.deliveredCount} staff member(s) (curators: ${res.curatorCount}, mentors: ${res.mentorCount}).`,
+          `Напоминание отправлено сотрудникам: ${res.deliveredCount} (кураторам: ${res.curatorCount}, менторам: ${res.mentorCount}).`,
         ),
       );
       loadInbox();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed.");
+      setReminderError(
+        err instanceof Error
+          ? err.message
+          : tr("Failed to send reminder.", "Не удалось отправить напоминание."),
+      );
     } finally {
       setBusy(false);
     }
@@ -892,11 +916,12 @@ export default function NotificationCenterWorkspace({ role = "ADMIN" }) {
           {isAdmin && (
             <button
               type="button"
-              className={styles.secondaryButton}
-              onClick={handleRunReminders}
+              className={localStyles.remindHeaderBtn}
+              onClick={() => openStaffReminderModal()}
               disabled={busy}
             >
-              <Clock3 size={14} /> {tr("Run Reminders", "Проверить напоминания")}
+              <BellRing size={14} />{" "}
+              {tr("Remind Curators / Mentors", "Напомнить кураторам / менторам")}
             </button>
           )}
           {canBroadcast && (
@@ -905,16 +930,12 @@ export default function NotificationCenterWorkspace({ role = "ADMIN" }) {
               className={styles.primaryButton}
               onClick={() => {
                 setModalError("");
-                setCuratorSearch("");
                 setBroadcastForm({
                   title: "",
                   message: "",
                   recipientScope: "ALL_STUDENTS",
                   targetGroupId: "",
                   targetStudentId: "",
-                  targetCuratorIds: [],
-                  isReminder: false,
-                  targetHref: "",
                 });
                 setShowCompose(true);
               }}
@@ -1189,24 +1210,6 @@ export default function NotificationCenterWorkspace({ role = "ADMIN" }) {
 
       {activeTab === "broadcasts" && canBroadcast && (
         <section className={localStyles.surface}>
-          {isAdmin && (
-            <div className={localStyles.toolbar}>
-              <span style={{ fontSize: 12.5, color: "var(--wise-muted)", fontWeight: 600 }}>
-                {tr(
-                  "Send announcements or targeted reminders to selected curators, students, or groups.",
-                  "Отправляйте объявления или адресные напоминания выбранным кураторам, студентам и группам.",
-                )}
-              </span>
-              <button
-                type="button"
-                className={localStyles.remindActionBtn}
-                onClick={() => openCuratorReminderComposer()}
-              >
-                <BellRing size={13} />
-                {tr("Remind Selected Curators", "Напомнить выбранным кураторам")}
-              </button>
-            </div>
-          )}
           {broadcasts.length === 0 ? (
             <div className={styles.emptyState}>
               <Megaphone size={26} />
@@ -1214,40 +1217,26 @@ export default function NotificationCenterWorkspace({ role = "ADMIN" }) {
             </div>
           ) : (
             <div className={localStyles.broadcastList}>
-              {broadcasts.map((b) => {
-                const isReminderBroadcast =
-                  b.eventType === "STUDENT_INACTIVITY_REMINDER" ||
-                  b.eventType === "DEADLINE_REMINDER" ||
-                  b.eventType === "MEETING_REMINDER";
-                return (
-                  <div key={b.id} className={localStyles.broadcastRow}>
-                    <div>
-                      <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-                        <strong className={localStyles.itemTitle}>{b.title}</strong>
-                        {isReminderBroadcast && (
-                          <span className={`${localStyles.categoryChip} ${localStyles.chipReminderOrange}`}>
-                            <BellRing size={11} />
-                            {tr("Reminder", "Напоминание")}
-                          </span>
-                        )}
-                      </div>
-                      <p className={localStyles.itemMessage}>{b.message}</p>
-                      <div className={localStyles.itemMeta}>
-                        <span>{b.senderName}</span>
-                        <span>·</span>
-                        <span>{b.recipientScope}</span>
-                        <span>·</span>
-                        <span>
-                          {b.totalRecipients} {tr("recipients", "получ.")}
-                        </span>
-                        <span>·</span>
-                        <span>{b.sentDate}</span>
-                      </div>
+              {broadcasts.map((b) => (
+                <div key={b.id} className={localStyles.broadcastRow}>
+                  <div>
+                    <strong className={localStyles.itemTitle}>{b.title}</strong>
+                    <p className={localStyles.itemMessage}>{b.message}</p>
+                    <div className={localStyles.itemMeta}>
+                      <span>{b.senderName}</span>
+                      <span>·</span>
+                      <span>{b.recipientScope}</span>
+                      <span>·</span>
+                      <span>
+                        {b.totalRecipients} {tr("recipients", "получ.")}
+                      </span>
+                      <span>·</span>
+                      <span>{b.sentDate}</span>
                     </div>
-                    <StatusBadge value="Published" />
                   </div>
-                );
-              })}
+                  <StatusBadge value="Published" />
+                </div>
+              ))}
             </div>
           )}
         </section>
@@ -1336,12 +1325,7 @@ export default function NotificationCenterWorkspace({ role = "ADMIN" }) {
               <WiseSelect
                 value={broadcastForm.recipientScope}
                 onChange={(val) =>
-                  setBroadcastForm((f) => ({
-                    ...f,
-                    recipientScope: val,
-                    targetCuratorIds:
-                      val === "SELECTED_CURATORS" ? f.targetCuratorIds : [],
-                  }))
+                  setBroadcastForm((f) => ({ ...f, recipientScope: val }))
                 }
                 options={[
                   {
@@ -1356,13 +1340,6 @@ export default function NotificationCenterWorkspace({ role = "ADMIN" }) {
                   { value: "INDIVIDUAL_STUDENT", label: tr("Individual Student", "Конкретный студент") },
                   ...(isAdmin
                     ? [
-                        {
-                          value: "SELECTED_CURATORS",
-                          label: tr(
-                            "Selected Curators (Checkboxes)",
-                            "Выбранные кураторы (по галочкам)",
-                          ),
-                        },
                         { value: "ALL_CURATORS", label: tr("All Active Curators", "Все активные кураторы") },
                         { value: "ALL_MENTORS", label: tr("All Active Mentors", "Все активные менторы") },
                       ]
@@ -1370,129 +1347,6 @@ export default function NotificationCenterWorkspace({ role = "ADMIN" }) {
                 ]}
               />
             </div>
-
-            {isAdmin && broadcastForm.recipientScope === "SELECTED_CURATORS" && (
-              <div className={styles.formGroup}>
-                <div className={localStyles.pickerHeader}>
-                  <label style={{ margin: 0 }}>
-                    {tr("Select Curators *", "Выберите кураторов *")} (
-                    {(broadcastForm.targetCuratorIds || []).length})
-                  </label>
-                  <div className={localStyles.pickerHeaderActions}>
-                    <button
-                      type="button"
-                      className={localStyles.pickerLinkBtn}
-                      onClick={() =>
-                        setBroadcastForm((f) => ({
-                          ...f,
-                          targetCuratorIds: curators.map((c) => c.id),
-                        }))
-                      }
-                    >
-                      {tr("Select all", "Выбрать всех")}
-                    </button>
-                    <button
-                      type="button"
-                      className={localStyles.pickerLinkBtn}
-                      onClick={() =>
-                        setBroadcastForm((f) => ({
-                          ...f,
-                          targetCuratorIds: [],
-                        }))
-                      }
-                    >
-                      {tr("Clear", "Снять")}
-                    </button>
-                  </div>
-                </div>
-
-                {curators.length > 5 && (
-                  <input
-                    type="text"
-                    value={curatorSearch}
-                    onChange={(e) => setCuratorSearch(e.target.value)}
-                    placeholder={tr("Search curator by name or email...", "Поиск куратора по имени или email...")}
-                    className={localStyles.pickerSearchInput}
-                  />
-                )}
-
-                {curators.length === 0 ? (
-                  <p className={localStyles.pickerEmpty}>
-                    {tr("No active curators available.", "Нет доступных активных кураторов.")}
-                  </p>
-                ) : (
-                  <div className={localStyles.curatorCheckboxList}>
-                    {curators
-                      .filter((c) => {
-                        const q = curatorSearch.trim().toLowerCase();
-                        if (!q) return true;
-                        return (
-                          String(c.name || "").toLowerCase().includes(q) ||
-                          String(c.email || "").toLowerCase().includes(q)
-                        );
-                      })
-                      .map((c) => {
-                        const checked = (broadcastForm.targetCuratorIds || []).includes(c.id);
-                        return (
-                          <label
-                            key={c.id}
-                            className={`${localStyles.curatorCheckRow} ${
-                              checked ? localStyles.curatorCheckRowSelected : ""
-                            }`}
-                          >
-                            <input
-                              type="checkbox"
-                              checked={checked}
-                              onChange={() =>
-                                setBroadcastForm((f) => {
-                                  const prev = Array.isArray(f.targetCuratorIds)
-                                    ? f.targetCuratorIds
-                                    : [];
-                                  const next = prev.includes(c.id)
-                                    ? prev.filter((id) => id !== c.id)
-                                    : [...prev, c.id];
-                                  return { ...f, targetCuratorIds: next };
-                                })
-                              }
-                            />
-                            <div className={localStyles.curatorCheckInfo}>
-                              <span className={localStyles.curatorCheckName}>{c.name}</span>
-                              <span className={localStyles.curatorCheckMeta}>
-                                {c.email}
-                                {c.workload
-                                  ? ` · ${c.workload.activePrimaryCount}/${c.capacity} ${tr("students", "студ.")}`
-                                  : ""}
-                              </span>
-                            </div>
-                          </label>
-                        );
-                      })}
-                  </div>
-                )}
-              </div>
-            )}
-
-            <label className={localStyles.reminderToggleRow}>
-              <input
-                type="checkbox"
-                checked={Boolean(broadcastForm.isReminder)}
-                onChange={(e) =>
-                  setBroadcastForm((f) => ({ ...f, isReminder: e.target.checked }))
-                }
-              />
-              <div>
-                <div className={localStyles.reminderToggleTitle}>
-                  <BellRing size={13} />
-                  {tr("Send as highlighted Reminder", "Отправить как яркое Напоминание")}
-                </div>
-                <div className={localStyles.reminderToggleHint}>
-                  {tr(
-                    "Delivered with high-contrast Reminder styling and appears in the Reminders filter.",
-                    "Придёт получателю с яркой подсветкой «Напоминание» и попадёт во вкладку «Напоминания».",
-                  )}
-                </div>
-              </div>
-            </label>
 
             {broadcastForm.recipientScope === "GROUP" && (
               <div className={styles.formGroup}>
@@ -1555,12 +1409,303 @@ export default function NotificationCenterWorkspace({ role = "ADMIN" }) {
                 {tr("Cancel", "Отмена")}
               </button>
               <button type="submit" className={styles.primaryButton} disabled={busy}>
-                {broadcastForm.isReminder ? <BellRing size={14} /> : <Send size={14} />}{" "}
+                <Send size={14} />{" "}
                 {busy
                   ? tr("Sending...", "Отправка...")
-                  : broadcastForm.isReminder
-                    ? tr("Send Reminder", "Отправить напоминание")
-                    : tr("Send Announcement", "Отправить")}
+                  : tr("Send Announcement", "Отправить")}
+              </button>
+            </div>
+          </form>
+        </Modal>
+      )}
+
+      {showReminderModal && isAdmin && (
+        <Modal
+          title={tr("Send Reminder to Curators & Mentors", "Напомнить кураторам и менторам")}
+          subtitle={tr(
+            "Select curators and/or mentors with checkboxes. They will receive a highlighted reminder notification.",
+            "Отметьте нужных кураторов и/или менторов галочками — им придёт яркое уведомление-напоминание.",
+          )}
+          onClose={() => {
+            setReminderError("");
+            setShowReminderModal(false);
+          }}
+          maxWidth={620}
+        >
+          <form onSubmit={handleSendStaffReminder} className={localStyles.composeForm}>
+            {reminderError && (
+              <div
+                role="alert"
+                style={{
+                  padding: "8px 12px",
+                  borderRadius: 8,
+                  background: "var(--wise-danger-bg)",
+                  border: "1px solid var(--wise-danger-border)",
+                  color: "var(--wise-danger-text)",
+                  fontSize: 13,
+                }}
+              >
+                {reminderError}
+              </div>
+            )}
+
+            {reminderForm.studentName && (
+              <div className={localStyles.reminderContextPill}>
+                <span>
+                  {tr("Student:", "Студент:")} <strong>{reminderForm.studentName}</strong>
+                </span>
+                <button
+                  type="button"
+                  className={localStyles.pickerLinkBtn}
+                  onClick={() =>
+                    setReminderForm((f) => ({
+                      ...f,
+                      studentId: "",
+                      studentName: "",
+                    }))
+                  }
+                >
+                  {tr("Detach", "Убрать привязку")}
+                </button>
+              </div>
+            )}
+
+            {(curators.length + mentors.length > 5) && (
+              <input
+                type="text"
+                value={staffSearch}
+                onChange={(e) => setStaffSearch(e.target.value)}
+                placeholder={tr(
+                  "Search curator or mentor by name or email...",
+                  "Поиск куратора или ментора по имени или email...",
+                )}
+                className={localStyles.pickerSearchInput}
+              />
+            )}
+
+            <div className={localStyles.staffGroupsGrid}>
+              {/* Curators Checkbox Column */}
+              <div className={styles.formGroup}>
+                <div className={localStyles.pickerHeader}>
+                  <label style={{ margin: 0 }}>
+                    {tr("Curators", "Кураторы")} ({reminderForm.curatorIds.length})
+                  </label>
+                  <div className={localStyles.pickerHeaderActions}>
+                    <button
+                      type="button"
+                      className={localStyles.pickerLinkBtn}
+                      onClick={() =>
+                        setReminderForm((f) => ({
+                          ...f,
+                          curatorIds: curators.map((c) => c.id),
+                        }))
+                      }
+                    >
+                      {tr("All", "Все")}
+                    </button>
+                    <button
+                      type="button"
+                      className={localStyles.pickerLinkBtn}
+                      onClick={() =>
+                        setReminderForm((f) => ({ ...f, curatorIds: [] }))
+                      }
+                    >
+                      {tr("Clear", "Снять")}
+                    </button>
+                  </div>
+                </div>
+                {curators.length === 0 ? (
+                  <p className={localStyles.pickerEmpty}>
+                    {tr("No active curators.", "Нет активных кураторов.")}
+                  </p>
+                ) : (
+                  <div className={localStyles.curatorCheckboxList}>
+                    {curators
+                      .filter((c) => {
+                        const q = staffSearch.trim().toLowerCase();
+                        if (!q) return true;
+                        return (
+                          String(c.name || "").toLowerCase().includes(q) ||
+                          String(c.email || "").toLowerCase().includes(q)
+                        );
+                      })
+                      .map((c) => {
+                        const checked = reminderForm.curatorIds.includes(c.id);
+                        return (
+                          <label
+                            key={c.id}
+                            className={`${localStyles.curatorCheckRow} ${
+                              checked ? localStyles.curatorCheckRowSelected : ""
+                            }`}
+                          >
+                            <input
+                              type="checkbox"
+                              checked={checked}
+                              onChange={() =>
+                                setReminderForm((f) => ({
+                                  ...f,
+                                  curatorIds: f.curatorIds.includes(c.id)
+                                    ? f.curatorIds.filter((id) => id !== c.id)
+                                    : [...f.curatorIds, c.id],
+                                }))
+                              }
+                            />
+                            <div className={localStyles.curatorCheckInfo}>
+                              <span className={localStyles.curatorCheckName}>{c.name}</span>
+                              <span className={localStyles.curatorCheckMeta}>
+                                {c.email}
+                                {c.workload
+                                  ? ` · ${c.workload.activePrimaryCount}/${c.capacity} ${tr("st.", "ст.")}`
+                                  : ""}
+                              </span>
+                            </div>
+                          </label>
+                        );
+                      })}
+                  </div>
+                )}
+              </div>
+
+              {/* Mentors Checkbox Column */}
+              <div className={styles.formGroup}>
+                <div className={localStyles.pickerHeader}>
+                  <label style={{ margin: 0 }}>
+                    {tr("Mentors", "Менторы")} ({reminderForm.mentorIds.length})
+                  </label>
+                  <div className={localStyles.pickerHeaderActions}>
+                    <button
+                      type="button"
+                      className={localStyles.pickerLinkBtn}
+                      onClick={() =>
+                        setReminderForm((f) => ({
+                          ...f,
+                          mentorIds: mentors.map((m) => m.id),
+                        }))
+                      }
+                    >
+                      {tr("All", "Все")}
+                    </button>
+                    <button
+                      type="button"
+                      className={localStyles.pickerLinkBtn}
+                      onClick={() =>
+                        setReminderForm((f) => ({ ...f, mentorIds: [] }))
+                      }
+                    >
+                      {tr("Clear", "Снять")}
+                    </button>
+                  </div>
+                </div>
+                {mentors.length === 0 ? (
+                  <p className={localStyles.pickerEmpty}>
+                    {tr("No active mentors.", "Нет активных менторов.")}
+                  </p>
+                ) : (
+                  <div className={localStyles.curatorCheckboxList}>
+                    {mentors
+                      .filter((m) => {
+                        const q = staffSearch.trim().toLowerCase();
+                        if (!q) return true;
+                        return (
+                          String(m.name || "").toLowerCase().includes(q) ||
+                          String(m.email || "").toLowerCase().includes(q)
+                        );
+                      })
+                      .map((m) => {
+                        const checked = reminderForm.mentorIds.includes(m.id);
+                        return (
+                          <label
+                            key={m.id}
+                            className={`${localStyles.curatorCheckRow} ${
+                              checked ? localStyles.curatorCheckRowSelected : ""
+                            }`}
+                          >
+                            <input
+                              type="checkbox"
+                              checked={checked}
+                              onChange={() =>
+                                setReminderForm((f) => ({
+                                  ...f,
+                                  mentorIds: f.mentorIds.includes(m.id)
+                                    ? f.mentorIds.filter((id) => id !== m.id)
+                                    : [...f.mentorIds, m.id],
+                                }))
+                              }
+                            />
+                            <div className={localStyles.curatorCheckInfo}>
+                              <span className={localStyles.curatorCheckName}>{m.name}</span>
+                              <span className={localStyles.curatorCheckMeta}>
+                                {m.email}
+                                {m.workload
+                                  ? ` · ${m.workload.activeStudentCount}/${m.capacity} ${tr("st.", "ст.")}`
+                                  : ""}
+                              </span>
+                            </div>
+                          </label>
+                        );
+                      })}
+                  </div>
+                )}
+              </div>
+            </div>
+
+            <div className={styles.formGroup}>
+              <label>{tr("Reminder Title *", "Заголовок напоминания *")}</label>
+              <input
+                type="text"
+                required
+                maxLength={200}
+                value={reminderForm.title}
+                onChange={(e) =>
+                  setReminderForm((f) => ({ ...f, title: e.target.value }))
+                }
+                placeholder={tr(
+                  "e.g. Please check in with student / review essays",
+                  "Например: Проверьте прогресс студента или задания",
+                )}
+              />
+            </div>
+
+            <div className={styles.formGroup}>
+              <label>{tr("Reminder Message *", "Текст напоминания *")}</label>
+              <textarea
+                rows={4}
+                required
+                maxLength={3000}
+                value={reminderForm.message}
+                onChange={(e) =>
+                  setReminderForm((f) => ({ ...f, message: e.target.value }))
+                }
+                placeholder={tr(
+                  "Write details for the selected curators and mentors...",
+                  "Напишите детали напоминания для выбранных кураторов и менторов...",
+                )}
+              />
+            </div>
+
+            <div className={styles.modalActions}>
+              <button
+                type="button"
+                className={styles.secondaryButton}
+                onClick={() => {
+                  setReminderError("");
+                  setShowReminderModal(false);
+                }}
+              >
+                {tr("Cancel", "Отмена")}
+              </button>
+              <button
+                type="submit"
+                className={localStyles.remindHeaderBtn}
+                disabled={busy}
+              >
+                <BellRing size={14} />{" "}
+                {busy
+                  ? tr("Sending...", "Отправка...")
+                  : tr(
+                      `Send Reminder (${reminderForm.curatorIds.length + reminderForm.mentorIds.length})`,
+                      `Отправить напоминание (${reminderForm.curatorIds.length + reminderForm.mentorIds.length})`,
+                    )}
               </button>
             </div>
           </form>

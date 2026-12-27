@@ -233,13 +233,16 @@ export default function AdminDashboardPage() {
 
   function buildRemindHref(item) {
     const params = new URLSearchParams({
-      compose: "1",
+      remind: "1",
       studentId: item.id,
       studentName: item.name || "",
       inactiveDays: String(item.inactiveDays ?? inactivityThresholdDays),
     });
     if (item.curatorId) {
       params.set("curatorId", item.curatorId);
+    }
+    if (item.mentorId) {
+      params.set("mentorId", item.mentorId);
     }
     return `/admin/notifications?${params.toString()}`;
   }
@@ -462,11 +465,11 @@ export default function AdminDashboardPage() {
             </p>
           </div>
           <Link
-            href="/admin/notifications?compose=1&scope=SELECTED_CURATORS"
+            href="/admin/notifications?remind=1"
             className={styles.smallButton}
           >
             <BellRing size={13} />
-            {tr("Notify Curators", "Напомнить кураторам")}
+            {tr("Remind Curators / Mentors", "Напомнить кураторам / менторам")}
           </Link>
         </div>
 
@@ -532,6 +535,12 @@ export default function AdminDashboardPage() {
                       <strong>
                         {s.curatorName || tr("Unassigned", "Не назначен")}
                       </strong>
+                      {s.mentorName ? (
+                        <>
+                          {" · "}
+                          {tr("Mentor:", "Ментор:")} <strong>{s.mentorName}</strong>
+                        </>
+                      ) : null}
                       {" · "}
                       {s.lastActivityAt
                         ? `${tr("Last work:", "Последняя работа:")} ${formatShortDate(s.lastActivityAt, lang)}`

@@ -149,7 +149,8 @@ test("NotificationCenterWorkspace assigns distinct high-contrast tones and stand
   assert.match(css, /\.itemToneReminderGold/);
   assert.match(css, /\.itemToneReminderMagenta/);
   assert.match(css, /\.itemToneReminderOrange/);
-  assert.match(jsx, /SELECTED_CURATORS/);
+  assert.match(jsx, /openStaffReminderModal/);
+  assert.match(jsx, /handleSendStaffReminder/);
   assert.match(jsx, /handleRemindFromNotification/);
 });
 

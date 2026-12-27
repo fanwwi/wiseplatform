@@ -128,20 +128,53 @@ export class CreateBroadcastDto {
   @IsUUID('4')
   targetStudentId?: string;
 
-  @ApiPropertyOptional({
-    type: [String],
-    description:
-      'Optional list of CuratorProfile UUIDs when recipientScope is ALL_CURATORS to target specific selected curators',
-  })
-  @IsOptional()
-  @IsArray()
-  @ArrayUnique()
-  @IsUUID('4', { each: true })
-  targetCuratorIds?: string[];
-
   @ApiPropertyOptional({ maxLength: 300 })
   @IsOptional()
   @IsSafeRelativeHref()
   @MaxLength(300)
   targetHref?: string;
+}
+
+export class SendStaffReminderDto {
+  @ApiProperty({ maxLength: 200 })
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(200)
+  title!: string;
+
+  @ApiProperty({ maxLength: 3000 })
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(3000)
+  message!: string;
+
+  @ApiPropertyOptional({
+    type: [String],
+    description: 'CuratorProfile UUIDs to receive the reminder',
+  })
+  @IsOptional()
+  @IsArray()
+  @ArrayUnique()
+  @IsUUID('4', { each: true })
+  curatorIds?: string[];
+
+  @ApiPropertyOptional({
+    type: [String],
+    description: 'MentorProfile UUIDs to receive the reminder',
+  })
+  @IsOptional()
+  @IsArray()
+  @ArrayUnique()
+  @IsUUID('4', { each: true })
+  mentorIds?: string[];
+
+  @ApiPropertyOptional({
+    format: 'uuid',
+    description: 'Optional StudentProfile UUID to deep-link the reminder to the student card',
+  })
+  @IsOptional()
+  @IsUUID('4')
+  studentId?: string;
 }

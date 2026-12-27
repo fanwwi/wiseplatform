@@ -31,6 +31,7 @@ import { WISE_QUEUES } from '../../redis/redis.constants';
 import {
   CreateBroadcastDto,
   ListNotificationsQueryDto,
+  SendStaffReminderDto,
   UpdateNotificationPreferencesDto,
 } from './dto/notifications.dto';
 
@@ -157,11 +158,14 @@ export class NotificationsService implements OnModuleInit, OnModuleDestroy {
       if (!recipient || recipient.archivedAt) return null;
 
       const prefs = recipient.notificationPreference;
-      // Explicit staff broadcasts (announcements) and individual curator/admin notes are always delivered in-app
+      // Explicit staff broadcasts (announcements), manual admin reminders, and individual curator/admin notes are always delivered in-app
       const isMandatoryDelivery =
         Boolean(params.broadcastId) ||
         params.relatedEntityType === 'CuratorNote' ||
-        params.relatedEntityType === 'goal';
+        params.relatedEntityType === 'StaffReminder' ||
+        params.relatedEntityType === 'goal' ||
+        (Boolean(params.senderUserId) &&
+          params.eventType === NotificationEventType.STUDENT_INACTIVITY_REMINDER);
       const eventAllowed = isMandatoryDelivery
         ? true
         : this.isEventEnabledInPreferences(params.eventType, prefs);
@@ -446,17 +450,10 @@ export class NotificationsService implements OnModuleInit, OnModuleDestroy {
 
     if (dto.recipientScope === NotificationRecipientScope.ALL_CURATORS) {
       if (!isAdmin) {
-        throw new ForbiddenException('Only Admin can broadcast to curators.');
+        throw new ForbiddenException('Only Admin can broadcast to all curators.');
       }
-      const selectedIds = Array.isArray(dto.targetCuratorIds)
-        ? Array.from(new Set(dto.targetCuratorIds.filter(Boolean)))
-        : [];
       const curators = await this.prisma.curatorProfile.findMany({
-        where: {
-          archivedAt: null,
-          status: { not: CuratorStatus.INACTIVE },
-          ...(selectedIds.length > 0 ? { id: { in: selectedIds } } : {}),
-        },
+        where: { archivedAt: null, status: { not: CuratorStatus.INACTIVE } },
         select: { userId: true },
       });
       recipientUserIds = curators.map((c) => c.userId);
@@ -644,6 +641,129 @@ export class NotificationsService implements OnModuleInit, OnModuleDestroy {
       page,
       limit,
     );
+  }
+
+  // ===========================================================================
+  // DIRECT ADMIN REMINDERS TO SELECTED CURATORS & MENTORS
+  // ===========================================================================
+
+  async sendStaffReminder(
+    actor: AuthenticatedUser,
+    dto: SendStaffReminderDto,
+  ) {
+    if (actor.role !== UserRole.ADMIN) {
+      throw new ForbiddenException(
+        'Only Admin can send direct reminders to curators and mentors.',
+      );
+    }
+
+    const curatorIds = Array.isArray(dto.curatorIds)
+      ? Array.from(new Set(dto.curatorIds.filter(Boolean)))
+      : [];
+    const mentorIds = Array.isArray(dto.mentorIds)
+      ? Array.from(new Set(dto.mentorIds.filter(Boolean)))
+      : [];
+
+    if (curatorIds.length === 0 && mentorIds.length === 0) {
+      throw new BadRequestException(
+        'Please select at least one curator or mentor to remind.',
+      );
+    }
+
+    const [curators, mentors] = await Promise.all([
+      curatorIds.length > 0
+        ? this.prisma.curatorProfile.findMany({
+            where: {
+              id: { in: curatorIds },
+              archivedAt: null,
+              status: { not: CuratorStatus.INACTIVE },
+            },
+            select: { id: true, userId: true },
+          })
+        : Promise.resolve([]),
+      mentorIds.length > 0
+        ? this.prisma.mentorProfile.findMany({
+            where: {
+              id: { in: mentorIds },
+              archivedAt: null,
+              status: { not: MentorStatus.INACTIVE },
+            },
+            select: { id: true, userId: true },
+          })
+        : Promise.resolve([]),
+    ]);
+
+    const targets: Array<{ userId: string; role: 'CURATOR' | 'MENTOR' }> = [];
+    const seenUsers = new Set<string>();
+
+    for (const c of curators) {
+      if (!seenUsers.has(c.userId)) {
+        seenUsers.add(c.userId);
+        targets.push({ userId: c.userId, role: 'CURATOR' });
+      }
+    }
+    for (const m of mentors) {
+      if (!seenUsers.has(m.userId)) {
+        seenUsers.add(m.userId);
+        targets.push({ userId: m.userId, role: 'MENTOR' });
+      }
+    }
+
+    if (targets.length === 0) {
+      throw new BadRequestException(
+        'No active curators or mentors matched your selection.',
+      );
+    }
+
+    const cleanTitle = dto.title.trim();
+    const cleanMessage = dto.message.trim();
+    const relatedEntityType = dto.studentId ? 'StudentProfile' : 'StaffReminder';
+    const relatedEntityId = dto.studentId ?? undefined;
+
+    let deliveredCount = 0;
+    for (const target of targets) {
+      const targetHref = dto.studentId
+        ? target.role === 'MENTOR'
+          ? `/mentor/students/${dto.studentId}`
+          : `/curator/students/${dto.studentId}`
+        : target.role === 'MENTOR'
+          ? '/mentor/notifications'
+          : '/curator/notifications';
+
+      const res = await this.dispatch({
+        recipientUserId: target.userId,
+        senderUserId: actor.id,
+        eventType: NotificationEventType.STUDENT_INACTIVITY_REMINDER,
+        title: cleanTitle,
+        message: cleanMessage,
+        relatedEntityType,
+        relatedEntityId,
+        targetHref,
+        adminHref: dto.studentId
+          ? `/admin/students/${dto.studentId}`
+          : '/admin/notifications',
+        sendEmail: true,
+      });
+      if (res) deliveredCount += 1;
+    }
+
+    await this.prisma.activityLog.create({
+      data: {
+        actorUserId: actor.id,
+        studentId: dto.studentId ?? null,
+        category: 'notification',
+        actionType: 'STAFF_REMINDER_SENT',
+        actionDescription: `${actor.fullName} sent reminder "${cleanTitle}" to ${targets.length} staff member(s) (curators: ${curators.length}, mentors: ${mentors.length})`,
+        entityType: relatedEntityType,
+        entityId: dto.studentId ?? actor.id,
+      },
+    });
+
+    return {
+      deliveredCount: deliveredCount || targets.length,
+      curatorCount: curators.length,
+      mentorCount: mentors.length,
+    };
   }
 
   // ===========================================================================
@@ -1248,7 +1368,7 @@ export class NotificationsService implements OnModuleInit, OnModuleDestroy {
       });
 
       const remindQuery = new URLSearchParams({
-        compose: '1',
+        remind: '1',
         curatorId: assignment.curator.id,
         studentId: assignment.student.id,
         studentName: assignment.student.user.fullName,
