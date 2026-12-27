@@ -13,29 +13,29 @@ test("formats raw and humanized meetingSummary maxLength errors into clean RU an
   const rawPayload = {
     statusCode: 400,
     error: "Bad Request",
-    message: ["meetingSummary must be shorter than or equal to 10000 characters"],
+    message: ["meetingSummary must be shorter than or equal to 20000 characters"],
   };
 
   const ruMsg = formatApiErrorMessage(rawPayload, { status: 400, lang: "ru" });
   assert.match(ruMsg, /Краткое резюме встречи/);
-  assert.match(ruMsg, /10[\s\u00a0]000/);
+  assert.match(ruMsg, /20[\s\u00a0]000/);
   assert.ok(!ruMsg.includes("meetingSummary"));
 
   const enMsg = formatApiErrorMessage(rawPayload, { status: 400, lang: "en" });
-  assert.equal(enMsg, "Meeting Summary must be at most 10,000 characters.");
+  assert.equal(enMsg, "Meeting Summary must be at most 20,000 characters.");
 
   // Also handles already-humanized backend validation message when UI is in Russian
   const backendHumanized = {
     statusCode: 400,
     error: "VALIDATION_ERROR",
-    message: "Meeting Summary must be at most 10,000 characters.",
+    message: "Meeting Summary must be at most 20,000 characters.",
   };
   const ruFromHumanized = formatApiErrorMessage(backendHumanized, {
     status: 400,
     lang: "ru",
   });
   assert.match(ruFromHumanized, /Краткое резюме встречи/);
-  assert.match(ruFromHumanized, /10[\s\u00a0]000/);
+  assert.match(ruFromHumanized, /20[\s\u00a0]000/);
 });
 
 test("replaces technical system errors, HTML error pages, raw JSON, and JS exceptions with friendly messages", () => {
@@ -94,7 +94,7 @@ test("apiClient produces friendly ApiError messages while preserving rawMessage 
         JSON.stringify({
           statusCode: 400,
           error: "Bad Request",
-          message: ["meetingSummary must be shorter than or equal to 10000 characters"],
+          message: ["meetingSummary must be shorter than or equal to 20000 characters"],
         }),
         {
           status: 400,
@@ -109,7 +109,7 @@ test("apiClient produces friendly ApiError messages while preserving rawMessage 
         assert.equal(err.status, 400);
         assert.equal(
           err.message,
-          "Meeting Summary must be at most 10,000 characters.",
+          "Meeting Summary must be at most 20,000 characters.",
         );
         assert.match(err.rawMessage, /meetingSummary/);
         return true;
@@ -120,12 +120,12 @@ test("apiClient produces friendly ApiError messages while preserving rawMessage 
   }
 });
 
-test("MeetingDetailsModal enforces 10,000-character limit and counter on meetingSummary", () => {
+test("MeetingDetailsModal enforces 20,000-character limit and counter on meetingSummary", () => {
   const modalPath = path.resolve(
     process.cwd(),
     "src/components/meetings/components/MeetingDetailsModal/MeetingDetailsModal.jsx",
   );
   const src = fs.readFileSync(modalPath, "utf8");
-  assert.match(src, /MEETING_SUMMARY_MAX_LENGTH\s*=\s*10000/);
+  assert.match(src, /MEETING_SUMMARY_MAX_LENGTH\s*=\s*20000/);
   assert.match(src, /maxLength=\{MEETING_SUMMARY_MAX_LENGTH\}/);
 });

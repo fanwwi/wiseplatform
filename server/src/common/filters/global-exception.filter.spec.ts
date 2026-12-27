@@ -30,15 +30,15 @@ function createMockHost(method = 'PATCH', url = '/api/v1/meetings/123/notes') {
 describe('SaveMeetingNotesDto & GlobalExceptionFilter', () => {
   const filter = new GlobalExceptionFilter();
 
-  it('accepts meetingSummary up to 10,000 characters and rejects 10,001 characters', async () => {
+  it('accepts meetingSummary up to 20,000 characters and rejects 20,001 characters', async () => {
     const validDto = plainToInstance(SaveMeetingNotesDto, {
-      meetingSummary: 'a'.repeat(10000),
+      meetingSummary: 'a'.repeat(20000),
     });
     const validErrors = await validate(validDto);
     expect(validErrors).toHaveLength(0);
 
     const invalidDto = plainToInstance(SaveMeetingNotesDto, {
-      meetingSummary: 'a'.repeat(10001),
+      meetingSummary: 'a'.repeat(20001),
     });
     const invalidErrors = await validate(invalidDto);
     expect(invalidErrors.length).toBeGreaterThan(0);
@@ -52,7 +52,7 @@ describe('SaveMeetingNotesDto & GlobalExceptionFilter', () => {
     expect(statusFn).toHaveBeenCalledWith(HttpStatus.BAD_REQUEST);
     const body = jsonFn.mock.calls[0][0];
     expect(body.error).toBe('VALIDATION_ERROR');
-    expect(body.message).toBe('Meeting Summary must be at most 10,000 characters.');
+    expect(body.message).toBe('Meeting Summary must be at most 20,000 characters.');
     expect(String(body.message)).not.toContain('meetingSummary');
   });
 

@@ -37,7 +37,7 @@ import { meetingsApi } from "../../../../lib/services/meetingsApi";
 import { toSafeExternalUrl } from "../../../../lib/urlSafety";
 import styles from "./MeetingDetailsModal.module.css";
 
-const MEETING_SUMMARY_MAX_LENGTH = 10000;
+const MEETING_SUMMARY_MAX_LENGTH = 20000;
 const MEETING_NOTE_FIELD_MAX_LENGTH = 5000;
 
 function formatCharCount(count, max, lang) {
