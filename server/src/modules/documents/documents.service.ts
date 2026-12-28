@@ -22,10 +22,12 @@ import { OwnershipService } from '../../common/services/ownership.service';
 import {
   assertBufferMatchesMimeType,
   assertFilenameMatchesMimeType,
+  INLINE_PREVIEWABLE_MIME_TYPES,
   MIME_BY_EXTENSION,
 } from '../../common/utils/file-validation.util';
 import { isSafeHttpsUrl } from '../../common/validators/safe-url.validator';
 import { PrismaService } from '../../prisma/prisma.service';
+import { DownloadDisposition } from '../../storage/storage.interface';
 import { StorageService } from '../../storage/storage.service';
 import {
   ALLOWED_DOCUMENT_MIME_TYPES,
@@ -1150,27 +1152,56 @@ export class DocumentsService {
     return this.serialize(created);
   }
 
+  private resolveEffectiveMimeType(doc: {
+    mimeType?: string | null;
+    originalFileName?: string | null;
+  }): string {
+    const normalized = (doc.mimeType || '').trim().toLowerCase();
+    if (normalized && normalized !== 'application/octet-stream') {
+      return normalized;
+    }
+    const ext = path.extname((doc.originalFileName || '').trim()).toLowerCase();
+    return MIME_BY_EXTENSION[ext] || normalized || 'application/octet-stream';
+  }
+
+  private resolveEffectiveDisposition(
+    requested: DownloadDisposition,
+    mimeType: string,
+  ): DownloadDisposition {
+    if (
+      requested === 'inline' &&
+      INLINE_PREVIEWABLE_MIME_TYPES.has(mimeType.toLowerCase())
+    ) {
+      return 'inline';
+    }
+    return 'attachment';
+  }
+
   async getDownloadStreamOrRedirect(
     actor: AuthenticatedUser,
     documentId: string,
+    disposition: DownloadDisposition = 'attachment',
   ): Promise<
     | {
         mode: 'local';
         filePath: string;
         fileName: string;
         mimeType: string;
+        disposition: DownloadDisposition;
       }
     | {
         mode: 'buffer';
         buffer: Buffer;
         fileName: string;
         mimeType: string;
+        disposition: DownloadDisposition;
       }
     | {
         mode: 'redirect';
         url: string;
         fileName: string;
         mimeType: string;
+        disposition: DownloadDisposition;
       }
   > {
     const doc = await this.assertAndLoadReadableDocument(actor, documentId);
@@ -1183,6 +1214,12 @@ export class DocumentsService {
         'External document links open directly at their HTTPS URL and do not have a binary file download.',
       );
     }
+
+    const effectiveMimeType = this.resolveEffectiveMimeType(doc);
+    const effectiveDisposition = this.resolveEffectiveDisposition(
+      disposition,
+      effectiveMimeType,
+    );
 
     if (doc.storageProvider === 'local') {
       const existingPath = this.resolveExistingLocalFilePath(doc.storageKey);
@@ -1204,7 +1241,8 @@ export class DocumentsService {
           mode: 'local',
           filePath: existingPath,
           fileName: doc.originalFileName,
-          mimeType: doc.mimeType,
+          mimeType: effectiveMimeType,
+          disposition: effectiveDisposition,
         };
       }
 
@@ -1228,7 +1266,8 @@ export class DocumentsService {
               mode: 'buffer',
               buffer: buf,
               fileName: doc.originalFileName,
-              mimeType: doc.mimeType,
+              mimeType: effectiveMimeType,
+              disposition: effectiveDisposition,
             };
           }
         } catch {
@@ -1246,12 +1285,15 @@ export class DocumentsService {
             doc.storageKey,
             undefined,
             doc.originalFileName,
+            effectiveDisposition,
+            effectiveDisposition === 'inline' ? effectiveMimeType : undefined,
           );
           return {
             mode: 'redirect',
             url: presigned.url,
             fileName: doc.originalFileName,
-            mimeType: doc.mimeType,
+            mimeType: effectiveMimeType,
+            disposition: effectiveDisposition,
           };
         }
       }
@@ -1274,12 +1316,15 @@ export class DocumentsService {
       doc.storageKey,
       undefined,
       doc.originalFileName,
+      effectiveDisposition,
+      effectiveDisposition === 'inline' ? effectiveMimeType : undefined,
     );
     return {
       mode: 'redirect',
       url: presigned.url,
       fileName: doc.originalFileName,
-      mimeType: doc.mimeType,
+      mimeType: effectiveMimeType,
+      disposition: effectiveDisposition,
     };
   }
 
@@ -1417,7 +1462,11 @@ export class DocumentsService {
    * Generates a short-lived private S3 presigned download URL strictly after
    * server-side document ownership verification. Files are never public.
    */
-  async getPrivateDownloadUrl(actor: AuthenticatedUser, documentId: string) {
+  async getPrivateDownloadUrl(
+    actor: AuthenticatedUser,
+    documentId: string,
+    disposition: DownloadDisposition = 'attachment',
+  ) {
     const doc = await this.assertAndLoadReadableDocument(actor, documentId);
 
     if (
@@ -1428,6 +1477,12 @@ export class DocumentsService {
         'External document links open directly at their HTTPS URL and do not have a binary file download.',
       );
     }
+
+    const effectiveMimeType = this.resolveEffectiveMimeType(doc);
+    const effectiveDisposition = this.resolveEffectiveDisposition(
+      disposition,
+      effectiveMimeType,
+    );
 
     if (doc.storageProvider === 'local') {
       const existingPath = this.resolveExistingLocalFilePath(doc.storageKey);
@@ -1451,9 +1506,13 @@ export class DocumentsService {
       return {
         documentId: doc.id,
         fileName: doc.originalFileName,
-        mimeType: doc.mimeType,
-        url: `/api/v1/documents/${doc.id}/download`,
+        mimeType: effectiveMimeType,
+        url:
+          effectiveDisposition === 'inline'
+            ? `/api/v1/documents/${doc.id}/download?disposition=inline`
+            : `/api/v1/documents/${doc.id}/download`,
         provider: 'local',
+        disposition: effectiveDisposition,
       };
     }
 
@@ -1470,12 +1529,15 @@ export class DocumentsService {
       doc.storageKey,
       undefined,
       doc.originalFileName,
+      effectiveDisposition,
+      effectiveDisposition === 'inline' ? effectiveMimeType : undefined,
     );
 
     return {
       documentId: doc.id,
       fileName: doc.originalFileName,
-      mimeType: doc.mimeType,
+      mimeType: effectiveMimeType,
+      disposition: effectiveDisposition,
       ...presigned,
     };
   }

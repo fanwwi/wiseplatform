@@ -6,6 +6,7 @@ import {
   CheckCircle2,
   Download,
   ExternalLink,
+  Eye,
   FileText,
   Link2,
   Pencil,
@@ -20,7 +21,10 @@ import { useAuth } from "../../app/providers/AuthProvider";
 import WiseSelect from "../common/WiseSelect";
 import { useLanguage } from "../../i18n/LanguageContext";
 import { formatApiErrorMessage, getFriendlyErrorMessage } from "../../lib/errorMessages";
-import { documentsApi } from "../../lib/services/documentsApi";
+import {
+  documentsApi,
+  isDocumentPreviewable,
+} from "../../lib/services/documentsApi";
 import { toSafeDownloadUrl, toSafeHttpsUrl } from "../../lib/urlSafety";
 
 const DOC_TYPES = [
@@ -264,6 +268,7 @@ export default function StudentDocumentsPanel({
   };
 
   const [downloadingId, setDownloadingId] = useState(null);
+  const [viewingId, setViewingId] = useState(null);
   const [replacingId, setReplacingId] = useState(null);
 
   const handleReplaceFile = async (doc, file) => {
@@ -287,8 +292,60 @@ export default function StudentDocumentsPanel({
     }
   };
 
+  const handleView = async (doc) => {
+    if (!doc?.id || viewingId || downloadingId) return;
+    setViewingId(doc.id);
+    setError("");
+
+    // Open tab synchronously within the user click gesture to avoid popup blockers
+    const previewTab = window.open("", "_blank");
+    if (previewTab) {
+      try {
+        previewTab.opener = null;
+      } catch {
+        // Ignore cross-origin opener restriction
+      }
+    }
+
+    try {
+      const info = await documentsApi.getViewUrl(doc.id);
+      const targetUrl =
+        info?.provider === "local"
+          ? toSafeDownloadUrl(documentsApi.getDirectViewUrl(doc.id))
+          : toSafeDownloadUrl(info?.url);
+
+      if (!targetUrl) {
+        throw new Error(
+          tr("Invalid preview URL.", "Некорректная ссылка для просмотра."),
+        );
+      }
+
+      if (previewTab && !previewTab.closed) {
+        previewTab.location.replace(targetUrl);
+      } else {
+        window.open(targetUrl, "_blank", "noopener,noreferrer");
+      }
+    } catch (err) {
+      if (previewTab && !previewTab.closed) {
+        previewTab.close();
+      }
+      setError(
+        getFriendlyErrorMessage(
+          err,
+          tr(
+            "Failed to open document for viewing.",
+            "Не удалось открыть документ для просмотра.",
+          ),
+          lang,
+        ),
+      );
+    } finally {
+      setViewingId(null);
+    }
+  };
+
   const handleDownload = async (doc) => {
-    if (!doc?.id || downloadingId) return;
+    if (!doc?.id || downloadingId || viewingId) return;
     setDownloadingId(doc.id);
     setError("");
     try {
@@ -486,6 +543,8 @@ export default function StudentDocumentsPanel({
                   !doc.isExternalLink && doc.hasBinaryObject
                     ? toSafeDownloadUrl(documentsApi.getDirectDownloadUrl(doc.id))
                     : null;
+                const canViewInline =
+                  Boolean(safeDownload) && isDocumentPreviewable(doc);
                 const modifiable = canModifyDoc(doc);
 
                 return (
@@ -590,11 +649,25 @@ export default function StudentDocumentsPanel({
                             {tr("Open Link", "Открыть")}
                           </a>
                         )}
+                        {canViewInline && (
+                          <button
+                            type="button"
+                            className={styles.smallButton}
+                            disabled={viewingId === doc.id || downloadingId === doc.id}
+                            onClick={() => void handleView(doc)}
+                            title={tr("Open in new tab", "Открыть в новой вкладке")}
+                          >
+                            <Eye size={13} />
+                            {viewingId === doc.id
+                              ? tr("Opening...", "Открытие...")
+                              : tr("View", "Посмотреть")}
+                          </button>
+                        )}
                         {safeDownload && (
                           <button
                             type="button"
                             className={styles.smallButton}
-                            disabled={downloadingId === doc.id}
+                            disabled={downloadingId === doc.id || viewingId === doc.id}
                             onClick={() => void handleDownload(doc)}
                             title={tr("Download file", "Скачать файл")}
                           >

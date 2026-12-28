@@ -17,6 +17,20 @@ export const ALLOWED_EXTENSIONS_BY_MIME: Record<string, readonly string[]> = {
   'application/zip': ['.zip'],
 };
 
+/**
+ * Strict allowlist of MIME types safe to serve with `Content-Disposition: inline`
+ * for in-browser new-tab viewing. Active/scriptable formats (HTML, SVG, JS) are
+ * never permitted here or at upload time.
+ */
+export const INLINE_PREVIEWABLE_MIME_TYPES: ReadonlySet<string> = new Set([
+  'application/pdf',
+  'image/png',
+  'image/jpeg',
+  'image/webp',
+  'text/plain',
+  'text/csv',
+]);
+
 export const MIME_BY_EXTENSION: Record<string, string> = Object.entries(
   ALLOWED_EXTENSIONS_BY_MIME,
 ).reduce<Record<string, string>>((acc, [mime, exts]) => {

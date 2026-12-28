@@ -24,6 +24,8 @@ export interface HeadObjectResult {
   contentType?: string;
 }
 
+export type DownloadDisposition = 'attachment' | 'inline';
+
 export const STORAGE_PROVIDER_TOKEN = Symbol('STORAGE_PROVIDER_TOKEN');
 
 export interface StorageProvider {
@@ -36,6 +38,8 @@ export interface StorageProvider {
     key: string,
     expiresInSeconds?: number,
     downloadFileName?: string,
+    disposition?: DownloadDisposition,
+    responseContentType?: string,
   ): Promise<PresignedUrlResult>;
   getPresignedUploadUrl(
     key: string,

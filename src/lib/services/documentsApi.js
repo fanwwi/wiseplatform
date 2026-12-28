@@ -15,6 +15,38 @@ export const ALLOWED_SUBMISSION_EXTENSIONS = [
   "webp",
 ];
 
+export const PREVIEWABLE_DOCUMENT_MIME_TYPES = new Set([
+  "application/pdf",
+  "image/png",
+  "image/jpeg",
+  "image/webp",
+  "text/plain",
+  "text/csv",
+]);
+
+export const PREVIEWABLE_DOCUMENT_EXTENSIONS = new Set([
+  "pdf",
+  "png",
+  "jpg",
+  "jpeg",
+  "webp",
+  "txt",
+  "md",
+  "log",
+  "csv",
+]);
+
+export function isDocumentPreviewable(doc) {
+  if (!doc || doc.isExternalLink || !doc.hasBinaryObject) return false;
+  const mime = String(doc.mimeType || "").trim().toLowerCase();
+  if (mime && mime !== "application/octet-stream") {
+    return PREVIEWABLE_DOCUMENT_MIME_TYPES.has(mime);
+  }
+  const name = String(doc.originalFileName || "").trim().toLowerCase();
+  const ext = name.includes(".") ? name.split(".").pop() : "";
+  return Boolean(ext && PREVIEWABLE_DOCUMENT_EXTENSIONS.has(ext));
+}
+
 export function validateAssignmentSubmissionFile(file) {
   if (!file) return { valid: false, code: "NO_FILE" };
   if (file.size > MAX_ASSIGNMENT_SUBMISSION_FILE_SIZE_BYTES) {
@@ -117,6 +149,10 @@ export const documentsApi = {
     return `${API_BASE_URL}/documents/${documentId}/download`;
   },
 
+  getDirectViewUrl(documentId) {
+    return `${API_BASE_URL}/documents/${documentId}/download?disposition=inline`;
+  },
+
   async presignUpload(payload) {
     const folder = payload.folder || "documents";
     if (
@@ -179,7 +215,15 @@ export const documentsApi = {
     return mapDocument(raw);
   },
 
-  async getDownloadUrl(documentId) {
-    return apiClient.get(`/documents/${documentId}/download-url`);
+  async getDownloadUrl(documentId, options = {}) {
+    return apiClient.get(`/documents/${documentId}/download-url`, {
+      query: options.disposition ? { disposition: options.disposition } : undefined,
+    });
+  },
+
+  async getViewUrl(documentId) {
+    return apiClient.get(`/documents/${documentId}/download-url`, {
+      query: { disposition: "inline" },
+    });
   },
 };

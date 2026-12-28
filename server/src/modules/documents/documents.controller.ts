@@ -157,16 +157,20 @@ export class DocumentsController {
   @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.MENTOR, UserRole.STUDENT)
   @ApiOperation({
     summary:
-      'Stream private document binary file directly after server-side ownership verification',
+      'Stream private document binary file directly after server-side ownership verification (supports disposition=inline for safe in-browser preview)',
   })
   async downloadBinary(
     @CurrentUser() user: AuthenticatedUser,
     @Param('documentId', ParseUUIDPipe) documentId: string,
+    @Query('disposition') disposition: string | undefined,
     @Res() res: Response,
   ) {
+    const requestedDisposition =
+      disposition?.toLowerCase() === 'inline' ? 'inline' : 'attachment';
     const result = await this.documentsService.getDownloadStreamOrRedirect(
       user,
       documentId,
+      requestedDisposition,
     );
     res.setHeader('Cache-Control', 'private, no-store');
     res.setHeader('X-Content-Type-Options', 'nosniff');
@@ -175,11 +179,25 @@ export class DocumentsController {
       return;
     }
     const safeHeaderName = encodeURIComponent(result.fileName);
-    res.setHeader('Content-Type', result.mimeType || 'application/octet-stream');
+    const responseDisposition =
+      result.disposition === 'inline' ? 'inline' : 'attachment';
+    const baseMime = result.mimeType || 'application/octet-stream';
+    const contentTypeHeader =
+      responseDisposition === 'inline' &&
+      (baseMime === 'text/plain' || baseMime === 'text/csv')
+        ? `${baseMime}; charset=utf-8`
+        : baseMime;
+    res.setHeader('Content-Type', contentTypeHeader);
     res.setHeader(
       'Content-Disposition',
-      `attachment; filename*=UTF-8''${safeHeaderName}`,
+      `${responseDisposition}; filename*=UTF-8''${safeHeaderName}`,
     );
+    if (responseDisposition === 'inline') {
+      res.setHeader(
+        'Content-Security-Policy',
+        "default-src 'self'; script-src 'none'; object-src 'self'; frame-ancestors 'none'",
+      );
+    }
     if (result.mode === 'buffer') {
       res.setHeader('Content-Length', String(result.buffer.length));
       res.send(result.buffer);
@@ -200,13 +218,21 @@ export class DocumentsController {
   @Header('Cache-Control', 'private, no-store')
   @Roles(UserRole.ADMIN, UserRole.CURATOR, UserRole.MENTOR, UserRole.STUDENT)
   @ApiOperation({
-    summary: 'Generate a short-lived private S3 presigned download URL (ownership enforced)',
+    summary:
+      'Generate a short-lived private S3 presigned download/view URL (ownership enforced)',
   })
   getPrivateDownloadUrl(
     @CurrentUser() user: AuthenticatedUser,
     @Param('documentId', ParseUUIDPipe) documentId: string,
+    @Query('disposition') disposition?: string,
   ) {
-    return this.documentsService.getPrivateDownloadUrl(user, documentId);
+    const requestedDisposition =
+      disposition?.toLowerCase() === 'inline' ? 'inline' : 'attachment';
+    return this.documentsService.getPrivateDownloadUrl(
+      user,
+      documentId,
+      requestedDisposition,
+    );
   }
 
   @Post(':documentId/replace-file')

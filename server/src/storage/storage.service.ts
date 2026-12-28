@@ -1,6 +1,7 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { randomUUID } from 'crypto';
 import {
+  DownloadDisposition,
   HeadObjectResult,
   PresignedUrlResult,
   STORAGE_PROVIDER_TOKEN,
@@ -49,11 +50,15 @@ export class StorageService {
     key: string,
     expiresInSeconds?: number,
     downloadFileName?: string,
+    disposition: DownloadDisposition = 'attachment',
+    responseContentType?: string,
   ): Promise<PresignedUrlResult> {
     return this.provider.getPresignedDownloadUrl(
       key,
       expiresInSeconds,
       downloadFileName,
+      disposition,
+      responseContentType,
     );
   }
 

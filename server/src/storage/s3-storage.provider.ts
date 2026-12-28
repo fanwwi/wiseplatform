@@ -14,6 +14,7 @@ import {
 import { ConfigService } from '@nestjs/config';
 import { sanitizeContentDispositionFilename } from '../common/utils/file-validation.util';
 import {
+  DownloadDisposition,
   HeadObjectResult,
   PresignedUrlResult,
   StorageProvider,
@@ -123,19 +124,26 @@ export class S3StorageProvider implements StorageProvider {
     key: string,
     expiresInSeconds?: number,
     downloadFileName?: string,
+    disposition: DownloadDisposition = 'attachment',
+    responseContentType?: string,
   ): Promise<PresignedUrlResult> {
     const client = this.requireClient();
     const ttl = this.clampTtl(expiresInSeconds);
     const safeName = downloadFileName
       ? sanitizeContentDispositionFilename(downloadFileName)
       : undefined;
+    const effectiveDisposition: DownloadDisposition =
+      disposition === 'inline' ? 'inline' : 'attachment';
 
     const command = new GetObjectCommand({
       Bucket: this.bucket,
       Key: key,
       ResponseContentDisposition: safeName
-        ? `attachment; filename="${safeName}"`
-        : 'attachment',
+        ? `${effectiveDisposition}; filename="${safeName}"`
+        : effectiveDisposition,
+      ...(responseContentType
+        ? { ResponseContentType: responseContentType }
+        : {}),
     });
 
     const url = await getSignedUrl(client, command, { expiresIn: ttl });

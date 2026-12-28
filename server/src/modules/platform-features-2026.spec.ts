@@ -1372,6 +1372,102 @@ describe('WISE Platform 2026 Improvements — Comprehensive Service & Security T
       ).rejects.toThrow(/Stored file binary was not found on disk/);
     });
 
+    it('supports safe inline preview disposition for browser-renderable documents and falls back to attachment for non-previewable types', async () => {
+      const pdfBytes = Buffer.from('%PDF-1.4\n1 0 obj\n<<>>\nendobj\ntrailer\n<<>>\n%%EOF\n');
+      const pdfDoc = {
+        id: '70000000-0000-4000-8000-000000000011',
+        studentId: studentActor.studentProfileId,
+        uploadedById: studentActor.id,
+        sourceType: DocumentSourceType.FILE,
+        storageProvider: 'local',
+        storageKey: 'private/students/demo/transcript.pdf',
+        originalFileName: 'transcript.pdf',
+        mimeType: 'application/pdf',
+        archivedAt: null,
+        resources: [],
+      };
+      const docxDoc = {
+        ...pdfDoc,
+        id: '70000000-0000-4000-8000-000000000012',
+        storageKey: 'private/students/demo/essay.docx',
+        originalFileName: 'essay.docx',
+        mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+      };
+      const s3ImageDoc = {
+        ...pdfDoc,
+        id: '70000000-0000-4000-8000-000000000013',
+        storageProvider: 's3',
+        storageKey: 'private/students/demo/scan.png',
+        originalFileName: 'scan.png',
+        mimeType: 'image/png',
+      };
+
+      const docsById = new Map([
+        [pdfDoc.id, pdfDoc],
+        [docxDoc.id, docxDoc],
+        [s3ImageDoc.id, s3ImageDoc],
+      ]);
+
+      const getPresignedDownloadUrl = jest.fn(async (key, _ttl, fileName, disposition, contentType) => ({
+        url: `https://r2.example.com/${key}?disposition=${disposition}&type=${encodeURIComponent(contentType || '')}&file=${encodeURIComponent(fileName || '')}`,
+        expiresInSeconds: 300,
+        expiresAt: new Date(Date.now() + 300_000).toISOString(),
+      }));
+
+      const prismaMock: any = {
+        document: {
+          findFirst: jest.fn(async ({ where }: any) => docsById.get(where.id) || null),
+        },
+        documentBinary: {
+          findUnique: jest.fn(async ({ where }: any) => ({
+            documentId: where.documentId,
+            data: pdfBytes,
+          })),
+        },
+      };
+
+      const service = new DocumentsService(
+        prismaMock,
+        { assertCanReadStudent: jest.fn(async () => undefined) } as any,
+        {
+          isConfigured: () => true,
+          getProviderName: () => 's3',
+          getPresignedDownloadUrl,
+        } as any,
+      );
+
+      jest.spyOn(service as any, 'resolveExistingLocalFilePath').mockReturnValue(null);
+      jest.spyOn(service as any, 'resolveLocalFilePath').mockImplementation(() => {
+        throw new Error('skip-disk-write-in-unit-test');
+      });
+
+      // Local PDF with inline disposition -> inline URL + inline stream disposition
+      const pdfInlineUrl = await service.getPrivateDownloadUrl(studentActor, pdfDoc.id, 'inline');
+      expect(pdfInlineUrl.disposition).toBe('inline');
+      expect(pdfInlineUrl.url).toBe(`/api/v1/documents/${pdfDoc.id}/download?disposition=inline`);
+
+      const pdfInlineStream = await service.getDownloadStreamOrRedirect(studentActor, pdfDoc.id, 'inline');
+      expect(pdfInlineStream.mode).toBe('buffer');
+      expect(pdfInlineStream.disposition).toBe('inline');
+      expect(pdfInlineStream.mimeType).toBe('application/pdf');
+
+      // Local DOCX with inline disposition -> falls back to attachment
+      const docxInlineUrl = await service.getPrivateDownloadUrl(studentActor, docxDoc.id, 'inline');
+      expect(docxInlineUrl.disposition).toBe('attachment');
+      expect(docxInlineUrl.url).toBe(`/api/v1/documents/${docxDoc.id}/download`);
+
+      // S3 image with inline disposition -> passes inline + image/png to presigner
+      const s3InlineUrl = await service.getPrivateDownloadUrl(studentActor, s3ImageDoc.id, 'inline');
+      expect(s3InlineUrl.disposition).toBe('inline');
+      expect(getPresignedDownloadUrl).toHaveBeenCalledWith(
+        s3ImageDoc.storageKey,
+        undefined,
+        s3ImageDoc.originalFileName,
+        'inline',
+        'image/png',
+      );
+    });
+
     it('lets Curators and Mentors create, update, complete, and delete private post-meeting Advisor Tasks & Notes while hiding them from Students and other staff', async () => {
       const meetingId = '80000000-0000-4000-8000-000000000001';
       const staffTasksStore: any[] = [];
