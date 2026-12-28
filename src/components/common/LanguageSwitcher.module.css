@@ -2,9 +2,9 @@
   display: inline-flex;
   align-items: center;
   gap: 2px;
-  padding: 3px;
-  border: 1px solid var(--wise-border, #e2e8f2);
-  border-radius: 10px;
+  padding: 2px;
+  border: 0;
+  border-radius: 8px;
   background: var(--wise-surface-alt, #f5f8fd);
   flex-shrink: 0;
 }

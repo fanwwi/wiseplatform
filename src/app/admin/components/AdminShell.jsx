@@ -12,7 +12,9 @@ import {
   ClipboardList,
   Target,
   BookOpen,
+  Calendar,
   CalendarClock,
+  FileText,
   PlayCircle,
   Bell,
   BarChart3,
@@ -20,7 +22,6 @@ import {
   Archive,
   LogOut,
   X,
-  ChevronRight,
   Menu,
   CheckCircle2,
   Send,
@@ -155,7 +156,7 @@ function AdminShellContent({ children }) {
         {
           label: tr("Meetings", "Встречи"),
           href: "/admin/meetings",
-          icon: CalendarClock,
+          icon: Calendar,
         },
       ],
     },
@@ -170,7 +171,7 @@ function AdminShellContent({ children }) {
         {
           label: t("nav.reports"),
           href: "/admin/reports",
-          icon: BarChart3,
+          icon: FileText,
         },
         {
           label: tr("Statistics", "Статистика"),
@@ -269,7 +270,7 @@ function AdminShellContent({ children }) {
                       }`}
                       aria-current={active ? "page" : undefined}
                     >
-                      <Icon size={18} strokeWidth={active ? 2.2 : 1.8} />
+                      <Icon size={17} strokeWidth={1.75} />
 
                       <span>{item.label}</span>
 
@@ -281,11 +282,7 @@ function AdminShellContent({ children }) {
                         >
                           {item.badge}
                         </span>
-                      ) : (
-                        active && (
-                          <ChevronRight size={15} className={styles.navArrow} />
-                        )
-                      )}
+                      ) : null}
                     </Link>
                   );
                 })}

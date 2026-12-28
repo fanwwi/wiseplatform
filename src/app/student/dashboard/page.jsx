@@ -263,27 +263,27 @@ export default function StudentDashboard() {
                     {tr("No goals assigned yet.", "Цели пока не назначены.")}
                   </p>
                 ) : (
-                  <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
-                    {goalsData.goals.slice(0, 5).map((g) => (
+                  <div style={{ display: "flex", flexDirection: "column" }}>
+                    {goalsData.goals.slice(0, 5).map((g, idx) => (
                       <div
                         key={g.id}
                         style={{
-                          padding: "12px 14px",
-                          borderRadius: 11,
-                          border: "1px solid var(--border)",
-                          background: "var(--surface-alt)",
+                          padding: idx === 0 ? "0 0 12px" : "12px 0",
+                          borderBottom:
+                            idx === Math.min(goalsData.goals.length, 5) - 1
+                              ? "0"
+                              : "1px solid var(--wise-border-subtle)",
                         }}
                       >
-                        <div style={{ display: "flex", justifyContent: "space-between", gap: 10 }}>
-                          <strong style={{ fontSize: 14, color: "var(--navy)" }}>
-                            <Target size={13} style={{ marginRight: 6, verticalAlign: "middle", color: "var(--wise-accent-text)" }} />
+                        <div style={{ display: "flex", justifyContent: "space-between", gap: 10, alignItems: "baseline" }}>
+                          <strong style={{ fontSize: 13.5, fontWeight: 600, color: "var(--navy)" }}>
                             {g.title}
                           </strong>
-                          <span style={{ fontSize: 12, fontWeight: 600, color: "var(--wise-accent-text)" }}>
+                          <span style={{ fontSize: 12, fontWeight: 600, color: "var(--muted)", fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" }}>
                             {g.status} · {g.progress}%
                           </span>
                         </div>
-                        <div style={{ fontSize: 12, color: "var(--muted)", marginTop: 4 }}>
+                        <div style={{ fontSize: 12, color: "var(--muted)", marginTop: 3 }}>
                           {g.stage} · {tr("Weight", "Вес")}: {g.weight}
                           {g.targetDate ? ` · ${g.targetDate}` : ""}
                         </div>
@@ -310,15 +310,16 @@ export default function StudentDashboard() {
                     {tr("No university applications tracked yet.", "Заявок в вузы пока нет.")}
                   </p>
                 ) : (
-                  <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-                    {applications.slice(0, 5).map((app) => (
+                  <div style={{ display: "flex", flexDirection: "column" }}>
+                    {applications.slice(0, 5).map((app, idx) => (
                       <div
                         key={app.id}
                         style={{
-                          padding: "12px 14px",
-                          borderRadius: 11,
-                          border: "1px solid var(--border)",
-                          background: "var(--surface-alt)",
+                          padding: idx === 0 ? "0 0 12px" : "12px 0",
+                          borderBottom:
+                            idx === Math.min(applications.length, 5) - 1
+                              ? "0"
+                              : "1px solid var(--wise-border-subtle)",
                           display: "flex",
                           justifyContent: "space-between",
                           alignItems: "center",
@@ -326,14 +327,14 @@ export default function StudentDashboard() {
                         }}
                       >
                         <div>
-                          <strong style={{ fontSize: 14, color: "var(--navy)" }}>{app.name}</strong>
-                          <div style={{ fontSize: 12, color: "var(--muted)" }}>
+                          <strong style={{ fontSize: 13.5, fontWeight: 600, color: "var(--navy)" }}>{app.name}</strong>
+                          <div style={{ fontSize: 12, color: "var(--muted)", marginTop: 2 }}>
                             {[app.country, app.intendedProgram || app.major, app.deadline]
                               .filter(Boolean)
                               .join(" · ")}
                           </div>
                         </div>
-                        <span style={{ fontSize: 12, fontWeight: 600, color: "var(--wise-accent-text)" }}>
+                        <span style={{ fontSize: 12, fontWeight: 600, color: "var(--muted)", fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" }}>
                           {app.status} ({app.requirementProgress.completionPercent}%)
                         </span>
                       </div>
@@ -359,15 +360,16 @@ export default function StudentDashboard() {
                     {tr("No assignments assigned yet.", "Заданий пока нет.")}
                   </p>
                 ) : (
-                  <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-                    {student.assignments.slice(0, 5).map((a) => (
+                  <div style={{ display: "flex", flexDirection: "column" }}>
+                    {student.assignments.slice(0, 5).map((a, idx) => (
                       <div
                         key={a.id}
                         style={{
-                          padding: "12px 14px",
-                          borderRadius: 11,
-                          border: "1px solid var(--border)",
-                          background: "var(--surface-alt)",
+                          padding: idx === 0 ? "0 0 12px" : "12px 0",
+                          borderBottom:
+                            idx === Math.min(student.assignments.length, 5) - 1
+                              ? "0"
+                              : "1px solid var(--wise-border-subtle)",
                           display: "flex",
                           justifyContent: "space-between",
                           alignItems: "center",
@@ -376,7 +378,7 @@ export default function StudentDashboard() {
                       >
                         <div>
                           <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
-                            <strong style={{ fontSize: 14, color: "var(--navy)" }}>{a.title}</strong>
+                            <strong style={{ fontSize: 13.5, fontWeight: 600, color: "var(--navy)" }}>{a.title}</strong>
                             <CreatorRoleBadge
                               role={a.creatorRole || a.assignedByRole}
                               name={a.assignedByName || a.creatorName}
@@ -391,12 +393,13 @@ export default function StudentDashboard() {
                           style={{
                             fontSize: 12,
                             fontWeight: 600,
+                            whiteSpace: "nowrap",
                             color:
                               a.rawStatus === "REVISION_REQUIRED" ||
                               a.rawStatus === "NOT_ACCEPTED" ||
                               a.isOverdue
                                 ? "var(--wise-danger-text)"
-                                : "var(--wise-accent-text)",
+                                : "var(--muted)",
                           }}
                         >
                           {a.status}
@@ -424,16 +427,17 @@ export default function StudentDashboard() {
                     <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
                       <div
                         style={{
-                          width: 44,
-                          height: 44,
-                          borderRadius: 12,
-                          background: "var(--wise-info-bg)",
-                          color: "var(--wise-info-text)",
+                          width: 40,
+                          height: 40,
+                          borderRadius: 9,
+                          background: "var(--surface-alt)",
+                          color: "var(--navy)",
                           display: "grid",
                           placeItems: "center",
+                          flexShrink: 0,
                         }}
                       >
-                        <UserCheck size={20} />
+                        <UserCheck size={18} />
                       </div>
                       <div>
                         <strong style={{ fontSize: 15, color: "var(--navy)" }}>
@@ -486,16 +490,17 @@ export default function StudentDashboard() {
                     <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
                       <div
                         style={{
-                          width: 44,
-                          height: 44,
-                          borderRadius: 12,
-                          background: "var(--wise-mentor-bg)",
-                          color: "var(--wise-mentor-text)",
+                          width: 40,
+                          height: 40,
+                          borderRadius: 9,
+                          background: "var(--surface-alt)",
+                          color: "var(--navy)",
                           display: "grid",
                           placeItems: "center",
+                          flexShrink: 0,
                         }}
                       >
-                        <Compass size={20} />
+                        <Compass size={18} />
                       </div>
                       <div>
                         <strong style={{ fontSize: 15, color: "var(--navy)" }}>
@@ -564,22 +569,23 @@ export default function StudentDashboard() {
                     );
                   }
                   return (
-                    <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-                      {upcoming.map((m) => (
+                    <div style={{ display: "flex", flexDirection: "column" }}>
+                      {upcoming.map((m, idx) => (
                         <div
                           key={m.id}
                           style={{
-                            padding: "10px 12px",
-                            borderRadius: 10,
-                            border: "1px solid var(--border)",
-                            background: "var(--surface-alt)",
+                            padding: idx === 0 ? "0 0 11px" : "11px 0",
+                            borderBottom:
+                              idx === upcoming.length - 1
+                                ? "0"
+                                : "1px solid var(--wise-border-subtle)",
                             display: "flex",
                             flexDirection: "column",
                             gap: 4,
                           }}
                         >
                           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
-                            <strong style={{ fontSize: 13.5, color: "var(--navy)" }}>{m.title}</strong>
+                            <strong style={{ fontSize: 13.5, fontWeight: 600, color: "var(--navy)" }}>{m.title}</strong>
                             <CreatorRoleBadge role={m.hostRole} name={m.hostName} compact />
                           </div>
                           <div style={{ fontSize: 12, color: "var(--muted)" }}>

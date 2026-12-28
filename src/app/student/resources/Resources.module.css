@@ -81,13 +81,13 @@
 .resourceCount {
   display: inline-flex;
   align-items: center;
-  gap: 9px;
-  padding: 10px 14px;
-  border: 1px solid var(--border);
-  border-radius: 10px;
-  background: var(--surface);
+  gap: 8px;
+  padding: 6px 10px;
+  border: 0;
+  border-radius: 7px;
+  background: var(--surface-alt);
   color: var(--muted);
-  font-size: 13px;
+  font-size: 12.5px;
   font-weight: 600;
   white-space: nowrap;
 }
@@ -258,13 +258,13 @@
 }
 
 .resultCount {
-  padding: 7px 11px;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  background: var(--wise-surface-alt, #ffffff);
+  padding: 5px 10px;
+  border: 0;
+  border-radius: 7px;
+  background: var(--surface-alt);
   color: var(--muted);
   font-size: 12px;
-  font-weight: 650;
+  font-weight: 600;
   white-space: nowrap;
 }
 
@@ -421,33 +421,35 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 42px;
-  height: 42px;
+  width: 36px;
+  height: 36px;
   border-radius: 8px;
+  background: var(--surface-alt);
+  color: var(--navy);
 }
 
 .blue {
-  background: var(--wise-info-bg);
-  color: var(--wise-info-text);
+  background: var(--surface-alt);
+  color: var(--navy);
 }
 
 .purple {
-  background: var(--wise-purple-bg);
-  color: var(--wise-purple-text);
+  background: var(--surface-alt);
+  color: var(--navy);
 }
 
 .orange {
-  background: var(--wise-warning-bg);
+  background: var(--surface-alt);
   color: var(--wise-warning-text);
 }
 
 .green {
-  background: var(--wise-success-bg);
+  background: var(--surface-alt);
   color: var(--wise-success-text);
 }
 
 .red {
-  background: var(--wise-danger-bg);
+  background: var(--surface-alt);
   color: var(--wise-danger-text);
 }
 

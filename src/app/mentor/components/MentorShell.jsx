@@ -10,6 +10,7 @@ import {
   ClipboardList,
   Target,
   BookOpen,
+  Calendar,
   CalendarClock,
   PlayCircle,
   Bell,
@@ -19,7 +20,6 @@ import {
   UserRound,
   LogOut,
   X,
-  ChevronRight,
   Menu,
   CheckCircle2,
 } from "lucide-react";
@@ -234,7 +234,7 @@ function MentorShellContent({ children }) {
         { label: t("nav.resources"), href: "/mentor/resources", icon: BookOpen },
         { label: tr("Video Lessons", "Видеоуроки"), href: "/mentor/lessons", icon: PlayCircle },
         { label: t("nav.deadlines"), href: "/mentor/deadlines", icon: CalendarClock },
-        { label: tr("Meetings", "Встречи"), href: "/mentor/meetings", icon: CalendarClock },
+        { label: tr("Meetings", "Встречи"), href: "/mentor/meetings", icon: Calendar },
         { label: tr("Requests", "Запросы"), href: "/mentor/requests", icon: Send },
       ],
     },
@@ -331,9 +331,8 @@ function MentorShellContent({ children }) {
                       }`}
                       aria-current={active ? "page" : undefined}
                     >
-                      <Icon size={18} strokeWidth={active ? 2.2 : 1.8} />
+                      <Icon size={17} strokeWidth={1.75} />
                       <span>{item.label}</span>
-                      {active && <ChevronRight size={15} className={styles.navArrow} />}
                     </Link>
                   );
                 })}

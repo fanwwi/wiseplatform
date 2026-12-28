@@ -13,21 +13,21 @@
   --wise-muted: #64748b;
   --wise-muted-2: #94a3b8;
   --wise-disabled: #94a3b8;
-  --wise-border: #e2e8f0;
-  --wise-border-subtle: #edf2f7;
-  --wise-border-strong: #cbd5e1;
+  --wise-border: rgba(15, 23, 42, 0.085);
+  --wise-border-subtle: rgba(15, 23, 42, 0.055);
+  --wise-border-strong: rgba(15, 23, 42, 0.16);
   --wise-surface: #ffffff;
-  --wise-surface-alt: #f8fafc;
-  --wise-surface-hover: #f1f5f9;
+  --wise-surface-alt: #f8f9fb;
+  --wise-surface-hover: #f2f4f8;
   --wise-sidebar-bg: #ffffff;
-  --wise-bg: #f4f6fa;
-  --wise-header-bg: rgba(255, 255, 255, 0.92);
+  --wise-bg: #f6f7f9;
+  --wise-header-bg: rgba(255, 255, 255, 0.88);
   --wise-input-bg: #ffffff;
-  --wise-backdrop: rgba(14, 28, 54, 0.36);
-  --wise-focus-ring: rgba(24, 54, 102, 0.14);
-  --wise-shadow-sm: 0 1px 2px rgba(14, 28, 54, 0.03);
-  --wise-shadow-md: 0 6px 18px rgba(14, 28, 54, 0.06);
-  --wise-shadow-lg: 0 16px 40px rgba(14, 28, 54, 0.12);
+  --wise-backdrop: rgba(14, 28, 54, 0.34);
+  --wise-focus-ring: rgba(24, 54, 102, 0.12);
+  --wise-shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.035);
+  --wise-shadow-md: 0 6px 20px rgba(15, 23, 42, 0.06);
+  --wise-shadow-lg: 0 18px 44px rgba(15, 23, 42, 0.11);
 
   /* Semantic status tokens (Light) */
   --wise-success-bg: #ecfdf5;
@@ -164,16 +164,16 @@ html[data-theme="dark"] {
   --wise-muted: #94a3b8;
   --wise-muted-2: #64748b;
   --wise-disabled: #64748b;
-  --wise-border: #26364d;
-  --wise-border-subtle: #1c2b42;
-  --wise-border-strong: #334766;
-  --wise-surface: #111c2e;
-  --wise-surface-alt: #17243a;
-  --wise-surface-hover: #1d2d47;
-  --wise-sidebar-bg: #080e1b;
-  --wise-bg: #0b1120;
-  --wise-header-bg: rgba(11, 17, 32, 0.88);
-  --wise-input-bg: #0c1729;
+  --wise-border: rgba(148, 163, 184, 0.14);
+  --wise-border-subtle: rgba(148, 163, 184, 0.08);
+  --wise-border-strong: rgba(148, 163, 184, 0.26);
+  --wise-surface: #111927;
+  --wise-surface-alt: #162033;
+  --wise-surface-hover: #1c2940;
+  --wise-sidebar-bg: #0b111d;
+  --wise-bg: #0d1422;
+  --wise-header-bg: rgba(13, 20, 34, 0.84);
+  --wise-input-bg: #0f1726;
   --wise-backdrop: rgba(4, 8, 18, 0.72);
   --wise-focus-ring: rgba(59, 130, 246, 0.28);
   --wise-shadow-sm: 0 2px 10px rgba(2, 6, 16, 0.32);
@@ -324,6 +324,11 @@ a {
 img {
   max-width: 100%;
   display: block;
+}
+
+/* Uniform, refined stroke weight across Lucide icons */
+svg.lucide {
+  stroke-width: 1.75;
 }
 
 /* Progress slider bar shared across admin & curator student profiles */

@@ -142,18 +142,7 @@
   position: relative;
   background: var(--blue-light);
   color: var(--blue-text);
-  font-weight: 650;
-}
-
-.navItemActive::before {
-  content: "";
-  position: absolute;
-  top: 9px;
-  bottom: 9px;
-  left: 0;
-  width: 3px;
-  border-radius: 0 4px 4px 0;
-  background: var(--blue);
+  font-weight: 600;
 }
 
 .navItemActive svg {
@@ -370,23 +359,22 @@
 
 .headerIconButton {
   position: relative;
-  width: 39px;
-  height: 39px;
+  width: 36px;
+  height: 36px;
   display: flex;
   align-items: center;
   justify-content: center;
-  border: 1px solid var(--border);
-  border-radius: 9px;
+  border: 1px solid transparent;
+  border-radius: 8px;
   color: var(--muted);
-  background: var(--surface);
+  background: transparent;
   text-decoration: none;
-  transition: 0.2s ease;
+  transition: background-color 0.15s ease, color 0.15s ease;
 }
 
 .headerIconButton:hover {
-  background: var(--blue-light);
-  border-color: var(--blue-border);
-  color: var(--blue-text);
+  background: var(--wise-surface-hover);
+  color: var(--navy);
 }
 
 .notificationDot {
@@ -460,21 +448,21 @@
 }
 
 .welcomeEyebrow {
-  margin-bottom: 11px;
+  margin-bottom: 8px;
   display: flex;
   align-items: center;
-  gap: 8px;
-  color: var(--blue);
-  font-size: 10px;
-  font-weight: 750;
-  letter-spacing: 1px;
+  gap: 7px;
+  color: var(--muted);
+  font-size: 10.5px;
+  font-weight: 650;
+  letter-spacing: 0.9px;
 }
 
 .welcomeDot {
-  width: 6px;
-  height: 6px;
+  width: 5px;
+  height: 5px;
   border-radius: 50%;
-  background: var(--blue);
+  background: var(--muted-2);
 }
 
 .welcomeSection h1 {
@@ -623,14 +611,15 @@
 
 .statCard {
   min-width: 0;
-  min-height: 98px;
+  min-height: 90px;
   padding: 16px;
   display: flex;
   align-items: center;
   gap: 13px;
   border: 1px solid var(--border);
-  border-radius: 9px;
+  border-radius: 10px;
   background: var(--surface);
+  box-shadow: var(--wise-shadow-sm);
   transition:
     border-color 0.16s ease,
     background-color 0.16s ease;
@@ -642,32 +631,34 @@
 }
 
 .statIcon {
-  width: 40px;
-  height: 40px;
+  width: 36px;
+  height: 36px;
   flex-shrink: 0;
   display: flex;
   align-items: center;
   justify-content: center;
   border-radius: 8px;
+  background: var(--surface-alt);
+  color: var(--muted);
 }
 
 .primary {
-  background: var(--wise-info-bg);
-  color: var(--wise-info-text);
+  background: var(--surface-alt);
+  color: var(--navy);
 }
 
 .success {
-  background: var(--wise-success-bg);
+  background: var(--surface-alt);
   color: var(--wise-success-text);
 }
 
 .warning {
-  background: var(--wise-warning-bg);
+  background: var(--surface-alt);
   color: var(--wise-warning-text);
 }
 
 .danger {
-  background: var(--wise-danger-bg);
+  background: var(--surface-alt);
   color: var(--wise-danger-text);
 }
 
@@ -676,22 +667,24 @@
   flex: 1;
   display: flex;
   flex-direction: column;
-  gap: 5px;
+  gap: 4px;
 }
 
 .statInfo span {
   overflow: hidden;
   color: var(--muted);
-  font-size: 11px;
+  font-size: 12px;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 .statInfo strong {
   color: var(--navy);
-  font-size: 24px;
-  font-weight: 720;
-  line-height: 1;
+  font-size: 22px;
+  font-weight: 700;
+  line-height: 1.1;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
 }
 
 .statArrow {
@@ -724,6 +717,7 @@
   border: 1px solid var(--border);
   border-radius: 10px;
   background: var(--surface);
+  box-shadow: var(--wise-shadow-sm);
 }
 
 .panelHeader {

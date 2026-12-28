@@ -530,18 +530,33 @@ export class DocumentsService {
         }
       }
       const prefixMaxBytes =
-        mimeType === 'text/plain' || mimeType === 'text/csv' ? 65536 : 4096;
+        mimeType === 'text/plain' || mimeType === 'text/csv'
+          ? Math.min(head.contentLength, 1024 * 1024)
+          : Math.min(head.contentLength, 65536);
+      if (
+        (mimeType === 'text/plain' || mimeType === 'text/csv') &&
+        head.contentLength > 1024 * 1024
+      ) {
+        await this.storageService.deleteObject(rawKey).catch(() => undefined);
+        throw new BadRequestException(
+          'Text and CSV uploads must not exceed 1 MB.',
+        );
+      }
       const prefixBytes = await this.storageService.getObjectPrefixBytes(
         rawKey,
         prefixMaxBytes,
       );
-      if (prefixBytes) {
-        try {
-          assertBufferMatchesMimeType(prefixBytes, mimeType);
-        } catch (err) {
-          await this.storageService.deleteObject(rawKey).catch(() => undefined);
-          throw err;
-        }
+      if (!prefixBytes || prefixBytes.length === 0) {
+        await this.storageService.deleteObject(rawKey).catch(() => undefined);
+        throw new BadRequestException(
+          'Unable to verify uploaded file signature in private storage.',
+        );
+      }
+      try {
+        assertBufferMatchesMimeType(prefixBytes, mimeType);
+      } catch (err) {
+        await this.storageService.deleteObject(rawKey).catch(() => undefined);
+        throw err;
       }
       verifiedFileSizeBytes = head.contentLength;
     }
@@ -1011,6 +1026,14 @@ export class DocumentsService {
         : rawDeclaredMime;
 
     const mimeType = this.assertSafeMimeType(inferredMime);
+    if (
+      (mimeType === 'text/plain' || mimeType === 'text/csv') &&
+      file.size > 1024 * 1024
+    ) {
+      throw new BadRequestException(
+        'Text and CSV uploads must not exceed 1 MB.',
+      );
+    }
     const resolvedStudentId = await this.resolveTargetStudentForUpload(
       actor,
       meta.studentId,
@@ -1478,7 +1501,10 @@ export class DocumentsService {
 
     const existing = await this.prisma.document.findFirst({
       where: { id: documentId, archivedAt: null },
-      include: { uploadedBy: { select: { id: true, role: true } } },
+      include: {
+        uploadedBy: { select: { id: true, role: true } },
+        submissionAttachments: { select: { id: true }, take: 1 },
+      },
     });
     if (!existing) {
       throw new NotFoundException(`Document "${documentId}" not found.`);
@@ -1489,6 +1515,18 @@ export class DocumentsService {
     ) {
       throw new BadRequestException(
         'Cannot upload a binary file to an external link document.',
+      );
+    }
+
+    const isSubmissionDocument =
+      existing.storageKey.includes('/submissions/') ||
+      (existing.submissionAttachments?.length ?? 0) > 0;
+    if (
+      isSubmissionDocument &&
+      file.size > MAX_ASSIGNMENT_SUBMISSION_FILE_SIZE_BYTES
+    ) {
+      throw new BadRequestException(
+        'Assignment submission files must not exceed 5 MB.',
       );
     }
 
@@ -1503,6 +1541,11 @@ export class DocumentsService {
           'Students can only replace files they uploaded themselves.',
         );
       }
+      if (existing.verificationStatus === VerificationStatus.VERIFIED) {
+        throw new ForbiddenException(
+          'Verified documents cannot be modified by students.',
+        );
+      }
     } else if (actor.role === UserRole.CURATOR || actor.role === UserRole.MENTOR) {
       if (!existing.studentId) {
         throw new ForbiddenException(
@@ -1510,6 +1553,17 @@ export class DocumentsService {
         );
       }
       await this.ownershipService.assertCanWriteStudent(actor, existing.studentId);
+      const creatorRole = existing.uploadedBy?.role;
+      if (
+        existing.uploadedById !== actor.id &&
+        creatorRole &&
+        creatorRole !== UserRole.STUDENT &&
+        creatorRole !== actor.role
+      ) {
+        throw new ForbiddenException(
+          `You cannot replace files created by ${creatorRole.toLowerCase()} staff.`,
+        );
+      }
     }
 
     const originalName =
@@ -1523,6 +1577,14 @@ export class DocumentsService {
           'application/octet-stream'
         : rawDeclaredMime;
     const mimeType = this.assertSafeMimeType(inferredMime);
+    if (
+      (mimeType === 'text/plain' || mimeType === 'text/csv') &&
+      file.size > 1024 * 1024
+    ) {
+      throw new BadRequestException(
+        'Text and CSV uploads must not exceed 1 MB.',
+      );
+    }
     assertFilenameMatchesMimeType(originalName, mimeType);
     assertBufferMatchesMimeType(file.buffer, mimeType);
 
@@ -1559,6 +1621,10 @@ export class DocumentsService {
     }
 
     const updated = await this.prisma.$transaction(async (tx) => {
+      const resetVerification =
+        actor.role === UserRole.STUDENT &&
+        existing.verificationStatus !== VerificationStatus.PENDING;
+
       const doc = await tx.document.update({
         where: { id: existing.id },
         data: {
@@ -1568,6 +1634,13 @@ export class DocumentsService {
           storageProvider,
           storageKey,
           checksumSha256,
+          ...(resetVerification
+            ? {
+                verificationStatus: VerificationStatus.PENDING,
+                verifiedById: null,
+                verifiedAt: null,
+              }
+            : {}),
         },
         include: DOCUMENT_INCLUDE,
       });

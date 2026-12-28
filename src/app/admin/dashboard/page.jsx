@@ -419,43 +419,50 @@ export default function AdminDashboardPage() {
       <section
         id="inactive-students"
         className={styles.panel}
-        style={{
-          marginTop: 18,
-          borderColor:
-            inactiveStudents.length > 0 ? "var(--wise-orange-border)" : undefined,
-        }}
+        style={{ marginTop: 18 }}
       >
         <div className={styles.panelHeader}>
           <div>
             <h2 style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-              <Clock3 size={18} style={{ color: "var(--wise-orange-dot)" }} />
               {tr(
-                `Students Without Work (> ${inactivityThresholdDays} Days)`,
-                `Ученики без работы больше ${inactivityThresholdDays} дней`,
+                `Students Without Work (> ${inactivityThresholdDays}d)`,
+                `Ученики без работы (> ${inactivityThresholdDays} дн.)`,
               )}
               <span
                 style={{
+                  display: "inline-flex",
+                  alignItems: "center",
+                  gap: 5,
                   fontSize: 12,
-                  fontWeight: 700,
+                  fontWeight: 600,
                   padding: "2px 8px",
-                  borderRadius: 5,
-                  background:
-                    inactiveStudents.length > 0
-                      ? "var(--wise-orange-bg)"
-                      : "var(--wise-success-bg)",
+                  borderRadius: 6,
+                  background: "var(--wise-surface-alt)",
                   color:
                     inactiveStudents.length > 0
-                      ? "var(--wise-orange-text)"
+                      ? "var(--wise-text-secondary)"
                       : "var(--wise-success-text)",
                 }}
               >
+                <span
+                  aria-hidden="true"
+                  style={{
+                    width: 6,
+                    height: 6,
+                    borderRadius: "50%",
+                    background:
+                      inactiveStudents.length > 0
+                        ? "var(--wise-orange-dot)"
+                        : "var(--wise-success-dot)",
+                  }}
+                />
                 {inactiveStudents.length}
               </span>
             </h2>
             <p>
               {tr(
-                `Active students with no recorded curator work for more than ${inactivityThresholdDays} days. Click Remind to notify their curator.`,
-                `Активные ученики, по которым не велась работа более ${inactivityThresholdDays} дней. Нажмите «Напомнить», чтобы отправить напоминание куратору.`,
+                `Active students without recorded activity for over ${inactivityThresholdDays} days.`,
+                `Активные ученики без зафиксированной работы более ${inactivityThresholdDays} дней.`,
               )}
             </p>
           </div>
@@ -464,19 +471,19 @@ export default function AdminDashboardPage() {
             className={styles.smallButton}
           >
             <BellRing size={13} />
-            {tr("Remind Curators / Mentors", "Напомнить кураторам / менторам")}
+            {tr("Remind Staff", "Напомнить")}
           </Link>
         </div>
 
         {loading ? (
-          <p style={{ color: "var(--wise-muted)", fontSize: 13.5 }}>
+          <p style={{ color: "var(--wise-muted)", fontSize: 13 }}>
             {tr("Checking student activity...", "Проверяем активность по ученикам...")}
           </p>
         ) : inactiveStudents.length === 0 ? (
-          <p style={{ color: "var(--wise-success-text)", fontSize: 13.5, fontWeight: 600 }}>
+          <p style={{ color: "var(--wise-muted)", fontSize: 13 }}>
             {tr(
-              `Great! All active students have had recorded work within the last ${inactivityThresholdDays} days.`,
-              `Отлично! По всем активным ученикам велась работа за последние ${inactivityThresholdDays} дня.`,
+              `All active students have recorded work within the last ${inactivityThresholdDays} days.`,
+              `По всем активным ученикам велась работа за последние ${inactivityThresholdDays} дня.`,
             )}
           </p>
         ) : (
@@ -484,76 +491,65 @@ export default function AdminDashboardPage() {
             {inactiveStudents.map((s) => {
               const isSevere = s.inactiveDays >= 5;
               return (
-                <div
-                  key={s.id}
-                  className={styles.listRow}
-                  style={{
-                    borderLeft: `4px solid ${isSevere ? "#dc2626" : "#f97316"}`,
-                    paddingLeft: 12,
-                  }}
-                >
+                <div key={s.id} className={styles.listRow}>
                   <div style={{ minWidth: 0 }}>
                     <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                      <span
+                        aria-hidden="true"
+                        style={{
+                          width: 6,
+                          height: 6,
+                          borderRadius: "50%",
+                          flexShrink: 0,
+                          background: isSevere
+                            ? "var(--wise-danger-dot)"
+                            : "var(--wise-orange-dot)",
+                        }}
+                      />
                       <Link
                         href={`/admin/students/${s.id}`}
-                        style={{ fontWeight: 700, color: "var(--wise-accent-text)" }}
+                        style={{ fontWeight: 600, color: "var(--wise-navy)" }}
                       >
                         {s.name}
                       </Link>
                       <span
                         style={{
                           fontSize: 11.5,
-                          fontWeight: 700,
-                          padding: "2px 7px",
-                          borderRadius: 5,
-                          background: isSevere
-                            ? "var(--wise-danger-bg)"
-                            : "var(--wise-orange-bg)",
+                          fontWeight: 600,
                           color: isSevere
                             ? "var(--wise-danger-text)"
                             : "var(--wise-orange-text)",
+                          fontVariantNumeric: "tabular-nums",
                         }}
                       >
-                        {tr(
-                          `${s.inactiveDays}d without work`,
-                          `${s.inactiveDays} дн. без работы`,
-                        )}
+                        {tr(`${s.inactiveDays}d`, `${s.inactiveDays} дн.`)}
                       </span>
                     </div>
-                    <div style={{ fontSize: 12, color: "var(--wise-muted)", marginTop: 3 }}>
-                      {tr("Curator:", "Куратор:")}{" "}
-                      <strong>
-                        {s.curatorName || tr("Unassigned", "Не назначен")}
-                      </strong>
-                      {s.mentorName ? (
-                        <>
-                          {" · "}
-                          {tr("Mentor:", "Ментор:")} <strong>{s.mentorName}</strong>
-                        </>
-                      ) : null}
+                    <div style={{ fontSize: 12, color: "var(--wise-muted)", marginTop: 2, paddingLeft: 14 }}>
+                      {s.curatorName || tr("No curator", "Без куратора")}
+                      {s.mentorName ? ` · ${s.mentorName}` : ""}
                       {" · "}
                       {s.lastActivityAt
-                        ? `${tr("Last work:", "Последняя работа:")} ${formatShortDate(s.lastActivityAt, lang)}`
-                        : tr("No recorded activity yet", "Активность ещё не зафиксирована")}
+                        ? formatShortDate(s.lastActivityAt, lang)
+                        : tr("No activity yet", "Нет активности")}
                     </div>
                   </div>
 
-                  <div style={{ display: "flex", alignItems: "center", gap: 8, flexShrink: 0, flexWrap: "wrap" }}>
+                  <div style={{ display: "flex", alignItems: "center", gap: 6, flexShrink: 0 }}>
                     <Link
                       href={buildRemindHref(s)}
                       className={styles.smallButton}
-                      style={{
-                        background: "#ea580c",
-                        borderColor: "#c2410c",
-                        color: "#ffffff",
-                        fontWeight: 700,
-                      }}
                     >
-                      <BellRing size={13} />
+                      <BellRing size={12.5} />
                       {tr("Remind", "Напомнить")}
                     </Link>
-                    <Link href={`/admin/students/${s.id}`} className={styles.smallButton}>
-                      {tr("Profile", "Профиль")}
+                    <Link
+                      href={`/admin/students/${s.id}`}
+                      className={styles.iconActionBtn}
+                      title={tr("Profile", "Профиль")}
+                      aria-label={tr("Profile", "Профиль")}
+                    >
+                      <ArrowUpRight size={14} />
                     </Link>
                   </div>
                 </div>

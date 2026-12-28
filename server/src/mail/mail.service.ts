@@ -1,4 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
+import { isSafeHttpUrl } from '../common/validators/safe-url.validator';
 import {
   MAIL_PROVIDER_TOKEN,
   MailProvider,
@@ -29,13 +30,17 @@ export class MailService {
     targetUrl?: string;
     eventType?: string;
   }): Promise<SendMailResult> {
+    const safeTargetUrl =
+      payload.targetUrl && isSafeHttpUrl(payload.targetUrl)
+        ? payload.targetUrl.trim()
+        : undefined;
     const subject = `[WISE] ${payload.title}`;
     const text = [
       `Hello ${payload.recipientName},`,
       '',
       payload.title,
       payload.message,
-      ...(payload.targetUrl ? ['', `Open in WISE: ${payload.targetUrl}`] : []),
+      ...(safeTargetUrl ? ['', `Open in WISE: ${safeTargetUrl}`] : []),
       '',
       '— WISE Admissions Platform',
     ].join('\n');
@@ -45,8 +50,8 @@ export class MailService {
       <h3>${this.escapeHtml(payload.title)}</h3>
       <p>${this.escapeHtml(payload.message)}</p>
       ${
-        payload.targetUrl
-          ? `<p><a href="${this.escapeHtml(payload.targetUrl)}">Open in WISE Platform</a></p>`
+        safeTargetUrl
+          ? `<p><a href="${this.escapeHtml(safeTargetUrl)}">Open in WISE Platform</a></p>`
           : ''
       }
       <p style="color:#64748b;font-size:12px;">WISE Admissions Platform</p>

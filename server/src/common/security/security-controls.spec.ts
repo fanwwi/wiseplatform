@@ -16,6 +16,10 @@ import {
   isSafePhotoUrl,
   isSafeRelativeAppHref,
 } from '../validators/safe-url.validator';
+import {
+  hashOAuthNonce,
+  verifyOAuthNonceCookie,
+} from '../../modules/google-calendar/google-calendar.crypto';
 import { evaluateCsrfRequest } from './csrf.middleware';
 import { SecurityRateLimiter } from './security-rate-limiter.service';
 
@@ -242,6 +246,10 @@ describe('Security Controls & Guardrails Unit Suite', () => {
       expect(isSafePhotoUrl('/images/avatar.png')).toBe(true);
       expect(isSafePhotoUrl('https://cdn.wise.edu/a.png')).toBe(true);
       expect(isSafePhotoUrl('javascript:alert(1)')).toBe(false);
+      expect(isSafePhotoUrl('http://cdn.wise.edu/a.png')).toBe(false);
+      expect(isSafePhotoUrl('https://localhost/a.png')).toBe(false);
+      expect(isSafePhotoUrl('https://169.254.169.254/latest/meta-data/')).toBe(false);
+      expect(isSafePhotoUrl('//evil.com/a.png')).toBe(false);
     });
 
     it('validates file extensions, magic bytes, and Content-Disposition sanitization', () => {
@@ -271,7 +279,57 @@ describe('Security Controls & Guardrails Unit Suite', () => {
         BadRequestException,
       );
 
+      // Reject image polyglots embedding script/SVG/PHP payloads after valid magic bytes
+      const pngPolyglot = Buffer.concat([
+        pngHeader,
+        Buffer.from('<script>alert(1)</script>'),
+      ]);
+      expect(() => assertBufferMatchesMimeType(pngPolyglot, 'image/png')).toThrow(
+        BadRequestException,
+      );
+
+      const jpegPolyglot = Buffer.concat([
+        Buffer.from([0xff, 0xd8, 0xff, 0xe0]),
+        Buffer.from('<?php echo 1; ?>'),
+      ]);
+      expect(() => assertBufferMatchesMimeType(jpegPolyglot, 'image/jpeg')).toThrow(
+        BadRequestException,
+      );
+
+      // Reject PDFs carrying embedded JavaScript or Launch actions
+      expect(() =>
+        assertBufferMatchesMimeType(
+          Buffer.from('%PDF-1.7\n1 0 obj << /S /JavaScript /JS (app.alert(1)) >> endobj'),
+          'application/pdf',
+        ),
+      ).toThrow(BadRequestException);
+
       expect(sanitizeContentDispositionFilename('a"b\r\nc/d.pdf')).toBe('a_b__c_d.pdf');
+    });
+
+    it('enforces non-consuming account lockout pre-check (isBlocked) and OAuth nonce cookie binding', async () => {
+      const limiter = new SecurityRateLimiter();
+      try {
+        const key = 'login:acct:test-lockout';
+        expect((await limiter.isBlocked(key, 3, 60_000)).allowed).toBe(true);
+        await limiter.consume(key, 3, 60_000);
+        await limiter.consume(key, 3, 60_000);
+        expect((await limiter.isBlocked(key, 3, 60_000)).allowed).toBe(true);
+        await limiter.consume(key, 3, 60_000);
+        // Once threshold is reached, isBlocked blocks BEFORE Argon2id or password acceptance
+        const blocked = await limiter.isBlocked(key, 3, 60_000);
+        expect(blocked.allowed).toBe(false);
+        expect(blocked.remaining).toBe(0);
+      } finally {
+        limiter.onModuleDestroy();
+      }
+
+      // OAuth session cookie binding
+      const nonce = 'a1b2c3d4e5f6a1b2c3d4e5f6';
+      const validCookie = hashOAuthNonce(nonce);
+      expect(verifyOAuthNonceCookie(nonce, validCookie)).toBe(true);
+      expect(verifyOAuthNonceCookie(nonce, undefined)).toBe(false);
+      expect(verifyOAuthNonceCookie(nonce, hashOAuthNonce('different-nonce'))).toBe(false);
     });
   });
 });

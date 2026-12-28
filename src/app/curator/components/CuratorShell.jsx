@@ -10,6 +10,7 @@ import {
   ClipboardList,
   Target,
   BookOpen,
+  Calendar,
   CalendarClock,
   PlayCircle,
   Bell,
@@ -19,7 +20,6 @@ import {
   UserRound,
   LogOut,
   X,
-  ChevronRight,
   Menu,
   CheckCircle2,
 } from "lucide-react";
@@ -275,7 +275,7 @@ function CuratorShellContent({ children }) {
         {
           label: tr("Meetings", "Встречи"),
           href: "/curator/meetings",
-          icon: CalendarClock,
+          icon: Calendar,
         },
         {
           label: tr("Requests", "Запросы"),
@@ -393,7 +393,7 @@ function CuratorShellContent({ children }) {
                       }`}
                       aria-current={active ? "page" : undefined}
                     >
-                      <Icon size={18} strokeWidth={active ? 2.2 : 1.8} />
+                      <Icon size={17} strokeWidth={1.75} />
 
                       <span>{item.label}</span>
 
@@ -405,11 +405,7 @@ function CuratorShellContent({ children }) {
                         >
                           {item.badge}
                         </span>
-                      ) : (
-                        active && (
-                          <ChevronRight size={15} className={styles.navArrow} />
-                        )
-                      )}
+                      ) : null}
                     </Link>
                   );
                 })}

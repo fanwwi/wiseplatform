@@ -470,12 +470,22 @@ export class GoalsService {
           studentId,
           archivedAt: null,
         },
-        select: { id: true },
+        select: {
+          id: true,
+          mentorId: true,
+          creatorRole: true,
+          assignedById: true,
+        },
       });
       if (existingAssignments.length !== uniqueExistingIds.length) {
         throw new BadRequestException(
           'One or more selected assignments do not belong to this student or were archived.',
         );
+      }
+      if (actor.role !== UserRole.ADMIN) {
+        for (const item of existingAssignments) {
+          await this.assertActorCanMutateAssignment(actor, item.id, item);
+        }
       }
       await tx.studentAssignment.updateMany({
         where: { id: { in: uniqueExistingIds }, studentId },
@@ -2177,6 +2187,11 @@ export class GoalsService {
 
       if (actor.role !== UserRole.STUDENT) {
         if (dto.detachAssignmentIds && dto.detachAssignmentIds.length > 0) {
+          if (actor.role !== UserRole.ADMIN) {
+            for (const aid of dto.detachAssignmentIds) {
+              await this.assertActorCanMutateAssignment(actor, aid);
+            }
+          }
           await tx.studentAssignment.updateMany({
             where: {
               id: { in: dto.detachAssignmentIds },
@@ -2237,6 +2252,9 @@ export class GoalsService {
               throw new NotFoundException(
                 `Task "${edit.id}" is not attached to this milestone.`,
               );
+            }
+            if (actor.role !== UserRole.ADMIN) {
+              await this.assertActorCanMutateAssignment(actor, targetTask.id, targetTask);
             }
             const hasContentEdits =
               edit.title !== undefined ||
@@ -2313,6 +2331,12 @@ export class GoalsService {
 
         if (dto.orderedAssignmentIds && dto.orderedAssignmentIds.length > 0) {
           for (let idx = 0; idx < dto.orderedAssignmentIds.length; idx++) {
+            if (actor.role !== UserRole.ADMIN) {
+              await this.assertActorCanMutateAssignment(
+                actor,
+                dto.orderedAssignmentIds[idx],
+              );
+            }
             await tx.studentAssignment.updateMany({
               where: {
                 id: dto.orderedAssignmentIds[idx],
@@ -2980,12 +3004,20 @@ export class GoalsService {
         milestoneId,
         archivedAt: null,
       },
-      select: { id: true },
+      select: {
+        id: true,
+        mentorId: true,
+        creatorRole: true,
+        assignedById: true,
+      },
     });
     if (!assignment) {
       throw new NotFoundException(
         `Assignment "${assignmentId}" is not attached to milestone "${milestoneId}".`,
       );
+    }
+    if (actor.role !== UserRole.ADMIN) {
+      await this.assertActorCanMutateAssignment(actor, assignmentId, assignment);
     }
 
     const remainingCount = await this.prisma.studentAssignment.count({
@@ -3007,6 +3039,48 @@ export class GoalsService {
     });
 
     return { detached: true, assignmentId, milestoneId };
+  }
+
+  private async assertActorCanMutateAssignment(
+    actor: AuthenticatedUser,
+    assignmentId: string,
+    record?: {
+      mentorId?: string | null;
+      creatorRole?: UserRole | null;
+      assignedById?: string | null;
+    },
+  ): Promise<void> {
+    if (actor.role === UserRole.ADMIN) return;
+    if (typeof this.ownershipService?.assertCanAccessAssignment === 'function') {
+      await this.ownershipService.assertCanAccessAssignment(
+        actor,
+        assignmentId,
+        true,
+      );
+      return;
+    }
+    if (record) {
+      if (
+        actor.role === UserRole.CURATOR &&
+        (record.mentorId ||
+          record.creatorRole === UserRole.MENTOR ||
+          record.creatorRole === UserRole.ADMIN)
+      ) {
+        throw new ForbiddenException(
+          'Curators cannot modify assignments created by mentors or administrators.',
+        );
+      }
+      if (
+        actor.role === UserRole.MENTOR &&
+        (record.creatorRole === UserRole.CURATOR ||
+          record.creatorRole === UserRole.ADMIN ||
+          (record.mentorId && record.mentorId !== actor.mentorProfileId))
+      ) {
+        throw new ForbiddenException(
+          'Mentors can only modify their own assignments.',
+        );
+      }
+    }
   }
 
   async archiveMilestone(

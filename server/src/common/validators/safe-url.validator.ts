@@ -109,7 +109,7 @@ export function isSafeRelativeAppHref(value: unknown): boolean {
 
 export function isSafePhotoUrl(value: unknown): boolean {
   if (typeof value !== 'string') return false;
-  return isSafeHttpUrl(value) || isSafeRelativeAppHref(value);
+  return isSafeHttpsUrl(value) || isSafeRelativeAppHref(value);
 }
 
 export function IsSafeHttpUrl(validationOptions?: ValidationOptions) {
@@ -185,7 +185,7 @@ export function IsSafePhotoUrl(validationOptions?: ValidationOptions) {
       target: object.constructor,
       propertyName,
       options: {
-        message: `${propertyName} must be a valid http(s) URL or safe internal asset path.`,
+        message: `${propertyName} must be a valid public https:// URL or safe internal asset path.`,
         ...validationOptions,
       },
       validator: {
@@ -193,7 +193,7 @@ export function IsSafePhotoUrl(validationOptions?: ValidationOptions) {
           return isSafePhotoUrl(value);
         },
         defaultMessage(args: ValidationArguments) {
-          return `${args.property} must be a valid http(s) URL or safe internal asset path.`;
+          return `${args.property} must be a valid public https:// URL or safe internal asset path.`;
         },
       },
     });

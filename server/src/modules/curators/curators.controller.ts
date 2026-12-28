@@ -4,6 +4,7 @@ import {
   Delete,
   ForbiddenException,
   Get,
+  Header,
   HttpCode,
   HttpStatus,
   Param,
@@ -136,6 +137,8 @@ export class CuratorsController {
   }
 
   @Get(':curatorId/credentials')
+  @Header('Cache-Control', 'private, no-store, max-age=0')
+  @Header('Pragma', 'no-cache')
   @Roles(UserRole.ADMIN)
   @ApiOperation({
     summary: 'Retrieve stored login credentials for a curator (Admin only)',

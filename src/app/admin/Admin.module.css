@@ -71,12 +71,12 @@
 }
 
 .adminTag {
-  padding: 3px 7px;
-  border-radius: 6px;
-  background: var(--blue-light);
-  color: var(--blue);
+  padding: 2px 6px;
+  border-radius: 5px;
+  background: var(--surface-alt);
+  color: var(--muted);
   font-size: 9.5px;
-  font-weight: 750;
+  font-weight: 650;
   letter-spacing: 0.7px;
 }
 
@@ -157,18 +157,7 @@
   position: relative;
   background: var(--blue-light);
   color: var(--blue-text);
-  font-weight: 650;
-}
-
-.navItemActive::before {
-  content: "";
-  position: absolute;
-  top: 8px;
-  bottom: 8px;
-  left: 0;
-  width: 3px;
-  border-radius: 0 4px 4px 0;
-  background: var(--blue);
+  font-weight: 600;
 }
 
 .navItemActive svg {
@@ -345,23 +334,22 @@
 
 .headerIconButton {
   position: relative;
-  width: 38px;
-  height: 38px;
+  width: 36px;
+  height: 36px;
   display: flex;
   align-items: center;
   justify-content: center;
-  border: 1px solid var(--border);
+  border: 1px solid transparent;
   border-radius: 8px;
   color: var(--muted);
   text-decoration: none;
-  background: var(--surface);
-  transition: 0.16s ease;
+  background: transparent;
+  transition: background-color 0.15s ease, color 0.15s ease;
 }
 
 .headerIconButton:hover {
-  background: var(--blue-light);
-  border-color: var(--blue-border);
-  color: var(--blue-text);
+  background: var(--surface-hover);
+  color: var(--navy);
 }
 
 .notificationDot {
@@ -439,22 +427,22 @@
 }
 
 .eyebrow {
-  margin-bottom: 9px;
+  margin-bottom: 6px;
   display: flex;
   align-items: center;
-  gap: 8px;
-  color: var(--blue);
+  gap: 7px;
+  color: var(--muted);
   font-size: 10.5px;
-  font-weight: 750;
-  letter-spacing: 1px;
+  font-weight: 650;
+  letter-spacing: 0.9px;
   text-transform: uppercase;
 }
 
 .eyebrowDot {
-  width: 6px;
-  height: 6px;
+  width: 5px;
+  height: 5px;
   border-radius: 50%;
-  background: var(--blue);
+  background: var(--muted-2);
 }
 
 .pageHeader h1 {
@@ -527,33 +515,31 @@
 
 .secondaryButton:hover,
 .secondaryButton:active {
-  border-color: var(--blue-border);
-  background: var(--blue-soft);
-  color: var(--blue-text);
+  border-color: var(--border-strong);
+  background: var(--surface-hover);
+  color: var(--navy);
 }
 
 .iconActionBtn {
-  width: 32px;
-  height: 32px;
+  width: 30px;
+  height: 30px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  background: var(--surface);
+  border: 1px solid transparent;
+  border-radius: 7px;
+  background: transparent;
   color: var(--muted);
   cursor: pointer;
-  transition: 0.18s ease;
+  transition: background-color 0.15s ease, color 0.15s ease;
 }
 
 .iconActionBtn:hover {
-  border-color: var(--blue-border);
-  background: var(--blue-light);
-  color: var(--blue-text);
+  background: var(--surface-hover);
+  color: var(--navy);
 }
 
 .iconActionDanger:hover {
-  border-color: var(--wise-danger-border);
   background: var(--wise-danger-bg);
   color: var(--wise-danger-text);
 }
@@ -567,18 +553,18 @@
   border: 1px solid var(--border);
   border-radius: 7px;
   background: var(--surface);
-  color: var(--blue-text);
-  font-size: 11.5px;
-  font-weight: 650;
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 600;
   cursor: pointer;
-  transition: 0.18s ease;
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
 }
 
 .smallButton:hover,
 .smallButton:active {
-  border-color: var(--blue);
-  background: var(--blue-light);
-  color: var(--blue-text);
+  border-color: var(--border-strong);
+  background: var(--surface-hover);
+  color: var(--navy);
 }
 
 /* =========================================
@@ -690,14 +676,15 @@
 
 .statCard {
   min-width: 0;
-  min-height: 94px;
+  min-height: 88px;
   padding: 15px 17px;
   display: flex;
   align-items: center;
   gap: 13px;
   border: 1px solid var(--border);
-  border-radius: 9px;
+  border-radius: 10px;
   background: var(--surface);
+  box-shadow: var(--wise-shadow-sm);
   text-decoration: none;
   color: inherit;
   transition:
@@ -711,43 +698,45 @@
 }
 
 .statIcon {
-  width: 40px;
-  height: 40px;
+  width: 36px;
+  height: 36px;
   flex-shrink: 0;
   display: flex;
   align-items: center;
   justify-content: center;
   border-radius: 8px;
+  background: var(--surface-alt);
+  color: var(--muted);
 }
 
 .primary {
-  background: var(--wise-info-bg);
-  color: var(--wise-info-text);
+  background: var(--surface-alt);
+  color: var(--navy);
 }
 
 .success {
-  background: var(--wise-success-bg);
+  background: var(--surface-alt);
   color: var(--wise-success-text);
 }
 
 .warning {
-  background: var(--wise-warning-bg);
+  background: var(--surface-alt);
   color: var(--wise-warning-text);
 }
 
 .danger {
-  background: var(--wise-danger-bg);
+  background: var(--surface-alt);
   color: var(--wise-danger-text);
 }
 
 .neutral {
-  background: var(--wise-neutral-bg);
-  color: var(--wise-neutral-text);
+  background: var(--surface-alt);
+  color: var(--muted);
 }
 
 .purple {
-  background: var(--wise-purple-bg);
-  color: var(--wise-purple-text);
+  background: var(--surface-alt);
+  color: var(--navy);
 }
 
 .statInfo {
@@ -761,16 +750,18 @@
 .statInfo span {
   overflow: hidden;
   color: var(--muted);
-  font-size: 11.5px;
+  font-size: 12px;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 .statInfo strong {
   color: var(--navy);
-  font-size: 24px;
-  font-weight: 750;
-  line-height: 1.05;
+  font-size: 22px;
+  font-weight: 700;
+  line-height: 1.1;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
 }
 
 .statArrow {
@@ -809,6 +800,7 @@
   border: 1px solid var(--border);
   border-radius: 10px;
   background: var(--surface);
+  box-shadow: var(--wise-shadow-sm);
 }
 
 .panelFlush {
@@ -817,6 +809,7 @@
   border: 1px solid var(--border);
   border-radius: 10px;
   background: var(--surface);
+  box-shadow: var(--wise-shadow-sm);
 }
 
 .panelHeader {
@@ -1423,18 +1416,17 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  border: 1px solid var(--border);
+  border: 1px solid transparent;
   border-radius: 8px;
-  background: var(--surface-alt);
+  background: transparent;
   color: var(--muted);
   cursor: pointer;
-  transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+  transition: background 0.15s ease, color 0.15s ease;
 }
 
 .modalClose:hover {
   background: var(--wise-surface-hover, var(--surface-alt));
   color: var(--navy);
-  border-color: var(--wise-border-strong, var(--border));
 }
 
 .formStack {
@@ -2301,25 +2293,23 @@
 }
 
 .iconBtn {
-  width: 32px;
-  height: 32px;
+  width: 30px;
+  height: 30px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  background: var(--surface);
-  color: var(--text);
+  border: 1px solid transparent;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--muted);
   cursor: pointer;
   transition:
     background 0.15s ease,
-    border-color 0.15s ease,
     color 0.15s ease;
 }
 
 .iconBtn:hover:not(:disabled) {
   background: var(--wise-danger-bg);
-  border-color: var(--wise-danger-border);
   color: var(--wise-danger-text);
 }
 
@@ -2378,7 +2368,6 @@
 .badgeOrange {
   background: var(--wise-orange-bg);
   color: var(--wise-orange-text);
-  border: 1px solid var(--wise-orange-border);
 }
 
 /* =========================================
@@ -2388,7 +2377,7 @@
 .card {
   background: var(--wise-surface);
   border: 1px solid var(--wise-border);
-  border-radius: 14px;
+  border-radius: 10px;
   box-shadow: var(--wise-shadow-sm);
   color: var(--wise-text);
 }

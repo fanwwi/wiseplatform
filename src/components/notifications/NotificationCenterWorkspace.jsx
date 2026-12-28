@@ -1113,7 +1113,7 @@ export default function NotificationCenterWorkspace({ role = "ADMIN" }) {
                         >
                           <div className={localStyles.itemMain}>
                             <div className={`${localStyles.iconBox} ${tone.icon}`}>
-                              <Icon size={18} strokeWidth={2.2} />
+                              <Icon size={17} strokeWidth={1.75} />
                             </div>
 
                             <div className={localStyles.itemBody}>
@@ -1129,7 +1129,7 @@ export default function NotificationCenterWorkspace({ role = "ADMIN" }) {
                                 )}
                                 <span className={localStyles.itemTitle}>{n.title}</span>
                                 <span className={`${localStyles.categoryChip} ${tone.chip}`}>
-                                  {meta.isReminder && <BellRing size={11} strokeWidth={2.5} />}
+                                  {meta.isReminder && <BellRing size={11} strokeWidth={1.85} />}
                                   {lang === "ru" ? meta.labelRu : meta.labelEn}
                                 </span>
                                 {(n.senderRole === "MENTOR" ||

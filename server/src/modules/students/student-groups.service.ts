@@ -367,6 +367,7 @@ export class StudentGroupsService {
           'Subgroups can only belong to a top-level main group.',
         );
       }
+      await this.assertCuratorOwnsGroup(actor, dto.parentGroupId);
     }
 
     const nextColor =
@@ -434,6 +435,7 @@ export class StudentGroupsService {
     if (!existing) {
       throw new NotFoundException(`Student group "${groupId}" not found.`);
     }
+    await this.assertCuratorOwnsGroup(actor, groupId);
     return this.prisma.$transaction(async (tx) => {
       const archived = await tx.studentGroup.update({
         where: { id: groupId },
@@ -468,6 +470,7 @@ export class StudentGroupsService {
     if (!group) {
       throw new NotFoundException(`Student group "${groupId}" not found.`);
     }
+    await this.assertCuratorOwnsGroup(actor, groupId);
 
     const uniqueIds = Array.from(new Set(studentIds));
     if (actor.role === UserRole.CURATOR) {

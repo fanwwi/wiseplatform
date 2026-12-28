@@ -179,7 +179,40 @@ export class ArchiveService {
             })
           : Promise.resolve([]),
         this.prisma.studentAssignment.findMany({
-          where: { archivedAt: { not: null }, ...studentScopeWhere },
+          where: {
+            archivedAt: { not: null },
+            ...studentScopeWhere,
+            ...(actor.role === UserRole.CURATOR
+              ? {
+                  AND: [
+                    { mentorId: null },
+                    {
+                      OR: [
+                        { creatorRole: UserRole.CURATOR },
+                        { curatorId: actor.curatorProfileId },
+                      ],
+                    },
+                    {
+                      NOT: {
+                        creatorRole: { in: [UserRole.MENTOR, UserRole.ADMIN] },
+                      },
+                    },
+                  ],
+                }
+              : actor.role === UserRole.MENTOR
+                ? {
+                    OR: [
+                      { mentorId: actor.mentorProfileId },
+                      {
+                        AND: [
+                          { creatorRole: UserRole.MENTOR },
+                          { assignedById: actor.id },
+                        ],
+                      },
+                    ],
+                  }
+                : {}),
+          },
           include: {
             student: {
               select: { id: true, user: { select: { fullName: true, email: true } } },
@@ -227,7 +260,17 @@ export class ArchiveService {
           : Promise.resolve([]),
         this.prisma.learningModule?.findMany
           ? this.prisma.learningModule.findMany({
-              where: { archivedAt: { not: null } },
+              where: {
+                archivedAt: { not: null },
+                ...(isAdmin
+                  ? {}
+                  : {
+                      OR: [
+                        { createdById: actor.id },
+                        { staffAccess: { some: { userId: actor.id } } },
+                      ],
+                    }),
+              },
               include: {
                 stages: {
                   where: { archivedAt: null },
@@ -359,6 +402,27 @@ export class ArchiveService {
         const existing = await this.prisma.studentAssignment.findUnique({ where: { id } });
         if (!existing) throw new NotFoundException('Assignment not found.');
         await this.assertCuratorOwnsStudentRecord(actor, existing.studentId);
+        if (actor.role === UserRole.CURATOR) {
+          if (
+            existing.mentorId ||
+            existing.creatorRole === UserRole.MENTOR ||
+            existing.creatorRole === UserRole.ADMIN
+          ) {
+            throw new ForbiddenException(
+              'Curators cannot restore assignments created by mentors or administrators.',
+            );
+          }
+        } else if (actor.role === UserRole.MENTOR) {
+          const isOwnedByMentor =
+            existing.mentorId === actor.mentorProfileId ||
+            (existing.creatorRole === UserRole.MENTOR &&
+              existing.assignedById === actor.id);
+          if (!isOwnedByMentor) {
+            throw new ForbiddenException(
+              'Mentors can only restore their own archived assignments.',
+            );
+          }
+        }
         return this.prisma.$transaction(async (tx) => {
           const restored = await tx.studentAssignment.update({
             where: { id },
@@ -428,8 +492,30 @@ export class ArchiveService {
         return restoredGroup;
       }
       case 'learningModules': {
-        const existing = await this.prisma.learningModule.findUnique({ where: { id } });
+        const existing = await this.prisma.learningModule.findUnique({
+          where: { id },
+          include:
+            actor.role === UserRole.ADMIN
+              ? undefined
+              : {
+                  staffAccess: {
+                    where: { userId: actor.id },
+                    select: { userId: true },
+                  },
+                },
+        });
         if (!existing) throw new NotFoundException('Learning module not found.');
+        if (actor.role !== UserRole.ADMIN) {
+          const hasExplicitAccess =
+            existing.createdById === actor.id ||
+            (Array.isArray((existing as any).staffAccess) &&
+              (existing as any).staffAccess.length > 0);
+          if (!hasExplicitAccess) {
+            throw new ForbiddenException(
+              'You do not have permission to restore this archived learning module.',
+            );
+          }
+        }
         const restoredMod = await this.prisma.$transaction(async (tx) => {
           const restored = await tx.learningModule.update({
             where: { id },

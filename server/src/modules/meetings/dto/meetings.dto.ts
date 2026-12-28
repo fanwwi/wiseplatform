@@ -218,7 +218,7 @@ export class UpdateMeetingDto {
 
   @ApiPropertyOptional({ enum: [MeetingStatus.SCHEDULED, MeetingStatus.COMPLETED] })
   @IsOptional()
-  @IsEnum(MeetingStatus)
+  @IsIn([MeetingStatus.SCHEDULED, MeetingStatus.COMPLETED])
   status?: MeetingStatus;
 }
 

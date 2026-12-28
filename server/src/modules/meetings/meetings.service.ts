@@ -554,7 +554,10 @@ export class MeetingsService {
             'You do not have an assigned Mentor to book a meeting with.',
           );
         }
-        if (dto.mentorId && dto.mentorId !== assignedMentor.mentorId) {
+      if (actor.role === UserRole.STUDENT && dto.meetingUrl !== undefined) {
+        throw new ForbiddenException('Students cannot set meeting links.');
+      }
+      if (dto.mentorId && dto.mentorId !== assignedMentor.mentorId) {
           throw new ForbiddenException(
             'Students can only book meetings with their assigned Mentor.',
           );
@@ -572,6 +575,9 @@ export class MeetingsService {
         throw new BadRequestException(
           'You do not have an assigned Primary Curator or Mentor to book a meeting with.',
         );
+      }
+      if (actor.role === UserRole.STUDENT && dto.meetingUrl !== undefined) {
+        throw new ForbiddenException('Students cannot set meeting links.');
       }
       if (curatorId && curatorId !== primary.curatorId) {
         throw new ForbiddenException(
@@ -764,12 +770,17 @@ export class MeetingsService {
     }
     if (
       actor.role === UserRole.STUDENT &&
-      dto.status === MeetingStatus.COMPLETED
+      dto.status !== undefined
     ) {
-      throw new ForbiddenException('Students cannot mark a meeting completed.');
+      throw new ForbiddenException(
+        'Students cannot directly change meeting status; use cancel or reschedule.',
+      );
     }
     if (actor.role === UserRole.STUDENT && dto.notes !== undefined) {
       throw new ForbiddenException('Students cannot edit staff meeting notes.');
+    }
+    if (actor.role === UserRole.STUDENT && dto.meetingUrl !== undefined) {
+      throw new ForbiddenException('Students cannot modify meeting links.');
     }
 
     let requestedStart: Date | undefined;

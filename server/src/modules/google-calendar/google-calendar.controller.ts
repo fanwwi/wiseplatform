@@ -32,6 +32,11 @@ import {
   GoogleOAuthCallbackQueryDto,
   UpdateCalendarSyncSettingsDto,
 } from './dto/google-calendar.dto';
+import {
+  GCAL_OAUTH_STATE_COOKIE,
+  hashOAuthNonce,
+  verifyOAuthState,
+} from './google-calendar.crypto';
 import { GoogleCalendarService } from './google-calendar.service';
 
 @ApiTags('Google Calendar Integration')
@@ -81,16 +86,39 @@ export class GoogleCalendarController {
     @CurrentUser() user: AuthenticatedUser,
     @Query() query?: ConnectGoogleCalendarQueryDto,
     @Req() req?: Request,
+    @Res({ passthrough: true }) res?: Response,
   ) {
     const rawOrigin =
       (typeof req?.headers?.origin === 'string' && req.headers.origin) ||
       (typeof req?.headers?.referer === 'string' && req.headers.referer) ||
       undefined;
-    return this.calendarService.buildConnectUrl(
+    const result = this.calendarService.buildConnectUrl(
       user,
       rawOrigin,
       query?.returnPath,
     );
+    if (res && result?.authUrl) {
+      try {
+        const stateParam = new URL(result.authUrl).searchParams.get('state') || undefined;
+        const parsed = verifyOAuthState(stateParam);
+        if (parsed?.nonce) {
+          const isProd =
+            (process.env.NODE_ENV || '').trim().toLowerCase() === 'production';
+          const cookieSecure =
+            isProd || process.env.COOKIE_SECURE === 'true';
+          res.cookie(GCAL_OAUTH_STATE_COOKIE, hashOAuthNonce(parsed.nonce), {
+            httpOnly: true,
+            secure: cookieSecure,
+            sameSite: 'lax',
+            path: '/',
+            maxAge: 15 * 60 * 1000,
+          });
+        }
+      } catch {
+        // ignore URL parse error
+      }
+    }
+    return result;
   }
 
   @Get('callback')
@@ -110,9 +138,30 @@ export class GoogleCalendarController {
   })
   async callback(
     @Query() query: GoogleOAuthCallbackQueryDto,
+    @Req() req: Request,
     @Res() res: Response,
   ) {
-    const { redirectUrl } = await this.calendarService.handleOAuthCallback(query);
+    const cookieHash =
+      typeof req?.cookies?.[GCAL_OAUTH_STATE_COOKIE] === 'string'
+        ? req.cookies[GCAL_OAUTH_STATE_COOKIE]
+        : undefined;
+    const isProd =
+      (process.env.NODE_ENV || '').trim().toLowerCase() === 'production';
+    const cookieSecure = isProd || process.env.COOKIE_SECURE === 'true';
+    res.clearCookie(GCAL_OAUTH_STATE_COOKIE, {
+      httpOnly: true,
+      secure: cookieSecure,
+      sameSite: 'lax',
+      path: '/',
+    });
+    const { redirectUrl } = await this.calendarService.handleOAuthCallback(
+      query,
+      fetch,
+      {
+        expectedNonceCookieHash: cookieHash,
+        requireSessionBinding: true,
+      },
+    );
     return res.redirect(302, redirectUrl);
   }
 

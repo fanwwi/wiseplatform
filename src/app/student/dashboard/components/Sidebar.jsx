@@ -8,16 +8,16 @@ import {
   UserRound,
   ClipboardList,
   GraduationCap,
+  Calendar,
   CalendarClock,
   BookOpen,
   PlayCircle,
   BarChart3,
-  MessageCircle,
+  Bell,
   HelpCircle,
   Send,
   LogOut,
   X,
-  ChevronRight,
 } from "lucide-react";
 
 import styles from "../Dashboard.module.css";
@@ -58,7 +58,7 @@ export default function Sidebar({ isOpen, onClose }) {
         {
           label: tr("Meetings", "Встречи"),
           href: "/student/meetings",
-          icon: CalendarClock,
+          icon: Calendar,
         },
         {
           label: tr("Statistics", "Статистика"),
@@ -80,7 +80,7 @@ export default function Sidebar({ isOpen, onClose }) {
         {
           label: t("nav.notifications"),
           href: "/student/notifications",
-          icon: MessageCircle,
+          icon: Bell,
         },
         {
           label: tr("Requests", "Запросы"),
@@ -175,16 +175,12 @@ export default function Sidebar({ isOpen, onClose }) {
                       }`}
                       aria-current={active ? "page" : undefined}
                     >
-                      <Icon size={19} strokeWidth={active ? 2.2 : 1.8} />
+                      <Icon size={17} strokeWidth={1.75} />
 
                       <span>{item.label}</span>
 
                       {item.badge && (
                         <span className={styles.navBadge}>{item.badge}</span>
-                      )}
-
-                      {active && (
-                        <ChevronRight size={15} className={styles.navArrow} />
                       )}
                     </Link>
                   );

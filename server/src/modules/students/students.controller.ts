@@ -3,6 +3,7 @@ import {
   Controller,
   Delete,
   Get,
+  Header,
   HttpCode,
   HttpStatus,
   Param,
@@ -217,6 +218,8 @@ export class StudentsController {
   }
 
   @Get(':studentId/credentials')
+  @Header('Cache-Control', 'private, no-store, max-age=0')
+  @Header('Pragma', 'no-cache')
   @Roles(UserRole.ADMIN)
   @ApiOperation({
     summary: 'Retrieve stored login credentials for a student (Admin only)',

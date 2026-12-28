@@ -57,6 +57,60 @@ export class SecurityRateLimiter implements OnModuleDestroy {
     return removed;
   }
 
+  async isBlocked(
+    key: string,
+    maxAttempts: number,
+    windowMs: number,
+    now = Date.now(),
+  ): Promise<RateLimitDecision> {
+    const redis = this.redisService?.getClient?.() ?? null;
+    if (redis && redis.status === 'ready') {
+      try {
+        const redisKey = `wise:rl:${key}`;
+        const [rawCount, rawTtl] = await Promise.all([
+          redis.get(redisKey),
+          redis.pttl(redisKey),
+        ]);
+        const count = Number(rawCount ?? 0);
+        const ttlMs = rawTtl > 0 ? rawTtl : windowMs;
+        const allowed = count < maxAttempts;
+        return {
+          allowed,
+          count,
+          remaining: Math.max(0, maxAttempts - count),
+          retryAfterSeconds: Math.max(1, Math.ceil(ttlMs / 1000)),
+        };
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        this.logger.warn(
+          `Redis rate-limit check fallback to bounded memory for key "${key}": ${msg}`,
+        );
+      }
+    }
+
+    const existing = this.buckets.get(key);
+    const recent = existing
+      ? existing.timestamps.filter((ts) => now - ts < windowMs)
+      : [];
+    if (recent.length >= maxAttempts) {
+      const oldestRecent = recent[0] ?? now;
+      const retryAfterMs = Math.max(1000, windowMs - (now - oldestRecent));
+      return {
+        allowed: false,
+        count: recent.length,
+        remaining: 0,
+        retryAfterSeconds: Math.ceil(retryAfterMs / 1000),
+      };
+    }
+
+    return {
+      allowed: true,
+      count: recent.length,
+      remaining: Math.max(0, maxAttempts - recent.length),
+      retryAfterSeconds: Math.ceil(windowMs / 1000),
+    };
+  }
+
   async consume(
     key: string,
     maxAttempts: number,

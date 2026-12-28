@@ -278,6 +278,22 @@ export class StudentsService {
         if (!group) {
           throw new NotFoundException(`Student group "${dto.groupId}" not found.`);
         }
+        if (actor.role !== UserRole.ADMIN) {
+          const createdLog = await tx.activityLog.findFirst({
+            where: {
+              category: 'group',
+              actionType: 'STUDENT_GROUP_CREATED',
+              entityType: 'student_group',
+              entityId: dto.groupId,
+            },
+            select: { actorUserId: true },
+          });
+          if (!createdLog || createdLog.actorUserId !== actor.id) {
+            throw new ForbiddenException(
+              'You can only assign new students to groups you created.',
+            );
+          }
+        }
       }
 
       if (resolvedPrimaryCuratorId) {

@@ -168,14 +168,14 @@ export class DocumentsController {
       user,
       documentId,
     );
+    res.setHeader('Cache-Control', 'private, no-store');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
     if (result.mode === 'redirect') {
       res.redirect(result.url);
       return;
     }
     const safeHeaderName = encodeURIComponent(result.fileName);
-    res.setHeader('Cache-Control', 'private, no-store');
     res.setHeader('Content-Type', result.mimeType || 'application/octet-stream');
-    res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader(
       'Content-Disposition',
       `attachment; filename*=UTF-8''${safeHeaderName}`,

@@ -64,6 +64,26 @@ export function assertFilenameMatchesMimeType(
   }
 }
 
+const POLYGLOT_HTML_SCRIPT_REGEX =
+  /<\s*(?:script|iframe|svg|object|embed|html|!doctype\s+html)\b|<\?php\b/i;
+
+const PDF_ACTIVE_CONTENT_REGEX =
+  /\/(?:JavaScript|JS|Launch|RichMedia)\b/i;
+
+function assertNoEmbeddedPolyglotPayload(
+  buffer: Buffer,
+  label: string,
+): void {
+  // Scan ASCII/latin1 representation for disguised HTML/SVG/PHP polyglot payloads
+  // embedded inside image comments, EXIF chunks, or trailing bytes.
+  const latin1 = buffer.toString('latin1');
+  if (POLYGLOT_HTML_SCRIPT_REGEX.test(latin1)) {
+    throw new BadRequestException(
+      `Disguised active script or HTML content is not permitted in ${label} uploads.`,
+    );
+  }
+}
+
 export function assertBufferMatchesMimeType(
   buffer: Buffer,
   normalizedMime: string,
@@ -79,6 +99,12 @@ export function assertBufferMatchesMimeType(
         'Uploaded file content does not match a valid PDF signature.',
       );
     }
+    const pdfLatin1 = buffer.toString('latin1');
+    if (PDF_ACTIVE_CONTENT_REGEX.test(pdfLatin1)) {
+      throw new BadRequestException(
+        'PDF documents containing embedded JavaScript or active launch actions are not permitted.',
+      );
+    }
     return;
   }
 
@@ -90,6 +116,7 @@ export function assertBufferMatchesMimeType(
         'Uploaded file content does not match a valid PNG image signature.',
       );
     }
+    assertNoEmbeddedPolyglotPayload(buffer, 'PNG image');
     return;
   }
 
@@ -99,6 +126,7 @@ export function assertBufferMatchesMimeType(
         'Uploaded file content does not match a valid JPEG image signature.',
       );
     }
+    assertNoEmbeddedPolyglotPayload(buffer, 'JPEG image');
     return;
   }
 
@@ -112,6 +140,7 @@ export function assertBufferMatchesMimeType(
         'Uploaded file content does not match a valid WEBP image signature.',
       );
     }
+    assertNoEmbeddedPolyglotPayload(buffer, 'WEBP image');
     return;
   }
 

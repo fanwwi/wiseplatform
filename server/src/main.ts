@@ -145,7 +145,13 @@ async function bootstrap(): Promise<void> {
       [`${normalizedPrefix}/documents/upload`, 60],
       [`${normalizedPrefix}/documents/presign-upload`, 60],
       [`${normalizedPrefix}/reports/export`, 30],
+      [`${normalizedPrefix}/statistics/export/pdf`, 30],
+      [`${normalizedPrefix}/integrations/google-calendar/callback`, 30],
+      [`${normalizedPrefix}/health`, 120],
     ]);
+    const replaceFilePattern = new RegExp(
+      `^${normalizedPrefix.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}/documents/[^/]+/replace-file$`,
+    );
     app.use(
       async (
         req: { path?: string; ip?: string },
@@ -158,9 +164,14 @@ async function bootstrap(): Promise<void> {
         const normalizedPath = req.path
           ? req.path.toLowerCase().replace(/\/+$/, '')
           : '';
-        const maxAttempts = normalizedPath ? rateLimits.get(normalizedPath) : undefined;
-        if (maxAttempts && normalizedPath) {
-          const key = `http:${req.ip || 'unknown'}:${normalizedPath}`;
+        let maxAttempts = normalizedPath ? rateLimits.get(normalizedPath) : undefined;
+        let rateBucketPath = normalizedPath;
+        if (!maxAttempts && normalizedPath && replaceFilePattern.test(normalizedPath)) {
+          maxAttempts = 30;
+          rateBucketPath = `${normalizedPrefix}/documents/:id/replace-file`;
+        }
+        if (maxAttempts && rateBucketPath) {
+          const key = `http:${req.ip || 'unknown'}:${rateBucketPath}`;
           const decision = await rateLimiter.consume(key, maxAttempts, windowMs);
           if (!decision.allowed) {
             res.setHeader('Retry-After', String(decision.retryAfterSeconds));

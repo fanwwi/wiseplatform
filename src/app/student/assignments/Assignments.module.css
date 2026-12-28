@@ -125,29 +125,31 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 42px;
-  height: 42px;
+  width: 36px;
+  height: 36px;
   flex-shrink: 0;
   border-radius: 8px;
+  background: var(--surface-alt);
+  color: var(--muted);
 }
 
 .blue {
-  background: var(--wise-info-bg);
-  color: var(--wise-info-text);
+  background: var(--surface-alt);
+  color: var(--navy);
 }
 
 .orange {
-  background: var(--wise-warning-bg);
+  background: var(--surface-alt);
   color: var(--wise-warning-text);
 }
 
 .green {
-  background: var(--wise-success-bg);
+  background: var(--surface-alt);
   color: var(--wise-success-text);
 }
 
 .red {
-  background: var(--wise-danger-bg);
+  background: var(--surface-alt);
   color: var(--wise-danger-text);
 }
 
@@ -309,12 +311,12 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 40px;
-  height: 40px;
+  width: 36px;
+  height: 36px;
   flex-shrink: 0;
   border-radius: 8px;
-  background: var(--blue-light);
-  color: var(--blue);
+  background: var(--surface-alt);
+  color: var(--navy);
 }
 
 .assignmentInfo {

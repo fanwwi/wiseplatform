@@ -233,43 +233,46 @@
 }
 
 .overviewIcon {
-  width: 34px;
-  height: 34px;
-  border-radius: 9px;
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
   display: flex;
   align-items: center;
   justify-content: center;
+  background: var(--wise-surface-alt);
+  color: var(--muted);
 }
 
 .overviewCard strong {
   color: var(--navy);
-  font-size: 24px;
-  font-weight: 750;
-  letter-spacing: -0.5px;
+  font-size: 22px;
+  font-weight: 700;
+  letter-spacing: -0.4px;
+  font-variant-numeric: tabular-nums;
 }
 
 .iconBlue {
-  background: var(--wise-info-bg);
-  color: var(--wise-info-text);
+  background: var(--wise-surface-alt);
+  color: var(--navy);
 }
 
 .iconGreen {
-  background: var(--wise-success-bg);
+  background: var(--wise-surface-alt);
   color: var(--wise-success-text);
 }
 
 .iconPurple {
-  background: var(--wise-purple-bg);
-  color: var(--wise-purple-text);
+  background: var(--wise-surface-alt);
+  color: var(--navy);
 }
 
 .iconOrange {
-  background: var(--wise-warning-bg);
+  background: var(--wise-surface-alt);
   color: var(--wise-warning-text);
 }
 
 .iconRed {
-  background: var(--wise-danger-bg);
+  background: var(--wise-surface-alt);
   color: var(--wise-danger-text);
 }
 

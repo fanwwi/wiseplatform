@@ -275,14 +275,32 @@ export class SubmissionsService {
               'Uploaded attachment size is invalid or exceeds the 5 MB maximum limit.',
             );
           }
+          if (
+            (normalizedMime === 'text/plain' || normalizedMime === 'text/csv') &&
+            head.contentLength > 1024 * 1024
+          ) {
+            await this.storageService.deleteObject(rawKey).catch(() => undefined);
+            throw new BadRequestException(
+              'Text and CSV submission attachments must not exceed 1 MB.',
+            );
+          }
           const prefixBytes = await this.storageService.getObjectPrefixBytes(
             rawKey,
             normalizedMime === 'text/plain' || normalizedMime === 'text/csv'
-              ? 65536
-              : 4096,
+              ? Math.min(head.contentLength, 1024 * 1024)
+              : Math.min(head.contentLength, 65536),
           );
-          if (prefixBytes) {
+          if (!prefixBytes || prefixBytes.length === 0) {
+            await this.storageService.deleteObject(rawKey).catch(() => undefined);
+            throw new BadRequestException(
+              'Unable to verify uploaded attachment content signature.',
+            );
+          }
+          try {
             assertBufferMatchesMimeType(prefixBytes, normalizedMime);
+          } catch (err) {
+            await this.storageService.deleteObject(rawKey).catch(() => undefined);
+            throw err;
           }
           verifiedManualSizes.set(i, BigInt(head.contentLength));
         }

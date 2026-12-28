@@ -114,6 +114,24 @@ export function signOAuthState(
   return `${encoded}.${sig}`;
 }
 
+export const GCAL_OAUTH_STATE_COOKIE = 'wise_gcal_oauth_state';
+
+export function hashOAuthNonce(nonce: string): string {
+  return createHash('sha256').update(`wise-gcal-nonce::${nonce}`).digest('hex');
+}
+
+export function verifyOAuthNonceCookie(
+  nonce: string,
+  cookieHash: string | undefined,
+): boolean {
+  if (!nonce || !cookieHash || typeof cookieHash !== 'string') return false;
+  const expected = hashOAuthNonce(nonce);
+  const actualBuf = Buffer.from(cookieHash.trim(), 'utf8');
+  const expectedBuf = Buffer.from(expected, 'utf8');
+  if (actualBuf.length !== expectedBuf.length) return false;
+  return timingSafeEqual(actualBuf, expectedBuf);
+}
+
 export function verifyOAuthState(
   token: string | undefined,
 ): SignedOAuthStatePayload | null {

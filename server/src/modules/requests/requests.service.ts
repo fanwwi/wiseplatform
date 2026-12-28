@@ -1164,6 +1164,24 @@ export class RequestsService {
       true,
     );
 
+    if (
+      actor.role === UserRole.STUDENT &&
+      existing.status === StudentRequestStatus.APPROVED
+    ) {
+      throw new ConflictException(
+        'Approved requests cannot be archived by students.',
+      );
+    }
+
+    if (actor.role === UserRole.CURATOR || actor.role === UserRole.MENTOR) {
+      const access = this.canActorReviewRequest(actor, existing);
+      if (!access.allowed) {
+        throw new ForbiddenException(
+          access.reason || 'You do not have permission to archive this request.',
+        );
+      }
+    }
+
     await this.prisma.studentRequest.update({
       where: { id: requestId },
       data: { archivedAt: new Date() },

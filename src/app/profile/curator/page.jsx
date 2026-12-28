@@ -40,7 +40,7 @@ import {
   getTimezoneOptions,
   resolveDefaultTimezone,
 } from "../../../lib/timezoneUtils";
-import { toSafeExternalUrl } from "../../../lib/urlSafety";
+import { toSafeAppHref, toSafeHttpsUrl } from "../../../lib/urlSafety";
 
 const curatorTabs = [
   { id: "overview", en: "Profile & Workload", ru: "Профиль и нагрузка", icon: UserRound },
@@ -271,8 +271,10 @@ export default function CuratorProfilePage() {
           <div style={{ display: "flex", alignItems: "center", gap: 16 }}>
             {(() => {
               const safePhoto =
-                curator.photoUrl &&
-                (curator.photoUrl.startsWith("/") || toSafeExternalUrl(curator.photoUrl));
+                curator.photoUrl
+                  ? toSafeAppHref(curator.photoUrl, null) ||
+                    toSafeHttpsUrl(curator.photoUrl)
+                  : null;
               return (
                 <div
                   className={adminStyles.avatarSm}
@@ -280,18 +282,25 @@ export default function CuratorProfilePage() {
                     width: 60,
                     height: 60,
                     fontSize: 20,
-                    ...(safePhoto
-                      ? {
-                          backgroundImage: `url("${String(safePhoto).replace(/"/g, "%22")}")`,
-                          backgroundSize: "cover",
-                          backgroundPosition: "center",
-                          color: "transparent",
-                        }
-                      : {}),
+                    overflow: "hidden",
+                    padding: 0,
                   }}
                   aria-label={curator.name}
                 >
-                  {curator.initials}
+                  {safePhoto ? (
+                    <img
+                      src={safePhoto}
+                      alt={curator.name}
+                      referrerPolicy="no-referrer"
+                      style={{
+                        width: "100%",
+                        height: "100%",
+                        objectFit: "cover",
+                      }}
+                    />
+                  ) : (
+                    curator.initials
+                  )}
                 </div>
               );
             })()}

@@ -218,6 +218,26 @@ export class AuthService {
     const acctThrottleKey = `login:acct:${createHash('sha256').update(normalizedEmail).digest('hex')}`;
     const rateLimitDisabled = process.env.RATE_LIMIT_DISABLED === 'true';
 
+    if (!rateLimitDisabled && this.rateLimiter) {
+      const preCheck = await this.rateLimiter.isBlocked(
+        acctThrottleKey,
+        10,
+        15 * 60 * 1000,
+      );
+      if (!preCheck.allowed) {
+        await this.recordFailedLoginAttempt(
+          normalizedEmail,
+          null,
+          'ACCOUNT_THROTTLED',
+          meta,
+        );
+        throw new HttpException(
+          'Too many failed login attempts. Please wait a few minutes and try again.',
+          HttpStatus.TOO_MANY_REQUESTS,
+        );
+      }
+    }
+
     const user = await this.prisma.user.findUnique({
       where: { email: normalizedEmail },
       include: {

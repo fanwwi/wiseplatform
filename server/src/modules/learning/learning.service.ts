@@ -728,6 +728,7 @@ export class LearningService {
       deniedStudentIds?: string[];
     },
     existing?: {
+      accessMode?: LearningModuleAccessMode | LessonAccessMode;
       groupIds: string[];
       subgroupIds: string[];
       studentIds: string[];
@@ -767,6 +768,16 @@ export class LearningService {
     const existingStudentSet = new Set(existing?.studentIds ?? []);
 
     if (actor.role === UserRole.CURATOR || actor.role === UserRole.MENTOR) {
+      if (
+        existing &&
+        String(existing.accessMode) !== 'ALL_STUDENTS' &&
+        isAllStudents
+      ) {
+        throw new ForbiddenException(
+          'Only administrators can open a restricted learning module or lesson to all students.',
+        );
+      }
+
       const { assignedStudentIds, accessibleGroupIds } =
         await this.getCuratorAccessibleScope(actor);
 
@@ -821,6 +832,23 @@ export class LearningService {
           throw new ForbiddenException(
             'Curators can only grant module access to groups or subgroups within their scope.',
           );
+        }
+      }
+
+      // Preserve pre-existing out-of-scope groups/subgroups hidden from curator UI
+      if (existing && accessibleGroupIds && !isAllStudents) {
+        for (const prevGid of existing.groupIds ?? []) {
+          if (!accessibleGroupIds.has(prevGid) && !rawGroupIds.includes(prevGid)) {
+            rawGroupIds.push(prevGid);
+          }
+        }
+        for (const prevSubGid of existing.subgroupIds ?? []) {
+          if (
+            !accessibleGroupIds.has(prevSubGid) &&
+            !rawSubgroupIds.includes(prevSubGid)
+          ) {
+            rawSubgroupIds.push(prevSubGid);
+          }
         }
       }
     }
@@ -2266,6 +2294,7 @@ export class LearningService {
           deniedStudentIds: dto.deniedStudentIds,
         },
         {
+          accessMode: existing.accessMode,
           groupIds: existingMainGroupIds,
           subgroupIds: existingSubgroupIds,
           studentIds: existingStudentIds,
@@ -3002,6 +3031,7 @@ export class LearningService {
           deniedStudentIds: dto.deniedStudentIds,
         },
         {
+          accessMode: existing.accessMode,
           groupIds: existingMainGroupIds,
           subgroupIds: existingSubgroupIds,
           studentIds: existingStudentIds,
@@ -3851,9 +3881,31 @@ export class LearningService {
     await this.ownership.assertCanWriteStudent(actor, studentId);
     const quiz = await this.prisma.lessonQuiz.findUnique({
       where: { id: quizId },
-      select: { id: true, title: true },
+      select: {
+        id: true,
+        title: true,
+        lesson: {
+          include: {
+            ...STAFF_ACCESS_INCLUDE,
+            stage: {
+              include: {
+                ...STAFF_ACCESS_INCLUDE,
+                module: { include: { ...STAFF_ACCESS_INCLUDE } },
+              },
+            },
+          },
+        },
+      },
     });
     if (!quiz) throw new NotFoundException('Quiz not found.');
+    if (this.isRestrictedStaff(actor) && (quiz as any).lesson) {
+      this.assertStaffCanAccessLesson(
+        actor,
+        (quiz as any).lesson,
+        (quiz as any).lesson.stage,
+        (quiz as any).lesson.stage?.module,
+      );
+    }
 
     const deleted = await this.prisma.$transaction(async (tx) => {
       const res = await tx.quizAttempt.deleteMany({

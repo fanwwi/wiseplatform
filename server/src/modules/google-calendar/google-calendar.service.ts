@@ -12,6 +12,7 @@ import { CalendarSyncStatus, UserRole } from '@prisma/client';
 import { AuthenticatedUser } from '../../common/interfaces/authenticated-user.interface';
 import { PrismaService } from '../../prisma/prisma.service';
 import { BackgroundEventService } from '../../redis/background-event.service';
+import { RedisService } from '../../redis/redis.service';
 import { collectAllCalendarCandidates } from './adapters/calendar-source.adapters';
 import {
   resolveAllAuthorizedStudentsForStaff,
@@ -45,6 +46,7 @@ import {
   decryptGoogleToken,
   encryptGoogleToken,
   signOAuthState,
+  verifyOAuthNonceCookie,
   verifyOAuthState,
 } from './google-calendar.crypto';
 
@@ -107,13 +109,55 @@ export class GoogleCalendarService implements OnModuleInit, OnModuleDestroy {
   private readonly client = new GoogleCalendarClient();
   private readonly activeSyncs = new Map<string, Promise<any>>();
   private readonly lastManualSyncAt = new Map<string, number>();
+  private readonly consumedOAuthNonces = new Map<string, number>();
   private reconcileTimer: ReturnType<typeof setInterval> | null = null;
 
   constructor(
     private readonly prisma: PrismaService,
     private readonly config: ConfigService,
     @Optional() private readonly backgroundEvents?: BackgroundEventService,
+    @Optional() private readonly redisService?: RedisService,
   ) {}
+
+  private async consumeOAuthNonceOnce(nonce: string, expMs: number): Promise<boolean> {
+    if (!nonce) return false;
+    const now = Date.now();
+    const ttlMs = Math.max(60_000, expMs - now);
+
+    const redis = this.redisService?.getClient?.() ?? null;
+    if (redis && redis.status === 'ready') {
+      try {
+        const result = await redis.set(
+          `wise:gcal:oauth_nonce:${nonce}`,
+          '1',
+          'PX',
+          ttlMs,
+          'NX',
+        );
+        return result === 'OK';
+      } catch (err) {
+        this.logger.warn(
+          `Redis OAuth nonce check fallback to memory: ${err instanceof Error ? err.message : String(err)}`,
+        );
+      }
+    }
+
+    // Bounded in-memory fallback with expiry pruning
+    for (const [k, expiry] of this.consumedOAuthNonces.entries()) {
+      if (expiry <= now) {
+        this.consumedOAuthNonces.delete(k);
+      }
+    }
+    if (this.consumedOAuthNonces.has(nonce)) {
+      return false;
+    }
+    if (this.consumedOAuthNonces.size >= 5_000) {
+      const oldestKey = this.consumedOAuthNonces.keys().next().value;
+      if (oldestKey) this.consumedOAuthNonces.delete(oldestKey);
+    }
+    this.consumedOAuthNonces.set(nonce, now + ttlMs);
+    return true;
+  }
 
   onModuleInit() {
     const nodeEnv = (process.env.NODE_ENV || 'development').toLowerCase();
@@ -389,11 +433,34 @@ export class GoogleCalendarService implements OnModuleInit, OnModuleDestroy {
   async handleOAuthCallback(
     params: { code?: string; state?: string; error?: string },
     fetchFn: typeof fetch = fetch,
+    options?: {
+      expectedNonceCookieHash?: string;
+      requireSessionBinding?: boolean;
+    },
   ): Promise<{ redirectUrl: string }> {
     const parsedState = verifyOAuthState(params.state);
     if (!parsedState) {
       throw new BadRequestException(
         'Invalid or expired Google OAuth state parameter.',
+      );
+    }
+
+    if (
+      options?.requireSessionBinding &&
+      !verifyOAuthNonceCookie(parsedState.nonce, options.expectedNonceCookieHash)
+    ) {
+      throw new BadRequestException(
+        'Google OAuth session state mismatch. Please restart connection from WISE.',
+      );
+    }
+
+    const nonceAccepted = await this.consumeOAuthNonceOnce(
+      parsedState.nonce,
+      parsedState.exp,
+    );
+    if (!nonceAccepted) {
+      throw new BadRequestException(
+        'Google OAuth state parameter has already been used.',
       );
     }
 
