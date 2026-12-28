@@ -115,20 +115,22 @@
   justify-content: space-between;
   gap: 12px;
   padding: 10px 14px;
-  border-radius: 10px;
+  border-radius: 0 6px 6px 0;
+  border: 0;
+  border-left: 3px solid transparent;
   font-size: 0.85rem;
   line-height: 1.4;
 }
 
 .bannerSuccess {
   background: var(--wise-success-bg);
-  border: 1px solid var(--wise-success-border);
+  border-left-color: var(--wise-success-dot);
   color: var(--wise-success-text);
 }
 
 .bannerError {
   background: var(--wise-danger-bg);
-  border: 1px solid var(--wise-danger-border);
+  border-left-color: var(--wise-danger-dot);
   color: var(--wise-danger-text);
 }
 
@@ -160,7 +162,7 @@
   flex-direction: column;
   gap: 4px;
   padding: 14px 16px;
-  border-radius: 11px;
+  border-radius: 9px;
   border: 1px solid var(--wise-border);
   background: var(--wise-surface);
   text-align: left;
@@ -277,8 +279,8 @@
 .tabCount {
   font-size: 0.74rem;
   font-weight: 600;
-  padding: 1px 7px;
-  border-radius: 999px;
+  padding: 1px 6px;
+  border-radius: 5px;
   background: var(--wise-neutral-bg);
   color: var(--wise-neutral-text);
   font-variant-numeric: tabular-nums;
@@ -293,7 +295,7 @@
    MAIN PANEL & TOOLBAR
    ========================================================================= */
 .panel {
-  border-radius: 12px;
+  border-radius: 10px;
   border: 1px solid var(--wise-border);
   background: var(--wise-surface);
   min-width: 0;
@@ -538,8 +540,8 @@
   font-weight: 500;
   color: var(--wise-muted);
   background: var(--wise-neutral-bg);
-  border: 1px solid var(--wise-neutral-border);
-  border-radius: 6px;
+  border: 0;
+  border-radius: 5px;
   padding: 1px 7px;
   white-space: nowrap;
 }
@@ -668,13 +670,13 @@
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  padding: 2px 9px;
-  border-radius: 999px;
+  padding: 2px 8px;
+  border-radius: 5px;
   font-size: 0.75rem;
   font-weight: 600;
   line-height: 1.45;
   white-space: nowrap;
-  border: 1px solid transparent;
+  border: 0;
 }
 
 .statusDot {
@@ -686,7 +688,6 @@
 
 .toneNeutral {
   background: var(--wise-neutral-bg);
-  border-color: var(--wise-neutral-border);
   color: var(--wise-neutral-text);
 }
 .toneNeutral .statusDot {
@@ -695,7 +696,6 @@
 
 .toneBlue {
   background: var(--wise-info-bg);
-  border-color: var(--wise-info-border);
   color: var(--wise-info-text);
 }
 .toneBlue .statusDot {
@@ -704,7 +704,6 @@
 
 .toneAmber {
   background: var(--wise-warning-bg);
-  border-color: var(--wise-warning-border);
   color: var(--wise-warning-text);
 }
 .toneAmber .statusDot {
@@ -713,7 +712,6 @@
 
 .toneGreen {
   background: var(--wise-success-bg);
-  border-color: var(--wise-success-border);
   color: var(--wise-success-text);
 }
 .toneGreen .statusDot {
@@ -722,7 +720,6 @@
 
 .toneOrange {
   background: var(--wise-orange-bg);
-  border-color: var(--wise-orange-border);
   color: var(--wise-orange-text);
 }
 .toneOrange .statusDot {
@@ -731,7 +728,6 @@
 
 .toneRed {
   background: var(--wise-danger-bg);
-  border-color: var(--wise-danger-border);
   color: var(--wise-danger-text);
 }
 .toneRed .statusDot {

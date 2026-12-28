@@ -131,20 +131,22 @@
   justify-content: space-between;
   gap: 12px;
   padding: 10px 14px;
-  border-radius: 10px;
+  border-radius: 0 6px 6px 0;
+  border: 0;
+  border-left: 3px solid transparent;
   font-size: 0.85rem;
   line-height: 1.4;
 }
 
 .bannerSuccess {
   background: var(--wise-success-bg);
-  border: 1px solid var(--wise-success-border);
+  border-left-color: var(--wise-success-dot);
   color: var(--wise-success-text);
 }
 
 .bannerError {
   background: var(--wise-danger-bg);
-  border: 1px solid var(--wise-danger-border);
+  border-left-color: var(--wise-danger-dot);
   color: var(--wise-danger-text);
 }
 
@@ -173,7 +175,7 @@
   flex-direction: column;
   gap: 4px;
   padding: 14px 16px;
-  border-radius: 11px;
+  border-radius: 9px;
   border: 1px solid var(--wise-border);
   background: var(--wise-surface);
   text-align: left;
@@ -296,10 +298,10 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-width: 22px;
-  height: 20px;
+  min-width: 20px;
+  height: 19px;
   padding: 0 6px;
-  border-radius: 999px;
+  border-radius: 5px;
   font-size: 0.74rem;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
@@ -316,7 +318,7 @@
    PANEL & TOOLBAR / FILTERS
    ========================================================================= */
 .panel {
-  border-radius: 12px;
+  border-radius: 10px;
   border: 1px solid var(--wise-border);
   background: var(--wise-surface);
   overflow: visible;
@@ -408,25 +410,24 @@
   align-items: center;
   gap: 5px;
   height: 30px;
-  padding: 0 11px;
-  border-radius: 999px;
-  border: 1px solid var(--wise-border);
+  padding: 0 10px;
+  border-radius: 6px;
+  border: 0;
   background: transparent;
   color: var(--wise-muted);
   font-size: 0.79rem;
   font-weight: 500;
   cursor: pointer;
-  transition: background-color 0.14s ease, color 0.14s ease, border-color 0.14s ease;
+  transition: background-color 0.14s ease, color 0.14s ease;
 }
 
 .pillBtn:hover {
   color: var(--wise-text);
-  border-color: var(--wise-border-strong);
+  background: var(--wise-surface-hover);
 }
 
 .pillBtnActive {
   background: var(--wise-accent-light);
-  border-color: var(--wise-accent-border);
   color: var(--wise-accent-text);
   font-weight: 600;
 }
@@ -636,8 +637,8 @@
 .priorityTag {
   display: inline-flex;
   align-items: center;
-  padding: 2px 8px;
-  border-radius: 999px;
+  padding: 2px 7px;
+  border-radius: 5px;
   font-size: 0.72rem;
   font-weight: 600;
 }

@@ -1124,7 +1124,6 @@ export default function NotificationCenterWorkspace({ role = "ADMIN" }) {
                                     className={localStyles.unreadDot}
                                     style={{
                                       background: tone.dot,
-                                      boxShadow: `0 0 0 3px ${tone.dot}33`,
                                     }}
                                   />
                                 )}

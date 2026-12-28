@@ -361,17 +361,17 @@ export default function AdminDashboardPage() {
           role="status"
           style={{
             marginBottom: 16,
-            padding: "12px 16px",
-            borderRadius: 12,
+            padding: "11px 14px",
+            borderRadius: "0 6px 6px 0",
             display: "flex",
             justifyContent: "space-between",
             alignItems: "center",
             background: feedback.type === "error" ? "var(--wise-danger-bg)" : "var(--wise-success-bg)",
             color: feedback.type === "error" ? "var(--wise-danger-text)" : "var(--wise-success-text)",
-            border:
+            borderLeft:
               feedback.type === "error"
-                ? "1px solid var(--wise-danger-border)"
-                : "1px solid var(--wise-success-border)",
+                ? "3px solid var(--wise-danger-dot)"
+                : "3px solid var(--wise-success-dot)",
           }}
         >
           <span>{feedback.text}</span>
@@ -437,8 +437,8 @@ export default function AdminDashboardPage() {
                 style={{
                   fontSize: 12,
                   fontWeight: 700,
-                  padding: "2px 9px",
-                  borderRadius: 999,
+                  padding: "2px 8px",
+                  borderRadius: 5,
                   background:
                     inactiveStudents.length > 0
                       ? "var(--wise-orange-bg)"
@@ -447,11 +447,6 @@ export default function AdminDashboardPage() {
                     inactiveStudents.length > 0
                       ? "var(--wise-orange-text)"
                       : "var(--wise-success-text)",
-                  border: `1px solid ${
-                    inactiveStudents.length > 0
-                      ? "var(--wise-orange-border)"
-                      : "var(--wise-success-border)"
-                  }`,
                 }}
               >
                 {inactiveStudents.length}
@@ -509,19 +504,14 @@ export default function AdminDashboardPage() {
                         style={{
                           fontSize: 11.5,
                           fontWeight: 700,
-                          padding: "2px 8px",
-                          borderRadius: 6,
+                          padding: "2px 7px",
+                          borderRadius: 5,
                           background: isSevere
                             ? "var(--wise-danger-bg)"
                             : "var(--wise-orange-bg)",
                           color: isSevere
                             ? "var(--wise-danger-text)"
                             : "var(--wise-orange-text)",
-                          border: `1px solid ${
-                            isSevere
-                              ? "var(--wise-danger-border)"
-                              : "var(--wise-orange-border)"
-                          }`,
                         }}
                       >
                         {tr(

@@ -94,10 +94,10 @@
   align-items: center;
   justify-content: center;
   gap: 9px;
-  min-height: 44px;
-  padding: 11px 17px;
+  min-height: 42px;
+  padding: 10px 16px;
   border: none;
-  border-radius: 10px;
+  border-radius: 8px;
   background: var(--blue);
   color: #fff;
   font-family: inherit;
@@ -105,20 +105,11 @@
   font-weight: 650;
   white-space: nowrap;
   cursor: pointer;
-  transition:
-    background 0.2s ease,
-    transform 0.2s ease,
-    box-shadow 0.2s ease;
+  transition: background-color 0.16s ease;
 }
 
 .primaryButton:hover {
   background: var(--blue-dark);
-  transform: translateY(-2px);
-  box-shadow: 0 6px 16px rgba(59, 130, 246, 0.25);
-}
-
-.primaryButton:active {
-  transform: translateY(0);
 }
 
 /* STATISTICS */
@@ -134,21 +125,16 @@
   display: flex;
   align-items: center;
   gap: 16px;
-  min-height: 105px;
-  padding: 20px;
+  min-height: 98px;
+  padding: 18px;
   border: 1px solid var(--border);
-  border-radius: 14px;
+  border-radius: 9px;
   background: var(--wise-surface, #ffffff);
-  transition:
-    transform 0.2s ease,
-    box-shadow 0.2s ease,
-    border-color 0.2s ease;
+  transition: border-color 0.16s ease;
 }
 
 .statCard:hover {
-  transform: translateY(-3px);
   border-color: var(--blue-border);
-  box-shadow: var(--wise-shadow-md, 0 9px 25px #243b5310);
 }
 
 .statIcon {
@@ -156,9 +142,9 @@
   flex-shrink: 0;
   align-items: center;
   justify-content: center;
-  width: 48px;
-  height: 48px;
-  border-radius: 13px;
+  width: 44px;
+  height: 44px;
+  border-radius: 8px;
 }
 
 .blue {
@@ -187,9 +173,8 @@
 .contentCard {
   overflow: hidden;
   border: 1px solid var(--border);
-  border-radius: 16px;
+  border-radius: 10px;
   background: var(--wise-surface, #ffffff);
-  box-shadow: var(--wise-shadow-sm, 0 2px 8px #243b5305);
 }
 
 .sectionHeader {
@@ -324,37 +309,32 @@
   display: flex;
   flex-direction: column;
   min-width: 0;
-  padding: 20px;
+  padding: 18px;
   border: 1px solid var(--border);
-  border-radius: 14px;
+  border-radius: 10px;
   background: var(--wise-surface, #ffffff);
-  transition:
-    border-color 0.22s ease,
-    box-shadow 0.22s ease,
-    transform 0.22s ease;
+  transition: border-color 0.16s ease;
 }
 
 .universityCard:hover {
-  transform: translateY(-4px);
   border-color: var(--blue-border);
-  box-shadow: var(--wise-shadow-md, 0 10px 28px #203b6010);
 }
 
 .cardTop {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  margin-bottom: 18px;
+  margin-bottom: 16px;
 }
 
 .universityLogo {
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 50px;
-  height: 50px;
+  width: 46px;
+  height: 46px;
   flex-shrink: 0;
-  border-radius: 13px;
+  border-radius: 9px;
   background: color-mix(in srgb, var(--university-color) 11%, white);
   color: var(--university-color);
   font-size: 15px;
@@ -590,9 +570,10 @@
   align-items: flex-start;
   gap: 14px;
   margin-top: 23px;
-  padding: 19px 21px;
-  border: 1px solid var(--wise-info-border);
-  border-radius: 13px;
+  padding: 16px 20px;
+  border: 0;
+  border-left: 3px solid var(--wise-info-dot);
+  border-radius: 0 8px 8px 0;
   background: var(--wise-info-bg);
 }
 
@@ -601,9 +582,9 @@
   flex-shrink: 0;
   align-items: center;
   justify-content: center;
-  width: 38px;
-  height: 38px;
-  border-radius: 10px;
+  width: 36px;
+  height: 36px;
+  border-radius: 8px;
   background: var(--blue-light);
   color: var(--blue-text);
 }

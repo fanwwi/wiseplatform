@@ -138,8 +138,8 @@
 .tabBadgeSuccess {
   font-size: 11px;
   font-weight: 700;
-  padding: 1px 7px;
-  border-radius: 999px;
+  padding: 1px 6px;
+  border-radius: 5px;
   font-variant-numeric: tabular-nums;
 }
 
@@ -156,7 +156,6 @@
 .tabBadgeSuccess {
   background: var(--wise-success-bg);
   color: var(--wise-success-text);
-  border: 1px solid var(--wise-success-border);
 }
 
 .inlineStats {
@@ -205,9 +204,10 @@
 /* Notices */
 .noticeBanner {
   padding: 10px 14px;
-  border-radius: 10px;
+  border-radius: 0 6px 6px 0;
   background: var(--wise-success-bg);
-  border: 1px solid var(--wise-success-border);
+  border: 0;
+  border-left: 3px solid var(--wise-success-dot);
   color: var(--wise-success-text);
   font-size: 13px;
   font-weight: 600;
@@ -215,9 +215,10 @@
 
 .errorBanner {
   padding: 10px 14px;
-  border-radius: 10px;
+  border-radius: 0 6px 6px 0;
   background: var(--wise-danger-bg);
-  border: 1px solid var(--wise-danger-border);
+  border: 0;
+  border-left: 3px solid var(--wise-danger-dot);
   color: var(--wise-danger-text);
   font-size: 13px;
 }
@@ -233,7 +234,7 @@
 .surface {
   background: var(--wise-surface);
   border: 1px solid var(--wise-border);
-  border-radius: 14px;
+  border-radius: 10px;
   overflow: hidden;
   min-width: 0;
 }
@@ -258,33 +259,30 @@
 
 .filterChip {
   padding: 5px 10px;
-  border-radius: 7px;
-  border: 1px solid var(--wise-border);
-  background: var(--wise-surface);
+  border-radius: 6px;
+  border: 0;
+  background: transparent;
   color: var(--wise-text-secondary);
   font-size: 12px;
   font-weight: 600;
   cursor: pointer;
-  transition: background-color 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+  transition: background-color 0.14s ease, color 0.14s ease;
 }
 
 .filterChip:hover {
   background: var(--wise-surface-hover);
   color: var(--wise-navy);
-  border-color: var(--wise-border-strong);
 }
 
 .filterChip:active {
   background: var(--wise-accent-light);
   color: var(--wise-accent-text);
-  border-color: var(--wise-accent);
 }
 
 .filterChipActive,
 .filterChipActive:hover,
 .filterChipActive:active {
   background: var(--wise-accent);
-  border-color: var(--wise-accent);
   color: #ffffff;
 }
 
@@ -324,7 +322,7 @@
 .sideCard {
   background: var(--wise-surface);
   border: 1px solid var(--wise-border);
-  border-radius: 14px;
+  border-radius: 10px;
   padding: 15px 16px;
   display: flex;
   flex-direction: column;
@@ -382,9 +380,9 @@
   align-items: flex-start;
   gap: 8px;
   padding: 12px;
-  border-radius: 10px;
+  border-radius: 8px;
   background: var(--wise-surface-alt);
-  border: 1px dashed var(--wise-border-strong);
+  border: 0;
   font-size: 12.5px;
   color: var(--wise-muted);
 }
@@ -416,18 +414,17 @@
   width: 100%;
   text-align: left;
   padding: 10px 12px;
-  border-radius: 10px;
-  border: 1px solid var(--wise-border);
+  border-radius: 7px;
+  border: 0;
   background: var(--wise-surface-alt);
   display: flex;
   flex-direction: column;
   gap: 4px;
   cursor: pointer;
-  transition: border-color 0.14s ease, background-color 0.14s ease;
+  transition: background-color 0.14s ease;
 }
 
 .agendaItem:hover {
-  border-color: var(--wise-accent);
   background: var(--wise-surface-hover);
 }
 
@@ -467,15 +464,14 @@
   gap: 8px;
   text-align: left;
   padding: 8px 10px;
-  border-radius: 9px;
-  border: 1px solid var(--wise-border-subtle);
+  border-radius: 7px;
+  border: 0;
   background: var(--wise-surface-alt);
   cursor: pointer;
-  transition: border-color 0.14s ease, background-color 0.14s ease;
+  transition: background-color 0.14s ease;
 }
 
 .upcomingRow:hover {
-  border-color: var(--wise-accent);
   background: var(--wise-surface-hover);
 }
 

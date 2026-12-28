@@ -25,9 +25,9 @@
   --wise-input-bg: #ffffff;
   --wise-backdrop: rgba(14, 28, 54, 0.36);
   --wise-focus-ring: rgba(24, 54, 102, 0.14);
-  --wise-shadow-sm: 0 1px 3px rgba(14, 28, 54, 0.04);
-  --wise-shadow-md: 0 10px 30px rgba(14, 28, 54, 0.06);
-  --wise-shadow-lg: 0 22px 54px rgba(14, 28, 54, 0.14);
+  --wise-shadow-sm: 0 1px 2px rgba(14, 28, 54, 0.03);
+  --wise-shadow-md: 0 6px 18px rgba(14, 28, 54, 0.06);
+  --wise-shadow-lg: 0 16px 40px rgba(14, 28, 54, 0.12);
 
   /* Semantic status tokens (Light) */
   --wise-success-bg: #ecfdf5;
@@ -302,9 +302,7 @@ body {
 }
 
 html[data-theme="dark"] body {
-  background: radial-gradient(circle at top right, rgba(30, 58, 110, 0.38) 0%, #0b1120 55%, #080e1b 100%);
-  background-color: var(--wise-bg);
-  background-attachment: fixed;
+  background: var(--wise-bg);
 }
 
 button,
@@ -335,9 +333,8 @@ img {
   gap: 8px;
   min-width: 250px;
   padding: 10px 14px;
-  border-radius: 12px;
+  border-radius: 8px;
   background: var(--wise-surface-alt);
-  border: 1px solid var(--wise-border);
 }
 
 .wiseProgressSliderHeader {
@@ -358,7 +355,7 @@ img {
 
 .wiseProgressTrack {
   position: relative;
-  height: 10px;
+  height: 8px;
   border-radius: 999px;
   background: var(--wise-border);
   overflow: visible;
@@ -368,25 +365,24 @@ img {
   position: relative;
   height: 100%;
   border-radius: 999px;
-  background: linear-gradient(90deg, var(--wise-accent), #2b579a);
+  background: var(--wise-accent);
   transition: width 0.35s ease;
 }
 
 .wiseProgressThumb {
   position: absolute;
   top: 50%;
-  right: -7px;
-  width: 16px;
-  height: 16px;
+  right: -6px;
+  width: 14px;
+  height: 14px;
   border-radius: 50%;
   background: var(--wise-surface);
-  border: 3px solid var(--wise-accent);
-  box-shadow: 0 2px 6px rgba(14, 28, 54, 0.25);
+  border: 2.5px solid var(--wise-accent);
   transform: translateY(-50%);
 }
 
 html[data-theme="dark"] .wiseProgressFill {
-  background: linear-gradient(90deg, #2563eb, #60a5fa);
+  background: #3b82f6;
 }
 
 /* Global accessible focus ring & form defaults */

@@ -3,8 +3,10 @@
   align-items: center;
   justify-content: space-between;
   gap: 10px;
-  padding: 12px 14px;
-  border-radius: 12px;
+  padding: 11px 14px;
+  border-radius: 0 6px 6px 0;
+  border: 0;
+  border-left: 3px solid transparent;
   font-size: 13px;
   font-weight: 600;
   line-height: 1.45;
@@ -13,25 +15,25 @@
 
 .success {
   background: var(--wise-success-bg);
-  border: 1px solid var(--wise-success-border);
+  border-left-color: var(--wise-success-dot);
   color: var(--wise-success-text);
 }
 
 .danger {
   background: var(--wise-danger-bg);
-  border: 1px solid var(--wise-danger-border);
+  border-left-color: var(--wise-danger-dot);
   color: var(--wise-danger-text);
 }
 
 .warning {
   background: var(--wise-warning-bg);
-  border: 1px solid var(--wise-warning-border);
+  border-left-color: var(--wise-warning-dot);
   color: var(--wise-warning-text);
 }
 
 .info {
   background: var(--wise-info-bg);
-  border: 1px solid var(--wise-info-border);
+  border-left-color: var(--wise-info-dot);
   color: var(--wise-info-text);
 }
 

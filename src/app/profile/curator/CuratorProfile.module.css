@@ -126,12 +126,11 @@
   justify-content: space-between;
   gap: 24px;
   flex-wrap: wrap;
-  padding: 26px 28px;
+  padding: 24px 26px;
   margin-bottom: 22px;
-  border-radius: 16px;
+  border-radius: 10px;
   border: 1px solid var(--border);
   background: var(--surface);
-  box-shadow: 0 4px 16px rgba(23, 43, 77, 0.03);
 }
 
 .heroIdentity {
@@ -143,16 +142,16 @@
 
 .avatarWrap {
   position: relative;
-  width: 82px;
-  height: 82px;
-  border-radius: 22px;
-  border: 4px solid var(--wise-accent-border, #eef4ff);
-  background: linear-gradient(145deg, #2879f3, #1251be);
+  width: 76px;
+  height: 76px;
+  border-radius: 10px;
+  border: 0;
+  background: var(--blue);
   color: #ffffff;
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 26px;
+  font-size: 24px;
   font-weight: 750;
   overflow: hidden;
   flex-shrink: 0;
@@ -215,8 +214,8 @@
 }
 
 .overviewCard {
-  padding: 18px;
-  border-radius: 14px;
+  padding: 16px;
+  border-radius: 9px;
   border: 1px solid var(--border);
   background: var(--surface);
   display: flex;
@@ -277,12 +276,12 @@
 .tabsBar {
   display: flex;
   align-items: center;
-  gap: 6px;
-  padding: 7px;
+  gap: 4px;
+  padding: 4px;
   margin-bottom: 18px;
-  border-radius: 13px;
-  border: 1px solid var(--border);
-  background: var(--surface);
+  border-radius: 8px;
+  border: 0;
+  background: var(--wise-surface-alt, #f1f5f9);
   overflow-x: auto;
 }
 
@@ -342,14 +341,14 @@
 }
 
 .card {
-  padding: 22px;
-  border-radius: 15px;
+  padding: 20px;
+  border-radius: 10px;
   border: 1px solid var(--border);
   background: var(--surface);
 }
 
 .cardFlush {
-  border-radius: 15px;
+  border-radius: 10px;
   border: 1px solid var(--border);
   background: var(--surface);
   overflow: hidden;
@@ -384,8 +383,8 @@
 
 .infoBox {
   padding: 12px 14px;
-  border-radius: 10px;
-  border: 1px solid var(--border);
+  border-radius: 7px;
+  border: 0;
   background: var(--wise-surface-alt, #f9fbff);
 }
 
@@ -406,8 +405,8 @@
 .bioBox {
   margin-top: 14px;
   padding: 14px;
-  border-radius: 10px;
-  border: 1px solid var(--border);
+  border-radius: 7px;
+  border: 0;
   background: var(--wise-surface-alt, #f9fbff);
   font-size: 13px;
   color: var(--text);

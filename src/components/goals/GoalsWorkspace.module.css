@@ -154,8 +154,8 @@
   flex-direction: column;
   gap: 6px;
   padding: 9px 11px;
-  border-radius: 10px;
-  border: 1px solid var(--wise-border);
+  border-radius: 7px;
+  border: 0;
   background: var(--wise-surface-alt);
 }
 
@@ -250,8 +250,8 @@
 
 .editorSectionCard {
   padding: 12px 14px;
-  border-radius: 11px;
-  border: 1px solid var(--wise-border);
+  border-radius: 8px;
+  border: 0;
   background: var(--wise-surface-alt);
   display: flex;
   flex-direction: column;
@@ -265,7 +265,7 @@
   justify-content: space-between;
   gap: 10px;
   padding: 10px 13px;
-  border-radius: 10px;
+  border-radius: 8px;
   border: 1px solid var(--wise-border);
   background: var(--wise-surface-alt);
   color: var(--wise-text);
@@ -282,8 +282,8 @@
 
 .subCard {
   padding: 12px;
-  border-radius: 10px;
-  border: 1px solid var(--wise-border);
+  border-radius: 7px;
+  border: 0;
   background: var(--wise-surface);
   display: flex;
   flex-direction: column;
@@ -291,9 +291,10 @@
 }
 
 .curatorSubmissionBanner {
-  padding: 12px 14px;
-  border-radius: 12px;
-  border: 1px solid var(--wise-accent-border, #bfdbfe);
+  padding: 11px 14px;
+  border-radius: 0 6px 6px 0;
+  border: 0;
+  border-left: 3px solid var(--wise-info-dot);
   background: var(--wise-info-bg, rgba(37, 99, 235, 0.06));
   display: flex;
   flex-direction: column;
@@ -303,8 +304,9 @@
 .curatorSubmissionCompact {
   margin-left: 24px;
   padding: 9px 12px;
-  border-radius: 9px;
-  border: 1px solid var(--wise-accent-border, #bfdbfe);
+  border-radius: 0 6px 6px 0;
+  border: 0;
+  border-left: 3px solid var(--wise-info-dot);
   background: var(--wise-info-bg, rgba(37, 99, 235, 0.06));
   display: flex;
   flex-direction: column;

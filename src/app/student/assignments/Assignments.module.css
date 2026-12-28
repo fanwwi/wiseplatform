@@ -82,21 +82,19 @@
   align-items: center;
   justify-content: center;
   gap: 9px;
-  padding: 12px 18px;
+  padding: 11px 16px;
   border: none;
-  border-radius: 10px;
+  border-radius: 8px;
   background: var(--blue);
   color: white;
   font-size: 14px;
   font-weight: 650;
   cursor: pointer;
-  transition: 0.2s ease;
+  transition: background-color 0.16s ease;
 }
 
 .primaryButton:hover {
   background: var(--blue-dark);
-  transform: translateY(-1px);
-  box-shadow: 0 5px 14px #1769ea30;
 }
 
 .statsGrid {
@@ -110,28 +108,27 @@
   display: flex;
   align-items: center;
   gap: 15px;
-  min-height: 105px;
-  padding: 20px;
+  min-height: 98px;
+  padding: 18px;
   border: 1px solid var(--border);
-  border-radius: 14px;
+  border-radius: 9px;
   background: var(--wise-surface, #ffffff);
-  transition: 0.2s ease;
+  transition: border-color 0.16s ease, background-color 0.16s ease;
 }
 
 .statCard:hover {
-  transform: translateY(-2px);
   border-color: var(--blue-border);
-  box-shadow: var(--wise-shadow-md, 0 8px 24px #243b5310);
+  background: var(--surface-alt);
 }
 
 .statIcon {
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 46px;
-  height: 46px;
+  width: 42px;
+  height: 42px;
   flex-shrink: 0;
-  border-radius: 12px;
+  border-radius: 8px;
 }
 
 .blue {
@@ -170,7 +167,7 @@
 .contentCard {
   overflow: hidden;
   border: 1px solid var(--border);
-  border-radius: 15px;
+  border-radius: 10px;
   background: var(--wise-surface, #ffffff);
 }
 
@@ -248,9 +245,8 @@
 
 .filterButton span {
   padding: 2px 6px;
-  border-radius: 5px;
+  border-radius: 4px;
   background: var(--surface-alt);
-  border: 1px solid var(--border);
   font-size: 11px;
 }
 
@@ -313,10 +309,10 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 43px;
-  height: 43px;
+  width: 40px;
+  height: 40px;
   flex-shrink: 0;
-  border-radius: 11px;
+  border-radius: 8px;
   background: var(--blue-light);
   color: var(--blue);
 }
@@ -467,9 +463,10 @@
   align-items: flex-start;
   gap: 13px;
   margin-top: 22px;
-  padding: 17px 20px;
-  border: 1px solid var(--wise-info-border);
-  border-radius: 12px;
+  padding: 15px 18px;
+  border: 0;
+  border-left: 3px solid var(--wise-info-dot);
+  border-radius: 0 8px 8px 0;
   background: var(--wise-info-bg);
 }
 

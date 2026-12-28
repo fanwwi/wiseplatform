@@ -3,10 +3,9 @@
   flex-direction: column;
   gap: 10px;
   padding: 13px 16px;
-  border-radius: 12px;
+  border-radius: 9px;
   border: 1px solid var(--border-primary, var(--wise-border));
   background: var(--bg-secondary, var(--wise-surface));
-  box-shadow: var(--shadow-sm, var(--wise-shadow-sm));
 }
 
 .row {
@@ -26,28 +25,26 @@
 }
 
 .iconBox {
-  width: 36px;
-  height: 36px;
-  border-radius: 10px;
+  width: 34px;
+  height: 34px;
+  border-radius: 7px;
   display: flex;
   align-items: center;
   justify-content: center;
   background: var(--wise-teal-bg);
   color: var(--wise-teal-text);
-  border: 1px solid var(--wise-teal-border);
+  border: 0;
   flex-shrink: 0;
 }
 
 .iconBoxDanger {
   background: var(--wise-danger-bg);
   color: var(--wise-danger-text);
-  border-color: var(--wise-danger-border);
 }
 
 .iconBoxWarning {
   background: var(--wise-warning-bg);
   color: var(--wise-warning-text);
-  border-color: var(--wise-warning-border);
 }
 
 .textGroup {
@@ -73,8 +70,8 @@
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  padding: 2px 8px;
-  border-radius: 999px;
+  padding: 2px 7px;
+  border-radius: 5px;
   font-size: 11px;
   font-weight: 650;
   max-width: 100%;
@@ -84,31 +81,26 @@
 .pillConnected {
   background: var(--wise-success-bg);
   color: var(--wise-success-text);
-  border: 1px solid var(--wise-success-border);
 }
 
 .pillPaused {
   background: var(--bg-tertiary, var(--wise-surface-alt));
   color: var(--text-secondary, var(--wise-text-secondary));
-  border: 1px solid var(--border-primary, var(--wise-border));
 }
 
 .pillWarning {
   background: var(--wise-warning-bg);
   color: var(--wise-warning-text);
-  border: 1px solid var(--wise-warning-border);
 }
 
 .pillDanger {
   background: var(--wise-danger-bg);
   color: var(--wise-danger-text);
-  border: 1px solid var(--wise-danger-border);
 }
 
 .pillMuted {
   background: var(--bg-tertiary, var(--wise-surface-alt));
   color: var(--text-muted, var(--wise-muted));
-  border: 1px solid var(--border-primary, var(--wise-border));
 }
 
 .sub {

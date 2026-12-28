@@ -108,18 +108,17 @@
 }
 
 .inputWrapper {
-  min-height: 58px;
+  min-height: 54px;
   display: flex;
   align-items: center;
   gap: 13px;
-  padding: 0 17px;
+  padding: 0 15px;
   border: 1px solid var(--wise-border, #e5eaf1);
-  border-radius: 11px;
+  border-radius: 8px;
   background: var(--wise-input-bg, #ffffff);
   transition:
-    border-color 0.2s ease,
-    box-shadow 0.2s ease,
-    background 0.2s ease;
+    border-color 0.16s ease,
+    box-shadow 0.16s ease;
 }
 
 .inputWrapper:focus-within {
@@ -182,40 +181,34 @@
 }
 
 .submit {
-  min-height: 58px;
+  min-height: 54px;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 15px;
-  padding: 0 21px;
+  padding: 0 20px;
   margin-top: 5px;
   border: none;
-  border-radius: 11px;
-  background: linear-gradient(135deg, #2563eb 0%, #102a5c 100%);
+  border-radius: 8px;
+  background: var(--wise-accent, #1d4ed8);
   color: #ffffff;
   font-family: inherit;
   font-size: 15px;
   font-weight: 600;
   cursor: pointer;
-  box-shadow: 0 9px 22px rgba(29, 78, 216, 0.24);
-  transition:
-    background 0.2s ease,
-    transform 0.2s ease,
-    box-shadow 0.2s ease;
+  transition: background-color 0.16s ease;
 }
 
 .submit:hover {
-  background: linear-gradient(135deg, #1d4ed8 0%, #0b1f47 100%);
-  transform: translateY(-2px);
-  box-shadow: 0 12px 28px rgba(29, 78, 216, 0.32);
+  background: var(--wise-accent-hover, #102a5c);
 }
 
 .submit svg {
-  transition: transform 0.2s ease;
+  transition: transform 0.16s ease;
 }
 
 .submit:hover svg {
-  transform: translateX(4px);
+  transform: translateX(3px);
 }
 
 .accessNote {
@@ -223,9 +216,10 @@
   align-items: flex-start;
   gap: 13px;
   margin-top: 32px;
-  padding: 19px;
-  border: 1px solid var(--wise-border, #e9eef5);
-  border-radius: 12px;
+  padding: 16px;
+  border: 0;
+  border-left: 3px solid var(--wise-accent, #1d4ed8);
+  border-radius: 0 8px 8px 0;
   background: var(--wise-surface-alt, #f8faff);
 }
 
@@ -269,47 +263,13 @@
   flex-direction: column;
   justify-content: center;
   padding: 80px 9%;
-  background:
-    radial-gradient(circle at 82% 16%, rgba(37, 99, 235, 0.14), transparent 48%),
-    linear-gradient(155deg, #f3f7ff 0%, #e4efff 100%);
+  background: #f4f7fc;
+  border-left: 1px solid var(--wise-border, #dbe7f8);
 }
 
-.backgroundShape {
-  position: absolute;
-  top: -230px;
-  right: -200px;
-  width: 650px;
-  height: 650px;
-  border: 1px solid rgba(23, 105, 234, 0.09);
-  border-radius: 50%;
-  pointer-events: none;
-}
-
-.backgroundShape::before,
-.backgroundShape::after {
-  content: "";
-  position: absolute;
-  border: 1px solid rgba(23, 105, 234, 0.08);
-  border-radius: 50%;
-}
-
-.backgroundShape::before {
-  inset: 65px;
-}
-
-.backgroundShape::after {
-  inset: 130px;
-}
-
+.backgroundShape,
 .backgroundShapeTwo {
-  position: absolute;
-  bottom: -280px;
-  left: -220px;
-  width: 540px;
-  height: 540px;
-  border: 1px solid rgba(23, 105, 234, 0.08);
-  border-radius: 50%;
-  pointer-events: none;
+  display: none;
 }
 
 .visualContent {
@@ -331,11 +291,10 @@
 }
 
 .labelDot {
-  width: 8px;
-  height: 8px;
+  width: 6px;
+  height: 6px;
   border-radius: 50%;
   background: var(--wise-accent, #1769ea);
-  box-shadow: 0 0 0 4px var(--wise-accent-light, rgba(23, 105, 234, 0.1));
 }
 
 .visualContent h2 {
@@ -363,12 +322,11 @@
 
 .preview {
   margin-top: 38px;
-  padding: 28px;
-  border: 1px solid var(--wise-border, rgba(255, 255, 255, 0.9));
-  border-radius: 18px;
-  background: var(--wise-surface, rgba(255, 255, 255, 0.92));
-  box-shadow: var(--wise-shadow-md, 0 20px 55px rgba(36, 79, 133, 0.09));
-  backdrop-filter: blur(12px);
+  padding: 24px;
+  border: 1px solid var(--wise-border, #dbe7f8);
+  border-radius: 10px;
+  background: var(--wise-surface, #ffffff);
+  box-shadow: 0 8px 24px rgba(14, 28, 54, 0.05);
 }
 
 .previewTop {
@@ -393,11 +351,11 @@
 }
 
 .previewIcon {
-  width: 42px;
-  height: 42px;
+  width: 40px;
+  height: 40px;
   display: grid;
   place-items: center;
-  border-radius: 12px;
+  border-radius: 8px;
   background: var(--wise-info-bg, #edf4ff);
   color: var(--wise-info-text, #1769ea);
 }
@@ -436,7 +394,7 @@
   width: 68%;
   height: 100%;
   border-radius: inherit;
-  background: linear-gradient(90deg, var(--wise-accent, #1769ea), #66a2ff);
+  background: var(--wise-accent, #1769ea);
 }
 
 .previewTasks {
@@ -491,8 +449,8 @@
 .completed,
 .inProgress {
   flex-shrink: 0;
-  padding: 5px 9px;
-  border-radius: 20px;
+  padding: 4px 8px;
+  border-radius: 5px;
   font-size: 10px;
   font-weight: 600;
 }

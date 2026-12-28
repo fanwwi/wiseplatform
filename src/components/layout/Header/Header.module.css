@@ -101,29 +101,23 @@
 }
 
 .register {
-  min-height: 46px;
-  padding: 0 21px;
+  min-height: 44px;
+  padding: 0 20px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 11px;
-  border-radius: 10px;
-  background: linear-gradient(135deg, #2563eb 0%, #102a5c 100%);
+  gap: 10px;
+  border-radius: 8px;
+  background: #183666;
   color: #fff;
   font-size: 14px;
   font-weight: 600;
   text-decoration: none;
-  box-shadow: 0 6px 18px rgba(29, 78, 216, 0.24);
-  transition:
-    background 0.2s ease,
-    transform 0.2s ease,
-    box-shadow 0.2s ease;
+  transition: background-color 0.16s ease;
 }
 
 .register:hover {
-  background: linear-gradient(135deg, #1d4ed8 0%, #0b1f47 100%);
-  transform: translateY(-2px);
-  box-shadow: 0 10px 24px rgba(29, 78, 216, 0.3);
+  background: #0f254a;
 }
 
 .register svg {

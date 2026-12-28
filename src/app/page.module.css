@@ -48,18 +48,7 @@
 .hero {
   position: relative;
   padding-top: 80px;
-  background:
-    radial-gradient(
-      ellipse at 78% 40%,
-      rgba(37, 99, 235, 0.14),
-      transparent 52%
-    ),
-    radial-gradient(
-      circle at 12% 18%,
-      rgba(29, 78, 216, 0.06),
-      transparent 40%
-    ),
-    #ffffff;
+  background: #ffffff;
 }
 
 .heroContainer {
@@ -91,11 +80,10 @@
 }
 
 .eyebrowDot {
-  width: 9px;
-  height: 9px;
+  width: 7px;
+  height: 7px;
   border-radius: 50%;
   background: var(--blue);
-  box-shadow: 0 0 0 5px var(--wise-accent-light, #e6f0ff);
 }
 
 .hero h1 {
@@ -131,28 +119,22 @@
 
 .primaryButton,
 .ctaButton {
-  min-height: 55px;
-  padding: 0 24px;
+  min-height: 52px;
+  padding: 0 22px;
   display: inline-flex;
   justify-content: center;
   align-items: center;
-  gap: 12px;
-  background: linear-gradient(135deg, #2563eb 0%, #102a5c 100%);
+  gap: 11px;
+  background: #183666;
   color: white;
-  border-radius: 9px;
+  border-radius: 8px;
   font-size: 16px;
   font-weight: 600;
-  box-shadow: 0 8px 20px rgba(29, 78, 216, 0.22);
-  transition:
-    background 0.25s ease,
-    transform 0.25s ease,
-    box-shadow 0.25s ease;
+  transition: background-color 0.18s ease;
 }
 
 .primaryButton:hover {
-  background: linear-gradient(135deg, #1d4ed8 0%, #0b1f47 100%);
-  transform: translateY(-3px);
-  box-shadow: 0 12px 28px rgba(29, 78, 216, 0.3);
+  background: #0f254a;
 }
 
 .secondaryButton {
@@ -227,28 +209,11 @@
 }
 
 .visualGlow {
-  position: absolute;
-  width: 470px;
-  height: 470px;
-  border-radius: 50%;
-  background: var(--wise-accent-light, #eaf2ff);
-  filter: blur(2px);
+  display: none;
 }
 
 .visualCircle {
-  position: absolute;
-  width: 420px;
-  height: 420px;
-  border-radius: 50%;
-  border: 1px solid rgba(23, 105, 234, 0.08);
-  display: grid;
-  place-items: center;
-}
-
-.visualCircle span {
-  font-size: 180px;
-  font-weight: 800;
-  color: rgba(23, 105, 234, 0.035);
+  display: none;
 }
 
 .dashboard {
@@ -256,17 +221,11 @@
   min-height: 440px;
   position: relative;
   z-index: 1;
-  border-radius: 17px;
+  border-radius: 12px;
   background: var(--wise-surface, white);
   border: 1px solid var(--border);
-  box-shadow: var(--wise-shadow-lg, 0 30px 70px rgba(30, 76, 135, 0.12));
+  box-shadow: 0 16px 40px rgba(14, 28, 54, 0.08);
   overflow: hidden;
-  transform: rotate(-2deg);
-  transition: transform 0.4s ease;
-}
-
-.dashboard:hover {
-  transform: rotate(0deg) translateY(-5px);
 }
 
 .dashboardTop {
@@ -352,9 +311,9 @@
 
 .progressCard {
   background: var(--wise-surface-alt, #f5f8fd);
-  border: 1px solid var(--border);
-  border-radius: 11px;
-  padding: 17px;
+  border: 0;
+  border-radius: 8px;
+  padding: 16px;
   margin-top: 23px;
 }
 
@@ -397,7 +356,7 @@
   width: 68%;
   height: 100%;
   border-radius: 10px;
-  background: linear-gradient(90deg, var(--blue), #65a3ff);
+  background: var(--blue);
 }
 
 .progressBottom {
@@ -502,21 +461,19 @@
   gap: 12px;
   background: var(--wise-surface, white);
   border: 1px solid var(--border);
-  border-radius: 12px;
-  box-shadow: var(--wise-shadow-md, 0 12px 35px rgba(33, 74, 130, 0.12));
-  padding: 15px 17px;
+  border-radius: 10px;
+  box-shadow: 0 8px 24px rgba(14, 28, 54, 0.08);
+  padding: 13px 15px;
 }
 
 .floatingBadge {
   top: 25px;
   right: -10px;
-  animation: float 4s ease-in-out infinite;
 }
 
 .floatingCard {
   bottom: 22px;
   left: -22px;
-  animation: float 4.5s 0.5s ease-in-out infinite;
 }
 
 .badgeIcon,
@@ -675,22 +632,17 @@
 
 .featureCard {
   border: 1px solid var(--border);
-  border-radius: 15px;
-  padding: 30px;
-  min-height: 300px;
+  border-radius: 10px;
+  padding: 28px;
+  min-height: 290px;
   display: flex;
   flex-direction: column;
   background: var(--wise-surface, white);
-  transition:
-    transform 0.3s ease,
-    border-color 0.3s ease,
-    box-shadow 0.3s ease;
+  transition: border-color 0.2s ease;
 }
 
 .featureCard:hover {
-  transform: translateY(-7px);
   border-color: var(--wise-accent-border, #c9dcfa);
-  box-shadow: var(--wise-shadow-md, 0 18px 40px rgba(32, 83, 148, 0.08));
 }
 
 .featureTop {
@@ -830,26 +782,15 @@
   overflow: hidden;
   max-width: 1184px;
   margin: 0 auto;
-  padding: 85px 25px;
+  padding: 80px 25px;
   text-align: center;
-  border-radius: 19px;
-  background: linear-gradient(125deg, #2563eb 0%, #153e90 55%, #0e2454 100%);
-  box-shadow: 0 24px 55px rgba(21, 62, 144, 0.24);
+  border-radius: 12px;
+  background: #183666;
   color: white;
 }
 
 .ctaDecor {
-  position: absolute;
-  width: 450px;
-  height: 450px;
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  border-radius: 50%;
-  top: -280px;
-  left: -100px;
-  box-shadow:
-    0 0 0 50px rgba(255, 255, 255, 0.025),
-    0 0 0 100px rgba(255, 255, 255, 0.025);
-  pointer-events: none;
+  display: none;
 }
 
 .ctaEyebrow {
@@ -886,7 +827,6 @@
 .ctaButton:hover {
   background: #edf4ff;
   color: #0f254a;
-  transform: translateY(-3px);
 }
 
 /* ANIMATIONS */

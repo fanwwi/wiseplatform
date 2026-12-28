@@ -88,10 +88,10 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-width: 23px;
-  height: 23px;
+  min-width: 22px;
+  height: 22px;
   padding: 0 7px;
-  border-radius: 20px;
+  border-radius: 5px;
   background: var(--wise-warning-bg);
   color: var(--wise-warning-text);
   font-size: 12px;
@@ -136,18 +136,16 @@
   display: flex;
   align-items: center;
   gap: 15px;
-  min-height: 100px;
-  padding: 19px;
+  min-height: 94px;
+  padding: 17px;
   border: 1px solid var(--border);
-  border-radius: 13px;
+  border-radius: 9px;
   background: var(--surface);
-  transition: all 0.2s ease;
+  transition: border-color 0.16s ease;
 }
 
 .statCard:hover {
-  transform: translateY(-3px);
   border-color: var(--blue-border);
-  box-shadow: var(--wise-shadow-md);
 }
 
 .statIcon {
@@ -155,9 +153,9 @@
   flex-shrink: 0;
   align-items: center;
   justify-content: center;
-  width: 46px;
-  height: 46px;
-  border-radius: 12px;
+  width: 42px;
+  height: 42px;
+  border-radius: 8px;
 }
 
 .blue {
@@ -194,7 +192,7 @@
 .messagesSection {
   overflow: hidden;
   border: 1px solid var(--border);
-  border-radius: 15px;
+  border-radius: 10px;
   background: var(--wise-surface, #ffffff);
 }
 
@@ -411,9 +409,9 @@
   flex-shrink: 0;
   align-items: center;
   justify-content: center;
-  width: 45px;
-  height: 45px;
-  border-radius: 12px;
+  width: 40px;
+  height: 40px;
+  border-radius: 8px;
 }
 
 .feedback {
@@ -593,9 +591,9 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 58px;
-  height: 58px;
-  border-radius: 16px;
+  width: 52px;
+  height: 52px;
+  border-radius: 10px;
   background: var(--wise-neutral-bg);
   color: var(--muted);
 }
@@ -638,9 +636,10 @@
   align-items: flex-start;
   gap: 14px;
   margin-top: 24px;
-  padding: 19px 21px;
-  border: 1px solid var(--wise-info-border);
-  border-radius: 13px;
+  padding: 16px 20px;
+  border: 0;
+  border-left: 3px solid var(--wise-info-dot);
+  border-radius: 0 8px 8px 0;
   background: var(--wise-info-bg);
 }
 
@@ -649,9 +648,9 @@
   flex-shrink: 0;
   align-items: center;
   justify-content: center;
-  width: 39px;
-  height: 39px;
-  border-radius: 10px;
+  width: 36px;
+  height: 36px;
+  border-radius: 8px;
   background: var(--blue-light);
   color: var(--blue-text);
 }

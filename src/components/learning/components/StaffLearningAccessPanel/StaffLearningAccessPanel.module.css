@@ -6,9 +6,10 @@
 
 .bannerSuccess {
   padding: 10px 14px;
-  border-radius: 10px;
+  border-radius: 0 6px 6px 0;
   background: var(--wise-success-bg);
-  border: 1px solid var(--wise-success-border);
+  border: 0;
+  border-left: 3px solid var(--wise-success-dot);
   color: var(--wise-success-text);
   font-size: 13px;
   display: flex;
@@ -19,9 +20,10 @@
 
 .bannerError {
   padding: 10px 14px;
-  border-radius: 10px;
+  border-radius: 0 6px 6px 0;
   background: var(--wise-danger-bg);
-  border: 1px solid var(--wise-danger-border);
+  border: 0;
+  border-left: 3px solid var(--wise-danger-dot);
   color: var(--wise-danger-text);
   font-size: 13px;
   display: flex;
@@ -40,7 +42,7 @@
 .treePanel {
   background: var(--wise-surface);
   border: 1px solid var(--wise-border);
-  border-radius: 14px;
+  border-radius: 10px;
   padding: 14px;
   display: flex;
   flex-direction: column;
@@ -133,18 +135,16 @@
 .countPill {
   font-size: 11px;
   font-weight: 650;
-  padding: 2px 7px;
-  border-radius: 999px;
+  padding: 2px 6px;
+  border-radius: 5px;
   background: var(--wise-surface-alt);
   color: var(--wise-muted);
-  border: 1px solid var(--wise-border);
   flex-shrink: 0;
 }
 
 .countPillGranted {
   background: var(--wise-success-bg);
   color: var(--wise-success-text);
-  border-color: var(--wise-success-border);
 }
 
 .childrenList {
@@ -172,7 +172,7 @@
 .accessPanel {
   background: var(--wise-surface);
   border: 1px solid var(--wise-border);
-  border-radius: 14px;
+  border-radius: 10px;
   padding: 18px;
   display: flex;
   flex-direction: column;
@@ -193,13 +193,12 @@
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  padding: 3px 9px;
-  border-radius: 999px;
+  padding: 2px 8px;
+  border-radius: 5px;
   font-size: 11px;
   font-weight: 700;
   background: var(--wise-info-bg);
   color: var(--wise-info-text);
-  border: 1px solid var(--wise-info-border);
   margin-bottom: 6px;
 }
 
@@ -230,8 +229,8 @@
 }
 
 .roleCard {
-  border: 1px solid var(--wise-border);
-  border-radius: 12px;
+  border: 0;
+  border-radius: 8px;
   background: var(--wise-surface-alt);
   padding: 14px;
   display: flex;
@@ -292,25 +291,23 @@
   display: flex;
   align-items: center;
   gap: 10px;
-  padding: 9px 11px;
-  border-radius: 9px;
-  border: 1px solid var(--wise-border);
+  padding: 8px 10px;
+  border-radius: 7px;
+  border: 0;
   background: var(--wise-surface);
   cursor: pointer;
-  transition: border-color 0.12s ease, background 0.12s ease;
+  transition: background 0.12s ease;
 }
 
 .staffRow:hover {
-  border-color: var(--wise-accent-border);
+  background: var(--wise-surface-hover);
 }
 
 .staffRowGranted {
-  border-color: var(--wise-success-border);
   background: var(--wise-success-bg);
 }
 
 .staffRowInherited {
-  border-color: var(--wise-info-border);
   background: var(--wise-info-bg);
 }
 
@@ -343,10 +340,9 @@
   font-size: 11px;
   font-weight: 650;
   padding: 2px 7px;
-  border-radius: 999px;
+  border-radius: 5px;
   background: var(--wise-surface);
   color: var(--wise-success-text);
-  border: 1px solid var(--wise-success-border);
   flex-shrink: 0;
 }
 
@@ -354,10 +350,9 @@
   font-size: 11px;
   font-weight: 650;
   padding: 2px 7px;
-  border-radius: 999px;
+  border-radius: 5px;
   background: var(--wise-surface);
   color: var(--wise-info-text);
-  border: 1px solid var(--wise-info-border);
   flex-shrink: 0;
 }
 
@@ -365,10 +360,9 @@
   font-size: 11px;
   font-weight: 600;
   padding: 2px 7px;
-  border-radius: 999px;
+  border-radius: 5px;
   background: var(--wise-surface-alt);
   color: var(--wise-muted);
-  border: 1px solid var(--wise-border);
   flex-shrink: 0;
 }
 
@@ -404,7 +398,7 @@
 .filterPanel {
   background: var(--wise-surface);
   border: 1px solid var(--wise-border);
-  border-radius: 14px;
+  border-radius: 10px;
   padding: 14px;
   display: flex;
   flex-direction: column;
@@ -471,7 +465,7 @@
 .overviewSection {
   background: var(--wise-surface);
   border: 1px solid var(--wise-border);
-  border-radius: 14px;
+  border-radius: 10px;
   padding: 16px;
   display: flex;
   flex-direction: column;
@@ -526,7 +520,7 @@
 
 .staffCard {
   border: 1px solid var(--wise-border);
-  border-radius: 12px;
+  border-radius: 8px;
   background: var(--wise-surface-alt);
   overflow: hidden;
   transition: border-color 0.14s ease;
@@ -597,21 +591,19 @@
 .moduleChipGranted {
   font-size: 11.5px;
   font-weight: 600;
-  padding: 2px 8px;
-  border-radius: 999px;
+  padding: 2px 7px;
+  border-radius: 5px;
   background: var(--wise-success-bg);
   color: var(--wise-success-text);
-  border: 1px solid var(--wise-success-border);
 }
 
 .moduleChipPartial {
   font-size: 11.5px;
   font-weight: 600;
-  padding: 2px 8px;
-  border-radius: 999px;
+  padding: 2px 7px;
+  border-radius: 5px;
   background: var(--wise-info-bg);
   color: var(--wise-info-text);
-  border: 1px solid var(--wise-info-border);
 }
 
 .previewMuted {
@@ -633,21 +625,19 @@
 .availabilityBadge {
   font-size: 12px;
   font-weight: 650;
-  padding: 4px 10px;
-  border-radius: 999px;
+  padding: 3px 9px;
+  border-radius: 5px;
   white-space: nowrap;
 }
 
 .availabilityBadgeActive {
   background: var(--wise-info-bg);
   color: var(--wise-info-text);
-  border: 1px solid var(--wise-info-border);
 }
 
 .availabilityBadgeEmpty {
   background: var(--wise-surface);
   color: var(--wise-muted);
-  border: 1px solid var(--wise-border);
 }
 
 .staffCardBody {
@@ -668,19 +658,17 @@
   justify-content: space-between;
   gap: 12px;
   flex-wrap: wrap;
-  padding: 10px 12px;
-  border-radius: 10px;
-  border: 1px solid var(--wise-border);
+  padding: 9px 12px;
+  border-radius: 7px;
+  border: 0;
   background: var(--wise-surface-alt);
 }
 
 .moduleBreakdownGranted {
-  border-color: var(--wise-success-border);
   background: var(--wise-success-bg);
 }
 
 .moduleBreakdownPartial {
-  border-color: var(--wise-info-border);
   background: var(--wise-info-bg);
 }
 

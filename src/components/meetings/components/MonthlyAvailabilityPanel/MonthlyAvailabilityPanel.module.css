@@ -11,7 +11,7 @@
   gap: 12px;
   flex-wrap: wrap;
   padding: 12px 14px;
-  border-radius: 12px;
+  border-radius: 9px;
   border: 1px solid var(--wise-border);
   background: var(--wise-surface);
 }
@@ -78,7 +78,7 @@
 
 .card {
   border: 1px solid var(--wise-border);
-  border-radius: 12px;
+  border-radius: 10px;
   background: var(--wise-surface);
   padding: 15px;
   display: flex;
@@ -157,11 +157,10 @@
 .slotCountTag {
   font-size: 11px;
   font-weight: 650;
-  padding: 2px 7px;
-  border-radius: 999px;
+  padding: 2px 6px;
+  border-radius: 5px;
   background: var(--wise-info-bg);
   color: var(--wise-info-text);
-  border: 1px solid var(--wise-info-border);
 }
 
 .unavailableTag {
@@ -182,13 +181,12 @@
   flex-direction: column;
   gap: 4px;
   padding: 7px 9px;
-  border-radius: 8px;
-  border: 1px solid var(--wise-border);
+  border-radius: 6px;
+  border: 0;
   background: var(--wise-surface-alt);
 }
 
 .intervalCardInvalid {
-  border-color: var(--wise-danger-border);
   background: var(--wise-danger-bg);
 }
 
@@ -353,7 +351,6 @@
   border-radius: 4px;
   background: var(--wise-success-bg);
   color: var(--wise-success-text);
-  border: 1px solid var(--wise-success-border);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -366,7 +363,6 @@
   border-radius: 4px;
   background: var(--wise-danger-bg);
   color: var(--wise-danger-text);
-  border: 1px solid var(--wise-danger-border);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -381,21 +377,19 @@
 .pillAvail {
   font-size: 10.5px;
   font-weight: 700;
-  padding: 1px 6px;
-  border-radius: 999px;
+  padding: 1px 5px;
+  border-radius: 4px;
   background: var(--wise-success-bg);
   color: var(--wise-success-text);
-  border: 1px solid var(--wise-success-border);
 }
 
 .pillBooked {
   font-size: 10.5px;
   font-weight: 700;
-  padding: 1px 6px;
-  border-radius: 999px;
+  padding: 1px 5px;
+  border-radius: 4px;
   background: var(--wise-danger-bg);
   color: var(--wise-danger-text);
-  border: 1px solid var(--wise-danger-border);
 }
 
 .pillOff {
@@ -425,8 +419,8 @@
   gap: 8px;
   flex-wrap: wrap;
   padding: 8px 10px;
-  border-radius: 8px;
-  border: 1px solid var(--wise-border);
+  border-radius: 6px;
+  border: 0;
   background: var(--wise-surface-alt);
   font-size: 12.5px;
 }

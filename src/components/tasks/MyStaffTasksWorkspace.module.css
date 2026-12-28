@@ -1,7 +1,7 @@
 .section {
   background: var(--wise-surface);
   border: 1px solid var(--wise-border);
-  border-radius: 16px;
+  border-radius: 10px;
   padding: 20px;
   margin-top: 18px;
   display: flex;
@@ -41,12 +41,11 @@
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  padding: 2px 8px;
-  border-radius: 999px;
+  padding: 2px 7px;
+  border-radius: 5px;
   font-size: 11px;
   font-weight: 650;
   background: var(--wise-surface-alt);
-  border: 1px solid var(--wise-border);
   color: var(--wise-muted);
 }
 
@@ -76,35 +75,34 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: 7px 12px;
-  border-radius: 10px;
-  border: 1px solid var(--wise-border);
-  background: var(--wise-surface-alt);
+  padding: 7px 11px;
+  border-radius: 7px;
+  border: 0;
+  background: transparent;
   color: var(--wise-text-secondary);
   font-size: 12.5px;
-  font-weight: 650;
+  font-weight: 600;
   cursor: pointer;
-  transition: all 0.14s ease;
+  transition: background-color 0.14s ease, color 0.14s ease;
 }
 
 .tabBtn:hover {
-  border-color: var(--wise-accent);
+  background: var(--wise-surface-hover);
   color: var(--wise-navy);
 }
 
 .tabBtnActive {
   background: var(--wise-info-bg);
-  border-color: var(--wise-accent);
   color: var(--wise-info-text);
+  font-weight: 650;
 }
 
 .tabCount {
   font-size: 11px;
   font-weight: 700;
   padding: 1px 6px;
-  border-radius: 999px;
-  background: var(--wise-surface);
-  border: 1px solid var(--wise-border);
+  border-radius: 5px;
+  background: var(--wise-neutral-bg);
 }
 
 .controlsRow {
@@ -136,19 +134,19 @@
 }
 
 .taskCard {
-  border: 1px solid var(--wise-border);
-  border-left: 4px solid var(--wise-border);
-  border-radius: 12px;
-  background: var(--wise-surface);
-  padding: 14px 15px;
+  border: 0;
+  border-left: 3px solid var(--wise-border);
+  border-radius: 0 6px 6px 0;
+  background: var(--wise-surface-alt);
+  padding: 13px 15px;
   display: flex;
   flex-direction: column;
   gap: 9px;
-  transition: border-color 0.14s ease, box-shadow 0.14s ease;
+  transition: background-color 0.14s ease;
 }
 
 .taskCard:hover {
-  box-shadow: 0 4px 14px rgba(15, 23, 42, 0.05);
+  background: var(--wise-surface-hover);
 }
 
 .cardSourceRequest {
@@ -164,13 +162,8 @@
 }
 
 .cardOverdue {
-  border-color: var(--wise-danger-border);
   border-left-color: var(--wise-danger-dot);
-  background: linear-gradient(
-    to right,
-    var(--wise-danger-bg),
-    var(--wise-surface) 28%
-  );
+  background: var(--wise-danger-bg);
 }
 
 .cardCompleted {
@@ -233,95 +226,87 @@
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  padding: 2px 8px;
-  border-radius: 999px;
+  padding: 2px 7px;
+  border-radius: 5px;
   font-size: 11px;
-  font-weight: 700;
+  font-weight: 650;
   background: var(--wise-info-bg);
   color: var(--wise-info-text);
-  border: 1px solid var(--wise-info-border);
 }
 
 .sourcePillMeeting {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  padding: 2px 8px;
-  border-radius: 999px;
+  padding: 2px 7px;
+  border-radius: 5px;
   font-size: 11px;
-  font-weight: 700;
+  font-weight: 650;
   background: var(--wise-teal-bg);
   color: var(--wise-teal-text);
-  border: 1px solid var(--wise-teal-border);
 }
 
 .sourcePillPersonal {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  padding: 2px 8px;
-  border-radius: 999px;
+  padding: 2px 7px;
+  border-radius: 5px;
   font-size: 11px;
-  font-weight: 700;
+  font-weight: 650;
   background: var(--wise-purple-bg);
   color: var(--wise-purple-text);
-  border: 1px solid var(--wise-purple-border);
 }
 
 .statusPending {
-  padding: 2px 8px;
-  border-radius: 999px;
+  padding: 2px 7px;
+  border-radius: 5px;
   font-size: 11px;
-  font-weight: 700;
-  background: var(--wise-surface-alt);
+  font-weight: 650;
+  background: var(--wise-neutral-bg);
   color: var(--wise-text-secondary);
-  border: 1px solid var(--wise-border);
 }
 
 .statusInProgress {
-  padding: 2px 8px;
-  border-radius: 999px;
+  padding: 2px 7px;
+  border-radius: 5px;
   font-size: 11px;
-  font-weight: 700;
+  font-weight: 650;
   background: var(--wise-info-bg);
   color: var(--wise-info-text);
-  border: 1px solid var(--wise-info-border);
 }
 
 .statusCompleted {
-  padding: 2px 8px;
-  border-radius: 999px;
+  padding: 2px 7px;
+  border-radius: 5px;
   font-size: 11px;
-  font-weight: 700;
+  font-weight: 650;
   background: var(--wise-success-bg);
   color: var(--wise-success-text);
-  border: 1px solid var(--wise-success-border);
 }
 
 .overduePill {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  padding: 2px 8px;
-  border-radius: 999px;
+  padding: 2px 7px;
+  border-radius: 5px;
   font-size: 11px;
-  font-weight: 700;
+  font-weight: 650;
   background: var(--wise-danger-bg);
   color: var(--wise-danger-text);
-  border: 1px solid var(--wise-danger-border);
 }
 
 .upcomingPill {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  padding: 2px 8px;
-  border-radius: 999px;
+  padding: 2px 7px;
+  border-radius: 5px;
   font-size: 11px;
-  font-weight: 700;
+  font-weight: 650;
   background: var(--wise-warning-bg);
   color: var(--wise-warning-text);
-  border: 1px solid var(--wise-warning-border);
 }
 
 .description {
