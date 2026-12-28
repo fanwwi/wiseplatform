@@ -6,6 +6,7 @@ import path from "node:path";
 import {
   documentsApi,
   isDocumentPreviewable,
+  resolvePreviewMimeType,
 } from "../services/documentsApi.js";
 import { toSafeDownloadUrl } from "../urlSafety.js";
 
@@ -95,7 +96,32 @@ test("documentsApi.getDirectViewUrl builds a safe inline preview URL", () => {
   assert.equal(toSafeDownloadUrl(viewUrl), viewUrl);
 });
 
-test("StudentDocumentsPanel renders View / Посмотреть button next to Download / Скачать", () => {
+test("resolvePreviewMimeType guarantees exact inline MIME type for PDFs, images, and text", () => {
+  assert.equal(
+    resolvePreviewMimeType(
+      { originalFileName: "transcript.pdf", mimeType: "application/octet-stream" },
+      "application/octet-stream",
+      "application/octet-stream",
+    ),
+    "application/pdf",
+  );
+  assert.equal(
+    resolvePreviewMimeType(
+      { originalFileName: "scan.png", mimeType: "image/png" },
+      "image/png",
+    ),
+    "image/png",
+  );
+  assert.equal(
+    resolvePreviewMimeType(
+      { originalFileName: "notes.txt", mimeType: "text/plain" },
+      "text/plain",
+    ),
+    "text/plain; charset=utf-8",
+  );
+});
+
+test("StudentDocumentsPanel renders View / Посмотреть button next to Download / Скачать and uses typed Blob inline preview", () => {
   const panelSource = fs.readFileSync(
     path.join(repoRoot, "src/components/documents/StudentDocumentsPanel.jsx"),
     "utf8",
@@ -105,4 +131,6 @@ test("StudentDocumentsPanel renders View / Посмотреть button next to D
   assert.match(panelSource, /tr\("Open in new tab", "Открыть в новой вкладке"\)/);
   assert.match(panelSource, /documentsApi\.getViewUrl\(doc\.id\)/);
   assert.match(panelSource, /documentsApi\.getDirectViewUrl\(doc\.id\)/);
+  assert.match(panelSource, /resolvePreviewMimeType\(/);
+  assert.match(panelSource, /new Blob\(\[buffer\], \{ type: resolvedMime \}\)/);
 });

@@ -36,6 +36,36 @@ export const PREVIEWABLE_DOCUMENT_EXTENSIONS = new Set([
   "csv",
 ]);
 
+const PREVIEW_MIME_BY_EXTENSION = {
+  pdf: "application/pdf",
+  png: "image/png",
+  jpg: "image/jpeg",
+  jpeg: "image/jpeg",
+  webp: "image/webp",
+  txt: "text/plain; charset=utf-8",
+  md: "text/plain; charset=utf-8",
+  log: "text/plain; charset=utf-8",
+  csv: "text/csv; charset=utf-8",
+};
+
+export function resolvePreviewMimeType(doc, ...candidateMimes) {
+  for (const raw of [...candidateMimes, doc?.mimeType]) {
+    const base = String(raw || "").split(";")[0].trim().toLowerCase();
+    if (base && PREVIEWABLE_DOCUMENT_MIME_TYPES.has(base)) {
+      if (base === "text/plain" || base === "text/csv") {
+        return `${base}; charset=utf-8`;
+      }
+      return base;
+    }
+  }
+  const name = String(doc?.originalFileName || "").trim().toLowerCase();
+  const ext = name.includes(".") ? name.split(".").pop() : "";
+  if (ext && PREVIEW_MIME_BY_EXTENSION[ext]) {
+    return PREVIEW_MIME_BY_EXTENSION[ext];
+  }
+  return "application/pdf";
+}
+
 export function isDocumentPreviewable(doc) {
   if (!doc || doc.isExternalLink || !doc.hasBinaryObject) return false;
   const mime = String(doc.mimeType || "").trim().toLowerCase();

@@ -1,12 +1,13 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   Archive,
   CheckCircle2,
   Download,
   ExternalLink,
   Eye,
+  FileImage,
   FileText,
   Link2,
   Pencil,
@@ -16,6 +17,7 @@ import {
 } from "lucide-react";
 
 import styles from "../../app/admin/Admin.module.css";
+import localStyles from "./StudentDocumentsPanel.module.css";
 import { Modal, StatusBadge } from "../../app/admin/components/AdminUI";
 import { useAuth } from "../../app/providers/AuthProvider";
 import WiseSelect from "../common/WiseSelect";
@@ -24,6 +26,7 @@ import { formatApiErrorMessage, getFriendlyErrorMessage } from "../../lib/errorM
 import {
   documentsApi,
   isDocumentPreviewable,
+  resolvePreviewMimeType,
 } from "../../lib/services/documentsApi";
 import { toSafeDownloadUrl, toSafeHttpsUrl } from "../../lib/urlSafety";
 
@@ -45,6 +48,22 @@ function getDocumentTypeLabel(rawType, lang) {
   const match = DOC_TYPES.find((item) => item.value === rawType);
   if (!match) return rawType || "Other";
   return lang === "ru" ? match.labelRu : match.label;
+}
+
+function getFileVisualMeta(doc) {
+  if (doc.isExternalLink) {
+    return { kind: "link", ext: "" };
+  }
+  const mime = String(doc.mimeType || "").toLowerCase();
+  const name = String(doc.originalFileName || "").toLowerCase();
+  const ext = name.includes(".") ? name.split(".").pop().slice(0, 4) : "";
+  if (mime === "application/pdf" || ext === "pdf") {
+    return { kind: "pdf", ext: "PDF" };
+  }
+  if (mime.startsWith("image/") || ["png", "jpg", "jpeg", "webp"].includes(ext)) {
+    return { kind: "image", ext: ext ? ext.toUpperCase() : "IMG" };
+  }
+  return { kind: "file", ext: ext ? ext.toUpperCase() : "" };
 }
 
 export default function StudentDocumentsPanel({
@@ -270,6 +289,15 @@ export default function StudentDocumentsPanel({
   const [downloadingId, setDownloadingId] = useState(null);
   const [viewingId, setViewingId] = useState(null);
   const [replacingId, setReplacingId] = useState(null);
+  const previewBlobUrlsRef = useRef(new Set());
+
+  useEffect(() => {
+    const urls = previewBlobUrlsRef.current;
+    return () => {
+      urls.forEach((url) => window.URL.revokeObjectURL(url));
+      urls.clear();
+    };
+  }, []);
 
   const handleReplaceFile = async (doc, file) => {
     if (!doc?.id || !file || replacingId) return;
@@ -309,21 +337,66 @@ export default function StudentDocumentsPanel({
 
     try {
       const info = await documentsApi.getViewUrl(doc.id);
-      const targetUrl =
-        info?.provider === "local"
-          ? toSafeDownloadUrl(documentsApi.getDirectViewUrl(doc.id))
-          : toSafeDownloadUrl(info?.url);
+      if (info?.provider === "local") {
+        const directViewUrl = toSafeDownloadUrl(documentsApi.getDirectViewUrl(doc.id));
+        if (!directViewUrl) {
+          throw new Error(
+            tr("Invalid preview URL.", "Некорректная ссылка для просмотра."),
+          );
+        }
+        const res = await fetch(directViewUrl, { credentials: "include" });
+        if (!res.ok) {
+          const fallbackMessage = tr(
+            "Unable to open document file. Please re-upload it.",
+            "Не удалось открыть файл документа. Попробуйте загрузить его повторно.",
+          );
+          let payload = null;
+          try {
+            payload = await res.json();
+          } catch {
+            // Keep fallback error message
+          }
+          throw new Error(
+            formatApiErrorMessage(payload, {
+              status: res.status,
+              fallback: fallbackMessage,
+              lang,
+            }),
+          );
+        }
+        const buffer = await res.arrayBuffer();
+        const resolvedMime = resolvePreviewMimeType(
+          doc,
+          info?.mimeType,
+          res.headers.get("content-type"),
+        );
+        // Wrapping bytes in an explicitly typed Blob guarantees Chrome/Firefox/Safari
+        // render PDFs and images inline in the new tab instead of triggering a download.
+        const typedBlob = new Blob([buffer], { type: resolvedMime });
+        const blobUrl = window.URL.createObjectURL(typedBlob);
+        previewBlobUrlsRef.current.add(blobUrl);
 
-      if (!targetUrl) {
+        if (previewTab && !previewTab.closed) {
+          previewTab.location.replace(blobUrl);
+        } else {
+          window.open(blobUrl, "_blank", "noopener,noreferrer");
+        }
+      } else if (info?.url) {
+        const safeUrl = toSafeDownloadUrl(info.url);
+        if (!safeUrl) {
+          throw new Error(
+            tr("Invalid preview URL.", "Некорректная ссылка для просмотра."),
+          );
+        }
+        if (previewTab && !previewTab.closed) {
+          previewTab.location.replace(safeUrl);
+        } else {
+          window.open(safeUrl, "_blank", "noopener,noreferrer");
+        }
+      } else {
         throw new Error(
           tr("Invalid preview URL.", "Некорректная ссылка для просмотра."),
         );
-      }
-
-      if (previewTab && !previewTab.closed) {
-        previewTab.location.replace(targetUrl);
-      } else {
-        window.open(targetUrl, "_blank", "noopener,noreferrer");
       }
     } catch (err) {
       if (previewTab && !previewTab.closed) {
@@ -444,29 +517,26 @@ export default function StudentDocumentsPanel({
   };
 
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
-      <div
-        style={{
-          display: "flex",
-          justifyContent: "space-between",
-          alignItems: "center",
-          gap: 10,
-          flexWrap: "wrap",
-        }}
-      >
-        <div>
-          <h3 style={{ margin: 0, fontSize: 16.5, color: "var(--wise-navy)" }}>
-            {tr("Documents & External Links", "Документы и ссылки")}
-          </h3>
-          <p style={{ margin: "3px 0 0", fontSize: 12.5, color: "var(--wise-muted)" }}>
+    <div className={localStyles.root}>
+      <div className={localStyles.header}>
+        <div className={localStyles.headerText}>
+          <div className={localStyles.titleRow}>
+            <h3 className={localStyles.title}>
+              {tr("Documents & External Links", "Документы и ссылки")}
+            </h3>
+            {!loading && docs.length > 0 && (
+              <span className={localStyles.countPill}>{docs.length}</span>
+            )}
+          </div>
+          <p className={localStyles.subtitle}>
             {tr(
-              "Uploaded files and shared HTTPS document links (Google Docs, Drive, Sheets, Notion) appear together here.",
-              "Загруженные файлы и внешние HTTPS-ссылки (Google Docs, Drive, Sheets, Notion) отображаются в одном списке.",
+              "Uploaded files and shared HTTPS links (Google Docs, Drive, Sheets, Notion).",
+              "Загруженные файлы и внешние HTTPS-ссылки (Google Docs, Drive, Sheets, Notion).",
             )}
           </p>
         </div>
         {!readOnly && (
-          <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+          <div className={localStyles.headerActions}>
             {canAddLinks && (
               <button
                 type="button"
@@ -489,23 +559,10 @@ export default function StudentDocumentsPanel({
         )}
       </div>
 
-      {error && (
-        <div
-          style={{
-            padding: "10px 14px",
-            borderRadius: 10,
-            background: "var(--wise-danger-bg)",
-            border: "1px solid var(--wise-danger-border)",
-            color: "var(--wise-danger-text)",
-            fontSize: 13,
-          }}
-        >
-          {error}
-        </div>
-      )}
+      {error && <div className={localStyles.errorBanner}>{error}</div>}
 
       {loading ? (
-        <p style={{ color: "var(--wise-muted)", fontSize: 13 }}>
+        <p className={localStyles.loadingText}>
           {tr("Loading documents...", "Загрузка документов...")}
         </p>
       ) : docs.length === 0 ? (
@@ -514,131 +571,141 @@ export default function StudentDocumentsPanel({
           <h3>{tr("No documents or links added yet", "Документов и ссылок пока нет")}</h3>
         </div>
       ) : (
-        <div className={styles.tableWrap}>
-          <table className={styles.table}>
-            <thead>
-              <tr>
-                <th>{tr("Document", "Документ")}</th>
-                <th>{tr("Type & Category", "Тип и категория")}</th>
-                <th>{tr("Added By", "Добавил")}</th>
-                <th>{tr("Date Added", "Дата")}</th>
-                <th>{tr("Status", "Статус")}</th>
-                <th style={{ textAlign: "right" }}>{tr("Actions", "Действия")}</th>
-              </tr>
-            </thead>
-            <tbody>
-              {docs.map((doc) => {
-                const safeLink = doc.isExternalLink
-                  ? toSafeHttpsUrl(doc.externalUrl)
-                  : null;
-                let safeLinkHost = "";
-                if (safeLink) {
-                  try {
-                    safeLinkHost = new URL(safeLink).hostname;
-                  } catch {
-                    safeLinkHost = "";
-                  }
-                }
-                const safeDownload =
-                  !doc.isExternalLink && doc.hasBinaryObject
-                    ? toSafeDownloadUrl(documentsApi.getDirectDownloadUrl(doc.id))
-                    : null;
-                const canViewInline =
-                  Boolean(safeDownload) && isDocumentPreviewable(doc);
-                const modifiable = canModifyDoc(doc);
+        <div className={localStyles.list}>
+          {docs.map((doc) => {
+            const safeLink = doc.isExternalLink
+              ? toSafeHttpsUrl(doc.externalUrl)
+              : null;
+            let safeLinkHost = "";
+            if (safeLink) {
+              try {
+                safeLinkHost = new URL(safeLink).hostname;
+              } catch {
+                safeLinkHost = "";
+              }
+            }
+            const safeDownload =
+              !doc.isExternalLink && doc.hasBinaryObject
+                ? toSafeDownloadUrl(documentsApi.getDirectDownloadUrl(doc.id))
+                : null;
+            const canViewInline =
+              Boolean(safeDownload) && isDocumentPreviewable(doc);
+            const modifiable = canModifyDoc(doc);
+            const visual = getFileVisualMeta(doc);
 
-                return (
-                  <tr key={doc.id}>
-                    <td>
-                      <div
-                        style={{
-                          display: "flex",
-                          alignItems: "center",
-                          gap: 6,
-                          fontWeight: 650,
-                          color: "var(--wise-navy)",
-                        }}
-                      >
-                        {doc.isExternalLink ? (
-                          <Link2 size={14} color="var(--wise-accent)" />
-                        ) : (
-                          <FileText size={14} color="var(--wise-muted)" />
-                        )}
-                        <span>{doc.title}</span>
-                      </div>
-                      {doc.description && (
-                        <div
-                          style={{
-                            fontSize: 12,
-                            color: "var(--wise-text-secondary)",
-                            marginTop: 2,
-                          }}
-                        >
-                          {doc.description}
-                        </div>
+            const canShowVerify =
+              canVerify && !readOnly && doc.rawVerificationStatus !== "VERIFIED";
+            const canShowReject =
+              canVerify &&
+              !readOnly &&
+              doc.rawVerificationStatus !== "REJECTED" &&
+              doc.rawVerificationStatus !== "VERIFIED";
+            const canShowEdit = modifiable && isStaff;
+            const hasManageActions =
+              canShowVerify || canShowReject || canShowEdit || modifiable;
+            const hasPrimaryActions =
+              Boolean(safeLink) ||
+              canViewInline ||
+              Boolean(safeDownload) ||
+              (doc.fileMissing && !doc.isExternalLink && !readOnly);
+
+            const tileToneClass =
+              visual.kind === "pdf"
+                ? localStyles.fileIconPdf
+                : visual.kind === "image"
+                  ? localStyles.fileIconImage
+                  : visual.kind === "link"
+                    ? localStyles.fileIconLink
+                    : localStyles.fileIconFile;
+
+            return (
+              <article key={doc.id} className={localStyles.card}>
+                <div className={localStyles.cardLeft}>
+                  <div className={`${localStyles.fileIconTile} ${tileToneClass}`}>
+                    {visual.kind === "link" ? (
+                      <Link2 size={17} />
+                    ) : visual.kind === "image" ? (
+                      <FileImage size={16} />
+                    ) : (
+                      <FileText size={16} />
+                    )}
+                    {visual.ext && (
+                      <span className={localStyles.extTag}>{visual.ext}</span>
+                    )}
+                  </div>
+
+                  <div className={localStyles.docContent}>
+                    <div className={localStyles.docTitleRow}>
+                      <span className={localStyles.docTitle}>{doc.title}</span>
+                      <span className={localStyles.typePill}>
+                        {getDocumentTypeLabel(doc.rawDocumentType || doc.documentType, lang)}
+                      </span>
+                      {doc.category && (
+                        <span className={localStyles.categoryPill}>{doc.category}</span>
                       )}
-                      <div style={{ fontSize: 11.5, color: "var(--wise-muted)", marginTop: 2 }}>
-                        {doc.isExternalLink
-                          ? doc.linkProvider || doc.originalFileName || tr("External Link", "Внешняя ссылка")
-                          : `${doc.originalFileName} · ${doc.fileSizeLabel}`}
-                      </div>
-                      {doc.fileMissing && !doc.isExternalLink && (
-                        <div
-                          style={{
-                            fontSize: 11.5,
-                            color: "var(--wise-warning-text)",
-                            marginTop: 3,
-                            fontWeight: 600,
-                          }}
-                        >
-                          {tr(
-                            "File binary lost on server — please re-upload once to store permanently.",
-                            "Файл был утерян при перезапуске сервера — загрузите его повторно для постоянного хранения.",
-                          )}
-                        </div>
-                      )}
-                    </td>
-                    <td>
-                      <div style={{ display: "flex", flexDirection: "column", gap: 3 }}>
-                        <span style={{ fontSize: 12.5, fontWeight: 600 }}>
-                          {doc.isExternalLink
-                            ? tr("External Link", "Ссылка")
-                            : tr("Uploaded File", "Файл")}
-                          {" · "}
-                          {getDocumentTypeLabel(doc.rawDocumentType || doc.documentType, lang)}
-                        </span>
-                        {doc.category && (
-                          <span style={{ fontSize: 11.5, color: "var(--wise-muted)" }}>
-                            {doc.category}
-                          </span>
-                        )}
-                      </div>
-                    </td>
-                    <td style={{ fontSize: 12.5, color: "var(--wise-text-secondary)" }}>
-                      {doc.uploadedByName}
-                    </td>
-                    <td style={{ fontSize: 12.5, color: "var(--wise-text-secondary)" }}>
-                      {doc.uploadedDate}
-                    </td>
-                    <td>
                       <StatusBadge value={doc.verificationStatus} />
-                    </td>
-                    <td style={{ textAlign: "right" }}>
-                      <div
-                        style={{
-                          display: "inline-flex",
-                          gap: 6,
-                          alignItems: "center",
-                          flexWrap: "wrap",
-                          justifyContent: "flex-end",
-                        }}
+                    </div>
+
+                    {doc.description && (
+                      <p className={localStyles.docDescription}>{doc.description}</p>
+                    )}
+
+                    <div className={localStyles.metaRow}>
+                      <span
+                        className={localStyles.metaFileName}
+                        title={
+                          doc.isExternalLink
+                            ? safeLinkHost || doc.linkProvider || ""
+                            : doc.originalFileName || ""
+                        }
                       >
+                        {doc.isExternalLink
+                          ? doc.linkProvider ||
+                            safeLinkHost ||
+                            tr("External Link", "Внешняя ссылка")
+                          : doc.originalFileName}
+                      </span>
+                      {!doc.isExternalLink && doc.fileSizeLabel && (
+                        <>
+                          <span className={localStyles.metaDot}>·</span>
+                          <span>{doc.fileSizeLabel}</span>
+                        </>
+                      )}
+                      {doc.uploadedByName && (
+                        <>
+                          <span className={localStyles.metaDot}>·</span>
+                          <span>{doc.uploadedByName}</span>
+                        </>
+                      )}
+                      {doc.uploadedDate && (
+                        <>
+                          <span className={localStyles.metaDot}>·</span>
+                          <span>{doc.uploadedDate}</span>
+                        </>
+                      )}
+                    </div>
+
+                    {doc.fileMissing && !doc.isExternalLink && (
+                      <div className={localStyles.missingNotice}>
+                        {tr(
+                          "File binary lost on server — please re-upload once to store permanently.",
+                          "Файл был утерян при перезапуске сервера — загрузите его повторно для постоянного хранения.",
+                        )}
+                      </div>
+                    )}
+                  </div>
+                </div>
+
+                {(hasPrimaryActions || hasManageActions) && (
+                  <div className={localStyles.cardRight}>
+                    {hasPrimaryActions && (
+                      <div className={localStyles.primaryActions}>
                         {safeLink && (
                           <a
                             href={safeLink}
                             target="_blank"
                             rel="noopener noreferrer"
-                            className={styles.smallButton}
+                            className={localStyles.viewButton}
                             title={
                               safeLinkHost
                                 ? `${tr("Open external link", "Открыть внешнюю ссылку")} (${safeLinkHost})`
@@ -652,7 +719,7 @@ export default function StudentDocumentsPanel({
                         {canViewInline && (
                           <button
                             type="button"
-                            className={styles.smallButton}
+                            className={localStyles.viewButton}
                             disabled={viewingId === doc.id || downloadingId === doc.id}
                             onClick={() => void handleView(doc)}
                             title={tr("Open in new tab", "Открыть в новой вкладке")}
@@ -666,7 +733,7 @@ export default function StudentDocumentsPanel({
                         {safeDownload && (
                           <button
                             type="button"
-                            className={styles.smallButton}
+                            className={localStyles.downloadButton}
                             disabled={downloadingId === doc.id || viewingId === doc.id}
                             onClick={() => void handleDownload(doc)}
                             title={tr("Download file", "Скачать файл")}
@@ -679,7 +746,7 @@ export default function StudentDocumentsPanel({
                         )}
                         {doc.fileMissing && !doc.isExternalLink && !readOnly && (
                           <label
-                            className={styles.smallButton}
+                            className={localStyles.downloadButton}
                             style={{ cursor: replacingId === doc.id ? "wait" : "pointer" }}
                             title={tr("Re-upload file", "Загрузить файл заново")}
                           >
@@ -699,62 +766,66 @@ export default function StudentDocumentsPanel({
                             />
                           </label>
                         )}
-                        {canVerify &&
-                          !readOnly &&
-                          doc.rawVerificationStatus !== "VERIFIED" && (
-                            <button
-                              type="button"
-                              className={styles.smallButton}
-                              disabled={busy}
-                              onClick={() => handleVerify(doc, "VERIFIED")}
-                              title={tr("Verify document", "Подтвердить")}
-                            >
-                              <CheckCircle2 size={13} color="var(--wise-success-text)" />
-                            </button>
-                          )}
-                        {canVerify &&
-                          !readOnly &&
-                          doc.rawVerificationStatus !== "REJECTED" &&
-                          doc.rawVerificationStatus !== "VERIFIED" && (
-                            <button
-                              type="button"
-                              className={styles.smallButton}
-                              disabled={busy}
-                              onClick={() => handleVerify(doc, "REJECTED")}
-                              title={tr("Reject document", "Отклонить")}
-                            >
-                              <XCircle size={13} color="var(--wise-danger-text)" />
-                            </button>
-                          )}
-                        {modifiable && isStaff && (
+                      </div>
+                    )}
+
+                    {hasPrimaryActions && hasManageActions && (
+                      <span className={localStyles.actionsDivider} aria-hidden="true" />
+                    )}
+
+                    {hasManageActions && (
+                      <div className={localStyles.manageActions}>
+                        {canShowVerify && (
                           <button
                             type="button"
-                            className={styles.iconBtn}
+                            className={`${localStyles.manageBtn} ${localStyles.manageBtnVerify}`}
+                            disabled={busy}
+                            onClick={() => handleVerify(doc, "VERIFIED")}
+                            title={tr("Verify document", "Подтвердить")}
+                          >
+                            <CheckCircle2 size={15} />
+                          </button>
+                        )}
+                        {canShowReject && (
+                          <button
+                            type="button"
+                            className={`${localStyles.manageBtn} ${localStyles.manageBtnReject}`}
+                            disabled={busy}
+                            onClick={() => handleVerify(doc, "REJECTED")}
+                            title={tr("Reject document", "Отклонить")}
+                          >
+                            <XCircle size={15} />
+                          </button>
+                        )}
+                        {canShowEdit && (
+                          <button
+                            type="button"
+                            className={localStyles.manageBtn}
                             disabled={busy}
                             onClick={() => openEditModal(doc)}
                             title={tr("Edit document", "Редактировать")}
                           >
-                            <Pencil size={13} />
+                            <Pencil size={14} />
                           </button>
                         )}
                         {modifiable && (
                           <button
                             type="button"
-                            className={styles.iconBtn}
+                            className={`${localStyles.manageBtn} ${localStyles.manageBtnDanger}`}
                             disabled={busy}
                             onClick={() => handleArchive(doc)}
                             title={tr("Delete / Archive", "Удалить / В архив")}
                           >
-                            <Archive size={13} />
+                            <Archive size={14} />
                           </button>
                         )}
                       </div>
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
+                    )}
+                  </div>
+                )}
+              </article>
+            );
+          })}
         </div>
       )}
 

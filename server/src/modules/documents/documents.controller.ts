@@ -31,6 +31,7 @@ import { Roles } from '../../common/decorators/roles.decorator';
 import { StudentScopeParam } from '../../common/decorators/student-scope.decorator';
 import { StudentOwnershipGuard } from '../../common/guards/student-ownership.guard';
 import { AuthenticatedUser } from '../../common/interfaces/authenticated-user.interface';
+import { sanitizeContentDispositionFilename } from '../../common/utils/file-validation.util';
 import { AUTH_COOKIE_NAMES } from '../auth/auth.constants';
 import { DocumentsService } from './documents.service';
 import {
@@ -179,6 +180,7 @@ export class DocumentsController {
       return;
     }
     const safeHeaderName = encodeURIComponent(result.fileName);
+    const asciiFallbackName = sanitizeContentDispositionFilename(result.fileName);
     const responseDisposition =
       result.disposition === 'inline' ? 'inline' : 'attachment';
     const baseMime = result.mimeType || 'application/octet-stream';
@@ -190,12 +192,13 @@ export class DocumentsController {
     res.setHeader('Content-Type', contentTypeHeader);
     res.setHeader(
       'Content-Disposition',
-      `${responseDisposition}; filename*=UTF-8''${safeHeaderName}`,
+      `${responseDisposition}; filename="${asciiFallbackName}"; filename*=UTF-8''${safeHeaderName}`,
     );
     if (responseDisposition === 'inline') {
+      res.removeHeader('X-Download-Options');
       res.setHeader(
         'Content-Security-Policy',
-        "default-src 'self'; script-src 'none'; object-src 'self'; frame-ancestors 'none'",
+        "default-src 'self' blob:; script-src 'none'; object-src 'self' blob:; style-src 'unsafe-inline'; frame-ancestors 'none'",
       );
     }
     if (result.mode === 'buffer') {
