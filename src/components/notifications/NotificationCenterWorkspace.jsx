@@ -61,13 +61,13 @@ const TONE_CLASS = {
     item: localStyles.itemToneAmber,
     icon: localStyles.iconAmber,
     chip: localStyles.chipAmber,
-    dot: "#d97706",
+    dot: "#d49a00",
   },
   ORANGE: {
     item: localStyles.itemToneOrange,
     icon: localStyles.iconOrange,
     chip: localStyles.chipOrange,
-    dot: "#ea580c",
+    dot: "#ff9500",
   },
   BLUE: {
     item: localStyles.itemToneBlue,
@@ -121,7 +121,7 @@ const TONE_CLASS = {
     item: localStyles.itemToneReminderOrange,
     icon: localStyles.iconReminderOrange,
     chip: localStyles.chipReminderOrange,
-    dot: "#ea580c",
+    dot: "#ff9500",
   },
   GRAY: {
     item: localStyles.itemToneGray,
@@ -372,7 +372,7 @@ const CATEGORY_FILTERS = [
   { id: "meetings", en: "Meetings", ru: "Встречи", dot: "#0891b2" },
   { id: "deadlines", en: "Deadlines", ru: "Дедлайны", dot: "#dc2626" },
   { id: "goals", en: "Goals & Plans", ru: "Цели и планы", dot: "#7c3aed" },
-  { id: "attention", en: "Attention", ru: "Внимание", dot: "#ea580c" },
+  { id: "attention", en: "Attention", ru: "Внимание", dot: "#ff9500" },
 ];
 
 /**

@@ -268,24 +268,24 @@
 
 /* Crimson Red — Overdue / Cancelled */
 .itemToneRed {
-  border-left-color: #ef4444;
-  background: transparent;
-}
-.itemToneRed.itemUnread {
   border-left-color: #dc2626;
   background: transparent;
 }
+.itemToneRed.itemUnread {
+  border-left-color: #b91c1c;
+  background: transparent;
+}
 .iconRed {
-  background: linear-gradient(135deg, #ef4444 0%, #b91c1c 100%);
+  background: linear-gradient(135deg, #dc2626 0%, #88131b 100%);
   color: #ffffff;
   box-shadow:
-    0 4px 12px rgba(220, 38, 38, 0.3),
-    inset 0 1px 0 rgba(255, 255, 255, 0.28);
+    0 4px 12px rgba(185, 28, 28, 0.34),
+    inset 0 1px 0 rgba(255, 255, 255, 0.24);
 }
 .chipRed {
-  background: rgba(254, 202, 202, 0.72);
-  color: #991b1b;
-  border-color: rgba(239, 68, 68, 0.42);
+  background: rgba(254, 202, 202, 0.85);
+  color: #88131b;
+  border-color: rgba(220, 38, 38, 0.48);
 }
 
 /* Emerald Green — Approved / Account */
@@ -310,48 +310,48 @@
   border-color: rgba(16, 185, 129, 0.42);
 }
 
-/* Warm Amber — Requires Check */
+/* Warm Honey Amber — Requires Check */
 .itemToneAmber {
-  border-left-color: #f59e0b;
+  border-left-color: #f5b700;
   background: transparent;
 }
 .itemToneAmber.itemUnread {
-  border-left-color: #d97706;
+  border-left-color: #d49a00;
   background: transparent;
 }
 .iconAmber {
-  background: linear-gradient(135deg, #f59e0b 0%, #b45309 100%);
+  background: linear-gradient(135deg, #f7c025 0%, #bd7f00 100%);
   color: #ffffff;
   box-shadow:
-    0 4px 12px rgba(217, 119, 6, 0.3),
-    inset 0 1px 0 rgba(255, 255, 255, 0.3);
+    0 4px 12px rgba(212, 154, 0, 0.3),
+    inset 0 1px 0 rgba(255, 255, 255, 0.32);
 }
 .chipAmber {
-  background: rgba(253, 230, 138, 0.75);
-  color: #92400e;
-  border-color: rgba(245, 158, 11, 0.46);
+  background: rgba(254, 240, 184, 0.85);
+  color: #855800;
+  border-color: rgba(234, 179, 8, 0.48);
 }
 
-/* Tangerine Orange — Revision Required */
+/* Vivid Bright Orange — Revision Required */
 .itemToneOrange {
-  border-left-color: #f97316;
+  border-left-color: #ffa01a;
   background: transparent;
 }
 .itemToneOrange.itemUnread {
-  border-left-color: #ea580c;
+  border-left-color: #ff8c00;
   background: transparent;
 }
 .iconOrange {
-  background: linear-gradient(135deg, #f97316 0%, #c2410c 100%);
+  background: linear-gradient(135deg, #ffab2e 0%, #e67600 100%);
   color: #ffffff;
   box-shadow:
-    0 4px 12px rgba(234, 88, 12, 0.3),
-    inset 0 1px 0 rgba(255, 255, 255, 0.28);
+    0 4px 12px rgba(245, 130, 13, 0.34),
+    inset 0 1px 0 rgba(255, 255, 255, 0.32);
 }
 .chipOrange {
-  background: rgba(254, 215, 170, 0.75);
-  color: #9a3412;
-  border-color: rgba(249, 115, 22, 0.45);
+  background: rgba(255, 232, 189, 0.88);
+  color: #a85200;
+  border-color: rgba(255, 149, 0, 0.55);
 }
 
 /* Royal Cobalt Blue — New Task / Submissions / Feedback */
@@ -532,26 +532,26 @@
   border-color: rgba(219, 39, 119, 0.46);
 }
 
-/* Sunset Orange — Inactivity Reminders */
+/* Vivid Sunny Orange — Inactivity Reminders */
 .itemToneReminderOrange {
-  border-left-color: #f97316;
+  border-left-color: #ff9800;
   background: transparent;
 }
 .itemToneReminderOrange.itemUnread {
-  border-left-color: #ea580c;
+  border-left-color: #ff8800;
   background: transparent;
 }
 .iconReminderOrange {
-  background: linear-gradient(135deg, #f97316 0%, #c2410c 100%);
+  background: linear-gradient(135deg, #ffab2e 0%, #e67600 100%);
   color: #ffffff;
   box-shadow:
-    0 4px 12px rgba(234, 88, 12, 0.34),
-    inset 0 1px 0 rgba(255, 255, 255, 0.28);
+    0 4px 12px rgba(245, 130, 13, 0.36),
+    inset 0 1px 0 rgba(255, 255, 255, 0.32);
 }
 .chipReminderOrange {
-  background: rgba(253, 186, 116, 0.72);
-  color: #9a3412;
-  border-color: rgba(234, 88, 12, 0.48);
+  background: rgba(255, 224, 168, 0.88);
+  color: #9e4b00;
+  border-color: rgba(255, 140, 0, 0.58);
 }
 
 /* Refined Slate Fallback */
@@ -589,21 +589,21 @@
 }
 
 :global(html[data-theme="dark"]) .itemToneRed {
-  border-left-color: #ef4444;
+  border-left-color: #dc2626;
   background: transparent;
 }
 :global(html[data-theme="dark"]) .itemToneRed.itemUnread {
-  border-left-color: #f87171;
+  border-left-color: #ef233c;
   background: transparent;
 }
 :global(html[data-theme="dark"]) .iconRed {
-  background: linear-gradient(135deg, #ef4444 0%, #b91c1c 100%);
+  background: linear-gradient(135deg, #dc2626 0%, #88131b 100%);
   color: #ffffff;
 }
 :global(html[data-theme="dark"]) .chipRed {
-  background: rgba(239, 68, 68, 0.22);
-  color: #fecaca;
-  border-color: rgba(248, 113, 113, 0.42);
+  background: rgba(220, 38, 38, 0.28);
+  color: #fca5a5;
+  border-color: rgba(239, 68, 68, 0.55);
 }
 
 :global(html[data-theme="dark"]) .itemToneGreen {
@@ -625,39 +625,39 @@
 }
 
 :global(html[data-theme="dark"]) .itemToneAmber {
-  border-left-color: #f59e0b;
+  border-left-color: #f5b700;
   background: transparent;
 }
 :global(html[data-theme="dark"]) .itemToneAmber.itemUnread {
-  border-left-color: #fbbf24;
+  border-left-color: #fde047;
   background: transparent;
 }
 :global(html[data-theme="dark"]) .iconAmber {
-  background: linear-gradient(135deg, #f59e0b 0%, #b45309 100%);
+  background: linear-gradient(135deg, #f7c025 0%, #bd7f00 100%);
   color: #ffffff;
 }
 :global(html[data-theme="dark"]) .chipAmber {
-  background: rgba(245, 158, 11, 0.22);
-  color: #fde68a;
-  border-color: rgba(251, 191, 36, 0.42);
+  background: rgba(234, 179, 8, 0.22);
+  color: #fef08a;
+  border-color: rgba(250, 204, 21, 0.46);
 }
 
 :global(html[data-theme="dark"]) .itemToneOrange {
-  border-left-color: #f97316;
+  border-left-color: #ff9800;
   background: transparent;
 }
 :global(html[data-theme="dark"]) .itemToneOrange.itemUnread {
-  border-left-color: #fb923c;
+  border-left-color: #ffb74d;
   background: transparent;
 }
 :global(html[data-theme="dark"]) .iconOrange {
-  background: linear-gradient(135deg, #f97316 0%, #c2410c 100%);
+  background: linear-gradient(135deg, #ffab2e 0%, #e67600 100%);
   color: #ffffff;
 }
 :global(html[data-theme="dark"]) .chipOrange {
-  background: rgba(249, 115, 22, 0.22);
-  color: #fed7aa;
-  border-color: rgba(251, 146, 60, 0.44);
+  background: rgba(255, 152, 0, 0.24);
+  color: #ffd180;
+  border-color: rgba(255, 183, 77, 0.54);
 }
 
 :global(html[data-theme="dark"]) .itemToneBlue {
@@ -806,21 +806,21 @@
 }
 
 :global(html[data-theme="dark"]) .itemToneReminderOrange {
-  border-left-color: #f97316;
+  border-left-color: #ff9800;
   background: transparent;
 }
 :global(html[data-theme="dark"]) .itemToneReminderOrange.itemUnread {
-  border-left-color: #fb923c;
+  border-left-color: #ffb74d;
   background: transparent;
 }
 :global(html[data-theme="dark"]) .iconReminderOrange {
-  background: linear-gradient(135deg, #f97316 0%, #c2410c 100%);
+  background: linear-gradient(135deg, #ffab2e 0%, #e67600 100%);
   color: #ffffff;
 }
 :global(html[data-theme="dark"]) .chipReminderOrange {
-  background: rgba(249, 115, 22, 0.26);
-  color: #fed7aa;
-  border-color: rgba(251, 146, 60, 0.48);
+  background: rgba(255, 152, 0, 0.28);
+  color: #ffd180;
+  border-color: rgba(255, 183, 77, 0.56);
 }
 
 :global(html[data-theme="dark"]) .itemToneGray {
@@ -1142,7 +1142,7 @@
   margin-top: 2px;
   width: 16px;
   height: 16px;
-  accent-color: #ea580c;
+  accent-color: #ff8c00;
   flex-shrink: 0;
 }
 
@@ -1172,21 +1172,21 @@
   padding: 10px 12px;
   border-radius: 0 6px 6px 0;
   border: 0;
-  border-left: 3px solid #ea580c;
+  border-left: 3px solid #ff8c00;
   background: #fff7ed;
   cursor: pointer;
 }
 
 :global(html[data-theme="dark"]) .reminderToggleRow {
-  border-left-color: #f97316;
-  background: rgba(249, 115, 22, 0.14);
+  border-left-color: #ff9800;
+  background: rgba(255, 152, 0, 0.14);
 }
 
 .reminderToggleRow input[type="checkbox"] {
   margin-top: 2px;
   width: 16px;
   height: 16px;
-  accent-color: #ea580c;
+  accent-color: #ff8c00;
   flex-shrink: 0;
 }
 
@@ -1196,11 +1196,11 @@
   gap: 6px;
   font-size: 13px;
   font-weight: 700;
-  color: #9a3412;
+  color: #a85200;
 }
 
 :global(html[data-theme="dark"]) .reminderToggleTitle {
-  color: #fed7aa;
+  color: #ffd180;
 }
 
 .reminderToggleHint {
